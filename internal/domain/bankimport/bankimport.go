@@ -298,6 +298,19 @@ func (e *Engine) refreshLocked(ctx context.Context, id banking.ConnectionID, con
 	return res, errors.Join(cause, ferr)
 }
 
+// Exclusive runs fn while no refresh of connection id runs or can start in
+// this process: it holds the lock a refresh takes, so a running refresh makes
+// it return [ErrRefreshInProgress] without calling fn, whatever the age of the
+// run, and a refresh asked for meanwhile is refused the same way. The purge
+// uses it (ADR-0111).
+func (e *Engine) Exclusive(id banking.ConnectionID, fn func() error) error {
+	if !e.lock(id) {
+		return ErrRefreshInProgress
+	}
+	defer e.unlock(id)
+	return fn()
+}
+
 func (e *Engine) lock(id banking.ConnectionID) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()

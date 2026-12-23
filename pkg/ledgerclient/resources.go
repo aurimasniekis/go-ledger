@@ -508,6 +508,28 @@ func (c *Client) UnrejectPaymentMatch(ctx context.Context, id string, version in
 	return c.matchAction(ctx, opUnrejectMatch, id, version, MatchDecision{Reason: reason})
 }
 
+func (c *Client) matchGroup(ctx context.Context, op operation, d MatchGroupDecision) (*PaymentMatchGroup, error) {
+	var g PaymentMatchGroup
+	if err := c.do(ctx, request{op: op, body: d}, &g); err != nil {
+		return nil, err
+	}
+	return &g, nil
+}
+
+// RejectPaymentMatchGroup rejects 2 to 20 suggestions of one occurrence as one
+// decision, all or none. UnrejectPaymentMatchGroup takes it back.
+func (c *Client) RejectPaymentMatchGroup(ctx context.Context, d MatchGroupDecision) (*PaymentMatchGroup, error) {
+	return c.matchGroup(ctx, opRejectGroup, d)
+}
+
+// UnrejectPaymentMatchGroup takes back a RejectPaymentMatchGroup, all or none.
+// d.Matches must be exactly the matches rejected together (UndoMatches of any
+// of them); otherwise the server answers match_group_mismatch. The rules are
+// those of UnrejectPaymentMatch, held once for the group.
+func (c *Client) UnrejectPaymentMatchGroup(ctx context.Context, d MatchGroupDecision) (*PaymentMatchGroup, error) {
+	return c.matchGroup(ctx, opUnrejectGroup, d)
+}
+
 // ConfirmPaymentMatchReplacing confirms a suggested match "as the payment I
 // recorded" (ADR-0049): the listed manual payments of its occurrence are
 // marked replaced by it and stop counting, so the payment is not counted
@@ -814,6 +836,33 @@ func (c *Client) DisconnectBankConnection(ctx context.Context, id string, versio
 		return nil, err
 	}
 	return &b, nil
+}
+
+// PreviewBankConnectionPurge reads what PurgeBankConnection would delete,
+// remove and keep, as counts. Nothing changes. Needs connections:read.
+func (c *Client) PreviewBankConnectionPurge(ctx context.Context, id string) (*BankConnectionPurgePreview, error) {
+	var p BankConnectionPurgePreview
+	if err := c.do(ctx, request{op: opPreviewBankConnPurge, pathID: id}, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// PurgeBankConnection deletes a disconnected connection with its accounts,
+// balances and transactions, for good. version and confirmation are those of
+// the preview the person confirmed; the server refuses when anything the
+// preview showed has changed (409 purge_preview_changed). Never confirm a
+// preview nobody has read. Needs the root token of the root account (or a
+// browser session with a recent sign-in). Paid history stays paid.
+func (c *Client) PurgeBankConnection(ctx context.Context, id string, version int64, confirmation string) (*BankConnectionPurge, error) {
+	var p BankConnectionPurge
+	body := struct {
+		Confirmation string `json:"confirmation"`
+	}{confirmation}
+	if err := c.do(ctx, request{op: opPurgeBankConn, pathID: id, version: version, body: body}, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
 }
 
 // DeferralPlanFilter filters ListDeferralPlans; each list matches any of its

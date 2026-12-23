@@ -381,6 +381,48 @@ export function uncountedLine(o: Outlook): string | null {
   return text.charAt(0).toUpperCase() + text.slice(1) + ` ${verb} not counted.`
 }
 
+// ---- disconnected banks (ADR-0112) ----
+
+/**
+ * The accounts the server left out of its totals because their bank is disconnected, of the purposes `of` accepts (all
+ * without it). The server's reason decides, never the connection status: a bank whose application is switched off reads
+ * as disconnected and still counts.
+ */
+export function disconnectedAccounts(o: Outlook | undefined, of?: (p: AccountPurpose) => boolean): Outlook['accounts'] {
+  return (o?.accounts ?? []).filter((a) => a.not_counted_reason === 'disconnected' && (!of || of(a.purpose ?? 'day_to_day')))
+}
+
+export const isSavings = (p: AccountPurpose) => p === 'savings' || p === 'emergency_fund'
+export const isOwedPurpose = (p: AccountPurpose) => p === 'credit_card' || p === 'loan'
+/** The purposes that count in Balance, as the server says. */
+export const countsInBalance = (o: Outlook | undefined) => (p: AccountPurpose) => !!o?.balances.counted_purposes?.includes(p)
+
+/**
+ * "Not in Balance, bank disconnected: Main and Bills (North Bank)." Each bank is named once, after its accounts. Null
+ * when none is left out.
+ */
+export function disconnectedNote(o: Outlook | undefined, lead: string, of?: (p: AccountPurpose) => boolean): string | null {
+  const banks = new Map<string, string[]>()
+  for (const a of disconnectedAccounts(o, of)) banks.set(a.institution, [...(banks.get(a.institution) ?? []), a.name || 'Unnamed account'])
+  if (banks.size === 0) return null
+  const groups = [...banks].map(([bank, names]) => `${joinNames(names)} (${bank})`)
+  // With several accounts at one bank the list inside a group has its own "and", so groups are then kept apart by ";".
+  const text = [...banks.values()].some((names) => names.length > 1) ? groups.join('; ') : joinNames(groups)
+  return `${lead}, bank disconnected: ${text}.`
+}
+
+/** For a card that already lists the accounts, each marked: how many of them its total leaves out. */
+export function disconnectedCount(o: Outlook | undefined, of: (p: AccountPurpose) => boolean, owed: boolean): string | null {
+  const n = disconnectedAccounts(o, of).length
+  if (n === 0) return null
+  return (owed ? `${MAY_OWE_MORE} ` : '') + `${n === 1 ? '1 account is' : `${n} accounts are`} not in this total: bank disconnected.`
+}
+
+export const NOT_IN_BALANCE = 'Not in Balance'
+/** Said for owed amounts: leaving a debt out makes the picture look better than it is. */
+const MAY_OWE_MORE = 'You may owe more than shown.'
+export const NOT_IN_OWED = `${MAY_OWE_MORE} Not in the owed total`
+
 // ---- account purposes (W2 Savings, W7 Accounts by purpose) ----
 
 const ROW_LABEL: Record<AccountPurpose, string> = {
@@ -405,6 +447,14 @@ export interface PurposeRow {
   /** Accounts of the purpose whose bank gave no type (counted as day-to-day, C-UI-B8B) or whose type is not read yet. */
   noType: number
   notRead: number
+}
+
+// The server's reasons that leave a balance in its by_purpose group: counted, or uncounted only for what it is.
+const IN_A_GROUP: Outlook['accounts'][number]['not_counted_reason'][] = [null, 'purpose_not_counted', 'owed']
+
+/** Whether a balance of this account is in a total: Balance, or its purpose's. */
+export function inATotal(a: Outlook['accounts'][number] | undefined): boolean {
+  return !!a && IN_A_GROUP.includes(a.not_counted_reason)
 }
 
 const oldestOf = (xs: (string | null | undefined)[]) => xs.filter((x): x is string => !!x).sort()[0]
@@ -433,7 +483,10 @@ export function purposeRows(o: Outlook | undefined, reporting?: string | null): 
   return [...rows.values()]
     .sort((a, b) => byOrder(a.purpose, b.purpose))
     .map(({ dates, instants, ...r }) => {
-      const accounts = o.accounts.filter((a) => a.purpose === r.purpose && a.balances.length > 0)
+      // Only the accounts in the group: one left out of the totals (a disconnected bank, ADR-0112) neither marks nor
+      // describes them.
+      const grouped = o.accounts.filter((a) => a.purpose === r.purpose && IN_A_GROUP.includes(a.not_counted_reason))
+      const accounts = grouped.filter((a) => a.balances.length > 0)
       return {
         ...r,
         // The groups' counts add up only while each account has one currency; an account reporting several is in several
@@ -442,8 +495,8 @@ export function purposeRows(o: Outlook | undefined, reporting?: string | null): 
         fetch: accounts.length ? worstFetch(accounts.map((a) => a.freshness.state)) : 'never',
         bankDate: oldestOf(dates),
         fetchedAt: oldestOf(instants),
-        noType: o.accounts.filter((a) => a.purpose === r.purpose && a.purpose_source === 'provider' && a.provider_account_type === null).length,
-        notRead: o.accounts.filter((a) => a.purpose === r.purpose && a.purpose_source === 'not_read').length,
+        noType: grouped.filter((a) => a.purpose_source === 'provider' && a.provider_account_type === null).length,
+        notRead: grouped.filter((a) => a.purpose_source === 'not_read').length,
       }
     })
 }

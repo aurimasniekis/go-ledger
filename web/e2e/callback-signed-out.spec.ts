@@ -38,7 +38,7 @@ test.afterAll(() => {
 test('a signed-out bank return lands on sign-in with the notice, and neither history nor the server log keeps the code', async ({ page }) => {
   await page.goto('/connections/callback?state=S3CRET-STATE&code=S3CRET-CODE')
   await expect(page).toHaveURL(/\/sign-in/)
-  await expect(page.getByTestId('bank-incomplete')).toContainText('not completed')
+  await expect(page.getByText('The bank connection was not completed')).toBeVisible()
   const here = decodeURIComponent(page.url())
   expect(here).not.toMatch(/S3CRET|callback/)
 

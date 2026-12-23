@@ -1,15 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Navigate } from '@tanstack/react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ApiError, apiFetch, splitErrors } from '@/lib/api'
 import { api, useSession, useStartSession } from '@/lib/auth'
+import { useOnline } from '@/lib/connection'
 import type { CurrentSession, SecondFactorChallenge } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/field'
-import { FormError } from '@/components/form-error'
-import { formatInstant } from '@/lib/format'
+import { focusFirstInvalid } from '@/components/form-parts'
+import { Message, SignedOutPage } from '@/components/signed-out'
+import { Skeleton } from '@/components/skeleton'
+import { problem } from '@/features/auth/problem'
 import { FALLBACK_METHODS, methodsQuery, navigation, oidcErrorMessage, recoveryErrorMessage } from '@/lib/oidc'
+import { safeRedirect } from '@/lib/way-back'
 
 /**
  * The second-factor challenge the single-sign-on callback leaves in the address fragment
@@ -31,149 +35,240 @@ function takeFragmentChallenge(): SecondFactorChallenge | null {
   return { second_factor_required: true, challenge: token, methods: ['totp', 'recovery_code'] }
 }
 
-/** Only same-origin paths are followed after sign-in. */
-export function safeRedirect(r: string | undefined): string {
-  // Backslashes and control characters are rejected: browsers read `/\` as `//`.
-  if (!r || [...r].some((c) => c === '\\' || c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) return '/'
-  return r.startsWith('/') && !r.startsWith('//') && !r.startsWith('/sign-in') ? r : '/'
+/** The notes the sign-in address can ask for by name (?notice=). */
+const NOTICES = {
+  session_ended: 'Your session ended. Sign in again to return to the page you were on.',
+  bank_incomplete: 'The bank connection was not completed because your session had ended. Sign in, then start connecting the bank again from Connections.',
+  signed_out: 'You signed out.',
+}
+export type Notice = keyof typeof NOTICES
+export const isNotice = (v: unknown): v is Notice => typeof v === 'string' && Object.hasOwn(NOTICES, v)
+
+// Ledger often runs on the same machine, so requests are sent also when the browser reports no network. The mutation, which
+// holds what was typed, is dropped as soon as its form is gone.
+const SEND = { networkMode: 'always', gcTime: 0 } as const
+const FIELD = 'h-11 text-base'
+const WIDE = 'min-h-11 w-full aria-disabled:opacity-50'
+
+/**
+ * A step starts at the top of the page with its first field focused. The focus does not scroll: with large text on a small
+ * screen it would push the heading and the message out of view. The first key pressed brings the field into view.
+ */
+function useStepStart(root: RefObject<HTMLElement | null>, name: string, on = true) {
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    if (on) root.current?.querySelector<HTMLElement>(`input[name=${name}]`)?.focus({ preventScroll: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per step
+  }, [name])
 }
 
-/** The form-level message: a rate limit says when to try again; other errors use the server's text. */
-function formMessage(err: unknown, form: string | undefined): string | undefined {
-  if (err instanceof ApiError && err.code === 'rate_limited') {
-    return err.retryAfter
-      ? `Too many attempts. Try again in ${err.retryAfter} seconds.`
-      : 'Too many attempts. Try again in a little while.'
-  }
-  return form
+/** Back to a refused field, its text selected, so typing replaces it. */
+function retype(root: HTMLElement | null, name: string) {
+  const input = root?.querySelector<HTMLInputElement>(`input[name=${name}]`)
+  input?.focus()
+  input?.select()
 }
 
-export function SignInPage({ redirect, oidcError, recoveryError, notice }: { redirect?: string; oidcError?: string; recoveryError?: string; notice?: string }) {
+export function SignInPage({ redirect, oidcError, recoveryError, notice }: { redirect?: string; oidcError?: string; recoveryError?: string; notice?: Notice }) {
   const session = useSession()
   const start = useStartSession()
-  const methods = useQuery(methodsQuery)
-  const m = methods.data ?? FALLBACK_METHODS
+  const methods = useQuery({ ...methodsQuery, networkMode: 'always' })
+  const online = useOnline()
   const [challenge, setChallenge] = useState<SecondFactorChallenge | null>(takeFragmentChallenge)
-  const [expired, setExpired] = useState(false)
+  const [username, setUsername] = useState('')
+  // What the person arrived with. The first answer to something they do here takes its place.
+  const [arrival, setArrival] = useState<{ tone: 'note' | 'error'; text: string } | null>(() => {
+    if (oidcError) return { tone: 'error', text: oidcErrorMessage(oidcError) }
+    if (recoveryError) return { tone: 'error', text: recoveryErrorMessage(recoveryError) }
+    return notice ? { tone: 'note', text: NOTICES[notice] } : null
+  })
   const target = safeRedirect(redirect)
 
   if (session.data) return <Navigate to={target} replace />
-
+  if (challenge) {
+    return (
+      <SecondFactorStep
+        challenge={challenge}
+        onDone={start}
+        onRestart={(over) => {
+          setChallenge(null)
+          setArrival(over ? { tone: 'error', text: 'That sign-in ran out of time or of tries. Start again.' } : null)
+        }}
+      />
+    )
+  }
+  if (methods.isPending) {
+    return (
+      <SignedOutPage title="Sign in">
+        <div role="status" className="space-y-4">
+          <span className="sr-only">Loading the ways to sign in…</span>
+          <Skeleton className="h-11 rounded-xl" />
+          <Skeleton className="h-11 rounded-xl" />
+          <Skeleton className="h-11 rounded-xl" />
+        </div>
+      </SignedOutPage>
+    )
+  }
+  const { password, oidc } = methods.data ?? FALLBACK_METHODS
+  const provider = oidc.enabled && oidc.authorize_url ? { name: oidc.name ?? 'single sign-on', url: oidc.authorize_url } : null
   return (
-    <section className="mx-auto max-w-sm space-y-4">
-      <h1 className="text-2xl font-semibold">Sign in</h1>
-      {!challenge && notice === 'bank_incomplete' && (
-        <p role="status" data-testid="bank-incomplete" className="text-sm">
-          The bank connection was not completed because your session had ended. Sign in, then start connecting the bank again from Connections.
-        </p>
+    <SignedOutPage title="Sign in" lead={provider && !password.enabled ? `You continue at ${provider.name} and come back here.` : undefined}>
+      {!online && <Message tone="note">Your device is offline. If Ledger runs on another machine, sign in when the connection is back.</Message>}
+      {arrival && (
+        <Message tone={arrival.tone} takeFocus={arrival.tone === 'error'} id="arrival">
+          {arrival.text}
+        </Message>
       )}
-      {!challenge && oidcError && <FormError message={oidcErrorMessage(oidcError)} />}
-      {!challenge && recoveryError && <FormError message={recoveryErrorMessage(recoveryError)} />}
-      {challenge ? (
-        <SecondFactorStep
-          challenge={challenge}
+      {password.enabled && (
+        <PasswordStep
+          username={username}
+          setUsername={setUsername}
+          describedBy={arrival?.tone === 'note' ? 'arrival' : undefined}
+          takeFocus={arrival?.tone !== 'error'}
+          onAnswer={() => setArrival(null)}
+          onChallenge={setChallenge}
           onDone={start}
-          onRestart={(wasExpired) => {
-            setExpired(wasExpired)
-            setChallenge(null)
-          }}
         />
-      ) : (
-        <>
-          {m.password.enabled && (
-            <PasswordStep
-              notice={expired ? 'Your sign-in expired before the second step finished. Sign in again.' : undefined}
-              onChallenge={(c) => {
-                setExpired(false)
-                setChallenge(c)
-              }}
-              onDone={start}
-            />
-          )}
-          {!m.password.enabled && expired && <FormError message="Your sign-in expired before the second step finished. Sign in again." />}
-          {m.oidc.enabled && m.oidc.authorize_url && (
-            <div className="space-y-2">
-              {m.password.enabled && <p className="text-center text-sm text-muted-foreground">or</p>}
-              <Button
-                type="button"
-                variant={m.password.enabled ? 'outline' : 'default'}
-                className="w-full"
-                onClick={() => navigation.goTo(`${m.oidc.authorize_url}?return_to=${encodeURIComponent(target)}`)}
-              >
-                Sign in with {m.oidc.name ?? 'single sign-on'}
-              </Button>
-            </div>
-          )}
-          {!m.password.enabled && !m.oidc.enabled && (
-            <FormError message="No sign-in method is available. Ask whoever runs this Ledger." />
-          )}
-        </>
       )}
-    </section>
+      {provider && (
+        <div className="space-y-4">
+          {password.enabled && (
+            <p className="flex items-center gap-3 text-small text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">or</p>
+          )}
+          <ProviderButton name={provider.name} href={`${provider.url}?return_to=${encodeURIComponent(target)}`} primary={!password.enabled} takeFocus={!password.enabled && !arrival} />
+        </div>
+      )}
+      {!password.enabled && !provider && (
+        <Message tone="error" takeFocus={!arrival}>
+          No sign-in method is available. Ask whoever runs this Ledger.
+        </Message>
+      )}
+    </SignedOutPage>
+  )
+}
+
+function ProviderButton({ name, href, primary, takeFocus }: { name: string; href: string; primary: boolean; takeFocus: boolean }) {
+  const [opening, setOpening] = useState(false)
+  useEffect(() => {
+    if (!opening) return
+    // Back from the provider the browser may show this page as it was left; and a departure can also be stopped.
+    const again = () => setOpening(false)
+    window.addEventListener('pageshow', again)
+    const t = setTimeout(again, 10_000)
+    return () => {
+      window.removeEventListener('pageshow', again)
+      clearTimeout(t)
+    }
+  }, [opening])
+  return (
+    <Button
+      type="button"
+      variant={primary ? 'default' : 'outline'}
+      className={WIDE}
+      autoFocus={takeFocus}
+      aria-disabled={opening || undefined}
+      onClick={() => {
+        if (opening) return
+        setOpening(true)
+        navigation.goTo(href)
+      }}
+    >
+      <span className="min-w-0 [overflow-wrap:anywhere]">{opening ? `Opening ${name}…` : `Sign in with ${name}`}</span>
+    </Button>
   )
 }
 
 function PasswordStep({
-  notice,
+  username,
+  setUsername,
+  describedBy,
+  takeFocus,
+  onAnswer,
   onChallenge,
   onDone,
 }: {
-  notice?: string
+  username: string
+  setUsername: (s: string) => void
+  describedBy?: string
+  takeFocus: boolean
+  onAnswer: () => void
   onChallenge: (c: SecondFactorChallenge) => void
   onDone: (s: CurrentSession) => void
 }) {
-  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [local, setLocal] = useState<{ username?: string; password?: string }>({})
+  const ref = useRef<HTMLFormElement>(null)
+  useStepStart(ref, 'username', takeFocus)
   const m = useMutation({
-    mutationFn: () =>
-      apiFetch<CurrentSession | SecondFactorChallenge>(api('/auth/sign-in'), {
-        method: 'POST',
-        json: { username, password },
-      }),
+    ...SEND,
+    mutationFn: () => apiFetch<CurrentSession | SecondFactorChallenge>(api('/auth/sign-in'), { method: 'POST', json: { username, password } }),
     onSuccess: (r) => {
       setPassword('')
       if ('second_factor_required' in r) onChallenge(r)
       else onDone(r)
     },
+    onError: (e) => {
+      onAnswer()
+      if (e instanceof ApiError && e.code === 'invalid_credentials') retype(ref.current, 'password')
+    },
   })
+  useEffect(() => void focusFirstInvalid(ref.current), [local, m.error])
   const { fields, form } = splitErrors(m.error, ['username', 'password'])
   const err = { ...fields, ...local }
+  const refused = m.error instanceof ApiError && m.error.code === 'invalid_credentials'
+  // One text for every refusal, whatever the server says: it must not tell whether the username exists.
+  const text = refused ? 'The username or password is incorrect.' : problem(m.error, form)
+  const by = (...ids: (string | undefined)[]) => ids.filter(Boolean).join(' ') || undefined
   return (
     <form
+      ref={ref}
       className="space-y-4"
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
+        if (m.isPending) return
         const l = {
           username: username.trim() ? undefined : 'Enter your username.',
           password: password ? undefined : 'Enter your password.',
         }
         setLocal(l)
-        if (!l.username && !l.password) m.mutate()
+        if (l.username || l.password) m.reset()
+        else m.mutate()
       }}
     >
-      {notice && <FormError message={notice} />}
-      <FormError message={formMessage(m.error, form)} />
-      <Field label="Username" name="username" error={err.username}>
+      {text && (
+        <Message tone="error" id="refused" takeFocus={!refused}>
+          {text}
+        </Message>
+      )}
+      <Field className="space-y-1.5" label="Username" name="username" error={err.username}>
         {(p) => (
           <Input
             {...p}
+            aria-describedby={by(p['aria-describedby'], describedBy)}
+            className={FIELD}
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
-            autoFocus
             value={username}
             onChange={(e) => setUsername(e.target.value)}
           />
         )}
       </Field>
-      <Field label="Password" name="password" error={err.password}>
+      <Field className="space-y-1.5" label="Password" name="password" error={err.password}>
         {(p) => (
-          <Input {...p} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <Input
+            {...p}
+            aria-describedby={by(p['aria-describedby'], refused ? 'refused' : undefined)}
+            className={FIELD}
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
         )}
       </Field>
-      <Button type="submit" className="w-full" disabled={m.isPending}>
+      <Button type="submit" className={WIDE + ' mt-1'} aria-disabled={m.isPending || undefined}>
         {m.isPending ? 'Signing in…' : 'Sign in'}
       </Button>
     </form>
@@ -187,85 +282,99 @@ function SecondFactorStep({
 }: {
   challenge: SecondFactorChallenge
   onDone: (s: CurrentSession) => void
-  onRestart: (expired: boolean) => void
+  onRestart: (over: boolean) => void
 }) {
-  const [useRecovery, setUseRecovery] = useState(false)
+  const [recovery, setRecovery] = useState(false)
   const [value, setValue] = useState('')
-  const [local, setLocal] = useState<string>()
+  const [local, setLocal] = useState<{ text?: string }>({})
+  const ref = useRef<HTMLFormElement>(null)
+  const name = recovery ? 'recovery_code' : 'code'
+  useStepStart(ref, name)
   const m = useMutation({
-    mutationFn: () =>
-      apiFetch<CurrentSession>(api('/auth/sign-in/second-factor'), {
-        method: 'POST',
-        json: { challenge: challenge.challenge, ...(useRecovery ? { recovery_code: value } : { code: value }) },
-      }),
+    ...SEND,
+    mutationFn: () => apiFetch<CurrentSession>(api('/auth/sign-in/second-factor'), { method: 'POST', json: { challenge: challenge.challenge, [name]: value } }),
     onSuccess: onDone,
     onError: (e) => {
-      // An unknown, expired or used-up challenge: the password step starts over.
-      if (e instanceof ApiError && e.code === 'unauthenticated') onRestart(true)
+      if (!(e instanceof ApiError)) return
+      // An unknown, expired or used-up challenge: the first step starts over.
+      if (e.code === 'unauthenticated') onRestart(true)
+      else if (e.code === 'invalid_second_factor') retype(ref.current, name)
     },
   })
-  const name = useRecovery ? 'recovery_code' : 'code'
+  useEffect(() => void focusFirstInvalid(ref.current), [local])
+  const wrong = m.error instanceof ApiError && m.error.code === 'invalid_second_factor'
   const { fields, form } = splitErrors(m.error, [name])
-  const fieldMsg = local ?? fields[name] ?? (m.error instanceof ApiError && m.error.code === 'invalid_second_factor' ? m.error.message : undefined)
+  const refused = recovery ? 'That recovery code is not valid.' : 'That code is not valid. Check it, or wait for the next one.'
+  const fieldMsg = local.text ?? (wrong ? refused : fields[name])
+  const text = fieldMsg ? undefined : problem(m.error, form)
+  const until = challenge.expires_at ? `, by ${new Date(challenge.expires_at).toISOString().slice(11, 16)} UTC` : ''
   return (
-    <form
-      className="space-y-4"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (!value.trim()) return setLocal(useRecovery ? 'Enter a recovery code.' : 'Enter the 6-digit code.')
-        setLocal(undefined)
-        m.mutate()
-      }}
-    >
-      <p className="text-sm text-muted-foreground">
-        Your first step was accepted. {challenge.expires_at ? `Finish signing in within five minutes (until ${formatInstant(challenge.expires_at)}).` : 'Finish signing in within five minutes.'}
-      </p>
-      <FormError message={fieldMsg ? undefined : formMessage(m.error, form)} />
-      <Field
-        key={name}
-        label={useRecovery ? 'Recovery code' : 'Authenticator code'}
-        name={name}
-        hint={
-          useRecovery
-            ? 'One of the recovery codes you saved. Each works once.'
-            : 'The 6-digit code from your authenticator app.'
-        }
-        error={fieldMsg}
-      >
-        {(p) => (
-          <Input
-            {...p}
-            autoComplete="one-time-code"
-            inputMode={useRecovery ? 'text' : 'numeric'}
-            spellCheck={false}
-            autoFocus
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-          />
-        )}
-      </Field>
-      <Button type="submit" className="w-full" disabled={m.isPending}>
-        {m.isPending ? 'Verifying…' : 'Verify'}
-      </Button>
-      <div className="flex flex-wrap justify-between gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setUseRecovery(!useRecovery)
-            setValue('')
-            setLocal(undefined)
+    <SignedOutPage title={recovery ? 'Enter a recovery code' : 'Enter your code'} lead={`The first step is done. Finish within five minutes${until}.`}>
+      <form
+        ref={ref}
+        className="space-y-4"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (m.isPending) return
+          if (!value.trim()) {
             m.reset()
-          }}
+            return setLocal({ text: recovery ? 'Enter a recovery code.' : 'Enter the 6-digit code.' })
+          }
+          setLocal({})
+          m.mutate()
+        }}
+      >
+        {text && (
+          <Message tone="error" takeFocus>
+            {text}
+          </Message>
+        )}
+        <Field
+          key={name}
+          className="space-y-1.5"
+          label={recovery ? 'Recovery code' : 'Authenticator code'}
+          name={name}
+          hint={recovery ? 'One of the 16-character codes you saved. Each works once.' : 'The 6 digits your authenticator app shows for Ledger.'}
+          error={fieldMsg}
         >
-          {useRecovery ? 'Use an authenticator code' : 'Use a recovery code'}
+          {(p) => (
+            <Input
+              {...p}
+              className={recovery ? FIELD + ' font-mono uppercase' : 'h-12 px-[min(1rem,4vw)] text-[min(1.25rem,9vw)] font-semibold tracking-[0.3em] tabular-nums'}
+              // Not one-time-code for a recovery code: a password manager would put the six digits there.
+              autoComplete={recovery ? 'off' : 'one-time-code'}
+              inputMode={recovery ? 'text' : 'numeric'}
+              autoCapitalize={recovery ? 'characters' : undefined}
+              spellCheck={false}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+          )}
+        </Field>
+        <Button type="submit" className={WIDE} aria-disabled={m.isPending || undefined}>
+          {m.isPending ? 'Verifying…' : 'Verify'}
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => onRestart(false)}>
-          Start over
-        </Button>
-      </div>
-    </form>
+        <div className="-mx-3 -mb-2 flex flex-wrap justify-between gap-x-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-left text-link"
+            onClick={() => {
+              setRecovery(!recovery)
+              setValue('')
+              setLocal({})
+              m.reset()
+            }}
+          >
+            {recovery ? 'Use an authenticator code' : 'Use a recovery code'}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" className="text-left text-link" onClick={() => onRestart(false)}>
+            Start over
+          </Button>
+        </div>
+      </form>
+    </SignedOutPage>
   )
 }

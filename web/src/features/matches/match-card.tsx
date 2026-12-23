@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 're
 import { MerchantDisclosure } from '@/features/merchants/transaction-merchant'
 import { OrganiseDisclosure } from '@/features/organisation/organise-panel'
 import { useQueryClient } from '@tanstack/react-query'
+import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
@@ -9,6 +10,7 @@ import { ApiError } from '@/lib/api'
 import { spokenAmount } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { useFocusRestore } from '@/lib/focus'
+import { cn } from '@/lib/utils'
 import { ProvenanceMarker } from '@/features/month/provenance'
 import { useManualPayments } from '@/features/month/api'
 import { isZeroAmount, monthLabel, utcStamp } from '@/features/month/month'
@@ -16,7 +18,7 @@ import { useSession } from '@/lib/auth'
 import { Bot, Ellipsis, KeyRound, ListFilter } from 'lucide-react'
 import { Kbd } from '@/components/kbd'
 import { AMBIGUITY_CODES, actorPhrase, decisionLine, deciderMarker, historyVerb, originLine, plainReason, wasUnmatched } from './explain'
-import { matchAction, matchesKey, useCommitmentName, useOccurrence, type ActionInput } from './api'
+import { matchAction, matchesKey, refreshMatches, useCommitmentName, useOccurrence, type ActionInput } from './api'
 import type { ManualPayment } from '@/features/month/types'
 import { ReplaceManual, replacedIds, useReplaceableRecords } from './replace-manual'
 import type { MatchAction, MatchState, PaymentMatch } from './types'
@@ -45,7 +47,7 @@ function reverseRecordsCopy(live: number, held: boolean, check: 'checking' | 'fa
   return ' Your manual record of this payment stays replaced (it was that payment); you can record a new payment in the monthly view.'
 }
 
-/** What a person may do with a match in each state (ADR-0035 point 5). A reject is undone from its toast (undo.ts), not from the card. */
+/** What a person may do with a match in each state (ADR-0035 point 5). A decision is taken back where it is listed or was made (undo.ts), not from this card. */
 export function actionsFor(state: MatchState): MatchAction[] {
   if (state === 'suggested') return ['confirm', 'reject', 'correct']
   if (state === 'confirmed') return ['correct', 'unmatch', 'reverse']
@@ -151,6 +153,8 @@ export interface MatchCardProps {
   initialForm?: MatchAction
   /** Told when a save of this card starts and ends, so a review card can make its other controls inert meanwhile. */
   onPending?: (pending: boolean) => void
+  /** Called as soon as the server has answered, before the lists are loaded again (the review queue records it). */
+  onAnswered?: (saved: PaymentMatch, action: MatchAction, before: PaymentMatch) => void
   /** Another save of the review card is out (its "Reject both"): this card's actions do nothing meanwhile. */
   locked?: boolean
 }
@@ -210,7 +214,7 @@ function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
 }
 
 /** A match whose bank transaction is still stored: the reviewable card. */
-function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm, onPending, locked }: MatchCardProps) {
+function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm, onPending, locked, onAnswered }: MatchCardProps) {
   const qc = useQueryClient()
   const uid = useId()
   const me = useSession().data?.user_id
@@ -226,12 +230,15 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
 
   const save = useOptimisticSave<ActionInput, PaymentMatch>({
     queryKey: matchesKey,
-    mutationFn: (v) => matchAction(listed.id, v),
+    mutationFn: async (v) => {
+      const saved = await matchAction(listed.id, v)
+      onAnswered?.(saved, v.action, listed)
+      return saved
+    },
     rebase: rebaseInput,
     onSaved: (saved, v) => {
-      void qc.invalidateQueries({ queryKey: ['occurrences'] })
-      // A confirmation changes what its competitors can do: reload them so they show their new state (R2).
-      void qc.invalidateQueries({ queryKey: matchesKey })
+      // A decision changes what its competitors can do (R2), and which decision can still be undone.
+      void refreshMatches(qc)
       setForm(null)
       onSaved(saved, v.action, m, { name: name.data, month: occ.data?.month })
     },
@@ -294,7 +301,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
     if (refusal) refusalBox.current?.focus()
   }, [refusal])
   const replaceBtn = canReplace && (
-    <ReplaceManual match={m} records={replaceable} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary={paidBy === 'manual'} onRefused={setRefusal} onStart={() => setRefusal(null)}
+    <ReplaceManual match={m} records={replaceable} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary={paidBy === 'manual'} onRefused={setRefusal} onStart={() => setRefusal(null)} onAnswered={(saved) => onAnswered?.(saved, 'confirm', m)}
       onSaved={(saved, replaced) => { setRefusal(null); onSaved(saved, 'confirm', m, { name: name.data, month: occ.data?.month, replaced }) }} />
   )
   const alertBox = useRef<HTMLDivElement>(null)
@@ -340,9 +347,10 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
     <Button key={a} size="sm" variant={variant} className={CTRL} aria-disabled={pending || locked || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
       data-key={key(a)?.toLowerCase()} aria-keyshortcuts={key(a)}
       disabled={!!offline || formLive || (a === 'confirm' && !canConfirm)}
-      onClick={() => {
-        if (pending || locked) return
-        // Confirm and Reject take one step: both can be undone from their toast. A reason for a reject is in ⋯.
+      onClick={(e) => {
+        // The second click of a double click never decides: it was aimed at whatever was here before.
+        if (pending || locked || e.detail > 1) return
+        // Confirm and Reject take one step: both can be undone while the server allows it. A reason for a reject is in ⋯.
         if (a === 'confirm' || a === 'reject') run(a)
         else open(a)
       }}>
@@ -417,7 +425,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           )}
         </span>
       )}
-      {pending && form === null && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+      {pending && form === null && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
     </div>
   )
   const reasons = (reasonLines.length > 0 || plain.hint || plain.verbatim || alreadyPaid) && (
@@ -533,11 +541,11 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
                 </Button>
               )}
               <Button type="button" size="sm" variant="ghost" className={CTRL} aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-              {pending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+              {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
             </div>
           </form>
         )}
-        {pending && <p className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: this match is still {STATE_WORD[m.state]}.</p>}
+        {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: this match is still {STATE_WORD[m.state]}.</p>}
 
         {failed && (
           <div ref={alertBox} tabIndex={-1} role="alert" className="space-y-2 focus:outline-none">
@@ -561,9 +569,10 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           </div>
         )}
         {more && (
-          <div id={`${uid}-more`} className="space-y-2 rounded-xl border border-border p-3">
+          <div id={`${uid}-more`} className="space-y-2 rounded-xl border border-border p-3 [&:not(:has(>:not(.hidden,:empty)))]:hidden">
+            {/* Hidden, not gone, while its form is open: closing the form gives the focus back to it. */}
             {withReason && (
-              <Button size="sm" variant="outline" className={CTRL} aria-disabled={pending || locked || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} disabled={!!offline || formLive}
+              <Button size="sm" variant="outline" className={cn(CTRL, form === 'reject' && formLive && 'hidden')} aria-disabled={pending || locked || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} disabled={!!offline || formLive}
                 onClick={() => { if (!pending && !locked) open('reject') }}>
                 {REJECT_WITH_REASON}…
               </Button>
@@ -584,7 +593,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
                 </ul>
               </details>
             )}
-            <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+            <div className="flex flex-wrap items-start gap-x-4 gap-y-1 empty:hidden">
             <MerchantDisclosure inline transactionId={t.id} subject={`the ${spokenAmount(t.amount.amount, t.amount.currency)} bank transaction of ${when}`} />
             <OrganiseDisclosure inline objectType="transaction" objectId={t.id} subject={`the ${spokenAmount(t.amount.amount, t.amount.currency)} bank transaction of ${when}${name.data ? ` matched to ${name.data}` : ''}`} />
             </div>
@@ -760,7 +769,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
               </Button>
             )}
             <Button type="button" size="sm" variant="ghost" className={CTRL} aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-            {pending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
           </div>
         </form>
       )}

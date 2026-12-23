@@ -129,6 +129,9 @@ jobs:
       # The frontend is built first so that go:embed picks up the real assets.
       - name: Build the frontend, then bin/ledger with CGO_ENABLED=0
         run: make build-full
+      # The scripts in demo/ are not part of the release; they run the binary just built.
+      - name: Test the demo data scripts
+        run: make demo-test
       - name: Smoke test the binary serves the embedded UI and the JSON API 404
         env:
           LEDGER_HTTP_LISTEN: 127.0.0.1:18080

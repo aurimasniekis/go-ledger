@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react'
-import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, Sparkles, CircleHelp, Unplug } from 'lucide-react'
+import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, PowerOff, Sparkles, CircleHelp, Unplug } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { STATUSES, paymentView, type StatusDisplayProps } from '@/components/status-badge'
 import { RelativeTime } from '@/components/relative-time'
@@ -37,9 +37,10 @@ const TINT: Record<string, string> = {
  * A commitment status or data state as B's tinted pill: the same icon and words as StatusBadge, on the status tint.
  * Use it in cards and feeds; StatusBadge (bordered tiers) stays for dense tables. Never colour alone.
  */
-export function StatusPill({ status, timing, label, size = 'sm', className }: StatusDisplayProps & { size?: 'xs' | 'sm' }) {
+export function StatusPill({ status, timing, label, icon, size = 'sm', className }: StatusDisplayProps & { icon?: IconType; size?: 'xs' | 'sm' }) {
   const view = paymentView(status, timing)
-  const { label: fallback, Icon, color } = STATUSES[view.status] as { label: string; Icon: IconType; color: string }
+  const { label: fallback, Icon: own, color } = STATUSES[view.status] as { label: string; Icon: IconType; color: string }
+  const Icon = icon ?? own
   return (
     <span data-chip data-status={status} className={cn(PILL, size === 'xs' && 'h-5 px-1.5', TINT[color], className)}>
       <Icon aria-hidden className="size-3.5 shrink-0" />
@@ -91,7 +92,8 @@ const FETCH: Record<Exclude<FetchState, 'fresh'>, { label: string; Icon: IconTyp
   stale: { label: 'Stale', Icon: History, tone: TINT.stale! },
   failed: { label: 'Refresh failed', Icon: OctagonX, tone: TINT.error! },
   reconnect: { label: 'Reconnect needed', Icon: Link2Off, tone: TINT.error! },
-  disconnected: { label: 'Disconnected', Icon: Unplug, tone: TINT.error! },
+  disconnected: { label: 'Disconnected', Icon: Unplug, tone: TINT.stale! },
+  application_off: { label: 'Application off', Icon: PowerOff, tone: TINT.stale! },
   never: { label: 'Not fetched yet', Icon: CircleHelp, tone: TINT.none! },
 }
 
@@ -104,7 +106,7 @@ const NOT_FRESH: Record<Exclude<FreshReading, 'fresh'>, { label: string; Icon: I
 
 /**
  * Our fetch state as a pill: "Fresh" (only when the bank date is also recent), "Stale · fetched 3 days ago", "Refresh
- * failed", "Reconnect needed", "Disconnected" or "Not fetched yet"; a fresh fetch that cannot be shown as Fresh says
+ * failed", "Reconnect needed", "Disconnected", "Application off" or "Not fetched yet"; a fresh fetch that cannot be shown as Fresh says
  * why ("Old bank date", "Fetch time unknown", "Bank date unknown"). The bank's own date is never folded into it.
  */
 export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone, hideFresh }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; timeZone?: string; hideFresh?: boolean }) {
@@ -212,7 +214,7 @@ export function FreshnessLine({
   } else {
     const f = FETCH[state]
     parts.push(
-      <span key="s" className={cn('text-nowrap', state === 'never' ? '' : state === 'stale' ? 'text-status-stale' : 'text-status-error')}>
+      <span key="s" className={cn('text-nowrap', state === 'never' ? '' : state === 'stale' || state === 'application_off' || state === 'disconnected' ? 'text-status-stale' : 'text-status-error')}>
         <f.Icon aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
         {f.label}
       </span>,

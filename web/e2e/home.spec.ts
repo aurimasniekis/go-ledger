@@ -17,7 +17,9 @@ test.use({ baseURL: `http://127.0.0.1:${HOME_LEDGER_PORT}`, timezoneId: 'UTC' })
 // One worker runs the file in order: the seed first.
 test.describe.configure({ mode: 'default' })
 
-const d = journeyDates()
+// Read here, not from the run's start: the simulated bank dates this scenario when the seed first asks it, and Ledger's
+// months are the real ones then.
+const d = journeyDates(new Date())
 const NNBSP = String.fromCharCode(0x202f)
 const MINUS = String.fromCharCode(0x2212)
 /** The amount as Money shows it: U+2212 for a negative, the integer part grouped with narrow no-break spaces, then the code. */
@@ -80,13 +82,13 @@ test('seed: connect the simulated bank, record the demo commitments, a plan and 
   await page.goto('/connections')
   await page.getByRole('button', { name: 'Connect a bank' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
-  await dialog.getByLabel('Country of the bank').fill('FI')
-  await page.keyboard.press('Enter')
-  await dialog.getByLabel('Bank', { exact: true }).selectOption('Example Bank')
+  await dialog.getByLabel('Country of the bank').selectOption('FI')
+  await dialog.getByRole('button', { name: 'Find banks' }).click()
+  await dialog.getByRole('radio', { name: /^Example Bank/ }).check()
   await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
-  await page.getByRole('button', { name: 'Fetch accounts now' }).click()
-  await expect(page.getByText('Fetched 6 account(s).')).toBeVisible()
+  await page.getByRole('button', { name: 'Fetch accounts' }).click()
+  await expect(page.getByText('6 accounts were fetched.')).toBeVisible()
   const session = await (await page.request.get('/api/v1/auth/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token }
   const make = async (data: object) => {

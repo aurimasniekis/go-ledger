@@ -13,7 +13,7 @@ export function match(id: string, over: Partial<PaymentMatch> = {}): PaymentMatc
       date: '2026-11-24', booking_date: '2026-11-24', value_date: null, description: 'RENT NOVEMBER', counterparty: 'Landlord Ltd',
       no_longer_reported_at: null, superseded_by: null, countable: true,
     },
-    history: [], version: 1, created_at: '2026-11-24T08:00:00Z', updated_at: '2026-11-24T08:00:00Z',
+    history: [], undo: 'none', undo_matches: null, version: 1, created_at: '2026-11-24T08:00:00Z', updated_at: '2026-11-24T08:00:00Z',
     ...over,
   }
 }

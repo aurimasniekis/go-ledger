@@ -1,11 +1,21 @@
 import { useEffect, useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
+import { attentionKey } from '@/lib/attention'
 import { usePagedList } from '@/lib/paged'
-import type { LatestMatchingRun, MatchAction, MatchingRunResult, OccurrenceLite, PaymentMatch } from './types'
+import { MATCH_DECISION, endsUndo } from '@/lib/undo-window'
+import type { LatestMatchingRun, MatchAction, MatchRef, MatchingRunResult, OccurrenceLite, PaymentMatch } from './types'
 
 /** Every cached query of this screen starts with this key, so one invalidation reloads them all. */
 export const matchesKey = ['payment-matches'] as const
+
+/**
+ * Loads again what a decision on a match, or its undo, changes: every match list (which decision can still be undone
+ * changes without the match's version changing), the occurrences, the outlook and the Review counts.
+ */
+export function refreshMatches(qc: QueryClient): Promise<unknown> {
+  return Promise.all([matchesKey, ['occurrences'], ['outlook'], attentionKey].map((queryKey) => qc.invalidateQueries({ queryKey })))
+}
 
 const base = '/api/v1/payment-matches'
 
@@ -30,15 +40,29 @@ export function matchAction(id: string, a: ActionInput): Promise<PaymentMatch> {
     method: 'POST',
     headers: { 'If-Match': `"${a.version}"` },
     json,
-  })
+  }).then(endsUndo(MATCH_DECISION))
 }
+
+/** The most matches one group request may name (OpenAPI PaymentMatchGroupInput). */
+export const GROUP_MAX = 20
+
+const group = (path: string, matches: MatchRef[], reason?: string) =>
+  apiFetch<{ matches: PaymentMatch[] }>(`${base}/${path}`, { method: 'POST', json: { matches, ...(reason ? { reason } : {}) } })
+    .then(endsUndo(MATCH_DECISION))
+    .then((g) => g.matches)
+
+/** Rejects several suggestions of one occurrence as one decision: all of them or none (ADR-0045, second amendment). */
+export const rejectGroup = (matches: MatchRef[], reason?: string) => group('reject-group', matches, reason)
+
+/** Takes a rejection of several matches back, all or none. `matches` is the server's own undo_matches, sent back as it came. */
+export const unrejectGroup = (matches: MatchRef[]) => group('unreject-group', matches)
 
 /** "This is the payment I recorded" (D45): confirms the suggestion and replaces the listed manual records, in one save. */
 export function confirmReplacing(id: string, a: { version: number; manualPaymentIds: string[]; reason?: string; allowOverpayment?: boolean }): Promise<PaymentMatch> {
   const json: Record<string, unknown> = { version: a.version, manual_payment_ids: a.manualPaymentIds }
   if (a.reason) json.reason = a.reason
   if (a.allowOverpayment) json.allow_overpayment = true
-  return apiFetch<PaymentMatch>(`${base}/${encodeURIComponent(id)}/confirm-replacing`, { method: 'POST', headers: { 'If-Match': `"${a.version}"` }, json })
+  return apiFetch<PaymentMatch>(`${base}/${encodeURIComponent(id)}/confirm-replacing`, { method: 'POST', headers: { 'If-Match': `"${a.version}"` }, json }).then(endsUndo(MATCH_DECISION))
 }
 
 /** Asks the matching engine to run now (it also runs after every bank refresh). */
@@ -48,6 +72,23 @@ export function runMatching(): Promise<MatchingRunResult> {
 
 /** Same prefix as the matches, so a run (or any match change) reloads the latest-run state too. */
 export const latestRunKey = [...matchesKey, 'latest-run'] as const
+
+/** One match. Under matchesKey, so every decision loads it again. */
+export const matchQuery = (id: string) => ({
+  queryKey: [...matchesKey, 'one', id] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch<PaymentMatch>(`${base}/${encodeURIComponent(id)}`, { signal }),
+})
+
+/**
+ * A match decided on this view, as the server has it now: its `undo` ends with the next decision although the match
+ * itself does not change. Once it has ended it never comes back, so the match is not read again after that.
+ */
+export function useDecidedMatch(saved: PaymentMatch | undefined): PaymentMatch | undefined {
+  const latest = (read: PaymentMatch | undefined) => (read && saved && read.version >= saved.version ? read : saved)
+  const open = (m: PaymentMatch | undefined) => !!m && !!m.undo && m.undo !== 'none'
+  const q = useQuery({ ...matchQuery(saved?.id ?? ''), enabled: (query) => open(latest(query.state.data)) })
+  return latest(q.data)
+}
 
 /** GET /payment-matches/counts: exact counts per review segment, each match once in to_review (C-UI-S6-1, the S6-API counts). */
 export interface PaymentMatchCounts {

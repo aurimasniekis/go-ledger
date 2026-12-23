@@ -165,7 +165,7 @@ export function SessionsPage() {
           if (one!.current) {
             setCsrfToken(null)
             qc.clear()
-            await navigate({ to: '/sign-in' })
+            await navigate({ to: '/sign-in', search: { notice: 'signed_out' } })
           } else {
             ended.current = true
             await qc.invalidateQueries({ queryKey: ['sessions'] })

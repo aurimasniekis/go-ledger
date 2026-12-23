@@ -3,7 +3,7 @@ import { expect, test } from './fixtures'
 import { checkScreens } from './settings-screens'
 
 // A settings group edited while somebody else changes it, against the embedded UI with the API stubbed in the browser:
-// the save is refused, what changed is listed, and nothing of theirs is overwritten or put back unseen.
+// the save is refused, what changed is listed with the choice of whose value to take, and nothing of theirs is overwritten or put back unseen.
 // SETTINGS_CONFLICT_SHOTS_DIR, when set, receives screenshots for reviewers.
 const now = '2026-11-21T10:00:00Z'
 
@@ -75,6 +75,18 @@ test('a refused save shows what changed, and the person decides', async ({ page 
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(note(page)).toBeHidden()
   expect(s.writes[1]).toEqual({ ifMatch: '"2"', body: { interval: '2h' } })
+})
+
+test('the person keeps the newer value: nothing is left to ask about, and the page follows again', async ({ page }) => {
+  const s = await alertsConflict(page)
+  const interval = page.getByRole('textbox', { name: 'Check for alerts every' })
+  await note(page).getByRole('button', { name: 'Keep the newer value for Check for alerts every' }).click()
+  await expect(interval).toHaveValue('6h')
+  await expect(interval).toBeFocused()
+  await expect(note(page).getByRole('button')).toHaveCount(0)
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Settings' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+  expect(s.writes).toHaveLength(1)
 })
 
 test('saving again does not put back a scope somebody removed', async ({ page }) => {

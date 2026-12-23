@@ -546,16 +546,16 @@ describe('payment match in the panel', () => {
       'GET /api/v1/payment-matches/m2': ok(pm),
       'GET /api/v1/occurrences/o2': ok({ id: 'o2', commitment_id: 'c1', month: '2026-11', due_date: '2026-11-12', amount: { amount: '3.20', currency: 'EUR' }, version: 1, cancelled_at: null }),
       'GET /api/v1/commitments/c1': ok({ id: 'c1', name: 'Coffee club' }),
-      'POST /api/v1/payment-matches/m2/reject': ok({ ...pm, state: 'rejected', version: 3 }),
+      'POST /api/v1/payment-matches/m2/reject': ok({ ...pm, state: 'rejected', version: 3, undo: 'unreject', undo_matches: null }),
       'POST /api/v1/payment-matches/m2/unreject': fail(409, 'match_undo_window_closed', 'raw server text'),
     })
     const reject = within(await screen.findByTestId('match-block')).getByRole('button', { name: 'Reject' })
     await waitFor(() => expect(reject).toBeEnabled())
     await user.click(reject)
-    const notice = (await screen.findByText('Suggestion rejected')).closest<HTMLElement>('[data-toast]')!
-    expect(notice).toHaveTextContent('You can undo this for as long as nothing later depends on it.')
+    const notice = (await screen.findByText('Rejected: Coffee club')).closest<HTMLElement>('[data-toast]')!
+    expect(notice).toHaveTextContent('You can undo this until you decide another match or something else changes this occurrence.')
     await user.click(within(notice).getByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(notice).toHaveTextContent('Undo is no longer possible'))
+    await waitFor(() => expect(notice).toHaveTextContent('Not undone You decided another match since'))
     expect(calls.find((c) => c.path.endsWith('/unreject'))!.headers['If-Match']).toBe('"3"')
     expect(within(notice).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Undo2 } from 'lucide-react'
+import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
@@ -10,7 +11,7 @@ import { useOptimisticSave } from '@/lib/optimistic-save'
 import { ProvenanceMarker, ReplacedMarker } from '@/features/month/provenance'
 import { useManualPayments } from '@/features/month/api'
 import type { ManualPayment } from '@/features/month/types'
-import { confirmReplacing, matchAction, matchesKey } from './api'
+import { confirmReplacing, matchAction, matchesKey, refreshMatches } from './api'
 import type { PaymentMatch } from './types'
 
 /** The manual records of the match's occurrence that this bank payment could be: not replaced already, same currency. Empty while unknown. */
@@ -65,13 +66,15 @@ export interface ReplaceManualProps {
   onRefused?: (sentence: string) => void
   /** Called when the person starts this action (opens the form): the card clears an earlier refusal. */
   onStart?: () => void
+  /** Called as soon as the server has answered, before the lists are loaded again. */
+  onAnswered?: (saved: PaymentMatch) => void
 }
 
 /**
  * "This is the payment I recorded" (D45): a button and its form, rendered inside the card's action row. The save is not
  * optimistic: until the server answers the card says "Not saved yet", and a failure says nothing changed.
  */
-export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart }: ReplaceManualProps) {
+export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered }: ReplaceManualProps) {
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const first = useRef<HTMLInputElement>(null)
@@ -81,7 +84,9 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
     queryKey: matchesKey,
     mutationFn: async (v) => {
       try {
-        return await confirmReplacing(m.id, { version: m.version, manualPaymentIds: v.ids, allowOverpayment: v.allowOverpayment })
+        const saved = await confirmReplacing(m.id, { version: m.version, manualPaymentIds: v.ids, allowOverpayment: v.allowOverpayment })
+        onAnswered?.(saved)
+        return saved
       } catch (e) {
         // A final refusal means the records changed under us: other cards offering the same record are stale too.
         if (e instanceof ApiError && FINAL_REPLACE_CODES.includes(e.code ?? '')) {
@@ -93,7 +98,7 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
       }
     },
     onSaved: (saved, v) => {
-      void qc.invalidateQueries({ queryKey: ['occurrences'] })
+      void refreshMatches(qc)
       setOpen(false)
       onSaved(saved, records.filter((r) => v.ids.includes(r.id)))
     },
@@ -163,9 +168,9 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
               {pending ? 'Confirming…' : 'Confirm and replace my record'}
             </Button>
             <Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 py-1" aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-            {pending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
           </div>
-          {pending && <p className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: the match is still a suggestion and your record still counts.</p>}
+          {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: the match is still a suggestion and your record still counts.</p>}
           {failed && (
             <div role="alert" className="space-y-2">
               <StatusBadge status="save_failed" label="Not saved" />
@@ -194,10 +199,7 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
   const box = useRef<HTMLDivElement>(null)
   const undo = useMutation({
     mutationFn: () => matchAction(saved.id, { action: 'unconfirm', version: saved.version, reason: 'Undone right after confirming as the recorded payment' }),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: matchesKey })
-      void qc.invalidateQueries({ queryKey: ['occurrences'] })
-    },
+    onSettled: () => void refreshMatches(qc),
   })
   useEffect(() => box.current?.focus(), [undo.isSuccess])
   const undoFinal = undo.error instanceof ApiError && FINAL_UNDO_CODES.includes(undo.error.code ?? '')
@@ -241,7 +243,7 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
               {undo.isPending ? 'Undoing…' : 'Undo: bring my record back'}
             </Button>
             <Button variant="ghost" size="sm" aria-disabled={undo.isPending || undefined} onClick={() => { if (!undo.isPending) onDone() }}>Dismiss</Button>
-            {undo.isPending && <StatusBadge status="pending" label="Not confirmed yet" />}
+            {undo.isPending && <span {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
           </div>
         </>
       )}

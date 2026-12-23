@@ -20,6 +20,7 @@ import { CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChi
 import { CAVEAT, Caveat } from '@/components/caveat'
 import { cn } from '@/lib/utils'
 import { waitClickable } from '@/test/clickable'
+import { endsUndo } from '@/lib/undo-window'
 
 const NNBSP = String.fromCharCode(0x202f)
 
@@ -740,6 +741,39 @@ describe('Toast failure', () => {
     expect(await screen.findByText('Could not undo')).toBeInTheDocument()
     expect(screen.getByText('Marked Rent as paid')).toBeInTheDocument()
   })
+  it('closes when something else ends its Undo, but not while its own Undo runs or for another subject', async () => {
+    let finish!: () => void
+    const undo = vi.fn(() => new Promise<void>((r) => (finish = r)))
+    function Two() {
+      const toast = useToast()
+      return (
+        <>
+          <button onClick={() => toast({ title: 'Rejected: Rent', undo, undoEnds: ['decision', 'occurrence:1'] })}>one</button>
+          <button onClick={() => toast({ title: 'Amount corrected', undo: () => undefined })}>two</button>
+        </>
+      )
+    }
+    render(
+      <ToastProvider>
+        <Two />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'one' }))
+    act(() => void endsUndo('occurrence:2')(null))
+    expect(screen.getByText('Rejected: Rent')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(button)
+    await userEvent.click(button)
+    // The server's answer to its own Undo is such an end too: the toast stays to say how it went.
+    act(() => void endsUndo('decision')(null))
+    expect(screen.getByText('Rejected: Rent')).toBeInTheDocument()
+    await act(async () => finish())
+    await userEvent.click(screen.getByRole('button', { name: 'one' }))
+    await userEvent.click(screen.getByRole('button', { name: 'two' }))
+    act(() => void endsUndo('decision')(null))
+    expect(screen.queryByText('Rejected: Rent')).not.toBeInTheDocument()
+    expect(screen.getByText('Amount corrected')).toBeInTheDocument()
+  })
   it('the toast action and close targets are 44 px below lg', async () => {
     render(
       <ToastProvider>
@@ -747,8 +781,8 @@ describe('Toast failure', () => {
       </ToastProvider>,
     )
     await userEvent.click(screen.getByRole('button', { name: 'Fail' }))
-    expect((await screen.findByRole('button', { name: 'Retry' })).className).toMatch(/(^| )h-11 .*lg:h-8/)
-    expect(screen.getByRole('button', { name: 'Dismiss notification' }).className).toMatch(/(^| )size-11 .*lg:size-8/)
+    expect((await screen.findByRole('button', { name: 'Retry' })).className).toMatch(/(^| )min-h-\[44px\] .*lg:min-h-\[32px\]/)
+    expect(screen.getByRole('button', { name: 'Dismiss notification' }).className).toMatch(/(^| )size-\[44px\] .*lg:size-\[32px\]/)
   })
   it('a failed save offers Retry and stays until it is dismissed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })

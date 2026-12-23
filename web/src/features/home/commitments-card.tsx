@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { DropdownMenu } from 'radix-ui'
 import { CalendarClock, ChevronRight, Ellipsis, TriangleAlert } from 'lucide-react'
+import { MenuRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Section, cardLinkClass } from '@/components/card'
 import { Money } from '@/components/money'
@@ -14,6 +15,7 @@ import { DateText } from '@/components/formatted'
 import { Button } from '@/components/ui/button'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthSummary, Money as MoneyT } from '@/features/month/types'
+import { canPlanLater } from '@/features/month/month'
 import type { Outlook } from '@/features/outlook/types'
 import { commitmentFigures, earlierOverdue, isNotYetDue, leadCurrency, monthName, monthYear, nextDue, overdueRows, overdueSince, shortDay, type OverdueRemainder } from './home-model'
 
@@ -301,7 +303,7 @@ function RowList({
       </h3>
       <ul aria-labelledby={id} data-testid={testId} className="space-y-2">
         {rows.map((r) => (
-          <Row key={r.id} item={r} tone={tone} month={month} waiting={waiting?.has(r.id) ?? false} canRecord={canWrite && online} onRecord={onRecord} />
+          <Row key={r.id} item={r} tone={tone} month={month} waiting={waiting?.has(r.id) ?? false} canRecord={canWrite && online} canPlan={canWrite && canPlanLater(r)} onRecord={onRecord} />
         ))}
         {after}
         {rows.length === 0 && empty && <li className="rounded-xl bg-muted px-3 py-3 text-small text-muted-foreground">{empty}</li>}
@@ -316,6 +318,7 @@ function Row({
   month,
   waiting,
   canRecord,
+  canPlan,
   onRecord,
 }: {
   item: MonthItem
@@ -323,6 +326,7 @@ function Row({
   month: string
   waiting: boolean
   canRecord: boolean
+  canPlan: boolean
   onRecord: (item: MonthItem, trigger: HTMLElement | null) => void
 }) {
   const navigate = useNavigate()
@@ -397,7 +401,7 @@ function Row({
           )}
         />
       </div>
-      <DropdownMenu.Root>
+      <MenuRoot>
         <DropdownMenu.Trigger
           id={menuId}
           aria-label={`Actions for ${name}, due ${item.due_date}`}
@@ -419,15 +423,17 @@ function Row({
                 Record payment
               </DropdownMenu.Item>
             )}
-            <DropdownMenu.Item className={MENU_ITEM} onSelect={() => void navigate({ to: '/month', search: { month: item.month } })}>
-              Plan a later date
-            </DropdownMenu.Item>
+            {canPlan && (
+              <DropdownMenu.Item className={MENU_ITEM} onSelect={() => void navigate({ to: '/month', search: { month: item.month } })}>
+                Plan a later date
+              </DropdownMenu.Item>
+            )}
             <DropdownMenu.Item className={MENU_ITEM} onSelect={() => void navigate({ to: '/month', search: { month: item.month } })}>
               Open in Monthly view
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      </MenuRoot>
     </li>
   )
 }

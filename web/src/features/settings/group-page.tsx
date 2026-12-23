@@ -28,7 +28,9 @@ import { Mono } from '@/components/mono'
 import { groupKey, patchGroup, resetGroup, settingsKey, useSettingsGroup, type PatchVars } from './api'
 import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
-import { Band, Facts, Flag, isLayer, ReadOnlyBand, SettingRow, SOURCE_LABEL, SourceChip, UnsavedBar, ValueWell, wholeSignOn, type RowIds } from './shared'
+import { Band, ReadOnlyBand } from '@/components/band'
+import { Facts } from '@/components/facts'
+import { Flag, isLayer, SettingRow, SOURCE_LABEL, SourceChip, UnsavedBar, ValueWell, wholeSignOn, type RowIds } from './shared'
 import type { SettingsGroup, SettingsSource } from './types'
 
 type Draft = Record<string, string | boolean>
@@ -211,6 +213,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const [refusal, setRefusal] = useState<unknown>(null)
   const [settled, setSettled] = useState<unknown[]>([])
   const changesView = useRef<HTMLDivElement>(null)
+  /** A refused save that the page has since followed the server past: what it says is no longer about anything here. */
+  const [outdated, setOutdated] = useState<unknown>(null)
   const staleConflict = (e: unknown) => {
     // A conflict means the loaded version is old: reload it, so the retry sends the current If-Match.
     if (!isVersionConflict(e)) throw e
@@ -271,6 +275,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     setHeld(latest)
     setDraft({})
     setChanges([])
+    if (save.error) setOutdated(save.error)
     // A refusal with no edit left to carry over is done with.
     if (refusal && !settled.includes(refusal)) setSettled((s) => [...s, refusal])
   }
@@ -309,9 +314,11 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const ask = err instanceof ApiError && err.code === 'reclassification_required' ? err.reclassification : undefined
   const conflict = isVersionConflict(err)
   const formMessage = conflict
-    ? refusals.includes(err as ApiError)
+    ? err === outdated
+      ? undefined
+      : refusals.includes(err as ApiError)
       ? 'Not saved: these settings were changed elsewhere. The latest values have not loaded yet; what you typed is kept.'
-      : `Not saved: these settings were changed elsewhere. The latest values have been loaded; ${count > 0 ? 'review them and save again' : 'see what changed below'}.`
+      : `Not saved: these settings were changed elsewhere. The latest values have been loaded${count > 0 ? '; review them and save again' : changes.length > 0 ? '; see what changed below' : ''}.`
     : ask
       ? undefined
       : server.form
@@ -420,6 +427,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
         <form
           id={formId}
+          data-own-unsaved
           className="min-w-0 space-y-4"
           noValidate
           aria-label={`${def.title} settings`}
@@ -438,6 +446,15 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
                 label={(k) => def.members.find((m) => m.name === k)!.label}
                 using={using}
                 pending={pending}
+                canKeep={(c) => !differs(def.members.find((m) => m.name === c.member)!, g)}
+                onKeep={(c) => {
+                  const k = String(c.member)
+                  setChanges((all) => all.map((x) => (x.member === c.member ? { member: x.member, text: x.text } : x)))
+                  setLocal((l) => Object.fromEntries(Object.entries(l).filter(([n]) => n !== k)))
+                  setEdited((e) => (e.includes(k) ? e : [...e, k]))
+                  // The button goes away with the offer.
+                  focusMember(k)
+                }}
                 onChoose={(c, mine) => {
                   const k = String(c.member)
                   const v = c.mine!.value
@@ -553,7 +570,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         </aside>
       </div>
       {canWrite && count > 0 && (
-        <UnsavedBar count={count} invalid={invalid.length} phase={pending ? 'pending' : save.phase === 'failed' && !ask ? 'failed' : 'editing'} form={formId} onDiscard={discard} className="xl:mr-[19rem]" />
+        <UnsavedBar count={count} invalid={invalid.length} phase={pending ? 'pending' : save.phase === 'failed' && !ask && err !== outdated ? 'failed' : 'editing'} form={formId} onDiscard={discard} className="xl:mr-[19rem]" />
       )}
       {leaveDialog}
 
@@ -823,7 +840,12 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
     },
   })
   const { fields, form } = splitErrors(mut.error, [m.name, def.prefix + m.name])
-  const message = isVersionConflict(mut.error) ? 'These settings were changed elsewhere. The latest values have been loaded; try again.' : form
+  const [openedOn] = useState(() => written(g, m))
+  const message = !isVersionConflict(mut.error)
+    ? form
+    : written(g, m) === openedOn
+      ? 'These settings were changed elsewhere. The latest values have been loaded; try again.'
+      : `Not saved: the ${lower(m.label)} was written again or cleared elsewhere. Saving now replaces that with what you typed.`
   const s = secretInfo(g, m)
   // What the sheet was opened for: a save makes the secret set before the sheet has closed.
   const [had] = useState(s.set)
@@ -855,7 +877,7 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
           <Field label={had ? `New ${lower(m.label)}` : m.label} name={m.name} hint={def.name === 'oidc' ? 'Copy it from your identity provider. It is sent only to that provider.' : 'It is sent only to the service this setting configures.'} error={local ?? fields[m.name] ?? fields[def.prefix + m.name]}>
             {(p) =>
               m.kind === 'secret-multiline' ? (
-                <textarea {...p} data-autofocus className={area + ' [-webkit-text-security:disc]'} autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
+                <textarea {...p} data-secret data-autofocus className={area + ' [-webkit-text-security:disc]'} autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
               ) : (
                 <Input {...p} data-autofocus type="password" autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
               )
@@ -864,8 +886,8 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
           {had && (
             <Facts
               items={[
-                ['Current secret', s.source === 'api' && s.setAt ? <>Set, written {formatInstant(s.setAt)}</> : 'Set'],
-                ['Source', <SourceChip key="source" source={s.source} />],
+                ['Current secret', !s.set ? 'Not set' : s.source === 'api' && s.setAt ? <>Set, written {formatInstant(s.setAt)}</> : 'Set'],
+                ...(s.set ? [['Source', <SourceChip key="source" source={s.source} />] as [string, ReactNode]] : []),
               ]}
             />
           )}

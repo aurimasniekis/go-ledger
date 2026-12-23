@@ -8,6 +8,15 @@ export type MatchAction = 'confirm' | 'reject' | 'unmatch' | 'correct' | 'revers
 /** How a change came (ADR-0045): a signed-in browser, an API token, an API token through MCP, or the server itself. Null before provenance was recorded. */
 export type Via = 'session' | 'token' | 'mcp' | 'system'
 
+/** The undo the server would accept from this person now. 'unreject_group' goes with undo_matches. */
+export type MatchUndo = 'none' | 'unconfirm' | 'unreject' | 'unreject_group'
+
+/** A match and the version a group request is based on. */
+export interface MatchRef {
+  id: string
+  version: number
+}
+
 export interface Decider {
   kind: string
   user_id: string | null
@@ -75,6 +84,10 @@ export interface PaymentMatch {
   /** Set when the bank transaction was purged (ADR-0082): the match is history and never changes. */
   purged_evidence?: PurgedEvidence | null
   history: MatchEvent[]
+  /** Can change while the version does not (a later decision ends it), so it is read again after every decision. */
+  undo: MatchUndo
+  /** For 'unreject_group', every match rejected together: the body of the unreject-group request. */
+  undo_matches: MatchRef[] | null
   version: number
   occurrence_version?: number
   created_at: string

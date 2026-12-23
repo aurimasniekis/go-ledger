@@ -2,6 +2,7 @@
 
 import { MONTH_NAMES } from '@/lib/format'
 import { relativeTime } from '@/lib/relative-time'
+import type { MonthItem } from './types'
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
 
@@ -39,4 +40,16 @@ export function ageLabel(fromMs: number, nowMs: number): string {
 /** True for a decimal string that is zero ("0", "0.00"): a text check, not arithmetic. */
 export function isZeroAmount(a: string): boolean {
   return /^0(\.0*)?$/.test(a)
+}
+
+/**
+ * Whether a row offers "Plan a later date", and "Manage plan" for a plan that exists. It mirrors the server's guard for a
+ * new plan, deferrals.CheckOccurrence: a cancelled or paid occurrence, one with nothing outstanding and one "not recorded"
+ * (due before its commitment was created, ADR-0042) are refused, so they are not offered it. An existing plan stays
+ * manageable whatever its occurrence's state, because its undo is not guarded by that check.
+ */
+export function canPlanLater(i: Pick<MonthItem, 'payment' | 'deferral'>): boolean {
+  if (i.deferral) return true
+  const p = i.payment
+  return p.status !== 'paid' && p.status !== 'cancelled' && p.timing !== 'not_recorded' && !isZeroAmount(p.outstanding_amount.amount)
 }
