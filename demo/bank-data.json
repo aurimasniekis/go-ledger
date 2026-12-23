@@ -1,0 +1,72 @@
+{
+  "historyDays": 120,
+  "banks": [
+    {"name": "Demo Bank", "accounts": [
+      {"id":"everyday","name":"Demo Everyday","type":"CACC","currency":"EUR","iban":"XX00DEMO0000000001","opening":"2450.00"},
+      {"id":"bills","name":"Demo Bills","type":"CACC","currency":"EUR","iban":"XX00DEMO0000000002","opening":"380.00"},
+      {"id":"savings","name":"Demo Savings","type":"SVGS","currency":"EUR","iban":"XX00DEMO0000000003","opening":"9200.00"},
+      {"id":"emergency","name":"Demo Emergency Fund","type":"SVGS","currency":"EUR","iban":"XX00DEMO0000000004","opening":"5000.00"},
+      {"id":"card","name":"Demo Credit Card","type":"CARD","currency":"EUR","iban":"XX00DEMO0000000005","opening":"-412.30"}
+    ]},
+    {"name": "Demo Bank UK", "accounts": [
+      {"id":"sterling","name":"Demo Sterling","type":"CACC","currency":"GBP","iban":"XX00DEMO0000000006","opening":"640.00"}
+    ]},
+    {"name": "Demo Old Bank", "accounts": [
+      {"id":"old","name":"Demo Old Account","type":"CACC","currency":"EUR","iban":"XX00DEMO0000000007","opening":"88.00"}
+    ]}
+  ],
+  "bills": [
+    {"id":"rent","name":"Demo rent","amount":"850.00","currency":"EUR","day":1,"state":"paid","payment":{"account":"everyday","to":"Demo Landlord"}},
+    {"id":"electricity","name":"Demo electricity","amount":"64.20","currency":"EUR","day":8,"state":"paid","payment":{"account":"bills","to":"Demo Energy"}},
+    {"id":"internet","name":"Demo internet","amount":"29.90","currency":"EUR","day":12,"state":"paid","payment":{"account":"bills","to":"Demo Fibre"}},
+    {"id":"insurance","name":"Demo insurance","amount":"47.50","currency":"EUR","day":15,"state":"paid","payment":{"account":"bills","to":"Demo Insurance"}},
+    {"id":"streaming","name":"Demo streaming","amount":"12.99","currency":"EUR","day":29,"state":"paid","payment":{"account":"bills","to":"Demo Streaming"}},
+    {"id":"server","name":"Demo server","amount":"21.00","currency":"EUR","day":31,"state":"paid","payment":{"account":"bills","to":"Demo Hosting"}},
+    {"id":"domain","name":"Demo domain","amount":"4.50","currency":"EUR","day":20,"state":"paid","payment":{"account":"bills","to":"Demo Names"}},
+    {"id":"phone","name":"Demo phone","amount":"35.00","currency":"EUR","day":10,"state":"late","payment":{"account":"bills","to":"Demo Mobile","lagDays":5}},
+    {"id":"cloud","name":"Demo cloud storage","amount":"18.00","currency":"GBP","day":14,"state":"paid","payment":{"account":"sterling","to":"Demo Cloud"}},
+    {"id":"car","name":"Demo car registration","amount":"380.00","currency":"EUR","day":22,"state":"yearly","payment":{"account":"savings","to":"Demo Registry","yearlyFromMonth":3}},
+    {"id":"gym","name":"Demo gym","amount":"39.90","currency":"EUR","state":"pair","payment":{"account":"everyday","to":"Demo Gym","daysBeforeBuild":6,"copies":2}},
+    {"id":"cleaning","name":"Demo cleaning","amount":"58.00","currency":"EUR","state":"manual"},
+    {"id":"dentist","name":"Demo dentist","amount":"100.00","currency":"EUR","state":"partly","paidByHand":"40.00"},
+    {"id":"furniture","name":"Demo furniture instalment","amount":"265.00","currency":"EUR","state":"delayed"},
+    {"id":"overdue-start","name":"Demo water","amount":"145.00","currency":"EUR","state":"overdue","monthsAfterBuild":0},
+    {"id":"overdue-1","name":"Demo vet","amount":"168.00","currency":"EUR","state":"overdue","monthsAfterBuild":1},
+    {"id":"overdue-2","name":"Demo optician","amount":"192.00","currency":"EUR","state":"overdue","monthsAfterBuild":2},
+    {"id":"overdue-3","name":"Demo chimney service","amount":"245.00","currency":"EUR","state":"overdue","monthsAfterBuild":3}
+  ],
+  "income": [
+    {"id":"salary","account":"everyday","day":31,"amount":"2400.00","from":"Demo Employer"},
+    {"id":"client","account":"sterling","day":1,"amount":"180.00","from":"Demo Client"},
+    {"id":"oldpay","account":"old","day":3,"amount":"16.50","from":"Demo Club"}
+  ],
+  "spending": [
+    {"id":"groceries-1","account":"everyday","day":4,"amount":"72.40","to":"Demo Market"},
+    {"id":"groceries-2","account":"everyday","day":11,"amount":"76.15","to":"Demo Market"},
+    {"id":"groceries-3","account":"everyday","day":18,"amount":"81.30","to":"Demo Market"},
+    {"id":"groceries-4","account":"everyday","day":25,"amount":"51.85","to":"Demo Market"},
+    {"id":"daycare","account":"everyday","day":3,"amount":"740.00","to":"Demo Daycare"},
+    {"id":"fuel","account":"everyday","day":9,"amount":"118.40","to":"Demo Fuel"},
+    {"id":"transit","account":"everyday","day":2,"amount":"49.00","to":"Demo Transit"},
+    {"id":"dining","account":"everyday","day":23,"amount":"119.81","to":"Demo Restaurant"},
+    {"id":"rail","account":"sterling","day":6,"amount":"90.00","to":"Demo Rail"},
+    {"id":"bookshop","account":"sterling","day":21,"amount":"72.00","to":"Demo Books"},
+    {"id":"oldshop","account":"old","day":17,"amount":"16.50","to":"Demo Old Shop"},
+    {"id":"coffee-1","account":"card","day":1,"amount":"2.60","to":"Demo Cafe","card":true},
+    {"id":"coffee-4","account":"card","day":4,"amount":"2.60","to":"Demo Cafe","card":true},
+    {"id":"coffee-7","account":"card","day":7,"amount":"2.60","to":"Demo Cafe","card":true},
+    {"id":"coffee-10","account":"card","day":10,"amount":"2.60","to":"Demo Cafe","card":true},
+    {"id":"coffee-13","account":"card","day":13,"amount":"2.60","to":"Demo Cafe","card":true},
+    {"id":"coffee-16","account":"card","day":16,"amount":"2.60","to":"Demo Cafe","card":true},
+    {"id":"coffee-19","account":"card","day":19,"amount":"2.60","to":"Demo Cafe","card":true},
+    {"id":"coffee-22","account":"card","day":22,"amount":"2.60","to":"Demo Cafe","card":true},
+    {"id":"coffee-25","account":"card","day":25,"amount":"2.60","to":"Demo Cafe","card":true},
+    {"id":"coffee-28","account":"card","day":28,"amount":"2.60","to":"Demo Cafe","card":true}
+  ],
+  "transfers": [
+    {"id":"to-bills","from":"everyday","to":"bills","day":2,"amount":"215.09"},
+    {"id":"card-repayment","from":"everyday","to":"card","day":5,"amount":"26.00"},
+    {"id":"to-savings","from":"everyday","to":"savings","day":2,"amount":"300.00"},
+    {"id":"from-savings","from":"savings","to":"everyday","day":24,"amount":"300.00"}
+  ]
+}
