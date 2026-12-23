@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
 import { useReportUnsaved } from '@/lib/session-end'
-import { carryOver, chosen, holds, loadedFor, MEMBERS, same, toDraft, type Draft } from './conflict'
+import { carryOver, chosen, givenUp, holds, loadedFor, MEMBERS, same, toDraft, type Draft } from './conflict'
 import { KINDS, PRIORITIES, type Commitment } from './types'
 
 const MONTHS = MONTH_NAMES
@@ -28,7 +28,7 @@ interface Removed {
 }
 /** Said when a conflict put a currency in the field in place of a half-typed one, which the list of changes does not name. */
 const restoredText = (half: string, to: string, last: string | undefined) =>
-  `The currency ${to === last ? 'went back to' : 'became'} ${to}: ${half ? `“${half}” was not a complete code` : 'the field was left empty'}.`
+  `The currency ${to === last ? 'went back to' : 'became'} ${to}: ${half ? `“${half}” was not a currency code of three capital letters` : 'the field was left empty'}.`
 const removedText = (r: Removed) => `Match tolerance ${r.amount} ${r.currency} was removed because the currency changed. Enter one in ${r.to} if you need it.`
 const LEEWAY_LABEL = { '': 'Nothing recorded', unknown: 'I do not know', none: 'No grace', period: 'A number of days after each due date', deadline: 'Until a fixed date' } as const
 
@@ -193,9 +193,8 @@ export function CommitmentForm(p: CommitmentFormProps) {
     same(c.member, current[c.member], toDraft(base)[c.member]) && ((c.mine!.value as { tolerance?: string }).tolerance === undefined || current.tolerance.trim() === base.tolerance.trim())
   /** Gives up the person's waiting value of a change: the newer one is in the form and stays. */
   const keepNewer = (c: Change<Draft>) => {
-    setChanges((all) => all.map((x) => (x.member === c.member ? { member: x.member, text: x.text } : x)))
+    setChanges((all) => givenUp(all, c.member, base))
     const fields = Object.keys(chosen(c, false, base, current)) as (keyof FormValues)[]
-    fields.forEach(clear)
     if (fields.includes('tolerance') || fields.includes('amount')) setRemoved(undefined)
     // The button goes away with the offer.
     formEl.current?.querySelector<HTMLElement>(`[name="${fields[0]}"]`)?.focus()

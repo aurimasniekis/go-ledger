@@ -131,6 +131,21 @@ function together(before: Change<Draft>[], show: (m: Money) => string, now: Mone
 }
 
 /**
+ * The changes after the person gave up their value of `k` for the newer one, which the form holds (`on`). A waiting amount
+ * or tolerance remembers the other as it was beside it, so there the given-up one is replaced by the newer one too.
+ */
+export function givenUp(changes: Change<Draft>[], k: keyof Draft, on: FormValues): Change<Draft>[] {
+  return changes.map((c) => {
+    if (c.member === k) return { member: c.member, text: c.text }
+    if (!c.mine || !isMoney(k) || !isMoney(c.member)) return c
+    const mine = c.mine as Had
+    const left: Had =
+      k === 'money' ? { ...mine, had: { ...mine.had!, amount: on.amount } } : { ...mine, had: { ...mine.had!, tolerance: on.tolerance }, typed: undefined }
+    return { ...c, mine: left }
+  })
+}
+
+/**
  * The person's edits, made on `was`, carried over to `now`, and what changed between the two. `before` is what an earlier
  * conflict still lists.
  */

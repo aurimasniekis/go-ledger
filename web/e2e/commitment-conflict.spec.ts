@@ -136,7 +136,7 @@ async function halfCode(page: Page) {
   await page.getByRole('button', { name: 'Save changes' }).click()
   await page.getByLabel('Currency').fill('SE')
   release()
-  await expect(page.getByText('The currency went back to EUR: “SE” was not a complete code.')).toBeVisible()
+  await expect(page.getByText('The currency went back to EUR: “SE” was not a currency code of three capital letters.')).toBeVisible()
   return s
 }
 
