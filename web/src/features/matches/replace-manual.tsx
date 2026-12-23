@@ -65,13 +65,15 @@ export interface ReplaceManualProps {
   onRefused?: (sentence: string) => void
   /** Called when the person starts this action (opens the form): the card clears an earlier refusal. */
   onStart?: () => void
+  /** Called as soon as the server has answered, before the lists are loaded again. */
+  onAnswered?: (saved: PaymentMatch) => void
 }
 
 /**
  * "This is the payment I recorded" (D45): a button and its form, rendered inside the card's action row. The save is not
  * optimistic: until the server answers the card says "Not saved yet", and a failure says nothing changed.
  */
-export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart }: ReplaceManualProps) {
+export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered }: ReplaceManualProps) {
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const first = useRef<HTMLInputElement>(null)
@@ -81,7 +83,9 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
     queryKey: matchesKey,
     mutationFn: async (v) => {
       try {
-        return await confirmReplacing(m.id, { version: m.version, manualPaymentIds: v.ids, allowOverpayment: v.allowOverpayment })
+        const saved = await confirmReplacing(m.id, { version: m.version, manualPaymentIds: v.ids, allowOverpayment: v.allowOverpayment })
+        onAnswered?.(saved)
+        return saved
       } catch (e) {
         // A final refusal means the records changed under us: other cards offering the same record are stale too.
         if (e instanceof ApiError && FINAL_REPLACE_CODES.includes(e.code ?? '')) {

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
 import { formatInstantUtc } from '@/lib/format'
+import { useReportUnsaved } from '@/lib/session-end'
 import { monthLabel } from '@/features/month/month'
 import type { MonthItem } from '@/features/month/types'
 import { PlanForm } from './plan-form'
@@ -232,6 +233,8 @@ function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPr
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const amountInput = useRef<HTMLInputElement>(null)
+  // Not a <form>, so it says itself what a session that ends must not take (lib/session-end).
+  useReportUnsaved(amount.trim() !== '' || note.trim() !== '')
   useEffect(() => {
     if (failures > 0) amountInput.current?.focus()
   }, [failures])
@@ -293,6 +296,8 @@ function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPr
 
 function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralPlan; item: MonthItem; offline?: boolean; onCancel: () => void; onUndone: (p: DeferralPlan) => void }) {
   const [reason, setReason] = useState('')
+  // Not a <form>, as in FeeForm.
+  useReportUnsaved(reason.trim() !== '')
   const refresh = useRefreshAfterPlanChange()
   const m = useMutation({
     mutationFn: () => undoPlan(plan, reason.trim() || null),

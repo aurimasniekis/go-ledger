@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
 import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react'
+import { PopoverRoot } from '@/components/menu-roots'
 import { Button } from '@/components/ui/button'
 import { DateInput } from '@/components/ui/date-input'
 import { Input, Select } from '@/components/ui/input'
@@ -258,7 +259,7 @@ function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch;
       <Select aria-label="Account" data-filter-start className={PILLISH + ' max-w-56'} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
         <AccountOptions accounts={accounts} selected={s.account} />
       </Select>
-      <Popover.Root>
+      <PopoverRoot>
         <Popover.Trigger className="inline-flex h-11 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 text-small font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-9">
           <CalendarDays aria-hidden className="size-4 text-muted-foreground" />
           <span className="sr-only">Dates: </span>
@@ -284,7 +285,7 @@ function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch;
             )}
           </Popover.Content>
         </Popover.Portal>
-      </Popover.Root>
+      </PopoverRoot>
       {features.category && <CategorySelect s={s} set={set} className={PILLISH} />}
       <Select aria-label="Direction" className={PILLISH} value={s.direction ?? ''} onChange={(e) => set({ ...s, direction: (e.target.value || undefined) as TxSearch['direction'] })}>
         <option value="">In and out</option>

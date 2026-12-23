@@ -16,8 +16,13 @@ const homePort = 18105 // journey-server.mjs, Home (S1a, e2e/home.spec.ts; its b
 // database: the Home server keeps its temporary files in a directory the spec can name. Set once here, so the test
 // workers (which load this file again) inherit the same directory.
 process.env.E2E_HOME_TMP ??= mkdtempSync(join(tmpdir(), 'ledger-home-e2e-'))
-// The simulated bank dates its balance three days back, as the screenshot seed does (a bank date the outlook calls fresh).
-process.env.E2E_HOME_BALANCE_DATE ??= new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10)
+// One instant for all test data, so that the simulated banks and the specs agree on the month (e2e/journey-data.mjs).
+process.env.E2E_RUN_START ??= new Date().toISOString()
+// The date of the Home bank's balance, fixed when the run starts: yesterday (UTC). Home calls a bank date more than three
+// days old "Old bank date" and adds a note that moves the content down, so the date keeps room for a run that goes past
+// midnight: a date three days back became four days old there. Not today: the seed's payment recorded today must be
+// after the balance's date.
+process.env.E2E_HOME_BALANCE_DATE ??= new Date(Date.parse(process.env.E2E_RUN_START) - 864e5).toISOString().slice(0, 10)
 // Each journey server also listens for management on its port + 10 (18090-18096). e2e/callback-signed-out.spec.ts runs
 // its own instance on 18087 (+10 = 18097): keep new ports clear of all of these.
 // Opt-in for sandboxed hosts where Chromium crashes: PLAYWRIGHT_SINGLE_PROCESS=1

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { DropdownMenu } from 'radix-ui'
 import { ArrowDown, ArrowUp, Ellipsis, ListChecks, Plus } from 'lucide-react'
+import { MenuRoot } from '@/components/menu-roots'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
 import { Chip, StatusPill } from '@/components/chips'
@@ -344,7 +345,7 @@ function MonthStatus({ r, facts, size = 'sm', align = 'start' }: { r: Row; facts
 function RowMenu({ r, canOrganise, canWrite, onOrganise }: { r: Row } & Pick<ListProps, 'canOrganise' | 'canWrite' | 'onOrganise'>) {
   const id = 'commitment-menu-' + r.id
   return (
-    <DropdownMenu.Root>
+    <MenuRoot>
       <DropdownMenu.Trigger
         id={id}
         aria-label={'Actions for ' + r.name}
@@ -371,7 +372,7 @@ function RowMenu({ r, canOrganise, canWrite, onOrganise }: { r: Row } & Pick<Lis
           )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    </MenuRoot>
   )
 }
 
