@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { onSessionLeft } from '@/lib/session-end'
 
 export type Politeness = 'polite' | 'assertive'
 export type Announce = (message: string, politeness?: Politeness) => void
@@ -26,6 +27,16 @@ export function AnnouncerProvider({ children }: { children: ReactNode }) {
       pending.clear()
     }
   }, [])
+  // An announcement names what was done: none, said or still waiting, outlives a session that ended.
+  useEffect(
+    () =>
+      onSessionLeft(() => {
+        timers.current.forEach(clearTimeout)
+        timers.current.clear()
+        setText({ polite: '', assertive: '' })
+      }),
+    [],
+  )
   const announce = useCallback<Announce>((message, politeness = 'polite') => {
     // Clear first, then set, and alternate a trailing no-break space, so repeating the same message is announced again.
     flip.current[politeness] = !flip.current[politeness]

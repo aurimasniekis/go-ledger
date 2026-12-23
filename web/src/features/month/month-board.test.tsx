@@ -95,6 +95,25 @@ describe('MonthBoard offline', () => {
     expect(screen.queryByRole('region', { name: 'Data freshness' })).toBeNull()
   })
 
+  it('offers Plan a later date for overdue and upcoming occurrences, never for a "not recorded" one', async () => {
+    board({
+      data: summary([
+        item('o', { commitment_name: 'Gym', payment: payment({ status: 'overdue', derived_status: 'overdue', timing: 'overdue' }) }),
+        item('u', { commitment_name: 'Water' }),
+        item('n', { commitment_name: 'Rent', payment: payment({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded' }) }),
+      ]),
+    })
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Gym/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Plan a later date' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Water/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Plan a later date' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Record payment' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Plan a later date' })).toBeNull()
+  })
+
   it('disables the menu actions that save while offline', async () => {
     board({ data: summary([item('a', { payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1 }) })]), offline: true })
     await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent a/ }))

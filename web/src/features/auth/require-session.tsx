@@ -1,7 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useRouter, useRouterState } from '@tanstack/react-router'
-import { ApiError } from '@/lib/api'
+import { focusManager, useQueryClient } from '@tanstack/react-query'
+import { ApiError, setCsrfToken, setSessionLostHandler } from '@/lib/api'
 import { useSession } from '@/lib/auth'
+import { freezePage } from '@/lib/freeze'
+import { clearSecretFields, hasUnsaved, holdPage, markSessionOver, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
+import { SessionEndedNotice } from '@/components/session-ended-notice'
 import { Button } from '@/components/ui/button'
 import { FormError } from '@/components/form-error'
 import { ReauthProvider } from '@/features/auth/reauth'
@@ -66,7 +70,9 @@ export function RequireSession() {
   const loc = useLocation()
   // The router's own navigate is stable; the hook's changes with every location, which would restart a pending navigation.
   const { navigate } = useRouter()
-  const signedOut = !s.data && s.error instanceof ApiError && s.error.status === 401
+  const qc = useQueryClient()
+  const unauthorized = s.error instanceof ApiError && s.error.status === 401
+  const signedOut = !s.data && unauthorized
   // The sign-in redirect keeps the place the user was going, without a fragment (the server's return_to refuses one).
   // A bank's return carries a single-use consent code: it is never kept anywhere, so the user is sent to Connections
   // with a notice that the connection was not completed.
@@ -74,17 +80,82 @@ export function RequireSession() {
   const bankReturn = loc.pathname.replace(/\/+$/, '').toLowerCase() === BANK_CALLBACK_PATH
   const failed = !s.data && !s.isPending && !signedOut
   const href = bankReturn ? '/connections' : loc.pathname + loc.searchStr
+  const toSignIn = useCallback(
+    (notice?: 'session_ended') => {
+      // The layout stays mounted for a moment after navigating away: never redirect from the sign-in page itself.
+      if (href.startsWith('/sign-in')) return
+      const { redirect, oidcError } = splitOutcome(href)
+      void navigate({
+        to: '/sign-in',
+        search: { redirect, ...(oidcError ? { oidc_error: oidcError } : {}), ...(bankReturn ? { notice: 'bank_incomplete' } : notice ? { notice } : {}) },
+        replace: true,
+      })
+    },
+    [href, bankReturn, navigate],
+  )
+  // Once per place the user was going, not on every render.
   useEffect(() => {
-    // Once per place the user was going, not on every render.
-    // The layout stays mounted for a moment after navigating away: never redirect from the sign-in page itself.
-    if (!signedOut || href.startsWith('/sign-in')) return
-    const { redirect, oidcError } = splitOutcome(href)
-    void navigate({
-      to: '/sign-in',
-      search: { redirect, ...(oidcError ? { oidc_error: oidcError } : {}), ...(bankReturn ? { notice: 'bank_incomplete' } : {}) },
-      replace: true,
-    })
-  }, [signedOut, href, bankReturn, navigate])
+    if (signedOut) toSignIn()
+  }, [signedOut, toSignIn])
+
+  // The session ended under an open page (it expired, or was ended elsewhere): the query keeps the session it had and
+  // the 401 beside it (ADR-0036). With nothing typed the person goes to sign-in at once; else the page is kept,
+  // read-only, until they choose to, or follow a link.
+  useEffect(() => {
+    setSessionLostHandler(() => void qc.invalidateQueries({ queryKey: ['session'] }))
+    return () => setSessionLostHandler(null)
+  }, [qc])
+  const end = useSessionEnd()
+  const [endedAt, setEndedAt] = useState<string>()
+  const [leaving, setLeaving] = useState(false)
+  // Only the server's own "unauthenticated" ends a session under an open page: a 401 without that code (a proxy in
+  // between, say) is no answer about the session, and the page it would throw away cannot be had back.
+  if (s.data && unauthorized && (s.error as ApiError).code === 'unauthenticated' && endedAt === undefined) setEndedAt(href)
+  const ended = endedAt !== undefined
+  // What was loaded for that session is dropped: the next sign-in, perhaps another user's, starts from nothing.
+  const forget = useCallback(() => {
+    void qc.cancelQueries()
+    qc.clear()
+    setCsrfToken(null)
+    focusManager.setFocused(undefined)
+    resetSessionEnd()
+  }, [qc])
+  const leave = useCallback(() => {
+    setLeaving(true)
+    forget()
+    toSignIn('session_ended')
+  }, [forget, toSignIn])
+  const leaveNow = useRef(leave)
+  useEffect(() => {
+    leaveNow.current = leave
+  })
+  useEffect(() => {
+    if (!ended) return
+    markSessionOver()
+    focusManager.setFocused(false)
+    void qc.cancelQueries()
+    clearSecretFields()
+    // A moment for the forms to take the emptied fields, and for a secret shown once to be taken off the screen.
+    const t = setTimeout(() => {
+      if (hasUnsaved() || sessionEnd().removed) holdPage(() => leaveNow.current())
+      else leaveNow.current()
+    }, 30)
+    return () => clearTimeout(t)
+  }, [ended, qc])
+  const movedOn = ended && href !== endedAt
+  useEffect(() => {
+    if (!movedOn || leaving) return
+    const t = setTimeout(() => leaveNow.current())
+    return () => clearTimeout(t)
+  }, [movedOn, leaving])
+  useEffect(() => (end.held ? freezePage() : undefined), [end.held])
+  // Left some other way while the page was kept.
+  useEffect(
+    () => () => {
+      if (sessionEnd().over) forget()
+    },
+    [forget],
+  )
   const confined = !!s.data?.two_factor.enrollment_required
   // Held only while the bank's return is still the page and the session check is still in doubt: a session confined to
   // enrolment, a sign-out or leaving the callback page each tell the user the connection was not completed, so the code
@@ -109,6 +180,7 @@ export function RequireSession() {
     if (stripFirst) void navigate({ to: BANK_CALLBACK_PATH, search: {}, replace: true })
     else if (confinedAway) void navigate({ to: ENROLMENT_PATH, search: {}, replace: true, state: (bankReturn ? { bankIncomplete: true } : {}) as never })
   }, [stripFirst, confinedAway, bankReturn, navigate])
+  if (leaving || movedOn) return null
   if (s.data) {
     if (confined && (confinedAway || shownPage !== ENROLMENT_PATH)) {
       // The bank's code is not kept; the user is told the connection was not completed. A page mounted here again
@@ -118,6 +190,9 @@ export function RequireSession() {
     return (
       <ReauthProvider>
         <HeldBankReturn.Provider value={heldValue}>
+          {/* Clear of the floating top bar; on a wide screen it stays in view while the page is scrolled (on a phone it would
+              cover what there is to copy, and taking the focus already brings it into view). */}
+          <SessionEndedNotice className="z-40 clear-both mb-4 lg:sticky lg:top-0" />
           <Outlet />
         </HeldBankReturn.Provider>
       </ReauthProvider>

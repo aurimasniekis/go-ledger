@@ -67,6 +67,11 @@ export function SignInPage({ redirect, oidcError, recoveryError, notice }: { red
           The bank connection was not completed because your session had ended. Sign in, then start connecting the bank again from Connections.
         </p>
       )}
+      {!challenge && notice === 'session_ended' && (
+        <p role="status" className="text-sm">
+          Your session ended. Sign in again to return to the page you were on.
+        </p>
+      )}
       {!challenge && oidcError && <FormError message={oidcErrorMessage(oidcError)} />}
       {!challenge && recoveryError && <FormError message={recoveryErrorMessage(recoveryError)} />}
       {challenge ? (
