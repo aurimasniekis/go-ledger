@@ -30,63 +30,70 @@ const APP_ID = '0f6c3c1e-1b2a-4c3d-9e8f-123456789abc'
 // ---- the simulated bank: synthetic data, shaped as the Enable Banking documentation describes ----
 
 const eur = (amount) => ({ currency: 'EUR', amount })
-const debit = (ref, day, amount, creditor, text) => ({
+const debit = (d, ref, day, amount, creditor, text) => ({
   entry_reference: ref, transaction_amount: eur(amount), credit_debit_indicator: 'DBIT', status: 'BOOK', booking_date: d.day(day), value_date: d.day(day),
   creditor: { name: creditor }, remittance_information: text,
 })
-const mainTransactions = [
+const mainTransactions = (d) => [
   // Exactly the rent: Ledger confirms it on its own.
-  debit('journey-rent', 2, '800.00', 'Example Landlord', ['RENT ' + d.prevMonth]),
+  debit(d, 'journey-rent', 2, '800.00', 'Example Landlord', ['RENT ' + d.prevMonth]),
   // Two identical payments for one hosting invoice: ambiguous, so only suggestions.
-  debit('journey-host-1', 12, '20.00', 'Hosting Provider Ltd', ['HOSTING INVOICE ' + d.prevMonth]),
-  debit('journey-host-2', 12, '20.00', 'Hosting Provider Ltd', ['HOSTING INVOICE ' + d.prevMonth]),
+  debit(d, 'journey-host-1', 12, '20.00', 'Hosting Provider Ltd', ['HOSTING INVOICE ' + d.prevMonth]),
+  debit(d, 'journey-host-2', 12, '20.00', 'Hosting Provider Ltd', ['HOSTING INVOICE ' + d.prevMonth]),
   // Unrelated: matches no commitment.
-  debit('journey-shop', 9, '23.17', 'Example Shop Ltd', ['CARD PURCHASE']),
+  debit(d, 'journey-shop', 9, '23.17', 'Example Shop Ltd', ['CARD PURCHASE']),
 ]
 // The deferral journey (DF3): one booked payment of the gym membership dated on the date its deferral is carried to, which is in
 // the future. Its due date is more than 7 days away, so only the plan's planned date (D-DF 7) can make it a match.
 const dd = deferralDates()
 const deferralTransactions = [
-  { ...debit('deferral-gym', 1, '50.00', 'Example Fitness Ltd', ['GYM MEMBERSHIP']), booking_date: dd.carried, value_date: dd.carried },
+  { ...debit(d, 'deferral-gym', 1, '50.00', 'Example Fitness Ltd', ['GYM MEMBERSHIP']), booking_date: dd.carried, value_date: dd.carried },
 ]
-const transactions = scenario === 'deferral' ? deferralTransactions : mainTransactions
+const transactions = scenario === 'deferral' ? deferralTransactions : mainTransactions(d)
 
 // The Home scenario (S1b, e2e/home.spec.ts and the design captures): one bank with six invented accounts in two
 // currencies, so Home shows a day-to-day balance, savings, an emergency fund, a card that is owed, an account whose
 // bank gives no type (counted as day-to-day) and a second currency. This month's transactions all sit on its first day
 // (never after today) and last month's salary on the same day, so the "same point last month" comparison has data.
 // Two transfers between the accounts form possible own-transfer pairs; the spec marks one of them.
-const cur = (n) => d.currentMonth + '-' + String(n).padStart(2, '0')
 const money = (amount, currency = 'EUR') => ({ currency, amount })
 const booked = (ref, date, amount, party, text, { currency = 'EUR', credit = false, status = 'BOOK' } = {}) => ({
   entry_reference: ref, transaction_amount: money(amount, currency), credit_debit_indicator: credit ? 'CRDT' : 'DBIT', status, booking_date: date, value_date: date,
   ...(credit ? { debtor: { name: party } } : { creditor: { name: party } }), remittance_information: [text],
 })
-const homeAccounts = [
-  { key: 'eur', details: 'Everyday account', product: 'Current account', type: 'CACC', balance: '1250.40', transactions: [
-    ...mainTransactions,
-    booked('home-salary-prev', d.day(1), '3342.00', 'Example Employer', 'SALARY', { credit: true }),
-    booked('home-salary', cur(1), '3412.00', 'Example Employer', 'SALARY', { credit: true }),
-    booked('home-grocer', cur(1), '86.45', 'Corner Grocer', 'CARD PURCHASE'),
-    booked('home-to-savings', cur(1), '250.00', 'Rainy-day savings', 'OWN TRANSFER'),
-    booked('home-to-emergency', cur(1), '100.00', 'Emergency fund', 'OWN TRANSFER'),
-    booked('home-pending', cur(1), '23.40', 'Corner Grocer', 'CARD PURCHASE', { status: 'PDNG' }),
-  ] },
-  // The bank reports no account type: Ledger counts it as day-to-day and says so.
-  { key: 'bills', details: 'Bills account', product: 'Current account', type: null, balance: '312.00', transactions: [] },
-  { key: 'savings', details: 'Rainy-day savings', product: 'Savings account', type: 'SVGS', balance: '9590.55', transactions: [
-    booked('home-from-everyday', cur(1), '250.00', 'Everyday account', 'OWN TRANSFER', { credit: true }),
-  ] },
-  { key: 'emergency', details: 'Emergency fund', product: 'Savings account', type: 'SVGS', balance: '5000.00', transactions: [
-    booked('home-from-everyday-2', cur(1), '100.00', 'Everyday account', 'OWN TRANSFER', { credit: true }),
-  ] },
-  { key: 'card', details: 'Example card', product: 'Credit card', type: 'CARD', balance: '-412.37', transactions: [booked('home-card-shop', cur(1), '64.30', 'Example Shop Ltd', 'CARD PURCHASE')] },
-  { key: 'gbp', details: 'Pounds', product: 'Current account', type: 'CACC', currency: 'GBP', balance: '1284.90', transactions: [
-    booked('home-rail', cur(1), '118.40', 'Example Rail', 'TICKETS', { currency: 'GBP' }),
-  ] },
-]
-const homeAccount = (uid) => homeAccounts.find((a) => uid.endsWith('-' + a.key))
-const accountUids = (uid) => (scenario === 'home' ? homeAccounts.map((a) => uid + '-' + a.key) : [uid])
+// Dated when the bank is first asked, not when this server starts: Ledger's "this month" is the real one at that moment,
+// and in a full run the server starts long before e2e/home.spec.ts seeds it. A month that ended in between left this
+// month empty.
+const homeBank = (d) => {
+  const cur = (n) => d.currentMonth + '-' + String(n).padStart(2, '0')
+  return [
+    { key: 'eur', details: 'Everyday account', product: 'Current account', type: 'CACC', balance: '1250.40', transactions: [
+      ...mainTransactions(d),
+      booked('home-salary-prev', d.day(1), '3342.00', 'Example Employer', 'SALARY', { credit: true }),
+      booked('home-salary', cur(1), '3412.00', 'Example Employer', 'SALARY', { credit: true }),
+      booked('home-grocer', cur(1), '86.45', 'Corner Grocer', 'CARD PURCHASE'),
+      booked('home-to-savings', cur(1), '250.00', 'Rainy-day savings', 'OWN TRANSFER'),
+      booked('home-to-emergency', cur(1), '100.00', 'Emergency fund', 'OWN TRANSFER'),
+      booked('home-pending', cur(1), '23.40', 'Corner Grocer', 'CARD PURCHASE', { status: 'PDNG' }),
+    ] },
+    // The bank reports no account type: Ledger counts it as day-to-day and says so.
+    { key: 'bills', details: 'Bills account', product: 'Current account', type: null, balance: '312.00', transactions: [] },
+    { key: 'savings', details: 'Rainy-day savings', product: 'Savings account', type: 'SVGS', balance: '9590.55', transactions: [
+      booked('home-from-everyday', cur(1), '250.00', 'Everyday account', 'OWN TRANSFER', { credit: true }),
+    ] },
+    { key: 'emergency', details: 'Emergency fund', product: 'Savings account', type: 'SVGS', balance: '5000.00', transactions: [
+      booked('home-from-everyday-2', cur(1), '100.00', 'Everyday account', 'OWN TRANSFER', { credit: true }),
+    ] },
+    { key: 'card', details: 'Example card', product: 'Credit card', type: 'CARD', balance: '-412.37', transactions: [booked('home-card-shop', cur(1), '64.30', 'Example Shop Ltd', 'CARD PURCHASE')] },
+    { key: 'gbp', details: 'Pounds', product: 'Current account', type: 'CACC', currency: 'GBP', balance: '1284.90', transactions: [
+      booked('home-rail', cur(1), '118.40', 'Example Rail', 'TICKETS', { currency: 'GBP' }),
+    ] },
+  ]
+}
+let homeData
+const homeAccounts = () => (homeData ??= homeBank(journeyDates(new Date())))
+const homeAccount = (uid) => homeAccounts().find((a) => uid.endsWith('-' + a.key))
+const accountUids = (uid) => (scenario === 'home' ? homeAccounts().map((a) => uid + '-' + a.key) : [uid])
 const control = { outage: false, revoked: false }
 const state = { sessions: new Map(), n: 0, redirectByState: new Map(), refreshes: 0 }
 
@@ -131,7 +138,7 @@ const bank = createServer((req, res) => {
           cash_account_type: 'CACC', uid, identification_hash: 'journey-hash-eur', identification_hashes: ['journey-hash-eur'],
         }
       }
-      const n = homeAccounts.indexOf(h) + 1
+      const n = homeAccounts().indexOf(h) + 1
       return {
         account_id: { iban: 'XX00JOURNEY000000000' + n }, name: 'Journey Holder', details: h.details, product: h.product, currency: h.currency ?? 'EUR',
         ...(h.type ? { cash_account_type: h.type } : {}), uid, identification_hash: 'journey-hash-' + h.key, identification_hashes: ['journey-hash-' + h.key],
