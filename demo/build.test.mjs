@@ -239,6 +239,9 @@ describe('demo database', () => {
     const extra = copyOfBackup('extra.db')
     sql(extra, 'CREATE TABLE surprise (id TEXT)')
     refuses({ source: extra }, /neither as kept nor as left out: surprise/)
+    const fewer = copyOfBackup('fewer.db')
+    sql(fewer, 'DROP TABLE outbox')
+    refuses({ source: fewer }, /do not hold the same tables/)
   })
 
   it('fails the check on old data, a missing kept row and a new live token', async () => {

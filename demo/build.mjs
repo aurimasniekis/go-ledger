@@ -85,14 +85,13 @@ function sameSchema(source, other) {
   if (key(from) !== key(to)) {
     throw new Refusal('different database version: the source is at migration ' + (from.at(-1)?.version ?? 0) + ', the other database at ' + (to.at(-1)?.version ?? 0) + ' (or a migration differs)')
   }
+  // tables.json may name tables that only a later Ledger version has.
   const listed = new Set([...tables.kept, ...tables.leftOut])
-  for (const db of [source, other]) {
-    const have = tableNames(db)
-    const unlisted = have.filter((t) => !listed.has(t))
-    if (unlisted.length) throw new Refusal('tables.json lists these tables neither as kept nor as left out: ' + unlisted.join(', '))
-    const absent = [...listed].filter((t) => !have.includes(t))
-    if (absent.length) throw new Refusal('tables listed in tables.json are not in the database: ' + absent.join(', '))
-  }
+  const have = tableNames(source).sort()
+  const unlisted = have.filter((t) => !listed.has(t))
+  if (unlisted.length) throw new Refusal('tables.json lists these tables neither as kept nor as left out: ' + unlisted.join(', '))
+  if (have.join() !== tableNames(other).sort().join()) throw new Refusal('the two databases do not hold the same tables')
+  return { kept: tables.kept.filter((t) => have.includes(t)), leftOut: tables.leftOut.filter((t) => have.includes(t)) }
 }
 
 function readKey(env) {
@@ -172,11 +171,11 @@ function emptyDatabase(ledger, dir, keyEnv, env) {
   return path
 }
 
-function copyKept(source, target) {
+function copyKept(source, target, kept) {
   target.exec('PRAGMA foreign_keys = OFF')
   target.exec('BEGIN')
   const copied = {}
-  for (const table of tables.kept) {
+  for (const table of kept) {
     const names = columns(source, table).map((c) => c.name)
     target.exec('DELETE FROM ' + quote(table))
     const insert = target.prepare('INSERT INTO ' + quote(table) + ' (' + names.map(quote).join(', ') + ') VALUES (' + names.map(() => '?').join(', ') + ')')
@@ -205,9 +204,9 @@ export function build({ ledger, source, out, env = process.env }) {
       const to = new DatabaseSync(path)
       let copied
       try {
-        sameSchema(from, to)
+        const { kept } = sameSchema(from, to)
         checkKey(from, key)
-        copied = copyKept(from, to)
+        copied = copyKept(from, to, kept)
         // One self-contained file, like a backup.
         to.exec('PRAGMA journal_mode = DELETE')
       } finally {
@@ -251,13 +250,13 @@ export function check({ source, database }) {
   try {
     if (!existsSync(database)) throw new Refusal('there is no database at ' + database)
     db = new DatabaseSync(database, { readOnly: true })
-    sameSchema(from, db)
-    const kept = tables.kept.map((table) => {
+    const present = sameSchema(from, db)
+    const kept = present.kept.map((table) => {
       const have = new Set(rows(db, table).map(primaryKey(db, table)))
       const missing = rows(from, table).map(primaryKey(from, table)).filter((k) => !have.has(k)).length
       return { table, rows: have.size, missing }
     })
-    const leftOut = tables.leftOut.filter((t) => !BOOKKEEPING.includes(t)).map((table) => {
+    const leftOut = present.leftOut.filter((t) => !BOOKKEEPING.includes(t)).map((table) => {
       const before = new Set(rows(from, table).map(identity(from, table)))
       const old = rows(db, table).map(identity(db, table)).filter((k) => before.has(k)).length
       return { table, rows: count(db, table), old }
