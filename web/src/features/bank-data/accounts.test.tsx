@@ -113,13 +113,19 @@ describe('/accounts', () => {
     const items = STATES.map(([state], i) =>
       account('f' + i, {
         name: 'Account ' + state,
+        connection_id: state === 'disconnected' ? 'conn-gone' : 'conn-1',
         currency: i % 2 ? 'GBP' : 'EUR',
         freshness: { state, stale: state === 'stale', last_success_at: state === 'never_refreshed' ? null : recent, last_attempt_at: recent, last_error: null, notice_code: null },
         balances: state === 'never_refreshed' ? [] : [{ type: 'booked', amount: { amount: '10' + i + '.00', currency: i % 2 ? 'GBP' : 'EUR' }, reference_date: today, obtained_at: recent }],
       }),
     )
-    start('/accounts', { 'GET /api/v1/bank-accounts': ok({ items, next_cursor: null }) })
+    start('/accounts', {
+      'GET /api/v1/bank-accounts': ok({ items, next_cursor: null }),
+      'GET /api/v1/bank-connections': ok({ items: [conn(), conn({ id: 'conn-gone', status: 'disconnected', freshness: 'disconnected' })], next_cursor: null }),
+    })
     await screen.findAllByTestId('account-row')
+    // The reason of the disconnected one comes with the bank connections.
+    await waitFor(() => expect(screen.getAllByTestId('bank-row')).toHaveLength(2))
     for (const [i, [state, word]] of STATES.entries()) {
       const row = screen.getAllByTestId('account-row').find((r) => r.getAttribute('data-account-id') === 'f' + i)!
       expect(row).toHaveAttribute('data-freshness', state)

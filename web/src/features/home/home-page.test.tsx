@@ -27,6 +27,7 @@ function routes(over: Record<string, Handler> = {}, grants?: string[]): Record<s
     'GET /api/v1/transactions': ok({ items: [tx('t1', { counterparty: 'Corner Grocer', amount: { amount: '-23.40', currency: 'EUR' }, booking_status: 'pending', account_id: 'a1' })], next_cursor: null }),
     'GET /api/v1/payment-matches': ok({ items: [], next_cursor: null }),
     'GET /api/v1/cash-flow': ok(homeCashFlow()),
+    'GET /api/v1/bank-connections': ok({ items: [], next_cursor: null }),
     ...over,
   }
 }

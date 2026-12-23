@@ -120,6 +120,12 @@ describe('accounts of a disconnected bank', () => {
     }
   })
 
+  it('are counted in the plural by their group', async () => {
+    installApi({ ...routes(disconnected('a4', 'a5')), 'GET /api/v1/bank-accounts': ok({ items: [account('a4', { purpose: 'savings' })], next_cursor: null }) })
+    renderApp('/accounts', makeQueryClient())
+    expect(await screen.findByTestId('group-disconnected-savings')).toHaveTextContent('2 accounts are not in this total: bank disconnected.')
+  })
+
   it('are named on Home when every bank is disconnected', async () => {
     const o = disconnected(...homeOutlook().accounts.map((a) => a.id))
     o.currencies = o.currencies.map((c) => ({ ...c, balance: null, balance_less_still_due: null, account_count: 0, by_purpose: [] }))

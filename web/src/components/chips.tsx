@@ -1,11 +1,11 @@
 import type { ComponentType, ReactNode } from 'react'
-import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, PowerOff, Sparkles, CircleHelp, Unplug } from 'lucide-react'
+import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, PowerOff, Sparkles, CircleHelp, Unplug, FileQuestion, CircleEllipsis } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { STATUSES, paymentView, type StatusDisplayProps } from '@/components/status-badge'
 import { RelativeTime } from '@/components/relative-time'
 import { DateText } from '@/components/formatted'
 import { SEP, formatAmount } from '@/lib/format'
-import { bankDateLagDays, parseBankDate, parseFetchedAt, readFreshness, type FetchState, type FreshReading } from '@/lib/freshness'
+import { bankDateLagDays, parseBankDate, parseFetchedAt, readFreshness, shownState, UNKNOWN_REASON, type FetchState, type FreshReading } from '@/lib/freshness'
 import { useReportingZone } from '@/lib/reporting-zone'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
@@ -94,6 +94,8 @@ const FETCH: Record<Exclude<FetchState, 'fresh'>, { label: string; Icon: IconTyp
   reconnect: { label: 'Reconnect needed', Icon: Link2Off, tone: TINT.error! },
   disconnected: { label: 'Disconnected', Icon: Unplug, tone: TINT.stale! },
   application_off: { label: 'Application off', Icon: PowerOff, tone: TINT.stale! },
+  bank_loading: { label: UNKNOWN_REASON.loading.label, Icon: CircleEllipsis, tone: TINT.none! },
+  bank_unreadable: { label: UNKNOWN_REASON.unreadable.label, Icon: FileQuestion, tone: TINT.stale! },
   never: { label: 'Not fetched yet', Icon: CircleHelp, tone: TINT.none! },
 }
 
@@ -104,20 +106,24 @@ const NOT_FRESH: Record<Exclude<FreshReading, 'fresh'>, { label: string; Icon: I
   'bad-bank-date': { label: 'Bank date unknown', Icon: CircleHelp },
 }
 
+// A freshness pill's words wrap inside it where they are wider than the card (320 px at 200 % text).
+const WRAPS = 'h-auto min-h-6 py-0.5 whitespace-normal'
+
 /**
  * Our fetch state as a pill: "Fresh" (only when the bank date is also recent), "Stale · fetched 3 days ago", "Refresh
  * failed", "Reconnect needed", "Disconnected", "Application off" or "Not fetched yet"; a fresh fetch that cannot be shown as Fresh says
  * why ("Old bank date", "Fetch time unknown", "Bank date unknown"). The bank's own date is never folded into it.
  */
-export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone, hideFresh }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; timeZone?: string; hideFresh?: boolean }) {
+export function FreshnessChip({ state: given, fetchedAt, bankDate, now, timeZone, hideFresh }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; timeZone?: string; hideFresh?: boolean }) {
   const ctxZone = useReportingZone()
+  const state = shownState(given, fetchedAt, bankDate, timeZone ?? ctxZone)
   if (state === 'fresh') {
     const reading = readFreshness(fetchedAt, bankDate, timeZone ?? ctxZone)
     if (reading === 'fresh') {
       // hideFresh: a line beside the chip already says Fresh, so only a state that is not fresh needs the chip.
       if (hideFresh) return null
       return (
-        <span data-chip className={cn(PILL, TINT.paid)}>
+        <span data-chip className={cn(PILL, WRAPS, TINT.paid)}>
           <CircleCheck aria-hidden className="size-3.5" />
           Fresh
         </span>
@@ -125,16 +131,16 @@ export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone, hideF
     }
     const n = NOT_FRESH[reading]
     return (
-      <span data-chip className={cn(PILL, TINT.stale)}>
-        <n.Icon aria-hidden className="size-3.5" />
+      <span data-chip className={cn(PILL, WRAPS, TINT.stale)}>
+        <n.Icon aria-hidden className="size-3.5 shrink-0" />
         {n.label}
       </span>
     )
   }
   const f = FETCH[state]
   return (
-    <span data-chip className={cn(PILL, f.tone)}>
-      <f.Icon aria-hidden className="size-3.5" />
+    <span data-chip className={cn(PILL, WRAPS, f.tone)}>
+      <f.Icon aria-hidden className="size-3.5 shrink-0" />
       {f.label}
       {state === 'stale' && parseFetchedAt(fetchedAt) !== undefined && (
         <>
@@ -152,7 +158,7 @@ export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone, hideF
  * with no "Fresh". A non-fresh fetch shows its state in words instead.
  */
 export function FreshnessLine({
-  state,
+  state: given,
   fetchedAt,
   bankDate,
   now,
@@ -180,6 +186,7 @@ export function FreshnessLine({
 }) {
   const ctxZone = useReportingZone()
   const zone = timeZone ?? ctxZone
+  const state = shownState(given, fetchedAt, bankDate, zone)
   const validFetch = parseFetchedAt(fetchedAt) !== undefined
   const validBank = parseBankDate(bankDate) !== undefined
   const reading = readFreshness(fetchedAt, bankDate, zone)
@@ -191,8 +198,8 @@ export function FreshnessLine({
   if (reading === 'old-bank-date' && state !== 'fresh') {
     parts.push(<span key="a" className="text-nowrap">{formatAmount(String(bankDateLagDays(fetchedAt, bankDate, zone)))} days old</span>)
   }
-  // The state keeps its icon and word together with text-nowrap, which the callers' whitespace-normal override on
-  // span.whitespace-nowrap (for 320 px at 200 % text) does not reach. Without withState a chip beside the line names it.
+  // The state is one block with its icon hung at the left: it moves to the next line as a whole, and its words wrap only
+  // where the block alone is too wide (320 px at 200 % text). Without withState a chip beside the line names it.
   if (!withState) {
     // nothing: the state is the chip's
   } else if (state === 'fresh' && reading === 'fresh') {
@@ -214,8 +221,8 @@ export function FreshnessLine({
   } else {
     const f = FETCH[state]
     parts.push(
-      <span key="s" className={cn('text-nowrap', state === 'never' ? '' : state === 'stale' || state === 'application_off' || state === 'disconnected' ? 'text-status-stale' : 'text-status-error')}>
-        <f.Icon aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
+      <span key="s" className={cn('relative inline-block max-w-full pl-4.5 align-top', state === 'never' || state === 'bank_loading' ? '' : state === 'reconnect' || state === 'failed' ? 'text-status-error' : 'text-status-stale')}>
+        <f.Icon aria-hidden className="absolute top-[calc(0.5lh-0.4375rem)] left-0 size-3.5" />
         {f.label}
       </span>,
     )

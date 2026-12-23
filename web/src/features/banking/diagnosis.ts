@@ -203,6 +203,9 @@ export function readBank(c: BankConnection, { appsOn, zone, refreshing = false }
 }
 
 const ORDER: Need[] = ['reconnect', 'application', 'renew', 'refresh-after-renewal', 'first-fetch', 'refresh', 'unfinished', 'refused', 'waiting', 'running', 'old-bank-date', 'bank-date-unknown', 'no-accounts', 'none', 'off']
-/** Banks that need the person first, then by name: what to do is always at the top. */
-const place = (b: Bank) => ORDER.indexOf(b.renewDue ? 'renew' : b.need)
+/**
+ * Banks that need the person first, then by name: what to do is always at the top. Among the banks that are off, one
+ * whose application is off comes before a disconnected one: it still counts and can be repaired.
+ */
+const place = (b: Bank) => ORDER.indexOf(b.renewDue ? 'renew' : b.need) + (b.need === 'off' && !b.onlyAppOff ? 0.5 : 0)
 export const byNeed = (a: Bank, b: Bank) => place(a) - place(b) || a.c.institution.name.localeCompare(b.c.institution.name)
