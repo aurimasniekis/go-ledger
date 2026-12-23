@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectChipOutlines, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectNoSideways, expectRowsInside, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectChipOutlines, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectNoSideways, expectRowMenuInReach, expectRowsInside, reflowSetUp, reflowThemes } from './reflow'
 
 // The Monthly view (spec v2 6.4, slice S3) against the real embedded UI with the API stubbed in the browser, using the data
 // of the v2 render (month-1440-*, month-390-*): two overdue rows (one carried in from October with a plan, one with a
@@ -320,6 +320,17 @@ for (const theme of reflowThemes) {
     })
   }
 }
+
+test.describe('row menu', () => {
+  test.use({ hasTouch: true })
+  test('every entry can be reached on a small screen with large text', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await stub(page)
+    await open(page)
+    const entries = ['Record payment', 'Plan a later date', 'Mark paid…', 'View matches', 'Organise', 'Details']
+    await expectRowMenuInReach(page, row(page, 'Car loan').getByRole('button', { name: /^Actions for/ }), entries, 'Month')
+  })
+})
 
 test.describe('actions', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
