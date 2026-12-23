@@ -231,6 +231,13 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
     guards()
     onOpenChange(false)
   }
+  // Closed from elsewhere (its Undo ended): the provider takes it away without `leave`, so its place is guarded here,
+  // while it is still on the page.
+  useEffect(() =>
+    onUndoEnded((what) => {
+      if (endedBy(item, what)) guards()
+    }),
+  )
   useEffect(() => {
     if (refocus.current && !item.undo) {
       refocus.current = false

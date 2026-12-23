@@ -9,13 +9,31 @@ export const PRESS_GUARD_MS = 1000
 const PRESS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick'] as const
 
 /**
+ * The press that is down now. A finger can be on a notification's button when its time runs out, and the browser then
+ * gives the click to whatever is behind: a guard has to know of a press that began before it did.
+ */
+let down: { id: number; x: number; y: number } | null = null
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', (e) => { down = { id: e.pointerId, x: e.clientX, y: e.clientY } }, true)
+  const up = (e: PointerEvent) => {
+    if (down?.id === e.pointerId) down = null
+  }
+  window.addEventListener('pointerup', up, true)
+  window.addEventListener('pointercancel', up, true)
+}
+
+/**
  * Guards `box` (viewport coordinates); returns how to stop at once. A notification's Dismiss stays pressable, and so
  * does a notification that was not there yet: it answers something done since, and its Undo is what the press is for.
  */
 export function guardSpot(box: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>, ms = PRESS_GUARD_MS): () => void {
   if (box.right <= box.left || box.bottom <= box.top) return () => {}
-  /** The press under way began on the spot in time: all of it is swallowed, however late its click comes. */
-  let dead = false
+  const inBox = (x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+  /**
+   * The press under way is on the spot: all of it is swallowed, however late its click comes. One already down when the
+   * notification goes counts, whatever it began on there.
+   */
+  let dead = !!down && inBox(down.x, down.y)
   let over = false
   const there = new Set(document.querySelectorAll('[data-toast]'))
   const exempt = (target: EventTarget | null) => {
@@ -27,7 +45,7 @@ export function guardSpot(box: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'
     const p = e as MouseEvent
     if (e.type === 'pointerdown') {
       if (over) return stop()
-      dead = p.clientX >= box.left && p.clientX <= box.right && p.clientY >= box.top && p.clientY <= box.bottom && !exempt(p.target)
+      dead = inBox(p.clientX, p.clientY) && !exempt(p.target)
     }
     // Enter, Space and a screen reader's activation are clicks with no press count.
     if (!dead || (e.type === 'click' && p.detail === 0)) return

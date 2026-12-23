@@ -53,6 +53,26 @@ describe('guardSpot', () => {
     expect(pressed).toHaveBeenCalledTimes(1)
   })
 
+  it('swallows a press that was already down on the spot, and not one that was over or elsewhere', () => {
+    const at = (x: number) => ({ bubbles: true, cancelable: true, clientX: x, clientY: 40, detail: 1 })
+    button.dispatchEvent(new MouseEvent('pointerdown', at(50)))
+    guardSpot(spot)
+    button.dispatchEvent(new MouseEvent('pointerup', at(50)))
+    button.dispatchEvent(new MouseEvent('click', at(50)))
+    expect(pressed).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(PRESS_GUARD_MS)
+    // Down elsewhere, and a press already lifted: neither is on its way to the spot.
+    button.dispatchEvent(new MouseEvent('pointerdown', at(200)))
+    guardSpot(spot)
+    button.dispatchEvent(new MouseEvent('pointerup', at(200)))
+    button.dispatchEvent(new MouseEvent('click', at(200)))
+    press(200, 40)
+    vi.advanceTimersByTime(PRESS_GUARD_MS)
+    guardSpot(spot)
+    button.dispatchEvent(new MouseEvent('click', at(50)))
+    expect(pressed).toHaveBeenCalledTimes(3)
+  })
+
   it('lets a notification that came since be pressed, not one that was already there and moved into the spot', () => {
     const toast = () => {
       const li = document.body.appendChild(document.createElement('li'))

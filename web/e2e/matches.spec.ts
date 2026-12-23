@@ -1322,6 +1322,19 @@ for (const size of [{ width: 360, height: 780 }, { width: 375, height: 812 }, { 
       })
     }
 
+    test('a notification closed from elsewhere leaves the same dead spot', async ({ page }) => {
+      const { posts } = await paidByHand(page)
+      await item(page, 0).getByRole('button', { name: 'Reject', exact: true }).click()
+      const { at } = await spotOfUndo(page)
+      // Undo on the card, pressed by script: the spot stays where the notification's Undo was.
+      await item(page, 0).getByRole('button', { name: 'Undo this rejection' }).evaluate((e) => (e as HTMLElement).click())
+      await page.waitForFunction(() => ![...document.querySelectorAll('[data-toast] button')].some((b) => b.textContent?.includes('Undo')), undefined, { polling: 'raf' })
+      const before = await presses(page)
+      await page.mouse.click(at.x, at.y)
+      expect(await presses(page), 'the press reached the page').toBe(before)
+      expect(posts).toEqual(['reject:a', 'unreject:a'])
+    })
+
     test('a second press after Undo does nothing; the keyboard and a press elsewhere still work', async ({ page }) => {
       const { posts } = await paidByHand(page)
       await item(page, 0).getByRole('button', { name: 'Reject', exact: true }).click()
@@ -1337,5 +1350,45 @@ for (const size of [{ width: 360, height: 780 }, { width: 375, height: 812 }, { 
       await target.press('Enter')
       await expect.poll(() => posts).toEqual(['reject:a', 'unreject:a', 'confirm:d'])
     })
+  })
+}
+
+// A finger can be on the notification's Undo when its time runs out: the browser then gives the click to what is behind.
+for (const size of [{ width: 360, height: 780 }, { width: 375, height: 812 }, { width: 390, height: 844 }]) {
+  test.describe('a touch under way when a notification goes, ' + size.width, () => {
+    test.use({ viewport: size, hasTouch: true })
+
+    for (const decision of ['Reject', 'Confirm'] as const) {
+      test('a finger on the Undo of a ' + decision + ' as its time runs out decides nothing', async ({ page }) => {
+        // The page's timers are ours, so the notification goes exactly while the finger is down.
+        await page.clock.install({ time: new Date(now) })
+        const { posts } = await stub(page)
+        await page.goto('/matches')
+        await expect(queue(page).getByRole('article')).toHaveCount(3)
+        await item(page, 2).getByRole('button', { name: decision, exact: true }).click()
+        const undo = page.locator('[data-toast]').getByRole('button', { name: 'Undo', exact: true })
+        await expect(undo).toBeVisible()
+        const b = (await undo.boundingBox())!
+        const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+        // Behind it: a button of the page that would note the press (which one does not matter).
+        await page.evaluate(() => {
+          document.body.addEventListener('click', (e) => {
+            if (!(e.target as Element).closest('[data-toast]')) document.body.dataset.pressed = 'yes'
+          })
+        })
+        // The pointer of the decision's click must not rest on the notification: that would stop its timer.
+        await page.mouse.move(2, 2)
+        const touch = await page.context().newCDPSession(page)
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+        await expect(undo, 'the finger went down in time').toBeVisible()
+        await page.clock.runFor(8100)
+        await expect(page.locator('[data-toast]')).toHaveCount(0)
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        // The click of a tap follows its end at once; give it a moment to arrive.
+        await page.waitForTimeout(300)
+        expect(await page.evaluate(() => document.body.dataset.pressed), 'the press reached the page').toBeUndefined()
+        expect(posts).toEqual([decision.toLowerCase() + ':e'])
+      })
+    }
   })
 }
