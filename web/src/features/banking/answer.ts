@@ -73,9 +73,12 @@ const ACT: Need[] = ['reconnect', 'application', 'renew', 'refresh-after-renewal
 export function answer(banks: Bank[], { now, more = false, canWrite = true }: { now: number; more?: boolean; canWrite?: boolean }): Answer {
   const on = banks.filter((b) => b.need !== 'off')
   const connected = on.filter((b) => b.need !== 'unfinished')
-  const kept = banks.filter((b) => b.need === 'off' && b.c.accounts.length > 0).length
+  const kept = banks.filter((b) => b.need === 'off' && b.c.accounts.length > 0)
+  const turnedOff = kept.filter((b) => b.onlyAppOff).length
   const lines = on.flatMap((b) => linesOf(b, now, canWrite))
-  if (kept) lines.push(plural(kept, 'bank') + ' no longer connected: stored data stays, nothing new comes in.')
+  const disconnected = kept.length - turnedOff
+  if (disconnected) lines.push(plural(disconnected, 'bank') + ' no longer connected: stored data stays, nothing new comes in.')
+  if (turnedOff) lines.push(turnedOff === 1 ? '1 bank is off: its application is turned off.' : turnedOff + ' banks are off: their applications are turned off.')
   if (more) lines.push('More banks are not loaded yet.')
   const has = (...s: DataState[]) => connected.filter((b) => s.includes(b.data)).length
 
@@ -83,7 +86,7 @@ export function answer(banks: Bank[], { now, more = false, canWrite = true }: { 
   const ended = on.filter((b) => b.need === 'reconnect' || b.need === 'application').length
   if (ended && !canWrite) return { kind: 'needs-you', title: ended === 1 ? '1 bank needs reconnecting' : ended + ' banks need reconnecting', lines }
   if (ended) {
-    const n = on.filter((b) => ACT.includes(b.need)).length
+    const n = on.filter((b) => b.renewDue || ACT.includes(b.need)).length
     return { kind: 'needs-you', title: n === 1 ? '1 bank needs you' : n + ' banks need you', lines }
   }
   const behind = has('behind', 'refused')
@@ -93,6 +96,6 @@ export function answer(banks: Bank[], { now, more = false, canWrite = true }: { 
   if (has('running')) return { kind: 'running', title: 'Getting new bank data', lines }
   if (connected.some((b) => b.need === 'renew')) return { kind: 'renew', title: 'Current, but access ends soon', lines }
   if (has('no-accounts') === connected.length) return { kind: 'no-accounts', title: connected.length === 1 ? 'The bank reported no accounts' : 'The banks reported no accounts', lines }
-  const title = more ? 'The banks shown are current' : kept || on.length > connected.length ? 'Your connected banks are current' : 'Your bank data is current'
+  const title = more ? 'The banks shown are current' : kept.length || on.length > connected.length ? 'Your connected banks are current' : 'Your bank data is current'
   return { kind: 'ok', title, lines: lines.length ? lines : [on.length === 1 ? 'Nothing for you to do.' : 'All ' + on.length + ' banks were fetched. Nothing for you to do.'] }
 }

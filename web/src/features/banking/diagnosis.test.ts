@@ -154,6 +154,20 @@ describe('answer', () => {
     expect(say([read(), read({ freshness: 'stale' })]).title).toBe('Not all bank data is current')
     expect(say([read({ status: 'disconnected' })]).title).toBe('No bank is being fetched')
   })
+  it('counts a bank whose access is due for renewal during an outage, and a refused one, among the banks that need you', () => {
+    const renewDuringOutage = readBank(outage({ consent_expires_soon: true }), { zone: 'UTC' })
+    expect(renewDuringOutage).toMatchObject({ need: 'waiting', renewDue: true })
+    expect(say([readBank(reconnectRequired(), { zone: 'UTC' }), renewDuringOutage])).toMatchObject({ kind: 'needs-you', title: '2 banks need you' })
+    const refused = read({ consent_expires_soon: true, last_refresh_run: run({ outcome: 'failed', error: { kind: 'permanent', code: 'BAD' } }) })
+    expect(refused).toMatchObject({ need: 'refused', renewDue: true })
+    expect(say([readBank(reconnectRequired(), { zone: 'UTC' }), refused])).toMatchObject({ kind: 'needs-you', title: '2 banks need you' })
+  })
+  it('says a bank whose application is only turned off is off, and keeps "no longer connected" for a disconnected one', () => {
+    const appOff = () => read({ status: 'disconnected', schedule: { ...later, state: 'no_provider', next_attempt_at: null } })
+    expect(say([appOff()]).lines).toEqual(['1 bank is off: its application is turned off.'])
+    expect(say([appOff(), appOff()]).lines).toEqual(['2 banks are off: their applications are turned off.'])
+    expect(say([read({ status: 'disconnected' })]).lines).toEqual(['1 bank no longer connected: stored data stays, nothing new comes in.'])
+  })
   it('puts a bank that needs the person before everything else', () => {
     expect(say([read({ freshness: 'stale' }), readBank(reconnectRequired(), { zone: 'UTC' })])).toMatchObject({ kind: 'needs-you', title: '2 banks need you' })
   })
