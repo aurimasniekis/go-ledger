@@ -9,7 +9,7 @@ import { expectNoSideways } from './reflow'
 // binary with two-factor required: the code is dropped, and once two-factor is set up the page says the connection has to
 // be started again. ENROLMENT_SHOTS_DIR, when set, receives screenshots for reviewers.
 // Ports of their own (management on +10, the simulated bank on +1): keep clear of those in the other specs.
-const port = 18131
+const port = 18141
 const base = `http://127.0.0.1:${port}`
 let server: ChildProcess
 
