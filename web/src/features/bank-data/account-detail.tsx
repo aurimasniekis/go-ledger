@@ -26,6 +26,7 @@ import { useOutlook } from '@/features/outlook/api'
 import { useLoadAll } from '@/features/organisation/api'
 import { bankDataKey, useBankAccount } from './api'
 import { AccountName, ConsentDate, NOT_SPENDABLE } from './accounts-page'
+import { STILL_COUNTS, useApplicationOff } from './application-off'
 import { connectionWords, consentSoon, providerName, purposeOf } from './accounts-model'
 import { BalanceChart } from './balance-chart'
 import { freshnessNote } from './freshness'
@@ -41,6 +42,8 @@ function useAccountTransactions(id: string) {
       (await apiFetch<Page<BankTransaction>>(`/api/v1/transactions?${new URLSearchParams({ account_id: id, limit: '10' }).toString()}`, { signal })).items,
   })
 }
+
+const APPLICATION_OFF_NOTE = 'The bank application is switched off: nothing new is fetched until it is enabled again. Stored data is as of the last successful refresh.'
 
 // The render's tile names (spec v2 6.2): "Booked balance" and "Available".
 const TILE_LABEL: Record<string, string> = { booked: 'Booked balance', available: 'Available', expected: 'Expected balance', other: 'Other balance' }
@@ -61,9 +64,9 @@ function tileGrid(balances: number) {
   return { grid, bank: cn(n % 2 === 0 && 'min-[380px]:@min-[20rem]:col-span-2', n % 3 === 1 ? 'xl:@min-[30rem]:col-span-2' : n % 3 === 0 ? 'xl:@min-[30rem]:col-span-3' : 'xl:@min-[30rem]:col-span-1') }
 }
 
-function BalanceTiles({ a }: { a: BankAccountEntry }) {
+function BalanceTiles({ a, off }: { a: BankAccountEntry; off: boolean }) {
   const f = a.freshness
-  const note = freshnessNote(f.state)
+  const note = off ? APPLICATION_OFF_NOTE : freshnessNote(f.state)
   const layout = tileGrid(a.balances.length)
   return (
     // A lone balance and Bank data side by side from sm (640 px); two or more balances side by side from 380 px. Bank data beside them at xl, or under them.
@@ -97,7 +100,7 @@ function BalanceTiles({ a }: { a: BankAccountEntry }) {
       <StatTile
         className={layout.bank}
         label="Bank data"
-        action={<FreshnessChip state={worstFetch([f.state])} fetchedAt={f.last_success_at ?? undefined} bankDate={a.balances.map((b) => b.reference_date).filter((d): d is string => !!d).sort()[0]} />}
+        action={<FreshnessChip state={off ? 'application_off' : worstFetch([f.state])} fetchedAt={f.last_success_at ?? undefined} bankDate={a.balances.map((b) => b.reference_date).filter((d): d is string => !!d).sort()[0]} />}
         value={<span className="text-tile-sm font-semibold tracking-tight lg:text-tile">{f.last_success_at ? <RelativeTime value={f.last_success_at} /> : 'Never'}</span>}
         sub={
           <>
@@ -219,6 +222,8 @@ export function AccountDetailPage({ id }: { id: string }) {
   const canOutlook = holds(grants, 'commitments:read')
   const outlook = useOutlook(undefined, undefined, undefined, canOutlook && !!me.data)
   const a = account.data
+  const offs = useApplicationOff(a ? [a] : [], outlook.data, canOutlook && !account.isFetching && !outlook.isFetching && !outlook.isError)
+  const off = a ? offs.accounts.get(a.id) : undefined
   const connection = a ? connections.data?.find((c) => c.id === a.connection_id) : undefined
 
   if (!a) {
@@ -252,7 +257,7 @@ export function AccountDetailPage({ id }: { id: string }) {
         title={<AccountName a={a} suffixClassName="text-[0.7em]" />}
         description={
           <>
-            {a.institution.name} · through {providerName(a.provider)} · {connectionWords(a.connection_status)}
+            {a.institution.name} · through {providerName(a.provider)} · {off ? 'application off' : connectionWords(a.connection_status)}
           </>
         }
       />
@@ -261,10 +266,15 @@ export function AccountDetailPage({ id }: { id: string }) {
           Bank disconnected: not counted. This account is left out of Balance, the outlook and the savings and owed totals until you reconnect. Its last balance is shown here.
         </p>
       )}
+      {off?.counts && (
+        <p data-testid="account-application-off" className="mb-4 rounded-card border border-border-control bg-surface px-4 py-3 text-small">
+          Application off. {STILL_COUNTS}
+        </p>
+      )}
       <PurposeSummary account={a} settings={settings.data} canWrite={canWrite} canAudit={canAudit} className="mb-4 lg:hidden" />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-4">
-          <BalanceTiles a={a} />
+          <BalanceTiles a={a} off={!!off} />
           <BalanceChart id={a.id} />
           <LatestTransactions id={a.id} />
           <p className="text-small text-muted-foreground" data-testid="account-caveat">

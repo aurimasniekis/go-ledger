@@ -12,7 +12,9 @@ Disconnecting a bank keeps its accounts, balances and transactions as history. T
 2. The account stays in `accounts[]` with its last balance, `counted: false` and `not_counted_reason: disconnected`. The data reasons take precedence (`no_longer_reported`, `no_balance`, `unsupported_balance_type`): such an account had nothing to count. The reason takes precedence over `owed` and `purpose_not_counted`.
 3. Only `disconnected` is meant. Failed, stale and reconnect-required banks count as before. A connection that is only **shown** as disconnected because its bank application is switched off or no longer configured ([ADR-0066](0066-runtime-settings-api.md) point 8) keeps its stored status and still counts.
 4. Reconnecting counts the accounts again, with the balances already stored until the next refresh replaces them. Nothing is migrated or deleted.
-5. A screen whose total leaves accounts out names them, owed amounts included. It goes by `not_counted_reason`, never by the connection status, so a switched-off application gets no "not counted" text.
+5. A screen whose total leaves accounts out names them, owed amounts included. It goes by `not_counted_reason`, never by the connection status, so a switched-off application gets no "not counted" text. The marks of a total come from the accounts in it: one left out neither marks nor describes it.
+
+   A bank behind a switched-off application says so on the Accounts screen (the account row and the bank) and on the account page: **Application off**, not "Disconnected", with "Its last balance still counts." for an account whose balance is in a total. The web UI tells the two apart from what the API already says: `/bank-accounts` shows the connection as `disconnected`, while the account's freshness in `/outlook`, which reads the stored status, is not.
 
 ## Why
 
@@ -23,4 +25,4 @@ A balance that can no longer change is not a current bank balance, and the compa
 - The meaning of `balance` changes again, and `not_counted_reason` gains `disconnected`: a client that lists the values exhaustively must accept it.
 - A currency whose only balances are of disconnected banks has no balance, and has no currency line unless something is still due in it.
 - The bank-data routes (`/bank-accounts`, `/bank-connections`) are unchanged: they report facts and sum nothing. So are transactions, matching and cash flow.
-- Open: whether a bank behind a switched-off application should also stop counting.
+- A bank behind a switched-off application keeps counting a balance that nothing updates until the application is back. This is decided, and the screens say it.

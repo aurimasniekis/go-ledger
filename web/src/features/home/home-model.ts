@@ -433,6 +433,9 @@ export interface PurposeRow {
   notRead: number
 }
 
+// The server's reasons that leave a balance in its by_purpose group: counted, or uncounted only for what it is.
+const IN_A_GROUP: Outlook['accounts'][number]['not_counted_reason'][] = [null, 'purpose_not_counted', 'owed']
+
 const oldestOf = (xs: (string | null | undefined)[]) => xs.filter((x): x is string => !!x).sort()[0]
 
 /**
@@ -459,7 +462,10 @@ export function purposeRows(o: Outlook | undefined, reporting?: string | null): 
   return [...rows.values()]
     .sort((a, b) => byOrder(a.purpose, b.purpose))
     .map(({ dates, instants, ...r }) => {
-      const accounts = o.accounts.filter((a) => a.purpose === r.purpose && a.balances.length > 0)
+      // Only the accounts in the group: one left out of the totals (a disconnected bank, ADR-0112) neither marks nor
+      // describes them.
+      const grouped = o.accounts.filter((a) => a.purpose === r.purpose && IN_A_GROUP.includes(a.not_counted_reason))
+      const accounts = grouped.filter((a) => a.balances.length > 0)
       return {
         ...r,
         // The groups' counts add up only while each account has one currency; an account reporting several is in several
@@ -468,8 +474,8 @@ export function purposeRows(o: Outlook | undefined, reporting?: string | null): 
         fetch: accounts.length ? worstFetch(accounts.map((a) => a.freshness.state)) : 'never',
         bankDate: oldestOf(dates),
         fetchedAt: oldestOf(instants),
-        noType: o.accounts.filter((a) => a.purpose === r.purpose && a.purpose_source === 'provider' && a.provider_account_type === null).length,
-        notRead: o.accounts.filter((a) => a.purpose === r.purpose && a.purpose_source === 'not_read').length,
+        noType: grouped.filter((a) => a.purpose_source === 'provider' && a.provider_account_type === null).length,
+        notRead: grouped.filter((a) => a.purpose_source === 'not_read').length,
       }
     })
 }

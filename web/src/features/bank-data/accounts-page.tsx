@@ -28,6 +28,7 @@ import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnec
 import { useOutlook } from '@/features/outlook/api'
 import type { Outlook } from '@/features/outlook/types'
 import { useBankAccounts } from './api'
+import { STILL_COUNTS, useApplicationOff, type ApplicationOff } from './application-off'
 import { AccountSpark } from './balance-chart'
 import { accountGroups, consentDaysLeft, consentSoon, goneCount, initials, rowBalance, type AccountGroup } from './accounts-model'
 import { PURPOSE_KEYS, PURPOSE_ORDER, PURPOSES, bankTypeText, usePurposeSettings, userSet, type PurposeSetting } from './purposes'
@@ -185,9 +186,9 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
 
 // ---- purpose groups ----
 
-function AccountRow({ a, disconnected }: { a: BankAccountEntry; disconnected: boolean }) {
+function AccountRow({ a, disconnected, off }: { a: BankAccountEntry; disconnected: boolean; off?: { counts: boolean } }) {
   const b = rowBalance(a)
-  const fetch = worstFetch([a.freshness.state])
+  const fetch = off ? 'application_off' : worstFetch([a.freshness.state])
   return (
     <li className="relative flex flex-wrap items-center gap-x-3 gap-y-1 py-3 hover:bg-muted/50 sm:flex-nowrap" data-testid="account-row" data-account-id={a.id} data-freshness={a.freshness.state}>
       <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
@@ -212,6 +213,7 @@ function AccountRow({ a, disconnected }: { a: BankAccountEntry; disconnected: bo
           {userSet(a) && <CorrectionChip bankValue={a.provider_account_type ?? 'no type'}>Set by you</CorrectionChip>}
           {a.no_longer_reported && <Chip>No longer reported</Chip>}
           {disconnected && <Chip className={WRAPS}>Bank disconnected · not counted</Chip>}
+          {off?.counts && <span className="text-foreground">{STILL_COUNTS}</span>}
         </p>
       </div>
       <AccountSpark id={a.id} className="hidden w-28 md:block" />
@@ -249,7 +251,7 @@ function CountsChip({ g }: { g: AccountGroup }) {
 
 const GROUP_HINT: Partial<Record<AccountGroup['purpose'], string>> = { credit_card: 'Cards you pay off', loan: 'Loans you pay back' }
 
-function GroupCard({ g, outlook }: { g: AccountGroup; outlook: Outlook | undefined }) {
+function GroupCard({ g, outlook, off }: { g: AccountGroup; outlook: Outlook | undefined; off: ApplicationOff }) {
   const id = useId()
   const of = (p: AccountGroup['purpose']) => p === g.purpose
   const ids = new Set(disconnectedAccounts(outlook, of).map((a) => a.id))
@@ -284,7 +286,7 @@ function GroupCard({ g, outlook }: { g: AccountGroup; outlook: Outlook | undefin
       )}
       <ul className="divide-y divide-border" aria-label={`${PURPOSES[g.purpose].label} accounts`}>
         {g.accounts.map((a) => (
-          <AccountRow key={a.id} a={a} disconnected={ids.has(a.id)} />
+          <AccountRow key={a.id} a={a} disconnected={ids.has(a.id)} off={off.accounts.get(a.id)} />
         ))}
       </ul>
     </section>
@@ -293,8 +295,8 @@ function GroupCard({ g, outlook }: { g: AccountGroup; outlook: Outlook | undefin
 
 // ---- right column: banks and what counts ----
 
-function bankFetch(c: BankConnection) {
-  return worstFetch([c.freshness])
+function bankFetch(c: BankConnection, off: ApplicationOff) {
+  return off.connections.has(c.id) ? 'application_off' : worstFetch([c.freshness])
 }
 
 /**
@@ -314,7 +316,7 @@ export function ConsentDate({ c }: { c: Pick<BankConnection, 'consent_valid_unti
   )
 }
 
-function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof useConnections>; canWrite: boolean }) {
+function BanksCard({ connections, canWrite, off }: { connections: ReturnType<typeof useConnections>; canWrite: boolean; off: ApplicationOff }) {
   const now = useNow()
   const qc = useQueryClient()
   const toast = useToast()
@@ -359,10 +361,10 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
               <li key={c.id} className="space-y-0.5 py-3 first:pt-0" data-testid="bank-row">
                 <p className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-small font-semibold">{c.institution.name}</span>
-                  <FreshnessChip state={bankFetch(c)} fetchedAt={bankFetch(c) === 'fresh' ? fetchedAt : undefined} bankDate={bankDate} />
+                  <FreshnessChip state={bankFetch(c, off)} fetchedAt={bankFetch(c, off) === 'fresh' ? fetchedAt : undefined} bankDate={bankDate} />
                 </p>
                 <p className="text-label text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
-                  <FreshnessLine state={bankFetch(c)} fetchedAt={fetchedAt} bankDate={bankDate} oldest={c.accounts.length > 1} withState={false} />
+                  <FreshnessLine state={bankFetch(c, off)} fetchedAt={fetchedAt} bankDate={bankDate} oldest={c.accounts.length > 1} withState={false} />
                 </p>
                 {c.consent_valid_until && (
                   <p data-testid="bank-consent" data-soon={soon ? 'true' : 'false'} className={cn('text-label', soon ? 'font-semibold text-status-stale' : 'text-muted-foreground')}>
@@ -454,6 +456,7 @@ export function AccountsPage() {
   const reporting = me.data?.reporting?.currency
   const items = list.data ?? []
   const gone = goneCount(items)
+  const off = useApplicationOff(items, outlook.data, canOutlook && !list.isFetching && !outlook.isFetching && !outlook.isError)
   const groups = accountGroups(items, canOutlook ? outlook.data : undefined, settings.data, { showGone, reporting })
 
   let main: ReactNode
@@ -481,7 +484,7 @@ export function AccountsPage() {
     main = (
       <div className="space-y-4">
         {groups.map((g) => (
-          <GroupCard key={g.purpose} g={g} outlook={canOutlook ? outlook.data : undefined} />
+          <GroupCard key={g.purpose} g={g} outlook={canOutlook ? outlook.data : undefined} off={off} />
         ))}
         {list.hasNextPage && !list.isFetchNextPageError && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -513,7 +516,7 @@ export function AccountsPage() {
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">{main}</div>
           <div className="space-y-4">
-            <BanksCard connections={connections} canWrite={canWrite} />
+            <BanksCard connections={connections} canWrite={canWrite} off={off} />
             <CountsCard settings={settings} />
           </div>
         </div>

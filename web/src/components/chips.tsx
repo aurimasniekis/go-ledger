@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react'
-import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, Sparkles, CircleHelp, Unplug } from 'lucide-react'
+import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, PowerOff, Sparkles, CircleHelp, Unplug } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { STATUSES, paymentView, type StatusDisplayProps } from '@/components/status-badge'
 import { RelativeTime } from '@/components/relative-time'
@@ -92,6 +92,7 @@ const FETCH: Record<Exclude<FetchState, 'fresh'>, { label: string; Icon: IconTyp
   failed: { label: 'Refresh failed', Icon: OctagonX, tone: TINT.error! },
   reconnect: { label: 'Reconnect needed', Icon: Link2Off, tone: TINT.error! },
   disconnected: { label: 'Disconnected', Icon: Unplug, tone: TINT.error! },
+  application_off: { label: 'Application off', Icon: PowerOff, tone: TINT.stale! },
   never: { label: 'Not fetched yet', Icon: CircleHelp, tone: TINT.none! },
 }
 
@@ -104,7 +105,7 @@ const NOT_FRESH: Record<Exclude<FreshReading, 'fresh'>, { label: string; Icon: I
 
 /**
  * Our fetch state as a pill: "Fresh" (only when the bank date is also recent), "Stale · fetched 3 days ago", "Refresh
- * failed", "Reconnect needed", "Disconnected" or "Not fetched yet"; a fresh fetch that cannot be shown as Fresh says
+ * failed", "Reconnect needed", "Disconnected", "Application off" or "Not fetched yet"; a fresh fetch that cannot be shown as Fresh says
  * why ("Old bank date", "Fetch time unknown", "Bank date unknown"). The bank's own date is never folded into it.
  */
 export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone, hideFresh }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; timeZone?: string; hideFresh?: boolean }) {
