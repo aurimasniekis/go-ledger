@@ -297,7 +297,7 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
   )
 }
 
-/** The accounts the figures leave out because their bank is disconnected (ADR-0111), above them and when there are none. */
+/** The accounts the figures leave out because their bank is disconnected (ADR-0112), above them and when there are none. */
 function Disconnected({ data }: { data: Outlook }) {
   const notes = [
     disconnectedNote(data, NOT_IN_BALANCE, countsInBalance(data)),

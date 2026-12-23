@@ -381,7 +381,7 @@ export function uncountedLine(o: Outlook): string | null {
   return text.charAt(0).toUpperCase() + text.slice(1) + ` ${verb} not counted.`
 }
 
-// ---- disconnected banks (ADR-0111) ----
+// ---- disconnected banks (ADR-0112) ----
 
 /**
  * The accounts the server left out of its totals because their bank is disconnected, of the purposes `of` accepts (all

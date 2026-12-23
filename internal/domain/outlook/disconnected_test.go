@@ -10,7 +10,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/outlook"
 )
 
-// TestDisconnectedBanksAreInNoTotal (ADR-0111): the accounts of a disconnected
+// TestDisconnectedBanksAreInNoTotal (ADR-0112): the accounts of a disconnected
 // bank keep their last balance and are in no total, per currency, the savings
 // and owed groups included; failed and reconnect-required banks count as
 // before, and reconnecting counts the accounts again.

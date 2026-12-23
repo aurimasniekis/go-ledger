@@ -1,4 +1,4 @@
-# ADR-0111: A disconnected bank is in no total
+# ADR-0112: A disconnected bank is in no total
 
 Status: Accepted. Operator decision C-UI-CONN-1. It changes which accounts [ADR-0044](0044-outlook.md) point 4 and [ADR-0093](0093-outlook-balance-by-purpose.md) count.
 

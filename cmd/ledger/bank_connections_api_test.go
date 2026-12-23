@@ -348,7 +348,7 @@ func TestRetryableConsentCompletionKeepsTheRedirectUsable(t *testing.T) {
 }
 
 // A disconnected bank's balances leave the outlook and reconnecting counts
-// them again (ADR-0111).
+// them again (ADR-0112).
 func TestOutlookLeavesOutADisconnectedBankUntilReconnected(t *testing.T) {
 	f := newAPIFixture(t)
 	c := bankCall{t: t, f: f, hdr: f.signIn(t, "alice")}

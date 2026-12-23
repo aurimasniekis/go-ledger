@@ -10,7 +10,7 @@
 // with each account's freshness ([banking.AccountFreshness]); only accounts
 // whose purpose counts toward the balance are in it, and every usable balance
 // is also grouped by purpose (ADR-0093). The accounts of a disconnected bank
-// are listed with their last balance and are in no total (ADR-0111). Every figure is
+// are listed with their last balance and are in no total (ADR-0112). Every figure is
 // exact decimal arithmetic in Go; amounts in different currencies are never
 // combined except through a conversion whose rate is reported with it.
 package outlook
@@ -387,7 +387,7 @@ const (
 	NotCountedPurpose NotCounted = "purpose_not_counted"
 	// NotCountedDisconnected: the person disconnected the account's bank. Its
 	// last balance stays stored and in [Account.Balances], and is in no total:
-	// not Balance, a purpose group or the converted aggregate (ADR-0111). Only
+	// not Balance, a purpose group or the converted aggregate (ADR-0112). Only
 	// the stored status counts: a connection merely displayed as disconnected
 	// because its application is switched off (ADR-0066) is still counted, as
 	// are failed, stale and reconnect-required ones.

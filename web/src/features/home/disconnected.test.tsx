@@ -7,7 +7,7 @@ import { account, purposeSettings } from '@/features/bank-data/fixtures'
 import { homeOutlook } from './fixtures'
 import { disconnectedNote } from './home-model'
 
-// ADR-0111: the screens name the accounts a total leaves out because their bank is disconnected, the owed ones too. The
+// ADR-0112: the screens name the accounts a total leaves out because their bank is disconnected, the owed ones too. The
 // server's not_counted_reason decides, so a bank that only reads as disconnected (application switched off) gets no text.
 
 beforeAll(() => {

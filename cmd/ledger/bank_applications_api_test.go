@@ -926,7 +926,7 @@ VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0E', ?, 'enablebanking', 'synthetic-account', '
 	r.exec(t, `INSERT INTO bank_balance_snapshots (id, account_id, balance_type, provider_type, amount, currency, obtained_at)
 VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0F', '01JD3Y4C8V9M2Q7W5R6T0XZC0E', 'booked', 'CLBD', '12.34', 'EUR', '2026-02-04T03:04:05.000000000Z')`)
 	// counted is the account's outlook figures: a switched-off application
-	// does not take a balance out of them (ADR-0111).
+	// does not take a balance out of them (ADR-0112).
 	counted := func() {
 		t.Helper()
 		code, o, raw := r.settingsCall("GET", "/api/v1/outlook", "", "", r.admin())

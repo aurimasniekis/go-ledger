@@ -9276,7 +9276,7 @@ components:
           description: True when the account's balances are in the currency's balance.
         not_counted_reason:
           type: [string, "null"]
-          description: Why counted is false. purpose_not_counted (the purpose's counting setting is off) and owed (credit_card or loan) still put the balance in its by_purpose group; the other reasons leave the account out of every total. disconnected means the person disconnected the account's bank (the connection's stored status; a connection shown as disconnected only because its bank application is switched off still counts); balances keeps the last figures, and reconnecting counts them again (ADR-0111).
+          description: Why counted is false. purpose_not_counted (the purpose's counting setting is off) and owed (credit_card or loan) still put the balance in its by_purpose group; the other reasons leave the account out of every total. disconnected means the person disconnected the account's bank (the connection's stored status; a connection shown as disconnected only because its bank application is switched off still counts); balances keeps the last figures, and reconnecting counts them again (ADR-0112).
           enum: [no_balance, no_longer_reported, unsupported_balance_type, disconnected, purpose_not_counted, owed, null]
         freshness:
           type: object
