@@ -21,12 +21,13 @@ import type { BankConnection } from '@/features/banking/types'
 import type { Page } from '@/lib/types'
 import { useConnections } from '@/features/banking/api'
 import { BALANCE_LABEL } from '@/features/banking/diagnosis'
-import { disconnectedAccounts, worstFetch } from '@/features/home/home-model'
+import { disconnectedAccounts, inATotal, isOwedPurpose, isSavings, worstFetch } from '@/features/home/home-model'
+import { onlyApplicationOff } from '@/features/banking/application-off'
 import { useOutlook } from '@/features/outlook/api'
+import type { Outlook } from '@/features/outlook/types'
 import { useLoadAll } from '@/features/organisation/api'
 import { bankDataKey, useBankAccount } from './api'
 import { AccountName, ConsentDate, NOT_SPENDABLE } from './accounts-page'
-import { STILL_COUNTS, useApplicationOff } from './application-off'
 import { connectionWords, consentSoon, providerName, purposeOf } from './accounts-model'
 import { BalanceChart } from './balance-chart'
 import { freshnessNote } from './freshness'
@@ -43,7 +44,16 @@ function useAccountTransactions(id: string) {
   })
 }
 
-const APPLICATION_OFF_NOTE = 'The bank application is switched off: nothing new is fetched until it is enabled again. Stored data is as of the last successful refresh.'
+const APPLICATION_OFF_NOTE = 'The bank application is turned off: nothing new is fetched until it is turned on again.'
+
+/** Where the last balance of an account behind a switched-off application still is (ADR-0112 point 5). */
+function stillIn(a: Outlook['accounts'][number]) {
+  if (a.counted) return 'still counts in Balance'
+  const p = a.purpose ?? 'day_to_day'
+  if (isSavings(p)) return 'is still in the savings totals'
+  if (isOwedPurpose(p)) return 'is still in the owed total'
+  return 'is still in the total for its purpose'
+}
 
 // The render's tile names (spec v2 6.2): "Booked balance" and "Available".
 const TILE_LABEL: Record<string, string> = { booked: 'Booked balance', available: 'Available', expected: 'Expected balance', other: 'Other balance' }
@@ -223,9 +233,9 @@ export function AccountDetailPage({ id }: { id: string }) {
   const canOutlook = holds(grants, 'commitments:read')
   const outlook = useOutlook(undefined, undefined, undefined, canOutlook && !!me.data)
   const a = account.data
-  const offs = useApplicationOff(a ? [a] : [], outlook.data, canOutlook && !account.isFetching && !outlook.isFetching && !outlook.isError)
-  const off = a ? offs.accounts.get(a.id) : undefined
   const connection = a ? connections.data?.find((c) => c.id === a.connection_id) : undefined
+  const off = !!connection && onlyApplicationOff(connection)
+  const listed = canOutlook ? outlook.data?.accounts.find((x) => x.id === a?.id) : undefined
 
   if (!a) {
     return (
@@ -267,15 +277,15 @@ export function AccountDetailPage({ id }: { id: string }) {
           Bank disconnected: not counted. This account is left out of Balance, the outlook and the savings and owed totals until you reconnect. Its last balance is shown here.
         </p>
       )}
-      {off?.counts && (
+      {off && listed && inATotal(listed) && (
         <p data-testid="account-application-off" className="mb-4 rounded-card border border-border-control bg-surface px-4 py-3 text-small">
-          Application off. {STILL_COUNTS}
+          Application off. Nothing new is fetched, but its last balance {stillIn(listed)}.
         </p>
       )}
       <PurposeSummary account={a} settings={settings.data} canWrite={canWrite} canAudit={canAudit} className="mb-4 lg:hidden" />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-4">
-          <BalanceTiles a={a} off={!!off} />
+          <BalanceTiles a={a} off={off} />
           <BalanceChart id={a.id} />
           <LatestTransactions id={a.id} />
           <p className="text-small text-muted-foreground" data-testid="account-caveat">

@@ -92,7 +92,7 @@ const FETCH: Record<Exclude<FetchState, 'fresh'>, { label: string; Icon: IconTyp
   stale: { label: 'Stale', Icon: History, tone: TINT.stale! },
   failed: { label: 'Refresh failed', Icon: OctagonX, tone: TINT.error! },
   reconnect: { label: 'Reconnect needed', Icon: Link2Off, tone: TINT.error! },
-  disconnected: { label: 'Disconnected', Icon: Unplug, tone: TINT.error! },
+  disconnected: { label: 'Disconnected', Icon: Unplug, tone: TINT.stale! },
   application_off: { label: 'Application off', Icon: PowerOff, tone: TINT.stale! },
   never: { label: 'Not fetched yet', Icon: CircleHelp, tone: TINT.none! },
 }
@@ -214,7 +214,7 @@ export function FreshnessLine({
   } else {
     const f = FETCH[state]
     parts.push(
-      <span key="s" className={cn('text-nowrap', state === 'never' ? '' : state === 'stale' || state === 'application_off' ? 'text-status-stale' : 'text-status-error')}>
+      <span key="s" className={cn('text-nowrap', state === 'never' ? '' : state === 'stale' || state === 'application_off' || state === 'disconnected' ? 'text-status-stale' : 'text-status-error')}>
         <f.Icon aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
         {f.label}
       </span>,

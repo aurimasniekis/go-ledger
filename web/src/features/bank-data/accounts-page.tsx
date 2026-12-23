@@ -21,14 +21,14 @@ import { calendarDateIn } from '@/lib/zone'
 import { useReportingZone } from '@/lib/reporting-zone'
 import { useLoadAll } from '@/features/organisation/api'
 import { refresh, useConnections } from '@/features/banking/api'
+import { onlyApplicationOff } from '@/features/banking/application-off'
 import type { BankConnection } from '@/features/banking/types'
 import { accountBankDate } from '@/components/shell/freshness-pill'
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
-import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnectedAccounts, disconnectedNote, isOwedPurpose, isSavings, NOT_IN_BALANCE, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
+import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnectedAccounts, disconnectedCount, disconnectedNote, inATotal, isOwedPurpose, isSavings, NOT_IN_BALANCE, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
 import { useOutlook } from '@/features/outlook/api'
 import type { Outlook } from '@/features/outlook/types'
 import { useBankAccounts } from './api'
-import { STILL_COUNTS, useApplicationOff, type ApplicationOff } from './application-off'
 import { AccountSpark } from './balance-chart'
 import { accountGroups, consentDaysLeft, consentSoon, goneCount, initials, rowBalance, type AccountGroup } from './accounts-model'
 import { PURPOSE_KEYS, PURPOSE_ORDER, PURPOSES, bankTypeText, usePurposeSettings, userSet, type PurposeSetting } from './purposes'
@@ -186,7 +186,8 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
 
 // ---- purpose groups ----
 
-function AccountRow({ a, disconnected, off }: { a: BankAccountEntry; disconnected: boolean; off?: { counts: boolean } }) {
+/** off: the bank application is switched off; counts: and the balance is still in a total. */
+function AccountRow({ a, disconnected, off, counts }: { a: BankAccountEntry; disconnected: boolean; off: boolean; counts: boolean }) {
   const b = rowBalance(a)
   const fetch = off ? 'application_off' : worstFetch([a.freshness.state])
   return (
@@ -213,7 +214,7 @@ function AccountRow({ a, disconnected, off }: { a: BankAccountEntry; disconnecte
           {userSet(a) && <CorrectionChip bankValue={a.provider_account_type ?? 'no type'}>Set by you</CorrectionChip>}
           {a.no_longer_reported && <Chip>No longer reported</Chip>}
           {disconnected && <Chip className={WRAPS}>Bank disconnected · not counted</Chip>}
-          {off?.counts && <span className="text-foreground">{STILL_COUNTS}</span>}
+          {off && counts && <span className="text-foreground">Its last balance is still in this total.</span>}
         </p>
       </div>
       <AccountSpark id={a.id} className="hidden w-28 md:block" />
@@ -251,11 +252,11 @@ function CountsChip({ g }: { g: AccountGroup }) {
 
 const GROUP_HINT: Partial<Record<AccountGroup['purpose'], string>> = { credit_card: 'Cards you pay off', loan: 'Loans you pay back' }
 
-function GroupCard({ g, outlook, off }: { g: AccountGroup; outlook: Outlook | undefined; off: ApplicationOff }) {
+function GroupCard({ g, outlook, off }: { g: AccountGroup; outlook: Outlook | undefined; off: Set<string> }) {
   const id = useId()
   const of = (p: AccountGroup['purpose']) => p === g.purpose
   const ids = new Set(disconnectedAccounts(outlook, of).map((a) => a.id))
-  const gone = disconnectedNote(outlook, g.owed ? NOT_IN_OWED : 'Not in this total', of)
+  const gone = disconnectedCount(outlook, of, g.owed)
   return (
     <section aria-labelledby={id} className="rounded-card border border-border bg-surface p-4 shadow-card sm:p-5" data-testid={'group-' + g.purpose}>
       <header className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border pb-3">
@@ -286,7 +287,7 @@ function GroupCard({ g, outlook, off }: { g: AccountGroup; outlook: Outlook | un
       )}
       <ul className="divide-y divide-border" aria-label={`${PURPOSES[g.purpose].label} accounts`}>
         {g.accounts.map((a) => (
-          <AccountRow key={a.id} a={a} disconnected={ids.has(a.id)} off={off.accounts.get(a.id)} />
+          <AccountRow key={a.id} a={a} disconnected={ids.has(a.id)} off={off.has(a.connection_id)} counts={inATotal(outlook?.accounts.find((x) => x.id === a.id))} />
         ))}
       </ul>
     </section>
@@ -295,8 +296,8 @@ function GroupCard({ g, outlook, off }: { g: AccountGroup; outlook: Outlook | un
 
 // ---- right column: banks and what counts ----
 
-function bankFetch(c: BankConnection, off: ApplicationOff) {
-  return off.connections.has(c.id) ? 'application_off' : worstFetch([c.freshness])
+function bankFetch(c: BankConnection) {
+  return onlyApplicationOff(c) ? 'application_off' : worstFetch([c.freshness])
 }
 
 /**
@@ -316,7 +317,7 @@ export function ConsentDate({ c }: { c: Pick<BankConnection, 'consent_valid_unti
   )
 }
 
-function BanksCard({ connections, canWrite, off }: { connections: ReturnType<typeof useConnections>; canWrite: boolean; off: ApplicationOff }) {
+function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof useConnections>; canWrite: boolean }) {
   const now = useNow()
   const qc = useQueryClient()
   const toast = useToast()
@@ -361,10 +362,10 @@ function BanksCard({ connections, canWrite, off }: { connections: ReturnType<typ
               <li key={c.id} className="space-y-0.5 py-3 first:pt-0" data-testid="bank-row">
                 <p className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-small font-semibold">{c.institution.name}</span>
-                  <FreshnessChip state={bankFetch(c, off)} fetchedAt={bankFetch(c, off) === 'fresh' ? fetchedAt : undefined} bankDate={bankDate} />
+                  <FreshnessChip state={bankFetch(c)} fetchedAt={bankFetch(c) === 'fresh' ? fetchedAt : undefined} bankDate={bankDate} />
                 </p>
                 <p className="text-label text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
-                  <FreshnessLine state={bankFetch(c, off)} fetchedAt={fetchedAt} bankDate={bankDate} oldest={c.accounts.length > 1} withState={false} />
+                  <FreshnessLine state={bankFetch(c)} fetchedAt={fetchedAt} bankDate={bankDate} oldest={c.accounts.length > 1} withState={false} />
                 </p>
                 {/* A disconnected bank's access is no longer used: its old end date would read as access Ledger still has. */}
                 {c.consent_valid_until && c.status !== 'disconnected' && (
@@ -457,7 +458,7 @@ export function AccountsPage() {
   const reporting = me.data?.reporting?.currency
   const items = list.data ?? []
   const gone = goneCount(items)
-  const off = useApplicationOff(items, outlook.data, canOutlook && !list.isFetching && !outlook.isFetching && !outlook.isError)
+  const off = new Set((connections.data ?? []).filter(onlyApplicationOff).map((c) => c.id))
   const groups = accountGroups(items, canOutlook ? outlook.data : undefined, settings.data, { showGone, reporting })
 
   let main: ReactNode
@@ -517,7 +518,7 @@ export function AccountsPage() {
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">{main}</div>
           <div className="space-y-4">
-            <BanksCard connections={connections} canWrite={canWrite} off={off} />
+            <BanksCard connections={connections} canWrite={canWrite} />
             <CountsCard settings={settings} />
           </div>
         </div>
