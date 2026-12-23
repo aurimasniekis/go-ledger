@@ -798,7 +798,7 @@ function CountedCell({ a }: { a: OutlookAccount }) {
 
 function AccountFreshness({ a, bank, wrap = false }: { a: OutlookAccount; bank: BankOff; wrap?: boolean }) {
   return (
-    <span className={cn('text-xs text-muted-foreground', wrap && '[&_span.whitespace-nowrap]:whitespace-normal')}>
+    <span className={cn('block text-xs text-muted-foreground', wrap && '[&_span.whitespace-nowrap]:whitespace-normal')}>
       <FreshnessLine state={accountsFetch([a], bank)} fetchedAt={a.freshness.last_success_at ?? undefined} bankDate={bankDateOf(a)} leadingState />
     </span>
   )
