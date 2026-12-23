@@ -116,13 +116,13 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await expect(card.getByTestId('competing')).toContainText('Two bank transactions could pay this')
     await card.getByRole('button', { name: 'Confirm selected' }).click()
     await expect(page.locator('[data-toast]').filter({ hasText: 'Server hosting paid by' })).toContainText('Server hosting, ' + d.prevMonthName)
-    // The other transaction is left, in the server's state: the occurrence is paid now.
-    await expect(card.getByRole('radio')).toHaveCount(0)
-    await expect(card.getByTestId('already-paid')).toBeVisible()
-    await card.getByRole('button', { name: 'Reject…' }).click()
-    await card.getByRole('button', { name: 'Reject now' }).click()
+    // The confirmed card stays; the other transaction gets a card of its own, in the server's state: paid now.
+    const other = card.filter({ has: page.getByTestId('already-paid') })
+    await expect(other.getByRole('radio')).toHaveCount(0)
+    await other.getByRole('button', { name: 'Reject…' }).click()
+    await other.getByRole('button', { name: 'Reject now' }).click()
     await expect(page.locator('[data-toast]').filter({ hasText: 'Rejected: Server hosting' })).toContainText('Final: the pair will not be suggested again')
-    await expect(page.getByRole('article')).toHaveCount(0)
+    await expect(page.getByTestId('all-decided')).toBeVisible()
   })
 
   await test.step('correct the rent payment: only part of the transaction pays the occurrence', async () => {
