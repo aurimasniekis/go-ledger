@@ -20,6 +20,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
+- **"Application off" reads the same on every screen:** the totals on Home, Accounts and Outlook no longer say "Fresh" for a balance whose bank application is turned off, Transactions no longer calls such a bank disconnected, and Bank connections shows a bank you disconnected as "Disconnected" also while its application is off. While the bank connections are loading or cannot be read, no screen guesses why a bank is not fetched.
 - **A bank whose application is off** is named as such in the top bar ("Application off · n of m banks"), which no longer reads as fresh beside it: its last balances still count but no longer update. The API reports `schedule.state: no_provider` for such a connection at once, also with background refresh off.
 - **Disconnected banks in the top bar and on Accounts:** a bank you disconnected or an entry that never finished connecting no longer makes the top bar say "Reconnect needed". A disconnected bank no longer shows when its access ends, because Ledger does not use that access any more.
 - **After disconnecting a bank:** Home, Accounts and Outlook load their balances and totals again instead of showing the ones from before the disconnect as fresh until the new ones arrive.

@@ -8,7 +8,13 @@
 // Both inputs come from the server and are checked here: an instant that does not parse, or a bank date that is not a
 // real YYYY-MM-DD calendar date, never throws and never counts as fresh (fail closed).
 
-export type FetchState = 'fresh' | 'stale' | 'failed' | 'reconnect' | 'disconnected' | 'application_off' | 'never'
+/** A bank that reads as disconnected while why is not known (features/banking/application-off): never a guessed reason. */
+export const UNKNOWN_REASON = {
+  loading: { label: 'Bank state loading', note: 'Nothing new is fetched. Why is still loading.' },
+  unreadable: { label: 'Bank state not read', note: 'Nothing new is fetched. The bank connections could not be read, so why is not known.' },
+} as const
+
+export type FetchState = 'fresh' | 'stale' | 'failed' | 'reconnect' | 'disconnected' | 'application_off' | 'bank_loading' | 'bank_unreadable' | 'never'
 
 import { calendarDateIn } from '@/lib/zone'
 

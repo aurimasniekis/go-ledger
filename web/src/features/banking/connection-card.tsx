@@ -50,7 +50,7 @@ function useDay() {
 }
 
 function BankPill({ b }: { b: Bank }) {
-  if (b.need === 'application' || (b.need === 'off' && b.appOff)) return <StatusPill status="stale" icon={PowerOff} label="Application off" />
+  if (b.need === 'application' || (b.need === 'off' && b.onlyAppOff)) return <StatusPill status="stale" icon={PowerOff} label="Application off" />
   switch (b.need) {
     case 'reconnect':
       return <StatusPill status="reconnect" />
@@ -569,7 +569,7 @@ function OffRow({ b, canWrite }: { b: Bank; canWrite: boolean }) {
         <div className="min-w-[min(12rem,100%)] flex-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <h3 className="text-sm font-semibold [overflow-wrap:anywhere]">{c.institution.name}</h3>
-            {(!never || b.appOff) && (
+            {!never && (
               <span className={WRAPS}>
                 <BankPill b={b} />
               </span>
@@ -586,9 +586,9 @@ function OffRow({ b, canWrite }: { b: Bank; canWrite: boolean }) {
                 </>
               ) : (
                 <>
-                  Its bank application <Mono>{c.application}</Mono> is turned off, so this bank cannot be reconnected{canWrite ? '. Turn it on first.' : ' until it is turned on again.'}
                   {/* Disconnected by the person, so left out of the totals like every disconnected bank (ADR-0112). */}
-                  {c.accounts.length > 0 && ` ${plural(c.accounts.length, 'account')} kept, not counted.`}
+                  {c.accounts.length > 0 && `${plural(c.accounts.length, 'account')} kept, not counted. `}
+                  Its bank application <Mono>{c.application}</Mono> is turned off, so this bank cannot be reconnected{canWrite ? '. Turn it on first.' : ' until it is turned on again.'}
                 </>
               )
             ) : (

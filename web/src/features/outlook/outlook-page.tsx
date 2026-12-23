@@ -14,6 +14,7 @@ import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/comp
 import { DateText } from '@/components/formatted'
 import { RelativeTime } from '@/components/relative-time'
 import { isNetworkError, useOnline } from '@/lib/connection'
+import { useApplicationOff } from '@/features/banking/application-off'
 import { holds, useMe } from '@/lib/auth'
 import { SEP, formatAmount } from '@/lib/format'
 import { useMediaQuery, DESKTOP } from '@/lib/media'
@@ -25,7 +26,7 @@ import { useAllDefinitions } from '@/features/organisation/api'
 import { STALE_AFTER_MS } from '@/features/month/month-board'
 import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from '@/features/month/month'
 import type { Money as MoneyT } from '@/features/month/types'
-import { balanceCaption, balanceLines, countsInBalance, disconnectedNote, isOwedPurpose, NOT_IN_BALANCE, NOT_IN_OWED, plural, worstFetch, type BalanceLine } from '@/features/home/home-model'
+import { balanceCaption, balanceLines, countsInBalance, disconnectedNote, isOwedPurpose, NOT_IN_BALANCE, NOT_IN_OWED, plural, accountsFetch, type BalanceLine } from '@/features/home/home-model'
 import { bankTypeText, purposeLabel } from '@/features/bank-data/purposes'
 import { sliceBucket, useOutlook } from './api'
 import type { ExchangeRate, FreshnessState, Outlook, OutlookAccount, OutlookConverted, OutlookCurrency } from './types'
@@ -77,7 +78,6 @@ function notFreshLabel(stale: number, total: number, staleAfter: number | null, 
   return head + ' not fresh: ' + parts.join(', ')
 }
 
-const FETCH_STATE = { fresh: 'fresh', stale: 'stale', failed: 'failed', reconnect_required: 'reconnect', disconnected: 'disconnected', never_refreshed: 'never' } as const
 
 const NOT_COUNTED: Record<NonNullable<OutlookAccount['not_counted_reason']>, string> = {
   no_balance: 'Not counted: the bank has reported no balance for this account.',
@@ -413,7 +413,8 @@ function NotRecorded({ n }: { n: number }) {
 }
 
 function Currencies({ data, sliceName, reporting }: { data: Outlook; sliceName?: string; reporting?: string | null }) {
-  const lines = balanceLines(data, reporting)
+  const { behind } = useApplicationOff()
+  const lines = balanceLines(data, reporting, behind)
   // The reporting currency's card first, then the server's order; each card stands alone.
   const all = [...data.currencies].sort((a, b) => (a.currency === reporting ? -1 : b.currency === reporting ? 1 : 0))
   return (
@@ -423,7 +424,7 @@ function Currencies({ data, sliceName, reporting }: { data: Outlook; sliceName?:
       </h2>
       <ul className={cn('grid grid-cols-1 items-start gap-4', all.length > 1 && 'xl:grid-cols-2')}>
         {all.map((l) => (
-          <CurrencyCard key={l.currency} l={l} data={data} line={lines.find((x) => x.currency === l.currency)} />
+          <CurrencyCard key={l.currency} l={l} data={data} line={lines.find((x) => x.currency === l.currency)} behind={behind} />
         ))}
       </ul>
       {all.length > 1 && <p className="text-small text-muted-foreground">Each currency is compared on its own; amounts in different currencies are never added together here.</p>}
@@ -440,7 +441,7 @@ function staleNote(notFresh: string): string {
   return notFresh + '.'
 }
 
-function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; line?: BalanceLine }) {
+function CurrencyCard({ l, data, line, behind }: { l: OutlookCurrency; data: Outlook; line?: BalanceLine; behind: ReadonlySet<string> }) {
   const through = data.window.through
   const shown = data.balances.shown
   const counted = data.accounts.filter((a) => a.counted && a.currency === l.currency)
@@ -468,7 +469,7 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
                   {line ? (
                     <FreshnessLine state={line.fetch} fetchedAt={line.fetchedAt} bankDate={line.bankDate} oldest={line.oldest} />
                   ) : (
-                    <FreshnessLine state={counted.length ? worstFetch(counted.map((a) => a.freshness.state)) : 'never'} fetchedAt={l.oldest_balance_obtained_at ?? undefined} bankDate={l.balance_as_of ?? undefined} />
+                    <FreshnessLine state={accountsFetch(counted, behind)} fetchedAt={l.oldest_balance_obtained_at ?? undefined} bankDate={l.balance_as_of ?? undefined} />
                   )}
                                 </dd>
               )}
@@ -795,10 +796,10 @@ function CountedCell({ a }: { a: OutlookAccount }) {
   return <span className="text-muted-foreground">{a.not_counted_reason ? NOT_COUNTED[a.not_counted_reason] : 'Not counted.'}</span>
 }
 
-function AccountFreshness({ a, wrap = false }: { a: OutlookAccount; wrap?: boolean }) {
+function AccountFreshness({ a, behind, wrap = false }: { a: OutlookAccount; behind: ReadonlySet<string>; wrap?: boolean }) {
   return (
     <span className={cn('text-xs text-muted-foreground', wrap && '[&_span.whitespace-nowrap]:whitespace-normal')}>
-      <FreshnessLine state={FETCH_STATE[a.freshness.state]} fetchedAt={a.freshness.last_success_at ?? undefined} bankDate={bankDateOf(a)} leadingState />
+      <FreshnessLine state={accountsFetch([a], behind)} fetchedAt={a.freshness.last_success_at ?? undefined} bankDate={bankDateOf(a)} leadingState />
     </span>
   )
 }
@@ -810,6 +811,7 @@ function AccountFreshness({ a, wrap = false }: { a: OutlookAccount; wrap?: boole
  */
 function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceName?: string; compact?: boolean }) {
   const desktop = useMediaQuery(DESKTOP) && !compact
+  const { behind } = useApplicationOff()
   if (!data.balances.shown) return null
   const title = sliceName ? 'Accounts counted in the bucket ' + sliceName : 'Accounts counted'
   const n = data.accounts.length
@@ -852,7 +854,7 @@ function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceNa
                   <AccountPurposeCell a={a} />
                 </td>
                 <td className="px-3 py-3">
-                  <AccountFreshness a={a} />
+                  <AccountFreshness a={a} behind={behind} />
                 </td>
                 <td className="px-3 py-3 text-right">
                   <AccountBalances a={a} />
@@ -878,7 +880,7 @@ function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceNa
                 </span>
               </div>
               <AccountPurposeCell a={a} />
-              <AccountFreshness a={a} wrap />
+              <AccountFreshness a={a} behind={behind} wrap />
               <p>
                 <CountedCell a={a} />
               </p>

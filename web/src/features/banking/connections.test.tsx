@@ -169,7 +169,7 @@ describe('bank connections page', () => {
     // A bank disconnected by choice is no fault: a quiet row after the others, with its data kept.
     const off = within(screen.getByRole('region', { name: /Not connected/ }))
     expect(off.getByText('Disconnected')).toBeInTheDocument()
-    expect(off.getByText(/1 account kept/)).toBeInTheDocument()
+    expect(off.getByText(/1 account kept, not counted/)).toBeInTheDocument()
     expect(off.getByRole('button', { name: /Reconnect bank/ })).toBeInTheDocument()
     expect(screen.queryByRole('article', { name: 'Gone Bank' })).toBeNull()
   })
@@ -184,6 +184,23 @@ describe('bank connections page', () => {
     expect(off.getByText(/Its last balances still count/)).toBeInTheDocument()
     expect(off.getByRole('link', { name: 'Bank applications' })).toHaveAttribute('href', '/admin/bank-applications')
     expect(off.queryByRole('button', { name: /Reconnect/ })).toBeNull()
+  })
+
+  it.each([
+    [ALL_GRANTS, 'so this bank cannot be reconnected. Turn it on first.'],
+    [ALL_GRANTS.filter((g) => g !== 'connections:write'), 'so this bank cannot be reconnected until it is turned on again.'],
+  ])('shows a bank you disconnected as Disconnected also while its application is off', async (grants, words) => {
+    installApi({
+      ...signedIn(undefined, grants),
+      ...list([connection({ status: 'disconnected', freshness: 'disconnected', accounts: [account(), account({ id: 'A2', name: 'Savings' })] })]),
+      'GET /api/v1/bank-applications': ok({ items: [application({ name: 'other' })] }),
+    })
+    renderApp('/connections')
+    const off = within(await screen.findByRole('region', { name: /Not connected/ }))
+    await off.findByRole('link', { name: 'Bank applications' })
+    expect(off.getByText('Disconnected')).toBeInTheDocument()
+    expect(off.queryByText('Application off')).toBeNull()
+    expect(off.getByText(/is turned off/)).toHaveTextContent('2 accounts kept, not counted. Its bank application fake-app is turned off, ' + words)
   })
 
   it('does not offer a reconnect that cannot work while the application is off', async () => {
@@ -393,6 +410,8 @@ describe('bank connections page', () => {
     const dialog = within(await screen.findByRole('alertdialog', { name: 'Disconnect Fake Bank?' }))
     expect(dialog.getByRole('list', { name: 'What ends' })).toHaveTextContent('Fetching of new balances and transactions')
     expect(dialog.getByRole('list', { name: 'What stays' })).toHaveTextContent('Payments matched to them')
+    expect(dialog.getByRole('list', { name: 'What ends' })).toHaveTextContent('Counting its accounts in Balance, the outlook and the savings and owed totals, until you reconnect')
+    expect(dialog.getByRole('list', { name: 'What stays' })).toHaveTextContent('Their last balances, marked as not counted')
     expect(calls.filter((x) => x.method === 'POST')).toHaveLength(0)
     await user.click(dialog.getByRole('button', { name: 'Disconnect bank' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())

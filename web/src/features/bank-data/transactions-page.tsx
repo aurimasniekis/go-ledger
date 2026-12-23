@@ -25,6 +25,7 @@ import { useAllDefinitions } from '@/features/organisation/api'
 import { bankDataKey, txParams, useBankAccounts, useTransactions, type TxGrants } from './api'
 import { accountTitle } from './accounts-page'
 import { purposeOf } from './accounts-model'
+import { useApplicationOff } from '@/features/banking/application-off'
 import { FreshnessBadge } from './freshness'
 import { PURPOSE_ORDER, purposeLabel } from './purposes'
 import { MatchingChip, TransactionPanel, bookingLabel } from './transaction-panel'
@@ -59,6 +60,7 @@ function useCounts(s: TxSearch, can: TxGrants, enabled: boolean) {
 function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccountEntry[]; scope?: string; complete: boolean }) {
   const [open, setOpen] = useState(false)
   const why = useId()
+  const bank = useApplicationOff()
   const inScope = scope ? accounts.filter((a) => a.id === scope) : accounts
   const notFresh = inScope.filter((a) => a.freshness.state !== 'fresh' || a.no_longer_reported)
   if (inScope.length === 0 || notFresh.length === 0) return null
@@ -72,7 +74,7 @@ function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccount
             <span className="font-semibold">
               {accountTitle(a)} ({a.institution.name})
             </span>{' '}
-            <FreshnessBadge state={a.freshness.state} error={a.freshness.last_error} />
+            <FreshnessBadge state={a.freshness.state} error={a.freshness.last_error} why={bank.reason(a.connection_id)} />
             {a.no_longer_reported && (
               <>
                 {' '}

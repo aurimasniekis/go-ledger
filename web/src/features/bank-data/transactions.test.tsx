@@ -6,6 +6,7 @@ import { makeQueryClient } from '@/lib/query'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { ACC1, ACC2, account, tx } from './fixtures'
+import { connection } from '@/features/banking/fixtures'
 import { merchant, mid } from '@/features/merchants/fixtures'
 import { byDay, dayHeading, activePill, PILLS, refinements } from './transactions-model'
 import type { BankTransaction } from './types'
@@ -234,9 +235,10 @@ it('never sends a text or category filter from the address without its grant (th
     start('/transactions', {
       'GET /api/v1/bank-accounts': ok({ items: [account(ACC1, { freshness: { state: 'disconnected', stale: true, last_success_at: '2026-11-01T08:00:00Z', last_attempt_at: null, last_error: null, notice_code: null } })], next_cursor: null }),
       'GET /api/v1/transactions': txRoute([tx('t1', { freshness: { ...tx('x').freshness, state: 'disconnected', stale: true } })]),
+      'GET /api/v1/bank-connections': ok({ items: [connection({ id: 'conn-1', status: 'disconnected', freshness: 'disconnected' })], next_cursor: null }),
     })
     const summary = await screen.findByTestId('freshness-summary')
-    expect(summary).toHaveTextContent('Bank disconnected')
+    await waitFor(() => expect(summary).toHaveTextContent('Bank disconnected'))
     expect(summary).toHaveTextContent('2026-11-01 08:00 UTC')
     expect(summary).toHaveTextContent(/out of date/)
     expect(await table()).toBeInTheDocument()

@@ -1,11 +1,11 @@
 import type { ComponentType, ReactNode } from 'react'
-import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, PowerOff, Sparkles, CircleHelp, Unplug } from 'lucide-react'
+import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, PowerOff, Sparkles, CircleHelp, Unplug, FileQuestion } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { STATUSES, paymentView, type StatusDisplayProps } from '@/components/status-badge'
 import { RelativeTime } from '@/components/relative-time'
 import { DateText } from '@/components/formatted'
 import { SEP, formatAmount } from '@/lib/format'
-import { bankDateLagDays, parseBankDate, parseFetchedAt, readFreshness, type FetchState, type FreshReading } from '@/lib/freshness'
+import { bankDateLagDays, parseBankDate, parseFetchedAt, readFreshness, UNKNOWN_REASON, type FetchState, type FreshReading } from '@/lib/freshness'
 import { useReportingZone } from '@/lib/reporting-zone'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
@@ -94,6 +94,8 @@ const FETCH: Record<Exclude<FetchState, 'fresh'>, { label: string; Icon: IconTyp
   reconnect: { label: 'Reconnect needed', Icon: Link2Off, tone: TINT.error! },
   disconnected: { label: 'Disconnected', Icon: Unplug, tone: TINT.stale! },
   application_off: { label: 'Application off', Icon: PowerOff, tone: TINT.stale! },
+  bank_loading: { label: UNKNOWN_REASON.loading.label, Icon: FileQuestion, tone: TINT.stale! },
+  bank_unreadable: { label: UNKNOWN_REASON.unreadable.label, Icon: FileQuestion, tone: TINT.stale! },
   never: { label: 'Not fetched yet', Icon: CircleHelp, tone: TINT.none! },
 }
 
@@ -214,7 +216,7 @@ export function FreshnessLine({
   } else {
     const f = FETCH[state]
     parts.push(
-      <span key="s" className={cn('text-nowrap', state === 'never' ? '' : state === 'stale' || state === 'application_off' || state === 'disconnected' ? 'text-status-stale' : 'text-status-error')}>
+      <span key="s" className={cn('text-nowrap', state === 'never' ? '' : state === 'reconnect' || state === 'failed' ? 'text-status-error' : 'text-status-stale')}>
         <f.Icon aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
         {f.label}
       </span>,

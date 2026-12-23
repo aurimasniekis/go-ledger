@@ -27,6 +27,7 @@ import { useObjectOrganisation } from '@/features/organisation/api'
 import { OrganisePanel } from '@/features/organisation/organise-panel'
 import { bankDataKey, deleteTransferMark, putTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
 import { accountTitle } from './accounts-page'
+import { useApplicationOff } from '@/features/banking/application-off'
 import { FreshnessBadge, freshnessNote } from './freshness'
 import { payee, payeeInitials } from './transactions-model'
 import type { BankAccountEntry, BankTransaction, TransactionMatchLink, TransferMark, TransferMarkValue } from './types'
@@ -399,6 +400,7 @@ export function TransactionPanel({
   headingRef?: Ref<HTMLHeadingElement>
 }) {
   const q = useTransaction(id, placeholder)
+  const bank = useApplicationOff()
   const me = useMe()
   const grants = me.data?.grants
   const headingId = useId()
@@ -425,7 +427,8 @@ export function TransactionPanel({
   const t = q.data
   const account = accounts.find((a) => a.id === t.account_id)
   const name = payee(t)
-  const note = freshnessNote(t.freshness.state)
+  const why = bank.reason(account?.connection_id)
+  const note = freshnessNote(t.freshness.state, why)
   return (
     <article aria-labelledby={headingId} className="space-y-3" data-testid="transaction-panel" data-transaction-id={t.id}>
       {/* A size container: narrower than 15rem (a phone or the side panel at 200 % text) the title takes a line of its own
@@ -495,7 +498,7 @@ export function TransactionPanel({
           {t.freshness.state !== 'fresh' && (
             <Fact term="Account data">
               <span className="inline-flex flex-col items-end gap-1">
-                <FreshnessBadge state={t.freshness.state} />
+                <FreshnessBadge state={t.freshness.state} why={why} />
                 {note && <span className="text-label text-muted-foreground">{note}</span>}
               </span>
             </Fact>
