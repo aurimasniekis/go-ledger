@@ -115,5 +115,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0111: Deleting a disconnected bank and its stored data through the Management API](0111-purge-through-the-management-api.md)
 - [ADR-0113: Bank connections and the bank's return page on the Bento shell](0113-bank-connections-bento.md)
 - [ADR-0114: Sign-in and "Page not found" on the Bento shell](0114-sign-in-and-unknown-addresses.md)
+- [ADR-0115: Demo data is built outside Ledger and swapped in with restore](0115-demo-data-outside-ledger.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.
