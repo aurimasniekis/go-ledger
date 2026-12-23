@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { leavingAsTold } from '@/lib/oidc'
+import { pageGone } from '@/lib/page-person'
 import { sessionEnd, useReportUnsaved, useSessionEnd } from '@/lib/session-end'
 import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
@@ -18,7 +19,7 @@ export function useLeaveGuard(unsaved: boolean) {
       unsaved && !sessionEnd().over && next.pathname !== current.pathname && next.pathname !== '/sign-in',
     [unsaved],
   )
-  const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold(), [unsaved])
+  const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold() && !pageGone(), [unsaved])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const leaving = useRef(false)
   useReportUnsaved(unsaved)
@@ -72,7 +73,7 @@ const samePlace = (a: Place, b: Place) => a.pathname === b.pathname && JSON.stri
 export function useCloseGuard({ unsaved, pending, losing = 'What you changed in this form will be lost.', onClose, onKeep }: { unsaved: boolean; pending: boolean; losing?: string; onClose: () => void; onKeep: () => void }) {
   const [asking, setAsking] = useState(false)
   const shouldBlockFn = useCallback(({ current, next }: { current: Place; next: Place }) => unsaved && !sessionEnd().over && !samePlace(current, next) && next.pathname !== '/sign-in', [unsaved])
-  const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold(), [unsaved])
+  const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold() && !pageGone(), [unsaved])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const { status, reset, proceed } = blocker
   // A save that finishes under the question closes the Sheet: the navigation it held back must not stay half done.

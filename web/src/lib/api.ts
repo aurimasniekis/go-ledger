@@ -1,3 +1,4 @@
+import { stillThisPersons } from '@/lib/page-person'
 import { noteRefusal, sessionEnd } from '@/lib/session-end'
 
 // Minimal API client. Server state is read through TanStack Query hooks built on
@@ -101,6 +102,8 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
   // A page kept after its session ended sends nothing and loads nothing: the request never settles, so the page does not
   // change under the person either (ADR-0036).
   if (sessionEnd().over) return new Promise<T>(() => {})
+  // Nor does a page whose person is no longer the one signed in: this would go out under another's session (ADR-0117).
+  if (!stillThisPersons()) return new Promise<T>(() => {})
   const method = (rest.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json', ...(rest.headers as Record<string, string>) }
   if (!SAFE_METHODS.has(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken
@@ -117,6 +120,8 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     if (e instanceof TypeError) throw new NetworkError(e)
     throw e
   }
+  // Somebody else signed in while it was out: neither data nor a refusal reaches the page.
+  if (!stillThisPersons()) return new Promise<T>(() => {})
   if (!res.ok) {
     let errBody: Partial<ErrorBody> = {}
     try {
