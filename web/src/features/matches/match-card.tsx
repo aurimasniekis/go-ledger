@@ -147,6 +147,8 @@ export interface MatchCardProps {
   initialForm?: MatchAction
   /** Told when a save of this card starts and ends, so a review card can make its other controls inert meanwhile. */
   onPending?: (pending: boolean) => void
+  /** Called as soon as the server has answered, before the lists are loaded again (the review queue records it). */
+  onAnswered?: (saved: PaymentMatch, action: MatchAction, before: PaymentMatch) => void
   /** Another save of the review card is out (its "Reject both"): this card's actions do nothing meanwhile. */
   locked?: boolean
 }
@@ -206,7 +208,7 @@ function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
 }
 
 /** A match whose bank transaction is still stored: the reviewable card. */
-function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm, onPending, locked }: MatchCardProps) {
+function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm, onPending, locked, onAnswered }: MatchCardProps) {
   const qc = useQueryClient()
   const uid = useId()
   const me = useSession().data?.user_id
@@ -222,7 +224,11 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
 
   const save = useOptimisticSave<ActionInput, PaymentMatch>({
     queryKey: matchesKey,
-    mutationFn: (v) => matchAction(listed.id, v),
+    mutationFn: async (v) => {
+      const saved = await matchAction(listed.id, v)
+      onAnswered?.(saved, v.action, listed)
+      return saved
+    },
     rebase: rebaseInput,
     onSaved: (saved, v) => {
       void qc.invalidateQueries({ queryKey: ['occurrences'] })
@@ -290,7 +296,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
     if (refusal) refusalBox.current?.focus()
   }, [refusal])
   const replaceBtn = canReplace && (
-    <ReplaceManual match={m} records={replaceable} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary={paidBy === 'manual'} onRefused={setRefusal} onStart={() => setRefusal(null)}
+    <ReplaceManual match={m} records={replaceable} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary={paidBy === 'manual'} onRefused={setRefusal} onStart={() => setRefusal(null)} onAnswered={(saved) => onAnswered?.(saved, 'confirm', m)}
       onSaved={(saved, replaced) => { setRefusal(null); onSaved(saved, 'confirm', m, { name: name.data, month: occ.data?.month, replaced }) }} />
   )
   const alertBox = useRef<HTMLDivElement>(null)
@@ -336,8 +342,9 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
     <Button key={a} size="sm" variant={variant} className={CTRL} aria-disabled={pending || locked || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
       data-key={key(a)?.toLowerCase()} aria-keyshortcuts={key(a)}
       disabled={!!offline || formLive || (a === 'confirm' && !canConfirm)}
-      onClick={() => {
-        if (pending || locked) return
+      onClick={(e) => {
+        // The second click of a double click never decides: it was aimed at whatever was here before.
+        if (pending || locked || e.detail > 1) return
         if (a === 'confirm') run('confirm')
         else open(a)
       }}>
