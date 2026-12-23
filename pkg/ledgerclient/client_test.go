@@ -148,6 +148,13 @@ func TestPaymentMatchRequests(t *testing.T) {
 	if _, err := c.UnrejectPaymentMatch(ctx, "m1", 8, &why); err != nil {
 		t.Fatal(err)
 	}
+	pair := []PaymentMatchRef{{ID: "m1", Version: 1}, {ID: "m2", Version: 4}}
+	if _, err := c.RejectPaymentMatchGroup(ctx, MatchGroupDecision{Matches: pair, Reason: &why}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.UnrejectPaymentMatchGroup(ctx, MatchGroupDecision{Matches: pair}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := c.RunPaymentMatching(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +170,8 @@ func TestPaymentMatchRequests(t *testing.T) {
 		`POST /api/v1/payment-matches/m1/unconfirm  if-match="6" {"reason":"returned"}`,
 		`POST /api/v1/payment-matches/m1/confirm-replacing  if-match="7" {"manual_payment_ids":["p1","p2"]}`,
 		`POST /api/v1/payment-matches/m1/unreject  if-match="8" {"reason":"returned"}`,
+		`POST /api/v1/payment-matches/reject-group  if-match= {"matches":[{"id":"m1","version":1},{"id":"m2","version":4}],"reason":"returned"}`,
+		`POST /api/v1/payment-matches/unreject-group  if-match= {"matches":[{"id":"m1","version":1},{"id":"m2","version":4}]}`,
 		`POST /api/v1/payment-matching/runs  if-match= {}`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {

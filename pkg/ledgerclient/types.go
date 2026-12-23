@@ -395,12 +395,49 @@ type PaymentMatch struct {
 	Transaction      *MatchedBankTransaction `json:"transaction"`
 	PurgedEvidence   *PurgedEvidence         `json:"purged_evidence"`
 	History          []MatchEvent            `json:"history"`
-	Version          int64                   `json:"version"`
+	// Undo is the undo the server would accept from this caller now: none,
+	// unconfirm, unreject or unreject_group (the Undo constants). It can
+	// change while Version does not.
+	Undo string `json:"undo"`
+	// UndoMatches are all the matches rejected together, for
+	// UnrejectPaymentMatchGroup, when Undo is unreject_group; nil otherwise.
+	UndoMatches []PaymentMatchRef `json:"undo_matches"`
+	Version     int64             `json:"version"`
 	// OccurrenceVersion is the occurrence's new version on create and action
 	// responses; nil on reads.
 	OccurrenceVersion *int64 `json:"occurrence_version,omitempty"`
 	CreatedAt         string `json:"created_at"`
 	UpdatedAt         string `json:"updated_at"`
+}
+
+// Values of PaymentMatch.Undo.
+const (
+	UndoNone          = "none"
+	UndoUnconfirm     = "unconfirm"
+	UndoUnreject      = "unreject"
+	UndoUnrejectGroup = "unreject_group"
+)
+
+// PaymentMatchRef names a payment match and the version a change of it is
+// based on.
+type PaymentMatchRef struct {
+	ID      string `json:"id"`
+	Version int64  `json:"version"`
+}
+
+// MatchGroupDecision is the body of RejectPaymentMatchGroup and
+// UnrejectPaymentMatchGroup.
+type MatchGroupDecision struct {
+	Matches []PaymentMatchRef `json:"matches"`
+	Reason  *string           `json:"reason,omitempty"`
+}
+
+// PaymentMatchGroup is the answer to a group decision: the matches after it,
+// in the order they were named, and the occurrence's new version.
+type PaymentMatchGroup struct {
+	OccurrenceID      string         `json:"occurrence_id"`
+	OccurrenceVersion int64          `json:"occurrence_version"`
+	Matches           []PaymentMatch `json:"matches"`
 }
 
 // PurgedEvidence is the evidence snapshot a payment match keeps when its bank

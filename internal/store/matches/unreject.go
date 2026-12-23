@@ -8,8 +8,6 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
-	"github.com/aurimasniekis/go-ledger/internal/store"
-	occstore "github.com/aurimasniekis/go-ledger/internal/store/occurrences"
 )
 
 // Unreject takes back a rejection (decision D-REJECT-UNDO, ADR-0045
@@ -20,9 +18,12 @@ import (
 // suggestion is never payment evidence, so the occurrence's payment state is
 // unchanged; its version increases like for every match change.
 //
+// A match rejected together with others is refused while the window is open
+// (ErrUnrejectGroup): UnrejectGroup takes that decision back whole.
+//
 // It mirrors Unconfirm. Only the person who rejected it may (a token acts as
 // its owner); automation never may. And only inside the undo window, which
-// the store checks inside the write transaction:
+// the store checks inside the write transaction (undoChecksTx):
 //
 //  1. the rejection is the match's latest change;
 //  2. it is the person's latest match decision (no match event by them on any
@@ -49,61 +50,21 @@ func (s *Store) Unreject(ctx context.Context, actor audit.Actor, id string, expe
 		if m.State != matches.StateRejected {
 			return matches.ErrTransition
 		}
-		// The latest entry, in the order entries were written.
-		var lastRow int64
-		var lastAt, lastAction string
-		var lastOccurrenceVersion sql.Null[int64]
-		if err := tx.QueryRowContext(ctx, "SELECT rowid, at, action, occurrence_version FROM payment_match_events WHERE match_id = ? ORDER BY rowid DESC LIMIT 1", m.ID).
-			Scan(&lastRow, &lastAt, &lastAction, &lastOccurrenceVersion); err != nil {
-			return err
-		}
-		// Only a rejected suggestion: an unmatch is final.
-		if matches.Action(lastAction) != matches.ActionRejected {
-			return matches.ErrNotUnrejectable
-		}
-		// The decider: the same person, whether they came by session, token
-		// or MCP; never a rejection automation made.
-		d := m.DecidedBy
-		if d == nil || (d.Kind != audit.ActorUser && d.Kind != audit.ActorToken) || d.UserID == "" || d.UserID != actor.UserID {
-			return matches.ErrUnrejectNotDecider
-		}
-		// 2. It is the person's latest match decision.
-		var later int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM payment_match_events WHERE actor_user = ? AND (rowid > ? OR at > ?)", actor.UserID, lastRow, lastAt).Scan(&later); err != nil {
-			return err
-		}
-		if later > 0 {
-			return matches.ErrUnrejectWindow
-		}
-		// 3. Nothing else changed the occurrence since. A rejection recorded
-		// before migration 0023 has no version: its window is closed.
-		o, err := occstore.GetTx(ctx, tx, m.OccurrenceID)
+		c, err := undoCheckTx(ctx, tx, m)
 		if err != nil {
 			return err
 		}
-		if !lastOccurrenceVersion.Valid || lastOccurrenceVersion.V != o.Version {
-			return matches.ErrUnrejectWindow
-		}
-		// The pair has no other open match (one open match per pair).
-		var open int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM payment_matches WHERE transaction_id = ? AND occurrence_id = ? AND state IN ('suggested', 'confirmed')",
-			string(m.Transaction.ID), m.OccurrenceID).Scan(&open); err != nil {
+		if err := c.allows(actor.UserID); err != nil {
 			return err
 		}
-		if open > 0 {
-			return matches.ErrUnrejectWindow
-		}
-		before, err := suggestionReason(ctx, tx, m.ID, lastRow)
-		if err != nil {
-			return err
+		if len(c.group) > 1 {
+			return matches.ErrUnrejectGroup
 		}
 		now := s.now().UTC()
-		if _, err := store.UpdateVersioned(ctx, tx, "payment_matches", "state = ?, decided_by_kind = NULL, decided_by_user = NULL, decided_by_via = NULL, decided_at = NULL,"+
-			" reason = ?, tolerance_amount = NULL, tolerance_currency = NULL, updated_at = ?",
-			m.ID, expected, string(matches.StateSuggested), before, store.Timestamp{Time: now}); err != nil {
+		if err := backToSuggested(ctx, tx, m, c.lastRow, now); err != nil {
 			return err
 		}
-		ch, err = s.finish(ctx, tx, entry{matches.ActionUnrejected, matches.StateSuggested, m.Amount, reason, ""}, actor, m.ID, o.ID, m.State, now)
+		ch, err = s.finish(ctx, tx, entry{matches.ActionUnrejected, matches.StateSuggested, m.Amount, reason, ""}, actor, m.ID, m.OccurrenceID, m.State, now)
 		return err
 	})
 	return ch, err

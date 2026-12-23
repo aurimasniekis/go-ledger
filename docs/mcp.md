@@ -59,6 +59,10 @@ and the engine of [ADR-0039](decisions/0039-automatic-payment-matching.md). The 
   `match_undo_window_closed`, and unmatch is the way back. `unreject_payment_match` takes back a rejection the same
   way, under the same rules (decision D-REJECT-UNDO); outside its window the rejection is final. Every match change made
   through MCP records `via: "mcp"`.
+- To reject several suggestions of one occurrence, use `reject_payment_match_group` (destructive): rejected one by one,
+  only the last can be taken back. `unreject_payment_match_group` takes the group back, all or none. Each match's
+  `undo` says which undo the server would accept from this token now, and `undo_matches` lists the group to name. Both
+  can change while the match's `version` does not, so read the match right before an undo.
 - Every change to a match takes its `version`; a stale one is a `version_conflict` naming the current version. Read the
   match again and decide again; never resend the old change blindly.
 - An overpayment is refused (`occurrence_overpaid`) unless the person has said the payment really is larger and the call
@@ -1042,7 +1046,7 @@ Delete a commitment and its unpaid future occurrences. Refused while the commitm
 
 ### `list_payment_matches`
 
-List links between bank transactions and commitment occurrences, one page at a time. state=suggested is the review queue: proposals that do not count as payment until a person confirms them. Each match keeps apart the bank fact (transaction), who proposed it (origin), the decision (state, decided_by) and whether it counts as payment now (counts_as_evidence). A similarity score in a reason is a hint, never proof. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read.
+List links between bank transactions and commitment occurrences, one page at a time. state=suggested is the review queue: proposals that do not count as payment until a person confirms them. Each match keeps apart the bank fact (transaction), who proposed it (origin), the decision (state, decided_by) and whether it counts as payment now (counts_as_evidence). undo says which undo the server would accept from this token now (none, unconfirm, unreject or unreject_group). A similarity score in a reason is a hint, never proof. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read.
 
 - Kind: read
 - Operation: `GET /api/v1/payment-matches`
@@ -1488,7 +1492,7 @@ Take back a confirmation right after it was made, on the person's instruction: t
 
 ### `unreject_payment_match`
 
-Take back a rejection right after it was made, on the person's instruction: the match becomes a suggestion again, exactly as before, and is to be reviewed again (it does not count as payment). Only the person who rejected it may (this token counts as its owner); otherwise match_undo_not_decider. Only while the rejection is still the match's latest change, the person's latest match decision, and nothing else changed the occurrence since (a new match of the same pair included); otherwise match_undo_window_closed, and the rejection is final. An unmatched confirmation is final too (invalid_match_state).
+Take back a rejection right after it was made, on the person's instruction: the match becomes a suggestion again, exactly as before, and is to be reviewed again (it does not count as payment). Only the person who rejected it may (this token counts as its owner); otherwise match_undo_not_decider. Only while the rejection is still the match's latest change, the person's latest match decision, and nothing else changed the occurrence since (a new match of the same pair included); otherwise match_undo_window_closed, and the rejection is final. An unmatched confirmation is final too (invalid_match_state). A match rejected together with others is refused (match_group_mismatch): use unreject_payment_match_group.
 
 - Kind: write
 - Operation: `POST /api/v1/payment-matches/{id}/unreject`
@@ -1518,6 +1522,114 @@ Take back a rejection right after it was made, on the person's instruction: the 
   "required": [
     "id",
     "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `reject_payment_match_group`
+
+Reject several suggested matches of one occurrence as one decision: none of them is the payment for it. All are rejected or none is. Each pair is closed and automatic matching will not suggest it again. Final once the undo window has passed (unreject_payment_match_group takes them all back until then). Destructive; confirm with the person first.
+
+- Kind: destructive
+- Operation: `POST /api/v1/payment-matches/reject-group`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "matches": {
+      "description": "The matches, each once, all of one occurrence.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The payment match identifier (26 upper-case characters).",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the payment match this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "maxItems": 20,
+      "minItems": 2,
+      "type": "array"
+    },
+    "reason": {
+      "description": "Why, in 1 to 500 characters; kept on the match and in its history. Optional.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "matches"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `unreject_payment_match_group`
+
+Take back a reject_payment_match_group right after it was made, on the person's instruction: every match becomes the suggestion it was, all or none. Name exactly the matches that were rejected together (undo_matches of any of them, while its undo is unreject_group); otherwise match_group_mismatch. Who may and until when is as for unreject_payment_match, held once for the group: match_undo_not_decider, match_undo_window_closed.
+
+- Kind: write
+- Operation: `POST /api/v1/payment-matches/unreject-group`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "matches": {
+      "description": "The matches, each once, all of one occurrence.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The payment match identifier (26 upper-case characters).",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the payment match this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "maxItems": 20,
+      "minItems": 2,
+      "type": "array"
+    },
+    "reason": {
+      "description": "Why, in 1 to 500 characters; kept on the match and in its history. Optional.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "matches"
   ],
   "type": "object"
 }

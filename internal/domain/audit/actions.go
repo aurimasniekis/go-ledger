@@ -287,6 +287,12 @@ func matchFields() []Field {
 	return []Field{f("occurrence_id"), f("transaction_id"), f("origin", matchOrigins...), f("from", matchFromStates...), f("currency"), f("via", matchVias...)}
 }
 
+// groupMatchFields are [matchFields] plus the occurrence version of a group
+// decision, the same for all its matches: what tells its entries apart.
+func groupMatchFields() []Field {
+	return append(matchFields(), f("occurrence_version"))
+}
+
 func definitionFields(extra ...Field) []Field {
 	return append([]Field{f("kind", "category", "label", "bucket"), f("via", matchVias...)}, extra...)
 }
@@ -386,12 +392,12 @@ var Definitions = map[Action][]Field{
 
 	PaymentMatchSuggested:   matchFields(),
 	PaymentMatchConfirmed:   matchFields(),
-	PaymentMatchRejected:    matchFields(),
+	PaymentMatchRejected:    groupMatchFields(),
 	PaymentMatchUnmatched:   matchFields(),
 	PaymentMatchCorrected:   matchFields(),
 	PaymentMatchReversed:    matchFields(),
 	PaymentMatchUnconfirmed: matchFields(),
-	PaymentMatchUnrejected:  matchFields(),
+	PaymentMatchUnrejected:  groupMatchFields(),
 
 	MerchantConfirmed:                merchantFields(),
 	MerchantCorrected:                merchantFields(),
