@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { DropdownMenu } from 'radix-ui'
 import { CalendarClock, ChevronRight, Ellipsis, TriangleAlert } from 'lucide-react'
+import { MENU_CONTENT } from '@/components/actions-menu'
 import { MenuRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Section, cardLinkClass } from '@/components/card'
@@ -410,11 +411,7 @@ function Row({
           <Ellipsis aria-hidden className="size-4" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            align="end"
-            sideOffset={4}
-            className="z-50 min-w-48 rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card"
-          >
+          <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={MENU_CONTENT}>
             {canRecord && item.payment.status !== 'paid' && (
               <DropdownMenu.Item
                 className={MENU_ITEM}
