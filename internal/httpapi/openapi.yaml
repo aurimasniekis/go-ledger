@@ -2357,6 +2357,8 @@ paths:
         break by ID in the same direction, and paging is by keyset, so a
         walk neither skips nor repeats a match that is not itself changed
         meanwhile. A cursor is valid only with the same order and filters.
+        The answer is Cache-Control: no-store (undo depends on who asks and
+        on later decisions).
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -2485,7 +2487,8 @@ paths:
         review is in to_review and in confirmed. closed counts the rejected
         and reversed matches. Gated like GET /payment-matches. Takes no
         parameters. The counts say what to look at; they are not amounts and
-        never a statement of money that is safe to spend.
+        never a statement of money that is safe to spend. The answer is
+        Cache-Control: no-store.
       tags: [payment-matches]
       responses:
         "200":
@@ -2494,6 +2497,79 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaymentMatchCounts"
+        default:
+          $ref: "#/components/responses/Error"
+  /payment-matches/reject-group:
+    post:
+      operationId: rejectPaymentMatchGroup
+      x-ledger-access: commitments:write
+      summary: Reject several suggestions of one occurrence together
+      description: |
+        Rejects 2 to 20 suggested matches of one occurrence as one decision
+        (decision D-REJECT-UNDO, ADR-0045 second amendment), in one write:
+        all of them or none. Each match is rejected as by reject, with its own
+        history entry and its own payment_match.rejected audit entry; the
+        occurrence's version increases once. The matches then report undo
+        unreject_group, and unreject-group takes them all back while the undo
+        window is open.
+
+        Every match needs the version the change is based on: a missing one is
+        428, a stale one 409 version_conflict with that match's current
+        representation. A match that is not suggested is 409
+        invalid_match_state, and one of another occurrence 409
+        match_group_mismatch. field names the refused match (matches[1]). A
+        repeated request is refused as version_conflict and changes nothing.
+      tags: [payment-matches]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentMatchGroupInput"
+      responses:
+        "200":
+          description: Every named match after the change, in the order given.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatchGroup"
+        default:
+          $ref: "#/components/responses/Error"
+  /payment-matches/unreject-group:
+    post:
+      operationId: unrejectPaymentMatchGroup
+      x-ledger-access: commitments:write
+      summary: Take back a rejection of several matches (undo)
+      description: |
+        Undo of reject-group: every match becomes the suggestion it was, in
+        one write, all of them or none. The rules are those of unreject, held
+        once for the group as one decision: only the person who rejected them
+        (403 match_undo_not_decider), and only while it is still their latest
+        match decision and nothing else has changed the occurrence or any of
+        the matches since, the purge of a match's bank evidence included (409
+        match_undo_window_closed: the rejections are final).
+
+        The server knows from its own history which matches were rejected
+        together. The request must name exactly those, each with its version
+        (undo_matches of any of them is that list); otherwise 409
+        match_group_mismatch. Missing and stale versions are answered as by
+        reject-group. Each match gets its own history entry (unrejected) and
+        payment_match.unrejected audit entry; the occurrence's version
+        increases once.
+      tags: [payment-matches]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentMatchGroupInput"
+      responses:
+        "200":
+          description: Every named match after the change, in the order given.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatchGroup"
         default:
           $ref: "#/components/responses/Error"
   /payment-matches/{id}:
@@ -2507,6 +2583,9 @@ paths:
       operationId: getPaymentMatch
       x-ledger-access: commitments:read
       summary: Get a payment match
+      description: |
+        The answer is Cache-Control: no-store: undo depends on who asks and
+        can change while the version (ETag) does not.
       tags: [payment-matches]
       responses:
         "200":
@@ -2839,7 +2918,10 @@ paths:
         same pair, a manual payment, a status override, a terms change).
         Otherwise 409 match_undo_window_closed: the rejection is final. An
         unmatched confirmation is also rejected but stays final: 409
-        invalid_match_state, as for a match that is not rejected.
+        invalid_match_state, as for a match that is not rejected. A match
+        rejected together with others (reject-group) is 409
+        match_group_mismatch while the window is open: unreject-group takes
+        that decision back whole.
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -3485,6 +3567,106 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BankConnection"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-connections/{id}/purge-preview:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: previewBankConnectionPurge
+      x-ledger-access: connections:read
+      summary: Preview deleting a disconnected bank and its stored data
+      description: |
+        What purgeBankConnection would delete, remove, keep and change, as
+        counts (ADR-0111). Nothing is written. Paid history stays paid: a
+        payment match a person decided or that counts as evidence is kept with
+        a snapshot (amount, currency, booking date, provider), and commitments,
+        occurrences and manual payments are not touched. can_purge is false,
+        with the reasons in refusals and confirmation null, while the
+        connection is not disconnected (connection_not_disconnected) or a
+        refresh of it runs (refresh_in_progress). confirmation identifies
+        exactly this preview: any change to what would be deleted or kept makes
+        it invalid.
+      tags: [bank-connections]
+      responses:
+        "200":
+          description: The preview, with the connection's version as ETag.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankConnectionPurgePreview"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-connections/{id}/purge:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: purgeBankConnection
+      x-ledger-access: connections:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Delete a disconnected bank and its stored data
+      description: |
+        Deletes the connection with its accounts, balances, transactions and
+        refresh history, for good (ADR-0111, ADR-0082). It needs the
+        confirmation of a preview (previewBankConnectionPurge) and the
+        connection's version in If-Match or the body, and does exactly what
+        that preview showed: 409 purge_preview_changed when it no longer holds,
+        409 connection_not_disconnected unless the bank was disconnected first,
+        409 refresh_in_progress while a refresh runs. A verified backup is
+        written next to the database first (503 purge_backup_failed when it
+        cannot be); it still holds the deleted data, so delete the file once
+        you no longer need the way back. Everything then happens in one
+        transaction. When the time a request has is not enough, 503
+        dependency_unavailable: nothing was deleted, use the host command.
+        A sensitive write (ADR-0066 point 19): a session needs a recent
+        sign-in, a token must be the root token of the root account, and MCP
+        cannot make it. There is no DELETE on a connection. Audited as
+        bank_connection.purged with counts only.
+      tags: [bank-connections]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmation]
+              properties:
+                confirmation:
+                  type: string
+                  maxLength: 128
+                  description: The confirmation of the preview the person confirmed.
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The connection is gone; what was deleted, removed, kept and changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankConnectionPurge"
+        "503":
+          description: |
+            purge_backup_failed or dependency_unavailable (out of time). Nothing
+            was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
   /mcp:
@@ -10092,6 +10274,45 @@ components:
           format: int64
           minimum: 1
           description: Counts the decisions made about this transaction.
+    PaymentMatchRef:
+      type: object
+      description: A payment match and the version a change of it is based on.
+      additionalProperties: false
+      required: [id, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        version:
+          $ref: "#/components/schemas/Version"
+    PaymentMatchGroupInput:
+      type: object
+      additionalProperties: false
+      required: [matches]
+      properties:
+        matches:
+          type: array
+          description: The matches, each once, all of one occurrence.
+          minItems: 2
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/PaymentMatchRef"
+        reason:
+          $ref: "#/components/schemas/MatchReason"
+    PaymentMatchGroup:
+      type: object
+      description: The matches of a group decision after it.
+      required: [occurrence_id, occurrence_version, matches]
+      properties:
+        occurrence_id:
+          $ref: "#/components/schemas/ID"
+        occurrence_version:
+          type: integer
+          format: int64
+          description: The occurrence's new version; it increased once for the whole group.
+        matches:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentMatch"
     PaymentMatch:
       type: object
       description: |
@@ -10103,8 +10324,34 @@ components:
         transaction was purged (ADR-0082), transaction_id and transaction are
         null and purged_evidence holds a minimal snapshot instead; such a
         match never changes again (every action answers 409 match_state).
-      required: [id, occurrence_id, transaction_id, amount, origin, state, counts_as_evidence, needs_review, bank_text_redacted, created_by, decided_by, decided_at, reason, transaction, purged_evidence, history, version, created_at, updated_at]
+      required: [id, occurrence_id, transaction_id, amount, origin, state, counts_as_evidence, needs_review, bank_text_redacted, created_by, decided_by, decided_at, reason, transaction, purged_evidence, history, undo, undo_matches, version, created_at, updated_at]
       properties:
+        undo:
+          type: string
+          readOnly: true
+          enum: [none, unconfirm, unreject, unreject_group]
+          description: |
+            The undo the server would accept from this caller now, computed by
+            the check the action runs: unconfirm, unreject or, for a match
+            rejected together with others, unreject_group (POST
+            /payment-matches/unreject-group with undo_matches). none when the
+            window has closed, when somebody else or automation made the
+            decision, when there is nothing to undo, or when the caller lacks
+            commitments:write. It depends on later decisions and on the
+            occurrence, so it can change while version does not: read the
+            match again rather than keep it, and expect the action to refuse
+            when something changed since the read.
+        undo_matches:
+          readOnly: true
+          description: |
+            For undo unreject_group, all the matches rejected together, this
+            one included, with their current versions: the matches member of
+            the unreject-group request. null otherwise.
+          oneOf:
+            - type: array
+              items:
+                $ref: "#/components/schemas/PaymentMatchRef"
+            - type: "null"
         id:
           $ref: "#/components/schemas/ID"
         occurrence_id:
@@ -10145,8 +10392,8 @@ components:
           format: int64
           description: |
             The occurrence's new version. Present on the responses of create
-            and of the confirm, reject, unmatch, correct, reverse, unconfirm, unreject and confirm-replacing actions;
-            absent on reads.
+            and of the confirm, reject, unmatch, correct, reverse, unconfirm, unreject and confirm-replacing actions,
+            and on the matches of a group action; absent on reads.
         created_by:
           $ref: "#/components/schemas/MatchActor"
         decided_by:
@@ -11964,6 +12211,189 @@ components:
         accounts_failed: {type: integer}
         transactions_inserted: {type: integer}
         transactions_rejected: {type: integer}
+    BankPurgeDeleted:
+      type: object
+      description: Bank facts and derived rows deleted for good.
+      required: [accounts, balances, transactions, refresh_runs, merchant_enrichments, derived_assignments, derived_matches]
+      properties:
+        accounts:
+          type: integer
+          minimum: 0
+          description: Imported accounts.
+        balances:
+          type: integer
+          minimum: 0
+          description: Balance snapshots.
+        transactions:
+          type: integer
+          minimum: 0
+          description: Bank transactions.
+        refresh_runs:
+          type: integer
+          minimum: 0
+          description: Refresh history entries.
+        merchant_enrichments:
+          type: integer
+          minimum: 0
+          description: Merchant lookups of the transactions.
+        derived_assignments:
+          type: integer
+          minimum: 0
+          description: Categories and labels a rule or model set.
+        derived_matches:
+          type: integer
+          minimum: 0
+          description: Payment-match suggestions only automation touched.
+    BankPurgeRemovedDecisions:
+      type: object
+      description: The person's own decisions on the deleted data, removed with it.
+      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes]
+      properties:
+        merchant_decisions:
+          type: integer
+          minimum: 0
+          description: Merchant confirmations, corrections and rejections.
+        assignments:
+          type: integer
+          minimum: 0
+          description: Categories and labels a person set or removed.
+        bucket_members:
+          type: integer
+          minimum: 0
+          description: Accounts in buckets.
+        transfer_marks:
+          type: integer
+          minimum: 0
+          description: Own-transfer marks.
+        account_purposes:
+          type: integer
+          minimum: 0
+          description: Account purposes a person chose.
+    BankPurgeKeptMatches:
+      type: object
+      description: Payment matches kept as history with an evidence snapshot. They can no longer be changed.
+      required: [paid_evidence, within_tolerance, replacing_manual_payments, other_history, closed_suggestions, occurrences]
+      properties:
+        paid_evidence:
+          type: integer
+          minimum: 0
+          description: Confirmed matches that count as paid; their occurrences stay paid.
+        within_tolerance:
+          type: integer
+          minimum: 0
+          description: Of paid_evidence, those confirmed within a tolerance.
+        replacing_manual_payments:
+          type: integer
+          minimum: 0
+          description: Of paid_evidence, those replacing a manual payment.
+        other_history:
+          type: integer
+          minimum: 0
+          description: Reversed and rejected matches, and confirmed ones that did not count.
+        closed_suggestions:
+          type: integer
+          minimum: 0
+          description: Suggestions a person had made or acted on, closed as rejected.
+        occurrences:
+          type: integer
+          minimum: 0
+          description: Occurrences these matches belong to; their payment state does not change.
+    BankPurgeChanged:
+      type: object
+      description: Other rows that change and stay as history.
+      required: [suggestions_superseded, alerts_resolved]
+      properties:
+        suggestions_superseded:
+          type: integer
+          minimum: 0
+          description: Pending model suggestions about the deleted data, superseded.
+        alerts_resolved:
+          type: integer
+          minimum: 0
+          description: Open alerts about the connection, resolved.
+    BankConnectionPurgePreview:
+      type: object
+      description: What deleting a bank connection would do, as counts (ADR-0111).
+      required: [connection_id, provider, application, institution, status, can_purge, refusals, confirmation, deleted, removed_decisions, kept_matches, changed, as_of, version]
+      properties:
+        connection_id:
+          $ref: "#/components/schemas/ID"
+        provider:
+          type: string
+        application:
+          type: string
+        institution:
+          type: object
+          required: [id, name, country]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            country:
+              type: string
+        status:
+          type: string
+          enum: [pending, active, reconnect_required, disconnected, failed]
+        can_purge:
+          type: boolean
+        refusals:
+          type: array
+          description: Why the deletion would be refused now, as the error codes it would answer with; empty when can_purge.
+          items:
+            type: string
+            enum: [connection_not_disconnected, refresh_in_progress]
+        confirmation:
+          type: [string, "null"]
+          description: Identifies exactly this preview; purgeBankConnection needs it. Null while can_purge is false.
+        deleted:
+          $ref: "#/components/schemas/BankPurgeDeleted"
+        removed_decisions:
+          $ref: "#/components/schemas/BankPurgeRemovedDecisions"
+        kept_matches:
+          $ref: "#/components/schemas/BankPurgeKeptMatches"
+        changed:
+          $ref: "#/components/schemas/BankPurgeChanged"
+        as_of:
+          type: string
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    BankConnectionPurge:
+      type: object
+      description: A bank connection that was deleted, and what went with it (ADR-0111).
+      required: [connection_id, provider, application, institution, purged_at, backup_file, deleted, removed_decisions, kept_matches, changed]
+      properties:
+        connection_id:
+          $ref: "#/components/schemas/ID"
+        provider:
+          type: string
+        application:
+          type: string
+        institution:
+          type: object
+          required: [id, name, country]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            country:
+              type: string
+        purged_at:
+          type: string
+          format: date-time
+        backup_file:
+          type: string
+          description: Name of the backup written before the deletion, in the database's directory. It still holds the deleted data.
+        deleted:
+          $ref: "#/components/schemas/BankPurgeDeleted"
+        removed_decisions:
+          $ref: "#/components/schemas/BankPurgeRemovedDecisions"
+        kept_matches:
+          $ref: "#/components/schemas/BankPurgeKeptMatches"
+        changed:
+          $ref: "#/components/schemas/BankPurgeChanged"
     BankConsentStart:
       type: object
       required: [connection, authorization_url]
@@ -12018,11 +12448,15 @@ components:
             - refresh_cooldown
             - consent_not_found
             - bank_connect_unavailable
+            - connection_not_disconnected
+            - purge_preview_changed
+            - purge_backup_failed
             - occurrence_overpaid
             - duplicate_match
             - invalid_match_state
             - match_undo_not_decider
             - match_undo_window_closed
+            - match_group_mismatch
             - manual_payment_other_occurrence
             - manual_payment_not_replaceable
             - nothing_to_confirm
