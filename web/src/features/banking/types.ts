@@ -87,6 +87,8 @@ export interface BankConnection {
   version: number
   created_at: string
   updated_at: string
+  /** Only from completing a consent: a reconnect replaced an access at the bank that could not be ended, so it may still be open. */
+  previous_session_end_failed?: boolean
 }
 export interface BankApplication {
   provider: string

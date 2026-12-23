@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import { Link } from '@tanstack/react-router'
-import { CircleCheck, CircleHelp, History, OctagonX, WifiOff } from 'lucide-react'
+import { CircleCheck, CircleHelp, History, OctagonX, Unplug, WifiOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
@@ -50,11 +50,15 @@ const ofBanks = (n: number, total: number) => (total > 1 ? `${n} of ${total} ban
 
 /**
  * Reads the connections into the pill's wording. Pure: the clock, the zone and the network state are arguments.
- * Worst first: offline, then reconnect needed (reconnect_required, or disconnected), then a failed refresh, then stale,
+ * Only the banks Ledger still fetches count. A bank the person disconnected, one whose application is off and an entry that
+ * never finished connecting are not a fault of the bank data, so they never colour the pill (C-UI-CONN-1): with nothing
+ * else it says that no bank is being fetched, as Bank connections does.
+ * Worst first: offline, then reconnect needed (reconnect_required), then a failed refresh, then stale,
  * then a fresh fetch with a bank date more than 3 days behind it, then an account whose bank date is missing or cannot be
  * read (never fresh: it fails closed), then never fetched, then fresh.
  */
-export function pillReading(connections: BankConnection[], { online, now, timeZone }: { online: boolean; now: number; timeZone: string }): PillReading {
+export function pillReading(all: BankConnection[], { online, now, timeZone }: { online: boolean; now: number; timeZone: string }): PillReading {
+  const connections = all.filter((c) => c.status === 'active' || c.status === 'reconnect_required')
   const fetches = connections.flatMap((c) => counted(c).map((a) => a.freshness.last_success_at)).filter((t): t is string => parseFetchedAt(t ?? undefined) !== undefined)
   if (!online) {
     const newest = fetches.length ? [...fetches].sort().at(-1)! : undefined
@@ -63,14 +67,14 @@ export function pillReading(connections: BankConnection[], { online, now, timeZo
       : { state: 'offline', tone: 'neutral', short: 'Offline', spoken: 'Offline' }
   }
   const total = connections.length
-  if (total === 0) return { state: 'none', tone: 'neutral', short: 'No bank connected', spoken: 'No bank connected' }
+  if (total === 0) {
+    const short = all.length ? 'No bank is being fetched' : 'No bank connected'
+    return { state: all.length ? 'disconnected' : 'none', tone: 'neutral', short, spoken: short }
+  }
   const reconnect = connections.filter((c) => c.freshness === 'reconnect_required' || c.needs_reconnect || (c.freshness === 'failed' && c.last_error?.kind === 'reconnect_required'))
-  const disconnected = connections.filter((c) => c.freshness === 'disconnected')
-  if (reconnect.length || disconnected.length) {
-    const n = reconnect.length + disconnected.length
-    const state = reconnect.length ? 'reconnect' : 'disconnected'
-    const detail = total > 1 ? `${n} of ${total} banks` : undefined
-    return { state, tone: 'error', short: 'Reconnect needed', detail, spoken: `Reconnect needed${detail ? ': ' + detail : ''}` }
+  if (reconnect.length) {
+    const detail = total > 1 ? `${reconnect.length} of ${total} banks` : undefined
+    return { state: 'reconnect', tone: 'error', short: 'Reconnect needed', detail, spoken: `Reconnect needed${detail ? ': ' + detail : ''}` }
   }
   const failed = connections.filter((c) => c.freshness === 'failed')
   if (failed.length) {
@@ -134,7 +138,7 @@ const ICON: Record<PillReading['state'], ComponentType<{ className?: string; 'ar
   'bank-date-unknown': CircleHelp,
   failed: OctagonX,
   reconnect: OctagonX,
-  disconnected: OctagonX,
+  disconnected: Unplug,
   never: CircleHelp,
   offline: WifiOff,
   none: CircleHelp,

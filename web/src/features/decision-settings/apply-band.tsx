@@ -1,7 +1,7 @@
 import { History, KeyRound } from 'lucide-react'
 import { InstantText } from '@/components/formatted'
 import { Mono } from '@/components/mono'
-import { Band } from '@/features/settings/shared'
+import { Band } from '@/components/band'
 import { providerName } from './shared'
 import type { DecisionProviderSettings, SettingsMeta } from './types'
 

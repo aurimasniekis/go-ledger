@@ -118,9 +118,9 @@ test('connect, consent redirect, refresh; then a withdrawn consent and an outage
   await page.getByRole('button', { name: 'Connect a bank' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
   await expect(dialog.getByText('Ledger never asks for or sees your bank login')).toBeVisible()
-  await dialog.getByLabel('Country of the bank').fill('FI')
-  await page.keyboard.press('Enter')
-  await dialog.getByLabel('Bank', { exact: true }).selectOption('Fake Bank')
+  await dialog.getByLabel('Country of the bank').selectOption('FI')
+  await dialog.getByRole('button', { name: 'Find banks' }).click()
+  await dialog.getByRole('radio', { name: /^Fake Bank/ }).check()
   await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
 
   // At the bank, approve: back on the callback page, which finishes once and cleans the address.
@@ -132,17 +132,19 @@ test('connect, consent redirect, refresh; then a withdrawn consent and an outage
   expect(bank.calls.filter((c) => c === 'POST /bank-connections/complete')).toHaveLength(1)
 
   // The first fetch shows accounts, balances and both times.
-  await page.getByRole('button', { name: 'Fetch accounts now' }).click()
-  await expect(page.getByText('Fetched 1 account(s).')).toBeVisible()
+  await page.getByRole('button', { name: 'Fetch accounts' }).click()
+  await expect(page.getByText('1 account was fetched.')).toBeVisible()
   await page.getByRole('link', { name: 'Go to bank connections' }).first().click()
   const card = page.getByRole('article', { name: 'Fake Bank' })
+  await expect(page.getByRole('heading', { name: 'Your bank data is current' })).toBeVisible()
+  await card.getByText(/^1 account/).click()
   await expect(card.locator('[data-amount="visual"]', { hasText: /1\s250\.40\s+EUR/ })).toBeVisible()
-  await expect(card.getByText('Up to date')).toBeVisible()
-  await expect(card.getByText('Last successful refresh:')).toBeVisible()
+  await expect(card.getByText('Fresh', { exact: true })).toBeVisible()
+  await expect(card.getByRole('term').filter({ hasText: /^Fetched$/ })).toBeVisible()
 
   // A bank outage is a temporary problem: retry, never reconnect.
   bank.outage = true
-  await card.getByRole('button', { name: 'Refresh now' }).click()
+  await card.getByRole('button', { name: 'Refresh Fake Bank' }).click()
   await expect(card.getByText('Temporary problem').first()).toBeVisible()
   await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible()
   await expect(card.getByRole('button', { name: /Reconnect/ })).toHaveCount(0)
@@ -154,26 +156,26 @@ test('connect, consent redirect, refresh; then a withdrawn consent and an outage
   await card.getByRole('button', { name: 'Try again' }).click()
   await expect(card.getByText('Reconnect needed').first()).toBeVisible()
   await expect(card.getByRole('button', { name: 'Reconnect bank' })).toBeVisible()
-  await expect(card.getByRole('button', { name: /Try again|Refresh now/ })).toHaveCount(0)
-  await expect(card.getByText('Retrying will not help')).toBeVisible()
+  await expect(card.getByRole('button', { name: /Try again|Refresh/ })).toHaveCount(0)
+  await expect(card.getByText('Trying again will not help')).toBeVisible()
   await expect(card.locator('[data-amount="visual"]', { hasText: /1\s250\.40\s+EUR/ })).toBeVisible()
 
   // Reconnect: back through the bank, and the connection is usable again.
   await card.getByRole('button', { name: 'Reconnect bank' }).click()
   await page.getByRole('link', { name: 'Approve access' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Fake Bank is connected' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Access to Fake Bank is renewed' })).toBeVisible()
 
   // Back on the card: connected, last refresh time shown, a Refresh action, and no claim of fresh data yet.
   await page.getByRole('link', { name: 'Go to bank connections' }).first().click()
-  await expect(card.getByText('Reconnected, not refreshed yet')).toBeVisible()
+  await expect(card.getByText('Not fetched since renewal')).toBeVisible()
   await expect(card.getByText('Reconnect needed')).toHaveCount(0)
-  await expect(card.getByText(/Data last refreshed/)).toBeVisible()
-  await expect(card.getByText('Up to date')).toHaveCount(0)
+  await expect(card.getByText('Access is renewed, but nothing was fetched since')).toBeVisible()
+  await expect(card.getByText('Fresh', { exact: true })).toHaveCount(0)
   await expect(card.getByRole('button', { name: 'Refresh now' })).toBeVisible()
   await expect(card.getByRole('button', { name: /Reconnect/ })).toHaveCount(0)
   await card.getByRole('button', { name: 'Refresh now' }).click()
-  await expect(card.getByText('Up to date')).toBeVisible()
-  await expect(card.getByText('Reconnected, not refreshed yet')).toHaveCount(0)
+  await expect(card.getByText('Fresh', { exact: true })).toBeVisible()
+  await expect(card.getByText('Not fetched since renewal')).toHaveCount(0)
 })
 
 test('the connections page fits a 320 px screen without sideways scrolling', async ({ page }) => {
@@ -182,7 +184,7 @@ test('the connections page fits a 320 px screen without sideways scrolling', asy
   await fakeApi(page, bank)
   await page.setViewportSize({ width: 320, height: 800 })
   await page.goto('/connections')
-  await expect(page.getByRole('article', { name: 'Fake Bank' })).toBeVisible()
+  await page.getByRole('article', { name: 'Fake Bank' }).getByText(/^1 account/).click()
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(overflow).toBeLessThanOrEqual(0)
 })

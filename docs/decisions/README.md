@@ -112,5 +112,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0108: Settings screens on the Bento shell](0108-settings-screens-bento.md)
 - [ADR-0109: Decision settings, Bank applications and Exchange rates on the Bento shell](0109-settings-integrations-bento.md)
 - [ADR-0110: Users, Roles, API tokens, Security and Sessions on the Bento shell](0110-users-roles-tokens-security-sessions-bento.md)
+- [ADR-0113: Bank connections and the bank's return page on the Bento shell](0113-bank-connections-bento.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

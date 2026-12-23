@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, ok, renderApp, signedIn, ALL_GRANTS } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
 import { account, application, connection, outage, reconnectRequired, run } from './fixtures'
+import { cooldownMinutes } from './connection-card'
 import { goToBank } from './redirect'
 
 vi.mock('./redirect', async (orig) => ({ ...(await orig<typeof import('./redirect')>()), goToBank: vi.fn() }))
@@ -18,118 +19,174 @@ beforeEach(() => vi.mocked(goToBank).mockReset())
 
 const list = (items = [connection()]) => ({ 'GET /api/v1/bank-connections': ok({ items, next_cursor: null }) })
 // Amounts use fixed-separator grouping (D38-3a) and appear visually and for screen readers.
-const BALANCE = /1\s250\.40\s+EUR/
+const BALANCE = /1 250\.40 EUR/
+const ONE = '/api/v1/bank-connections/01JD3Y4C8V9M2Q7W5R6T0XZC01'
 const card = async (name: string) => within(await screen.findByRole('article', { name }))
 
+/** One labelled fact of a card: the label with its value. */
+const fact = (c: Awaited<ReturnType<typeof card>>, label: string) => c.getAllByText(label, { selector: 'dt' })[0]!.parentElement!
+const choose = async (user: ReturnType<typeof userEvent.setup>, bank: string, item: string) => {
+  await user.click(screen.getByRole('button', { name: 'Actions for ' + bank }))
+  await user.click(await screen.findByRole('menuitem', { name: item }))
+}
+
 describe('bank connections page', () => {
-  it('shows every account with its balances, last successful refresh and last attempt', async () => {
+  it('answers first whether the bank data is current, then lists the banks with their dates', async () => {
+    installApi({ ...signedIn(), ...list() })
+    renderApp('/connections')
+    expect(await screen.findByRole('heading', { name: 'Your bank data is current' })).toBeInTheDocument()
+    const c = await card('Fake Bank')
+    expect(c.getByText('Fresh')).toBeInTheDocument()
+    expect(c.getByText('Sandbox, simulated bank')).toBeInTheDocument()
+    expect(fact(c, 'Bank date')).toHaveTextContent('2026-11-20')
+    expect(fact(c, 'Access until')).toHaveTextContent('2027-03-30')
+    expect(fact(c, 'Next fetch')).toHaveTextContent('Not planned')
+  })
+
+  it('shows every account with its balances, bank date and last fetch, and all of it in its details', async () => {
+    const user = userEvent.setup()
     installApi({ ...signedIn(), ...list() })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    expect(c.getByText('Up to date')).toBeInTheDocument()
-    const acc = c.getByRole('list', { name: 'Accounts at Fake Bank' })
-    expect(within(acc).getByText('Everyday')).toBeInTheDocument()
-    expect(within(acc).getAllByText(/Last successful refresh:/)).toHaveLength(1)
-    expect(within(acc).getAllByText(/Last attempt:/)).toHaveLength(1)
+    await user.click(c.getByText(/^1 account/))
+    const row = within(c.getByRole('table', { name: 'Accounts at Fake Bank' }))
     // Amounts are shown as exact decimal text with their currency.
-    expect(within(acc).getAllByText(BALANCE).length).toBeGreaterThan(0)
-    expect(within(acc).getByText('Booked')).toBeInTheDocument()
-    expect(c.getByText(/sandbox/)).toBeInTheDocument()
+    expect(c.getByRole('table')).toHaveTextContent(BALANCE)
+    expect(row.getByText(/^Available/)).toHaveTextContent(/1 180\.40 EUR/)
+    expect(row.getByRole('link', { name: /Everyday/ })).toHaveAttribute('href', '/accounts/01JD3Y4C8V9M2Q7W5R6T0XZA01')
+    await user.click(row.getByRole('button', { name: 'Actions for Everyday' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Account details' }))
+    const sheet = within(await screen.findByRole('dialog', { name: /Everyday/ }))
+    expect(sheet.getByText('Booked')).toBeInTheDocument()
+    expect(sheet.getByText('bank date not given')).toBeInTheDocument() // the available balance has none
+    expect(sheet.getByText('Last success')).toBeInTheDocument()
   })
 
   it('does not invent a balance when the bank reported none', async () => {
     installApi({ ...signedIn(), ...list([connection({ accounts: [account({ balances: [], currency: 'XXX' })] })]) })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    expect(c.getByText(/has not reported a balance/)).toBeInTheDocument()
+    expect(c.getByText('Bank date unknown')).toBeInTheDocument()
+    expect(c.getByText('The bank reported no balance for 1 account')).toBeInTheDocument()
+    expect(c.getAllByText('No balance reported').length).toBeGreaterThan(0)
     expect(c.queryByText(/0\.00/)).toBeNull()
-    expect(c.getByText(/several currencies/)).toBeInTheDocument()
+    expect(c.getAllByText(/several currencies/).length).toBeGreaterThan(0)
   })
 
-  it('offers one Organise control per account, also for an account with several balances or none', async () => {
+  it('opens the organisation of an account from its menu, also without a balance', async () => {
+    const user = userEvent.setup()
     installApi({
       ...signedIn(),
-      ...list([connection({ accounts: [account({ name: 'Everyday' }), account({ id: '01JD3Y4C8V9M2Q7W5R6T0XZA02', name: 'Savings', balances: [] })] })]),
+      ...list([connection({ accounts: [account(), account({ id: 'A2', name: 'Savings', balances: [] })] })]),
+      'GET /api/v1/accounts/A2/organisation': ok({ object_type: 'account', object_id: 'A2', category: null, labels: [], removed_labels: [], buckets: [] }),
     })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    // Everyday reports two balances (booked, available): still one control, outside the balance list.
-    expect(c.getAllByRole('button', { name: 'Organise Everyday' })).toHaveLength(1)
-    expect(within(c.getByRole('list', { name: 'Balances of Everyday' })).queryByRole('button')).toBeNull()
-    // Savings has no balance at all and can still be organised.
-    expect(c.getAllByRole('button', { name: 'Organise Savings' })).toHaveLength(1)
+    const table = within(c.getByRole('table'))
+    await user.click(table.getByRole('button', { name: 'Actions for Savings' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Organise' }))
+    expect(await screen.findByRole('dialog', { name: 'Organise Savings' })).toBeInTheDocument()
   })
 
-  it('makes reconnect and retry visibly and functionally distinct', async () => {
+  it('makes reconnect and retry visibly and functionally distinct, the bank that needs the person first', async () => {
     installApi({
       ...signedIn(),
-      ...list([reconnectRequired({ id: 'A', institution: { id: 'a', name: 'Consent Bank', country: 'FI' } }), outage({ id: 'B', institution: { id: 'b', name: 'Outage Bank', country: 'FI' } })]),
+      ...list([outage({ id: 'B', institution: { id: 'b', name: 'A Outage Bank', country: 'FI' } }), reconnectRequired({ id: 'A', institution: { id: 'a', name: 'Consent Bank', country: 'FI' } })]),
     })
     renderApp('/connections')
     const rc = await card('Consent Bank')
-    const out = await card('Outage Bank')
+    const out = await card('A Outage Bank')
+    expect(screen.getByRole('heading', { name: '1 bank needs you' })).toBeInTheDocument()
+    expect(screen.getAllByRole('article').map((a) => within(a).getByRole('heading', { level: 2 }).textContent)).toEqual(['Consent Bank', 'A Outage Bank'])
 
-    // Reconnect: strong badge, reconnect action, no retry, says retrying will not help.
-    expect(rc.getAllByText('Reconnect needed')).toHaveLength(2) // the connection's panel and its account
+    expect(rc.getByText('Reconnect needed')).toBeInTheDocument()
+    expect(rc.getByText('EXPIRED_SESSION')).toBeInTheDocument()
     expect(rc.getByRole('button', { name: 'Reconnect bank' })).toBeInTheDocument()
-    expect(rc.queryByRole('button', { name: /Try again|Refresh now/ })).toBeNull()
-    expect(rc.getByText(/Retrying will not help/)).toBeInTheDocument()
-    expect(rc.getByText(/Refreshing is off until you reconnect/)).toBeInTheDocument()
-    expect(rc.getAllByText('Reconnect needed')[0]!.closest('[data-tier]')).toHaveAttribute('data-tier', 'strong')
+    expect(rc.queryByRole('button', { name: /Try again|Refresh/ })).toBeNull()
+    expect(rc.getByText(/Trying again will not help/)).toBeInTheDocument()
 
-    // Retry: default-tier badge, retry action, no reconnect, says the consent is fine.
-    expect(out.getAllByText('Temporary problem')).toHaveLength(2)
+    expect(out.getByText('Temporary problem')).toBeInTheDocument()
+    expect(out.getByText('TIMEOUT')).toBeInTheDocument()
     expect(out.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(out.queryByRole('button', { name: /Reconnect/ })).toBeNull()
-    expect(out.getByText(/Your consent is fine/)).toBeInTheDocument()
-    expect(out.queryByText(/Retrying will not help/)).toBeNull()
-    expect(out.getAllByText('Temporary problem')[0]!.closest('[data-tier]')).toHaveAttribute('data-tier', 'default')
-    expect(out.getByText(/Ledger will try again by itself after/)).toBeInTheDocument()
-    expect(rc.queryByText('Temporary problem')).toBeNull()
+    expect(out.getByText(/Your access is fine and nothing was lost/)).toHaveTextContent('Ledger tries again by itself')
     expect(out.queryByText('Reconnect needed')).toBeNull()
   })
 
-  it('keeps the last good data visible, marked stale, when the consent is gone or the bank is down', async () => {
+  it('keeps the last good data visible with its age when access is gone', async () => {
     installApi({ ...signedIn(), ...list([reconnectRequired()]) })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    expect(c.getAllByText('Reconnect needed').length).toBeGreaterThan(1)
-    expect(c.getAllByText(BALANCE).length).toBeGreaterThan(0)
-    expect(c.getByText(/figures above are from the last successful refresh/)).toBeInTheDocument()
+    expect(c.getByRole('table')).toHaveTextContent(BALANCE)
+    expect(fact(c, 'Access')).toHaveTextContent('Ended')
+    expect(fact(c, 'Bank date')).toHaveTextContent('2026-11-20')
   })
 
-  it('shows a stale account that has not failed', async () => {
+  it('does not promise another try when none is planned', async () => {
+    installApi({ ...signedIn(), ...list([outage({ schedule: null })]) })
+    renderApp('/connections')
+    const c = await card('Fake Bank')
+    expect(c.getByText(/Trying again later can work/)).toBeInTheDocument()
+    expect(screen.queryByText(/by itself/)).toBeNull()
+  })
+
+  it('shows stale data that has not failed, and offers a refresh', async () => {
     const stale = account({ freshness: { ...account().freshness, state: 'stale', stale: true, last_success_at: '2026-11-18T08:00:00Z' } })
     installApi({ ...signedIn(), ...list([connection({ freshness: 'stale', accounts: [stale] })]) })
     renderApp('/connections')
     const c = await card('Fake Bank')
     expect(c.getByText('Stale')).toBeInTheDocument()
-    expect(c.getByText(/Older than 24 hours/)).toBeInTheDocument()
+    expect(c.getByText(/Last fetched/)).toBeInTheDocument()
+    expect(c.getByRole('button', { name: 'Refresh now' })).toBeEnabled()
   })
 
-  it('shows pending, refused, disconnected, never-fetched and partial states in words', async () => {
+  it('shows pending, refused, never-fetched, partial and disconnected banks in words', async () => {
+    const named = (id: string, name: string, over: Parameters<typeof connection>[0]) => connection({ id, institution: { id, name, country: 'FI' }, ...over })
     installApi({
       ...signedIn(),
       ...list([
-        connection({ id: 'P', institution: { id: 'p', name: 'Pending Bank', country: 'FI' }, status: 'pending', accounts: [], last_refresh_run: null }),
-        connection({ id: 'F', institution: { id: 'f', name: 'Refused Bank', country: 'FI' }, status: 'failed', last_error: { kind: 'permanent', code: 'consent_refused' }, accounts: [], last_refresh_run: null }),
-        connection({ id: 'D', institution: { id: 'd', name: 'Gone Bank', country: 'FI' }, status: 'disconnected' }),
-        connection({ id: 'N', institution: { id: 'n', name: 'New Bank', country: 'FI' }, accounts: [], last_refresh_run: null }),
-        connection({ id: 'X', institution: { id: 'x', name: 'Partial Bank', country: 'FI' }, last_refresh_run: run({ outcome: 'partial', accounts_failed: 1 }) }),
+        named('P', 'Pending Bank', { status: 'pending', accounts: [], last_refresh_run: null }),
+        named('F', 'Refused Bank', { status: 'failed', last_error: { kind: 'permanent', code: 'consent_refused' }, accounts: [], last_refresh_run: null }),
+        named('D', 'Gone Bank', { status: 'disconnected' }),
+        named('N', 'New Bank', { accounts: [], last_refresh_run: null, freshness: 'never_refreshed' }),
+        named('X', 'Partial Bank', { freshness: 'failed', last_refresh_run: run({ outcome: 'partial', accounts_failed: 1 }) }),
+        named('E', 'Empty Bank', { accounts: [] }),
       ]),
     })
     renderApp('/connections')
     expect((await card('Pending Bank')).getByText('Waiting for the bank')).toBeInTheDocument()
-    expect((await card('Pending Bank')).getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+    expect((await card('Pending Bank')).getByRole('button', { name: 'Remove entry' })).toBeInTheDocument()
     const f = await card('Refused Bank')
     expect(f.getByText('Could not connect')).toBeInTheDocument()
     expect(f.getByText(/Nothing was connected/)).toBeInTheDocument()
-    const d = await card('Gone Bank')
-    expect(d.getByText('Bank disconnected', { selector: '[data-status]' })).toBeInTheDocument()
-    expect(d.getByRole('button', { name: 'Reconnect bank' })).toBeInTheDocument()
-    expect(d.queryByRole('button', { name: 'Disconnect' })).toBeNull()
-    expect((await card('New Bank')).getByText(/No accounts have been fetched yet/)).toBeInTheDocument()
-    expect((await card('Partial Bank')).getByText(/failed for 1/)).toBeInTheDocument()
+    expect((await card('New Bank')).getByRole('button', { name: 'Fetch accounts' })).toBeInTheDocument()
+    expect((await card('Partial Bank')).getByText('1 account could not be fetched')).toBeInTheDocument()
+    expect((await card('Empty Bank')).getByText('The bank reported no accounts')).toBeInTheDocument()
+    // A bank disconnected by choice is no fault: a quiet row after the others, with its data kept.
+    const off = within(screen.getByRole('region', { name: /Not connected/ }))
+    expect(off.getByText('Disconnected')).toBeInTheDocument()
+    expect(off.getByText(/1 account kept/)).toBeInTheDocument()
+    expect(off.getByRole('button', { name: /Reconnect bank/ })).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'Gone Bank' })).toBeNull()
+  })
+
+  it('a bank whose application is off says so, links to it and says that its balances still count', async () => {
+    installApi({ ...signedIn(), ...list([connection({ status: 'disconnected', freshness: 'disconnected', schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 } })]) })
+    renderApp('/connections')
+    const off = within(await screen.findByRole('region', { name: /Not connected/ }))
+    expect(off.getByText('Application off')).toBeInTheDocument()
+    expect(off.getByText(/Its last balances still count/)).toBeInTheDocument()
+    expect(off.getByRole('link', { name: 'Bank applications' })).toHaveAttribute('href', '/admin/bank-applications')
+    expect(off.queryByRole('button', { name: /Reconnect/ })).toBeNull()
+  })
+
+  it('does not offer a reconnect that cannot work while the application is off', async () => {
+    installApi({ ...signedIn(), ...list([reconnectRequired()]), 'GET /api/v1/bank-applications': ok({ items: [application({ name: 'other' })] }) })
+    renderApp('/connections')
+    const c = await card('Fake Bank')
+    expect(await c.findByText('Access has ended, and the bank application is off')).toBeInTheDocument()
+    expect(c.getByRole('link', { name: 'Bank applications' })).toBeInTheDocument()
+    expect(c.queryByRole('button', { name: /Reconnect/ })).toBeNull()
   })
 
   it('refreshes on request, says it is not done yet, then shows what came back', async () => {
@@ -140,7 +197,7 @@ describe('bank connections page', () => {
     const calls = installApi({
       ...signedIn(),
       'GET /api/v1/bank-connections': () => ok({ items: [refreshed ? connection({ version: 4, last_refresh_run: run({ id: 'R2' }) }) : connection()], next_cursor: null }),
-      'POST /api/v1/bank-connections/01JD3Y4C8V9M2Q7W5R6T0XZC01/refresh': async () => {
+      [`POST ${ONE}/refresh`]: async () => {
         await gate
         refreshed = true
         return ok(connection({ version: 4 }))
@@ -148,11 +205,13 @@ describe('bank connections page', () => {
     })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    await user.click(c.getByRole('button', { name: 'Refresh now' }))
-    expect(await c.findByText(/Nothing below has changed yet/)).toBeInTheDocument()
-    expect(c.getByRole('button', { name: 'Refreshing…' })).toBeDisabled()
+    await user.click(c.getByRole('button', { name: 'Refresh Fake Bank' }))
+    expect(await c.findByText(/nothing below changes until it ends/)).toBeInTheDocument()
+    expect(c.getByRole('button', { name: 'Refreshing… Fake Bank' })).toBeDisabled()
+    // The page's answer says the same as the card.
+    expect(screen.getByRole('heading', { name: 'Getting new bank data' })).toBeInTheDocument()
     release(null)
-    await waitFor(() => expect(c.queryByText(/Nothing below has changed yet/)).toBeNull())
+    await waitFor(() => expect(c.queryByText(/nothing below changes until it ends/)).toBeNull())
     expect(calls.filter((x) => x.method === 'POST')).toHaveLength(1)
   })
 
@@ -167,84 +226,70 @@ describe('bank connections page', () => {
         if (polls < 0) return ok({ items: [connection()], next_cursor: null })
         return ok({ items: [polls <= 2 ? running : connection({ version: 5, last_refresh_run: run({ id: 'R3' }) })], next_cursor: null })
       },
-      'POST /api/v1/bank-connections/01JD3Y4C8V9M2Q7W5R6T0XZC01/refresh': () => {
+      [`POST ${ONE}/refresh`]: () => {
         polls = 0
         return ok(running)
       },
     })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    await user.click(c.getByRole('button', { name: 'Refresh now' }))
-    expect(await c.findByText(/still running at the bank/)).toBeInTheDocument()
-    expect(c.getByRole('button', { name: 'Refreshing…' })).toBeDisabled()
-    await waitFor(() => expect(c.queryByText(/still running at the bank/)).toBeNull())
-    expect(c.getByRole('button', { name: 'Refresh now' })).toBeEnabled()
+    await user.click(c.getByRole('button', { name: 'Refresh Fake Bank' }))
+    expect(await c.findByText('Refreshing')).toBeInTheDocument()
+    await waitFor(() => expect(c.queryByText('Refreshing')).toBeNull())
+    expect(c.getByRole('button', { name: 'Refresh Fake Bank' })).toBeEnabled()
   })
 
-  it('turns a refresh that failed at the bank into the retry state, not a reconnect', async () => {
+  it('turns a refresh that failed at the bank into the retry state, not a reconnect, and keeps the focus in the card', async () => {
     const user = userEvent.setup()
     let after = false
     installApi({
       ...signedIn(),
       'GET /api/v1/bank-connections': () => ok({ items: [after ? outage() : connection()], next_cursor: null }),
-      'POST /api/v1/bank-connections/01JD3Y4C8V9M2Q7W5R6T0XZC01/refresh': () => {
+      [`POST ${ONE}/refresh`]: () => {
         after = true
         return ok(outage())
       },
     })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    await user.click(c.getByRole('button', { name: 'Refresh now' }))
-    expect((await c.findAllByText('Temporary problem')).length).toBeGreaterThan(0)
-    expect(c.queryByText('Reconnect needed')).toBeNull()
+    await user.click(c.getByRole('button', { name: 'Refresh Fake Bank' }))
+    expect(await c.findByText('Temporary problem')).toBeInTheDocument()
     expect(c.queryByRole('button', { name: /Reconnect/ })).toBeNull()
     expect(c.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    await waitFor(() => expect(c.getByRole('heading', { name: 'Fake Bank' })).toHaveFocus())
   })
 
-  it('explains a refresh already running and a refresh the server could not accept', async () => {
+  it.each([
+    [409, 'refresh_in_progress', 'already running'],
+    [429, 'refresh_cooldown', 'refreshed a moment ago'],
+  ])('explains a refresh the server did not start (%s %s) and keeps the data', async (status, code, words) => {
     const user = userEvent.setup()
-    installApi({
-      ...signedIn(),
-      ...list(),
-      'POST /api/v1/bank-connections/01JD3Y4C8V9M2Q7W5R6T0XZC01/refresh': fail(409, 'refresh_in_progress', 'a refresh of this connection is already running; try again shortly'),
-    })
+    installApi({ ...signedIn(), ...list(), [`POST ${ONE}/refresh`]: fail(status, code, 'no') })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    await user.click(c.getByRole('button', { name: 'Refresh now' }))
-    expect(await c.findByRole('alert')).toHaveTextContent('already running')
-    // Earlier data is untouched.
-    expect(c.getAllByText(BALANCE).length).toBeGreaterThan(0)
+    await user.click(c.getByRole('button', { name: 'Refresh Fake Bank' }))
+    expect(await c.findByRole('alert')).toHaveTextContent(words)
+    expect(c.getByRole('table')).toHaveTextContent(BALANCE)
   })
 
-  it('disables Refresh during the cooldown, says how long, and enables it when it ends (D-B6c)', async () => {
-    const user = userEvent.setup()
-    installApi({
-      ...signedIn(),
-      ...list([connection({ as_of: '2026-11-22T09:00:00Z', refresh_available_at: '2026-11-22T09:04:10Z' })]),
-    })
-    renderApp('/connections')
-    const c = await card('Fake Bank')
-    // 4 min 10 s left rounds up: never "0 min" while it is still refused.
-    const btn = c.getByRole('button', { name: 'Refreshed just now, try again in 5 min' })
-    expect(btn).toBeDisabled()
-    expect(c.queryByRole('button', { name: 'Refresh now' })).toBeNull()
-    await user.click(btn) // a disabled button sends nothing
+  it('disables Refresh during the cooldown, says how long, and enables it when it has run out (D-B6c)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      installApi({ ...signedIn(), ...list([connection({ as_of: '2026-11-22T09:00:00Z', refresh_available_at: '2026-11-22T09:01:10Z' })]) })
+      renderApp('/connections')
+      const c = await card('Fake Bank')
+      const btn = c.getByRole('button', { name: 'Refresh Fake Bank' })
+      expect(btn).toBeDisabled()
+      // 1 min 10 s left rounds up: never "0 min" while it is still refused.
+      expect(btn).toHaveAccessibleDescription('Refreshed just now. You can refresh again in 2 min.')
+      await vi.advanceTimersByTimeAsync(71_000)
+      await waitFor(() => expect(c.getByRole('button', { name: 'Refresh Fake Bank' })).toBeEnabled())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
-  it('enables Refresh in the reconnected state (the cooldown does not carry over a reconnect, C-B6c-reconnect)', async () => {
-    const failed = run({ outcome: 'failed', started_at: '2026-11-22T08:00:00Z', error: { kind: 'reconnect_required', code: 'EXPIRED_SESSION' } })
-    installApi({
-      ...signedIn(),
-      ...list([connection({ as_of: '2026-11-22T09:00:00Z', consent_granted_at: '2026-11-22T08:50:00Z', last_refresh_run: failed, refresh_available_at: null })]),
-    })
-    renderApp('/connections')
-    const c = await card('Fake Bank')
-    expect(c.getByText(/nothing has been fetched since reconnecting/)).toBeInTheDocument()
-    expect(c.getByRole('button', { name: 'Refresh now' })).toBeEnabled()
-  })
-
-  it('counts the cooldown in whole minutes, rounded up, from the server clock', async () => {
-    const { cooldownMinutes } = await import('./connection-card')
+  it('counts the cooldown in whole minutes, rounded up, from the server clock', () => {
     const c = { as_of: '2026-11-22T09:00:00Z', refresh_available_at: '2026-11-22T09:05:00Z' }
     expect(cooldownMinutes(c, 0)).toBe(5)
     expect(cooldownMinutes(c, 60_000)).toBe(4)
@@ -253,106 +298,108 @@ describe('bank connections page', () => {
     expect(cooldownMinutes({ ...c, refresh_available_at: null }, 0)).toBe(0)
   })
 
-  it('re-enables Refresh once the cooldown has run out on the page', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    try {
-      installApi({
-        ...signedIn(),
-        ...list([connection({ as_of: '2026-11-22T09:00:00Z', refresh_available_at: '2026-11-22T09:01:00Z' })]),
-      })
-      renderApp('/connections')
-      const c = await card('Fake Bank')
-      expect(c.getByRole('button', { name: 'Refreshed just now, try again in 1 min' })).toBeDisabled()
-      await vi.advanceTimersByTimeAsync(61_000)
-      await waitFor(() => expect(c.getByRole('button', { name: 'Refresh now' })).toBeEnabled())
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('explains a refresh refused by the cooldown without calling it a failure', async () => {
-    const user = userEvent.setup()
-    installApi({
-      ...signedIn(),
-      ...list(),
-      'POST /api/v1/bank-connections/01JD3Y4C8V9M2Q7W5R6T0XZC01/refresh': fail(429, 'refresh_cooldown', 'this connection was refreshed a moment ago; a refresh on request is allowed again in 3 min'),
-    })
+  it('after a renewal says that nothing was fetched since, and offers the refresh', async () => {
+    const failed = run({ outcome: 'failed', started_at: '2026-11-22T08:00:00Z', error: { kind: 'reconnect_required', code: 'EXPIRED_SESSION' } })
+    installApi({ ...signedIn(), ...list([connection({ as_of: '2026-11-22T09:00:00Z', consent_granted_at: '2026-11-22T08:50:00Z', last_refresh_run: failed })]) })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    await user.click(c.getByRole('button', { name: 'Refresh now' }))
-    expect(await c.findByRole('alert')).toHaveTextContent('refreshed a moment ago')
-    expect(c.getAllByText(BALANCE).length).toBeGreaterThan(0)
+    expect(c.getByText('Access is renewed, but nothing was fetched since')).toBeInTheDocument()
+    expect(c.getByRole('button', { name: 'Refresh now' })).toBeEnabled()
   })
 
   it('starts a reconnect and sends the browser to the bank', async () => {
     const user = userEvent.setup()
-    const calls = installApi({
-      ...signedIn(),
-      ...list([reconnectRequired()]),
-      'POST /api/v1/bank-connections/01JD3Y4C8V9M2Q7W5R6T0XZC01/reconnect': ok({ connection: reconnectRequired(), authorization_url: 'https://bank.example/authorize?state=s1' }),
-    })
+    installApi({ ...signedIn(), ...list([reconnectRequired()]), [`POST ${ONE}/reconnect`]: ok({ connection: reconnectRequired(), authorization_url: 'https://bank.example/authorize?state=s1' }) })
     renderApp('/connections')
     const c = await card('Fake Bank')
     await user.click(c.getByRole('button', { name: 'Reconnect bank' }))
     await waitFor(() => expect(goToBank).toHaveBeenCalledWith('https://bank.example/authorize?state=s1'))
-    expect(calls.some((x) => x.method === 'POST' && x.path.endsWith('/reconnect'))).toBe(true)
   })
 
-  it('warns before a consent ends and offers an early reconnect without hiding refresh', async () => {
-    installApi({ ...signedIn(), ...list([connection({ consent_expires_soon: true, consent_valid_until: '2026-11-30T08:00:00Z' })]) })
+  it('warns before access ends and offers to renew it without hiding Refresh', async () => {
+    const soon = new Date(Date.now() + 5 * 86_400_000 + 60_000).toISOString()
+    installApi({ ...signedIn(), ...list([connection({ consent_expires_soon: true, consent_valid_until: soon })]) })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    expect(c.getByText(/The bank consent ends on/)).toBeInTheDocument()
-    expect(c.getByRole('button', { name: 'Reconnect now' })).toBeInTheDocument()
-    expect(c.getByRole('button', { name: 'Refresh now' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Current, but access ends soon' })).toBeInTheDocument()
+    expect(c.getByText(/^Access ends/)).toHaveTextContent('in 5 days')
+    expect(c.getByRole('button', { name: 'Renew access' })).toBeInTheDocument()
+    expect(c.getByRole('button', { name: 'Refresh Fake Bank' })).toBeInTheDocument()
   })
 
-  it('disconnects only after confirmation and with the connection version', async () => {
+  it('an access that already ran out is not said to end in the future', async () => {
+    installApi({ ...signedIn(), ...list([connection({ consent_expires_soon: true, consent_valid_until: '2026-11-20T08:00:00Z' })]) })
+    renderApp('/connections')
+    const c = await card('Fake Bank')
+    expect(c.getByText(/^Access ran out/)).toBeInTheDocument()
+    expect(c.queryByText(/ago, |in -|Access ends/)).toBeNull()
+  })
+
+  it('disconnects only after confirmation, with the connection version, and moves the focus with the bank', async () => {
     const user = userEvent.setup()
     let gone = false
     const calls = installApi({
       ...signedIn(),
       'GET /api/v1/bank-connections': () => ok({ items: [gone ? connection({ status: 'disconnected', version: 4 }) : connection()], next_cursor: null }),
-      'POST /api/v1/bank-connections/01JD3Y4C8V9M2Q7W5R6T0XZC01/disconnect': () => {
+      [`POST ${ONE}/disconnect`]: () => {
         gone = true
         return ok(connection({ status: 'disconnected', version: 4 }))
       },
     })
     renderApp('/connections')
-    const c = await card('Fake Bank')
-    await user.click(c.getByRole('button', { name: 'Disconnect' }))
-    const dialog = await screen.findByRole('alertdialog')
+    await card('Fake Bank')
+    await choose(user, 'Fake Bank', 'Disconnect')
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Disconnect Fake Bank?' }))
+    expect(dialog.getByRole('list', { name: 'What ends' })).toHaveTextContent('Fetching of new balances and transactions')
+    expect(dialog.getByRole('list', { name: 'What stays' })).toHaveTextContent('Payments matched to them')
     expect(calls.filter((x) => x.method === 'POST')).toHaveLength(0)
-    await user.click(within(dialog).getByRole('button', { name: 'Disconnect bank' }))
+    await user.click(dialog.getByRole('button', { name: 'Disconnect bank' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    const post = calls.find((x) => x.method === 'POST')!
-    expect(post.headers['If-Match']).toBe('"3"')
-    expect(await c.findByText('Bank disconnected', { selector: '[data-status]' })).toBeInTheDocument()
+    expect(calls.find((x) => x.method === 'POST')!.headers['If-Match']).toBe('"3"')
+    const heading = await screen.findByRole('heading', { name: /Not connected/ })
+    await waitFor(() => expect(heading).toHaveFocus())
   })
 
-  it('keeps the dialog and the connection as they were when the disconnect is refused', async () => {
+  it.each([
+    [409, 'version_conflict', 'the object was changed by another request', /changed in the meantime/],
+    [503, 'bank_unavailable', 'the bank or provider is not available right now (ASPSP_ERROR); try again later', /\(ASPSP_ERROR\), so access at the bank may still be open\. Nothing changed/],
+  ])('keeps the dialog and the bank as they were when the disconnect is refused (%s %s)', async (status, code, message, words) => {
     const user = userEvent.setup()
-    installApi({
-      ...signedIn(),
-      ...list(),
-      'POST /api/v1/bank-connections/01JD3Y4C8V9M2Q7W5R6T0XZC01/disconnect': fail(409, 'version_conflict', 'the object was changed by another request'),
-    })
+    installApi({ ...signedIn(), ...list(), [`POST ${ONE}/disconnect`]: fail(status, code, message) })
+    renderApp('/connections')
+    await card('Fake Bank')
+    await choose(user, 'Fake Bank', 'Disconnect')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect bank' }))
+    expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toHaveTextContent(words)
+    expect(screen.queryByRole('region', { name: /Not connected/ })).toBeNull()
+  })
+
+  it('removes an entry that never connected, in words of its own', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), ...list([connection({ status: 'pending', accounts: [], last_refresh_run: null, consent_granted_at: null, consent_valid_until: null })]) })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    await user.click(c.getByRole('button', { name: 'Disconnect' }))
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect bank' }))
-    expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toHaveTextContent('changed by another request')
-    expect(c.queryByText('Bank disconnected', { selector: '[data-status]' })).toBeNull()
+    await user.click(c.getByRole('button', { name: 'Remove entry' }))
+    expect(await screen.findByRole('alertdialog', { name: 'Remove Fake Bank?' })).toHaveTextContent('nothing stored is lost')
   })
 
   it('offers no changes to a role that can only read connections', async () => {
-    installApi({ ...signedIn(undefined, ALL_GRANTS.filter((g) => g !== 'connections:write')), ...list() })
+    const user = userEvent.setup()
+    installApi({ ...signedIn(undefined, ALL_GRANTS.filter((g) => g !== 'connections:write')), ...list([reconnectRequired()]) })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    // Organise is the organisation control of an account (organisation:read), not a change to the connection.
-    expect(c.queryAllByRole('button').filter((b) => !(b.getAttribute('aria-label') ?? '').startsWith('Organise'))).toHaveLength(0)
+    expect(screen.getByText('You can read bank connections but not change them.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Connect a bank' })).toBeNull()
-    expect(screen.getByText(/can see connections but not change them/)).toBeInTheDocument()
+    expect(c.queryByRole('button', { name: /Reconnect|Refresh/ })).toBeNull()
+    await user.click(c.getByRole('button', { name: 'Actions for Fake Bank' }))
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Connection details'])
+  })
+
+  it('asks for nothing when the role cannot read connections', async () => {
+    const calls = installApi({ ...signedIn(undefined, ALL_GRANTS.filter((g) => !g.startsWith('connections:'))) })
+    renderApp('/connections')
+    expect(await screen.findByText('You cannot read bank connections.')).toBeInTheDocument()
+    expect(calls.some((x) => x.path.startsWith('/api/v1/bank-'))).toBe(false)
   })
 
   it('says so when there is no connection yet', async () => {
@@ -361,7 +408,7 @@ describe('bank connections page', () => {
     expect(await screen.findByRole('heading', { name: 'No bank connected yet' })).toBeInTheDocument()
   })
 
-  it('says nothing is shown, rather than showing an empty list, when Ledger cannot be reached', async () => {
+  it('says the list was not loaded, rather than showing an empty one, when Ledger cannot be reached', async () => {
     installApi({
       ...signedIn(),
       'GET /api/v1/bank-connections': () => {
@@ -369,7 +416,7 @@ describe('bank connections page', () => {
       },
     })
     renderApp('/connections', new QueryClient({ defaultOptions: { queries: { retry: false } } }))
-    expect(await screen.findByText(/no connection to the server/)).toBeInTheDocument()
+    expect(await screen.findByText(/only this list could not be read/)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'No bank connected yet' })).toBeNull()
   })
 })
@@ -395,13 +442,15 @@ describe('connect flow', () => {
     expect(within(dialog).getByText(/Every account you approve at the bank/)).toBeInTheDocument()
 
     await user.click(within(dialog).getByRole('button', { name: 'Find banks' }))
-    expect(await within(dialog).findByText('Enter the two-letter country code of the bank, such as DE.')).toBeInTheDocument()
-    await user.type(within(dialog).getByLabelText('Country of the bank'), 'fi')
-    expect(within(dialog).getByLabelText('Country of the bank')).toHaveValue('FI')
+    expect(await within(dialog).findByText('Choose the country of the bank.')).toBeInTheDocument()
+    await user.selectOptions(within(dialog).getByLabelText('Country of the bank'), 'Finland')
     await user.click(within(dialog).getByRole('button', { name: 'Find banks' }))
     await user.click(await within(dialog).findByRole('button', { name: 'Continue to your bank' }))
     expect(await within(dialog).findByText('Choose a bank.')).toBeInTheDocument()
-    await user.selectOptions(within(dialog).getByLabelText('Bank'), 'Fake Bank')
+    await user.type(within(dialog).getByLabelText('Find your bank'), 'zzz')
+    expect(within(dialog).getByText('0 of 1 bank')).toBeInTheDocument()
+    await user.clear(within(dialog).getByLabelText('Find your bank'))
+    await user.click(within(dialog).getByRole('radio', { name: /Fake Bank/ }))
     await user.click(within(dialog).getByRole('button', { name: 'Continue to your bank' }))
     await waitFor(() => expect(goToBank).toHaveBeenCalledWith('https://bank.example/authorize?state=s1'))
     const post = calls.find((x) => x.method === 'POST')!
@@ -418,7 +467,7 @@ describe('connect flow', () => {
     renderApp('/connections')
     await user.click((await screen.findAllByRole('button', { name: 'Connect a bank' }))[0]!)
     const dialog = await screen.findByRole('dialog')
-    await user.selectOptions(await within(dialog).findByLabelText('Provider application'), 'fake-dev')
+    await user.selectOptions(await within(dialog).findByLabelText('Bank application'), 'fake-dev')
     expect(within(dialog).getByText(/Only accounts linked to this application/)).toBeInTheDocument()
   })
 
@@ -433,9 +482,9 @@ describe('connect flow', () => {
     renderApp('/connections')
     await user.click((await screen.findAllByRole('button', { name: 'Connect a bank' }))[0]!)
     const dialog = await screen.findByRole('dialog')
-    await user.type(await within(dialog).findByLabelText('Country of the bank'), 'FI')
+    await user.selectOptions(await within(dialog).findByLabelText('Country of the bank'), 'FI')
     await user.click(within(dialog).getByRole('button', { name: 'Find banks' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/try again later.*30 seconds/)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/Nothing was lost; try again in about 30 seconds/)
     expect(calls.some((x) => x.method === 'POST')).toBe(false)
   })
 
@@ -451,9 +500,9 @@ describe('connect flow', () => {
     renderApp('/connections')
     await user.click((await screen.findAllByRole('button', { name: 'Connect a bank' }))[0]!)
     const dialog = await screen.findByRole('dialog')
-    await user.type(await within(dialog).findByLabelText('Country of the bank'), 'FI')
+    await user.selectOptions(await within(dialog).findByLabelText('Country of the bank'), 'FI')
     await user.click(within(dialog).getByRole('button', { name: 'Find banks' }))
-    await user.selectOptions(await within(dialog).findByLabelText('Bank'), 'Fake Bank')
+    await user.click(await within(dialog).findByRole('radio', { name: /Fake Bank/ }))
     await user.click(within(dialog).getByRole('button', { name: 'Continue to your bank' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('banking.redirect_url')
     expect(goToBank).not.toHaveBeenCalled()
@@ -464,7 +513,7 @@ describe('connect flow', () => {
     installApi({ ...signedIn(), ...list([]), 'GET /api/v1/bank-applications': ok({ items: [] }) })
     renderApp('/connections')
     await user.click((await screen.findAllByRole('button', { name: 'Connect a bank' }))[0]!)
-    expect(await screen.findByText(/No banking provider is configured/)).toBeInTheDocument()
+    expect(await screen.findByText('Ledger needs a bank application first')).toBeInTheDocument()
   })
 })
 
@@ -480,13 +529,13 @@ describe('consent callback', () => {
       'POST /api/v1/bank-connections/01JD3Y4C8V9M2Q7W5R6T0XZC01/refresh': ok(connection()),
     })
     renderApp('/connections/callback?state=s1&code=c1')
-    expect(await screen.findByText(/Fake Bank is connected/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Fake Bank is connected' })).toBeInTheDocument()
     const completes = calls.filter((x) => x.path.endsWith('/complete'))
     expect(completes).toHaveLength(1)
     expect(completes[0]!.body).toEqual({ state: 's1', code: 'c1' })
     expect(screen.getByText(/No accounts or balances have been fetched yet/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Fetch accounts now' }))
-    expect(await screen.findByText(/Fetched 1 account/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Fetch accounts' }))
+    expect(await screen.findByText('1 account fetched')).toBeInTheDocument()
     expect(window.location.href).not.toContain('c1')
   })
 
@@ -496,9 +545,9 @@ describe('consent callback', () => {
       'POST /api/v1/bank-connections/complete': fail(422, 'bank_request_rejected', 'the provider refused the request (consent_refused); trying again unchanged will not help'),
     })
     renderApp('/connections/callback?state=s1&error=access_denied')
-    expect(await screen.findByText('Approval refused')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Your bank did not give access' })).toBeInTheDocument()
     expect(calls.find((x) => x.path.endsWith('/complete'))!.body).toEqual({ state: 's1', error: 'access_denied' })
-    expect(screen.getByText(/Nothing was connected/)).toBeInTheDocument()
+    expect(screen.getByText(/No new bank was connected/)).toHaveTextContent('access_denied')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
@@ -511,10 +560,10 @@ describe('consent callback', () => {
       'POST /api/v1/bank-connections/complete': () => (++n === 1 ? fail(503, 'bank_unavailable', 'the bank or provider is not available right now') : ok(done)),
     })
     renderApp('/connections/callback?state=s1&code=c1')
-    expect(await screen.findByText('Temporary problem')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'The bank cannot be reached right now' })).toBeInTheDocument()
     expect(screen.getByText(/your approval is not lost/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByText(/Fake Bank is connected/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Fake Bank is connected' })).toBeInTheDocument()
     // The same state and code are sent again, from memory, not from the address.
     const completes = calls.filter((x) => x.path.endsWith('/complete'))
     expect(completes.map((x) => x.body)).toEqual([
@@ -526,14 +575,64 @@ describe('consent callback', () => {
   it('says an approval that was already used is not a new connection', async () => {
     installApi({ ...signedIn(), 'POST /api/v1/bank-connections/complete': fail(409, 'consent_not_found', 'no consent is waiting for this redirect') })
     renderApp('/connections/callback?state=s1&code=c1')
-    expect(await screen.findByText('Approval already used')).toBeInTheDocument()
-    expect(screen.getByText(/Nothing new was connected/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'This approval can no longer be used' })).toBeInTheDocument()
+    expect(screen.getByText(/Nothing was connected by this visit/)).toBeInTheDocument()
   })
 
   it('does nothing without a redirect to finish', async () => {
     const calls = installApi({ ...signedIn() })
     renderApp('/connections/callback')
-    expect(await screen.findByText(/only works when your bank sends you back/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Nothing to finish here' })).toBeInTheDocument()
     expect(calls.some((x) => x.path.endsWith('/complete'))).toBe(false)
+  })
+
+  it('says that it cannot tell when the answer is lost, and does not call a later "already used" a failure', async () => {
+    const user = userEvent.setup()
+    let n = 0
+    installApi({
+      ...signedIn(),
+      'POST /api/v1/bank-connections/complete': () => {
+        if (++n === 1) throw new TypeError('offline')
+        return fail(409, 'consent_not_found', 'no consent is waiting for this redirect')
+      },
+    })
+    renderApp('/connections/callback?state=s1&code=c1')
+    expect(await screen.findByRole('heading', { name: 'Ledger cannot tell whether this finished' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    const title = await screen.findByRole('heading', { name: 'This approval can no longer be used' })
+    expect(screen.getByText(/Your first try on this page may have finished/)).toBeInTheDocument()
+    expect(title).toHaveFocus()
+  })
+
+  it('a renewal keeps the stored data and says when the earlier access may still be open', async () => {
+    installApi({ ...signedIn(), ...list(), 'POST /api/v1/bank-connections/complete': ok(connection({ previous_session_end_failed: true })) })
+    renderApp('/connections/callback?state=s1&code=c1')
+    expect(await screen.findByRole('heading', { name: 'Access to Fake Bank is renewed' })).toBeInTheDocument()
+    expect(screen.getByText(/Your stored data is unchanged/)).toHaveTextContent('2026-11-21')
+    expect(screen.getByText('The earlier access may still be open at the bank')).toBeInTheDocument()
+  })
+
+  it('follows a first fetch that outlives its request until it ends', async () => {
+    const user = userEvent.setup()
+    let polls = 0
+    const running = { ...done, refresh_running: true }
+    installApi({
+      ...signedIn(),
+      ...list([done]),
+      'POST /api/v1/bank-connections/complete': ok(done),
+      [`POST ${ONE}/refresh`]: ok(running),
+      [`GET ${ONE}`]: () => ok(++polls < 2 ? running : connection()),
+    })
+    renderApp('/connections/callback?state=s1&code=c1')
+    await user.click(await screen.findByRole('button', { name: 'Fetch accounts' }))
+    expect(await screen.findByText(/goes on if you leave this page/)).toBeInTheDocument()
+    expect(await screen.findByText('1 account fetched', {}, { timeout: 8000 })).toBeInTheDocument()
+  })
+
+  it('never shows text from the address that is not a code', async () => {
+    installApi({ ...signedIn(), 'POST /api/v1/bank-connections/complete': fail(422, 'bank_request_rejected', 'refused') })
+    renderApp('/connections/callback?state=s1&error=' + encodeURIComponent('call 555 now'))
+    expect(await screen.findByRole('heading', { name: 'Your bank did not give access' })).toBeInTheDocument()
+    expect(screen.queryByText(/555/)).toBeNull()
   })
 })

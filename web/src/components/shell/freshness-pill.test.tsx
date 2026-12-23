@@ -59,8 +59,12 @@ describe('FreshnessPill', () => {
     expect(pillReading([fresh({ freshness: 'failed', last_error: { kind: 'reconnect_required', code: 'X' } })], opts)).toMatchObject({ state: 'reconnect' })
   })
 
-  it('disconnected: Reconnect needed, in the error tone', () => {
-    expect(pillReading([fresh({ freshness: 'disconnected', status: 'disconnected' })], opts)).toMatchObject({ state: 'disconnected', tone: 'error', short: 'Reconnect needed' })
+  // C-UI-CONN-1: what the person ended or never finished is not a fault of the bank data.
+  it('disconnected: a neutral "No bank is being fetched", and no part of the reading beside another bank', () => {
+    const off = [fresh({ freshness: 'disconnected', status: 'disconnected' }), fresh({ freshness: 'never_refreshed', status: 'pending', accounts: [] }), fresh({ freshness: 'never_refreshed', status: 'failed', accounts: [] })]
+    expect(pillReading(off, opts)).toMatchObject({ state: 'disconnected', tone: 'neutral', short: 'No bank is being fetched' })
+    expect(pillReading([fresh(), ...off], opts)).toMatchObject({ state: 'fresh', short: 'Bank data fetched 2 h ago' })
+    expect(pillReading([fresh({ freshness: 'stale' }), fresh(), ...off], opts)).toMatchObject({ short: '1 of 2 banks stale' })
   })
 
   it('never: nothing fetched yet is neutral', () => {

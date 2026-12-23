@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { accountState, diagnose, reconnectSuperseded } from './diagnosis'
+import { answer } from './answer'
+import { accountState, byNeed, diagnose, readBank, reconnectSuperseded } from './diagnosis'
 import { account, connection, outage, reconnectRequired, run } from './fixtures'
+import type { BankConnection } from './types'
 import { isSafeBankUrl } from './redirect'
 
 describe('diagnose', () => {
@@ -112,5 +114,47 @@ describe('isSafeBankUrl', () => {
     expect(isSafeBankUrl('http://bank.example/authorize')).toBe(false)
     expect(isSafeBankUrl('javascript:alert(1)')).toBe(false)
     expect(isSafeBankUrl('not a url')).toBe(false)
+  })
+})
+
+const read = (over: Partial<BankConnection> = {}, opts: { appsOn?: string[]; refreshing?: boolean } = {}) => readBank(connection(over), { zone: 'UTC', ...opts })
+const later = { state: 'due', next_attempt_at: '2026-11-21T14:00:00Z', consecutive_failures: 0 } as const
+
+describe('readBank', () => {
+  it('gives every bank one need', () => {
+    expect(read().need).toBe('none')
+    expect(readBank(reconnectRequired(), { zone: 'UTC' }).need).toBe('reconnect')
+    expect(readBank(reconnectRequired(), { zone: 'UTC', appsOn: [] }).need).toBe('application')
+    expect(readBank(outage(), { zone: 'UTC' }).need).toBe('waiting')
+    expect(readBank(outage({ schedule: null }), { zone: 'UTC' }).need).toBe('refresh')
+    expect(read({ last_refresh_run: run({ outcome: 'failed', error: { kind: 'permanent', code: 'BAD' } }) }).need).toBe('refused')
+    expect(read({ consent_expires_soon: true })).toMatchObject({ need: 'renew', data: 'current' })
+    expect(read({ freshness: 'stale' }).need).toBe('refresh')
+    expect(read({ accounts: [], last_refresh_run: null, freshness: 'never_refreshed' }).need).toBe('first-fetch')
+    expect(read({ accounts: [] }).need).toBe('no-accounts')
+    expect(read({ status: 'pending' }).need).toBe('unfinished')
+    expect(read({ status: 'disconnected' })).toMatchObject({ need: 'off', onlyAppOff: false })
+    expect(read({ status: 'disconnected', schedule: { ...later, state: 'no_provider', next_attempt_at: null } })).toMatchObject({ need: 'off', appOff: true, onlyAppOff: true })
+    expect(read({}, { refreshing: true }).need).toBe('running')
+  })
+  it('a bank date that is old or missing is never current', () => {
+    const balance = (reference_date: string | null) => account({ balances: [{ type: 'booked', amount: { amount: '1.00', currency: 'EUR' }, reference_date, obtained_at: '2026-11-21T08:00:00Z' }] })
+    expect(read({ accounts: [balance('2026-10-22')] })).toMatchObject({ need: 'old-bank-date', lagDays: 30 })
+    expect(read({ accounts: [balance(null)] }).need).toBe('bank-date-unknown')
+  })
+})
+
+describe('answer', () => {
+  const now = Date.parse('2026-11-21T10:00:00Z')
+  const say = (banks: ReturnType<typeof read>[], more = false) => answer(banks.sort(byNeed), { now, more })
+  it('says current only when every bank Ledger fetches is', () => {
+    expect(say([read()]).title).toBe('Your bank data is current')
+    expect(say([read(), read({ status: 'disconnected' })]).title).toBe('Your connected banks are current')
+    expect(say([read()], true).title).toBe('The banks shown are current')
+    expect(say([read(), read({ freshness: 'stale' })]).title).toBe('Not all bank data is current')
+    expect(say([read({ status: 'disconnected' })]).title).toBe('No bank is being fetched')
+  })
+  it('puts a bank that needs the person before everything else', () => {
+    expect(say([read({ freshness: 'stale' }), readBank(reconnectRequired(), { zone: 'UTC' })])).toMatchObject({ kind: 'needs-you', title: '2 banks need you' })
   })
 })

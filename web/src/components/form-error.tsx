@@ -24,7 +24,7 @@ export function FormError({ message, id }: { message?: string; id?: string }) {
       className="flex items-start gap-2 rounded-md border border-status-error bg-status-error-bg p-3 text-sm text-status-error"
     >
       <OctagonX aria-hidden className="mt-0.5 size-4 shrink-0" />
-      <span>{message}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{message}</span>
     </div>
   )
 }

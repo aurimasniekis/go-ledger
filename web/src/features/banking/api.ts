@@ -5,11 +5,23 @@ import type { BankApplication, BankConnection, BankInstitution, ConsentStart } f
 
 export const REFRESH_POLL_MS = 3000
 export const connectionsKey = ['bank-connections'] as const
+/** The mutation key of a refresh on request: the page shows a bank as refreshing while one is not answered. Its variable is the connection's id. */
+export const refreshKey = ['bank-refresh'] as const
 const base = '/api/v1/bank-connections'
 
-export function useConnections() {
+export function useConnections(enabled = true) {
   // While a refresh is still running in the background (D40.4) the list is polled until it ends.
-  return usePagedList<BankConnection>(connectionsKey, base, {}, { refetchInterval: (pages) => (pages.some((p) => p.items.some((c) => c.refresh_running)) ? REFRESH_POLL_MS : false) })
+  return usePagedList<BankConnection>(connectionsKey, base, {}, { enabled, refetchInterval: (pages) => (pages.some((p) => p.items.some((c) => c.refresh_running)) ? REFRESH_POLL_MS : false) })
+}
+
+/** One connection, polled while its refresh is still running (the return page after the first fetch). */
+export function useConnection(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...connectionsKey, 'one', id],
+    enabled,
+    queryFn: () => apiFetch<BankConnection>(`${base}/${encodeURIComponent(id)}`),
+    refetchInterval: (q) => (q.state.data && !q.state.data.refresh_running ? false : REFRESH_POLL_MS),
+  })
 }
 
 export function useApplications(enabled = true) {

@@ -44,6 +44,11 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   }
   const connection = () => page.getByRole('article', { name: 'Example Bank' })
   const balance = /1\s250\.40\s+EUR/
+  // The accounts of a bank are folded away while none has anything of its own to say.
+  const expectBalance = async () => {
+    await connection().getByText(/^1 account/).click()
+    await expect(connection().locator('[data-amount="visual"]', { hasText: balance })).toBeVisible()
+  }
 
   await test.step('sign in', async () => {
     await page.goto('/month')
@@ -57,18 +62,19 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await page.goto('/connections')
     await page.getByRole('button', { name: 'Connect a bank' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
-    await dialog.getByLabel('Country of the bank').fill('FI')
-    await page.keyboard.press('Enter')
-    await dialog.getByLabel('Bank', { exact: true }).selectOption('Example Bank')
+    await dialog.getByLabel('Country of the bank').selectOption('FI')
+    await dialog.getByRole('button', { name: 'Find banks' }).click()
+    await dialog.getByRole('radio', { name: /^Example Bank/ }).check()
     await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
     // The simulated bank approves at once and sends the browser back with a code, which is used once and removed.
     await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
     expect(page.url()).not.toContain('code=')
-    await page.getByRole('button', { name: 'Fetch accounts now' }).click()
-    await expect(page.getByText('Fetched 1 account(s).')).toBeVisible()
+    await page.getByRole('button', { name: 'Fetch accounts' }).click()
+    await expect(page.getByText('1 account was fetched.')).toBeVisible()
     await page.getByRole('link', { name: 'Go to bank connections' }).first().click()
-    await expect(connection().locator('[data-amount="visual"]', { hasText: balance })).toBeVisible()
-    await expect(connection().getByText('Up to date')).toBeVisible()
+    await expectBalance()
+    // Just fetched, but the simulated bank dates its balance in the previous month: the card says so instead of Fresh.
+    await expect(connection().getByText('Old bank date', { exact: true })).toBeVisible()
   })
 
   await test.step('record commitments after the import', async () => {
@@ -201,11 +207,11 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   await test.step('a failed refresh: local data stays, marked as such, and the outlook says the balance is not fresh', async () => {
     await bank('outage', true)
     await page.goto('/connections')
-    await connection().getByRole('button', { name: 'Refresh now' }).click()
+    await connection().getByRole('button', { name: 'Refresh Example Bank' }).click()
     // The adapter retries a failing bank with a backoff before it gives up, so this takes several seconds.
     await expect(connection().getByText('Temporary problem').first()).toBeVisible({ timeout: 30_000 })
     await expect(connection().getByRole('button', { name: /Reconnect/ })).toHaveCount(0)
-    await expect(connection().locator('[data-amount="visual"]', { hasText: balance })).toBeVisible()
+    await expectBalance()
     await page.goto('/outlook?through=' + d.nextMonth)
     await expect(page.getByTestId('outlook-EUR')).toContainText('1 of 1 balance not fresh: 1 last refresh failed')
     await expect(page.getByTestId(/^account-/).first().getByText('Refresh failed', { exact: true })).toBeVisible()
@@ -229,21 +235,21 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   await test.step('a withdrawn consent needs a reconnect; reconnecting makes the connection usable again', async () => {
     await bank('revoked', true)
     await page.goto('/connections')
-    await connection().getByRole('button', { name: /Refresh now|Try again/ }).click()
+    await connection().getByRole('button', { name: /Refresh|Try again/ }).click()
     await expect(connection().getByText('Reconnect needed').first()).toBeVisible({ timeout: 30_000 })
-    await expect(connection().getByText('Retrying will not help')).toBeVisible()
-    await expect(connection().locator('[data-amount="visual"]', { hasText: balance })).toBeVisible()
+    await expect(connection().getByText('Trying again will not help')).toBeVisible()
+    await expectBalance()
     await bank('revoked', false)
     await connection().getByRole('button', { name: 'Reconnect bank' }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'Access to Example Bank is renewed' })).toBeVisible()
     await page.goto('/connections')
-    await expect(connection().getByText('Reconnected, not refreshed yet')).toBeVisible()
+    await expect(connection().getByText('Not fetched since renewal')).toBeVisible()
     await expect(connection().getByText('Reconnect needed')).toHaveCount(0)
-    await expect(connection().getByText('Up to date')).toHaveCount(0)
-    await expect(connection().getByText(/Data last refreshed/)).toBeVisible()
+    await expect(connection().getByText('Old bank date', { exact: true })).toHaveCount(0)
+    await expect(connection().getByText('Access is renewed, but nothing was fetched since')).toBeVisible()
     await expect(connection().getByRole('button', { name: /Reconnect/ })).toHaveCount(0)
     await connection().getByRole('button', { name: 'Refresh now' }).click()
-    await expect(connection().getByText('Up to date')).toBeVisible({ timeout: 30_000 })
-    await expect(connection().getByText('Reconnected, not refreshed yet')).toHaveCount(0)
+    await expect(connection().getByText('Old bank date', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(connection().getByText('Not fetched since renewal')).toHaveCount(0)
   })
 })

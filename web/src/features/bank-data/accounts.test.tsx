@@ -150,6 +150,12 @@ describe('/accounts', () => {
     expect(rows[1]).toHaveTextContent('in 103 days')
   })
 
+  it('shows no end of access for a disconnected bank: that access is no longer used', async () => {
+    start('/accounts', { 'GET /api/v1/bank-connections': ok({ items: [conn({ status: 'disconnected', freshness: 'disconnected', consent_valid_until: '2027-03-01T10:00:00Z' })], next_cursor: null }) })
+    await screen.findAllByTestId('bank-row')
+    expect(screen.queryByTestId('bank-consent')).toBeNull()
+  })
+
   it('offers Refresh all only with connections:write', async () => {
     start('/accounts', {}, ALL_GRANTS.filter((g) => g !== 'connections:write'))
     await screen.findAllByTestId('bank-row')
@@ -421,6 +427,13 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     expect(consent).toHaveTextContent('(in 14 days)')
     expect(consent).toHaveAttribute('data-soon', 'true')
     expect(consent.className).toMatch(/text-status-stale/)
+  })
+
+  it('shows no end of access while the bank is disconnected', async () => {
+    detail(rainy, { 'GET /api/v1/bank-connections': ok({ items: [conn({ status: 'disconnected', freshness: 'disconnected', accounts: [rainy] })], next_cursor: null }) })
+    await screen.findByTestId('account-tiles')
+    await screen.findByRole('region', { name: 'Bank data' })
+    expect(screen.queryByTestId('facts-consent')).toBeNull()
   })
 })
 
