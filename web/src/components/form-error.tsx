@@ -3,6 +3,12 @@ import { OctagonX } from 'lucide-react'
 import { useSessionEnd } from '@/lib/session-end'
 
 /**
+ * A code or a setting's name, such as ASPSP_ERROR or banking.redirect_url, may break after its underscores and dots, so it
+ * stays inside a phone's column at 200 % text. Ordinary words are never broken.
+ */
+const breakable = (message: string) => message.split(/(?<=[a-z0-9][_.])(?=[a-z0-9])/i).map((part, i) => (i === 0 ? part : [<wbr key={i} />, part]))
+
+/**
  * A form-level error. It takes focus when it appears so keyboard and screen-reader users land on it;
  * field errors stay next to their fields.
  */
@@ -21,10 +27,10 @@ export function FormError({ message, id }: { message?: string; id?: string }) {
       id={id}
       role="alert"
       tabIndex={-1}
-      className="flex items-start gap-2 rounded-md border border-status-error bg-status-error-bg p-3 text-sm text-status-error"
+      className="flex items-start gap-[min(0.5rem,2.5vw)] rounded-md border border-status-error bg-status-error-bg px-[min(0.75rem,4vw)] py-3 text-sm text-status-error"
     >
       <OctagonX aria-hidden className="mt-0.5 size-4 shrink-0" />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{message}</span>
+      <span>{breakable(message)}</span>
     </div>
   )
 }
