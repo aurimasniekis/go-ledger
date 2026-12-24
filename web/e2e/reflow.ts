@@ -99,16 +99,84 @@ export const inPopoverView = (el: Locator) =>
     return r.top >= Math.max(0, p.top) - 0.5 && r.bottom <= Math.min(window.innerHeight, p.bottom) + 0.5 && r.left >= 0 && r.right <= window.innerWidth + 0.5
   })
 
+// The element's bottom edge is in view. For the last thing in a panel, which may be taller than the panel: with large
+// text it is then read by scrolling through it.
+export const endInPopoverView = (el: Locator) =>
+  el.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    const p = e.closest('[role="dialog"]')!.getBoundingClientRect()
+    return r.bottom > Math.max(0, p.top) && r.bottom <= Math.min(window.innerHeight, p.bottom) + 0.5
+  })
+
 // An open popover stays on the screen, and by a finger its end and then, scrolled back, its start can be reached.
 export async function expectPopoverInReach(page: Page, popover: Locator, first: Locator, last: Locator, label: string) {
   await expect
     .poll(() => popover.evaluate((m) => { const r = m.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }), { message: label + ': the popover is on the screen' })
     .toBe(true)
   await popover.evaluate((m) => m.scrollTo(0, 0))
-  await swipeUpUntil(page, popover, () => inPopoverView(last))
-  await expect.poll(() => inPopoverView(last), { message: label + ': the end by touch' }).toBe(true)
+  await swipeUpUntil(page, popover, () => endInPopoverView(last))
+  await expect.poll(() => endInPopoverView(last), { message: label + ': the end by touch' }).toBe(true)
   await popover.evaluate((m) => m.scrollTo(0, 0))
   await expect.poll(() => inPopoverView(first), { message: label + ': the start' }).toBe(true)
+}
+
+// Keys and a wheel that scroll, at either end of an open popover, do not go on to the page, which would carry the popover
+// off the screen with its button. The page must have room to scroll that way, or this would prove nothing.
+export async function expectPageStays(page: Page, popover: Locator, label: string) {
+  const state = () => popover.evaluate((m) => ({ page: window.scrollY, panel: m.getBoundingClientRect().top }))
+  for (const [end, keys] of [['bottom', ['PageDown', 'End', 'ArrowDown', 'Space']], ['top', ['PageUp', 'Home', 'ArrowUp']]] as const) {
+    await popover.evaluate((m, e) => m.scrollTo({ top: e === 'bottom' ? m.scrollHeight : 0, behavior: 'instant' }), end)
+    const room = await page.evaluate((e) => (e === 'bottom' ? document.documentElement.scrollHeight - window.innerHeight - window.scrollY : window.scrollY), end)
+    expect(room, label + ': the page can scroll past the ' + end).toBeGreaterThan(0)
+    const before = await state()
+    // A scroll of the page would take a moment to show, and no state says that none is coming.
+    for (const key of keys) {
+      await page.keyboard.press(key)
+      await page.waitForTimeout(250)
+      expect(await state(), label + ': ' + key + ' at the ' + end).toEqual(before)
+    }
+    await popover.hover()
+    await page.mouse.wheel(0, end === 'bottom' ? 400 : -400)
+    await page.waitForTimeout(250)
+    expect(await state(), label + ': the wheel at the ' + end).toEqual(before)
+  }
+}
+
+// An open row menu follows with its "more below" sign what changes under it: the window's height, and its entries. Call at
+// 320x640 with 200% text, on a menu whose entries do not all fit there.
+export async function expectMoreBelowFollows(page: Page, trigger: Locator) {
+  const menu = page.getByRole('menu')
+  const more = menu.locator('[data-more-below]')
+  // By attribute, not by role: a hidden entry has no role to find it by.
+  const entries = menu.locator('[role="menuitem"]')
+  await trigger.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  await expect(more, 'more below on opening').toHaveAttribute('data-more-below', 'true')
+
+  await page.setViewportSize({ width: 320, height: 1600 })
+  await expect(more, 'a taller window, where all fits').toHaveCount(0)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(more, 'the window short again').toHaveAttribute('data-more-below', 'true')
+
+  // Entries go and come back as the layout sees it: hidden from it, so that React's own nodes stay where they are.
+  const show = (count: number) => entries.evaluateAll((all, n) => all.forEach((e, i) => ((e as HTMLElement).style.display = i < n ? '' : 'none')), count)
+  const total = await entries.count()
+  await show(1)
+  await expect(more, 'one entry left').toHaveCount(0)
+  await show(total)
+  await expect(more, 'the entries back').toHaveAttribute('data-more-below', 'true')
+  // An entry (a copy) that comes while the list is at its end and keeps its own height: only the entries grow.
+  const list = menu.locator('[data-menu-scroll]')
+  await list.evaluate((l) => l.scrollTo(0, l.scrollHeight))
+  await expect(more, 'at the end').toHaveAttribute('data-more-below', 'false')
+  const height = await list.evaluate((l) => l.clientHeight)
+  await entries.last().evaluate((e) => e.after(e.cloneNode(true)))
+  await expect(more, 'an entry added below').toHaveAttribute('data-more-below', 'true')
+  expect(await list.evaluate((l) => l.clientHeight), 'the list kept its height').toBe(height)
+
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
 }
 
 // The two buttons of a question stack on a phone at 200% text, and are then equally wide.
