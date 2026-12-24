@@ -1,4 +1,4 @@
-import { stillThisPersons } from '@/lib/page-person'
+import { anotherPersonSignedIn, heldPerson, stillThisPersons } from '@/lib/page-person'
 import { noteRefusal, noteSave, sessionEnd, type Submitted } from '@/lib/session-end'
 
 // Minimal API client. Server state is read through TanStack Query hooks built on
@@ -112,6 +112,9 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
   const method = (rest.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json', ...(rest.headers as Record<string, string>) }
   if (!SAFE_METHODS.has(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken
+  // The server refuses the request if somebody else's session cookie goes out with it (ADR-0117).
+  const person = heldPerson()
+  if (person !== null) headers['X-Ledger-User'] = person
   let body: string | undefined
   if (json !== undefined) {
     body = JSON.stringify(json)
@@ -138,6 +141,11 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     }
     const ra = Number(res.headers.get('Retry-After'))
     const err = new ApiError(res.status, errBody, Number.isFinite(ra) && ra > 0 ? ra : undefined)
+    // Somebody else is signed in (ADR-0117): no data, no refusal and nothing about a save reaches this page.
+    if (err.code === 'signed_in_user_changed') {
+      anotherPersonSignedIn()
+      return new Promise<T>(() => {})
+    }
     if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && (await reauthHandler(leaveTold === true))) {
       return apiFetch<T>(path, { ...init, noReauth: true, sentFrom: saving?.from })
     }

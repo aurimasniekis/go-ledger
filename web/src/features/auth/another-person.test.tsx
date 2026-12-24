@@ -64,6 +64,55 @@ async function waitingSave(client: ReturnType<typeof makeQueryClient>) {
   await waitFor(() => expect(m.getCurrentResult().isPaused).toBe(true))
 }
 
+describe('the server refuses a request made for another person', () => {
+  const refused = () => fail(409, 'signed_in_user_changed', 'another user is signed in; nothing was read or changed')
+
+  it('names the user the page holds on every request once it holds one', async () => {
+    const { calls } = server()
+    await open()
+    await save()
+    const of = (path: string) => calls.find((c) => c.path === path)!.headers['X-Ledger-User']
+    expect(of('/api/v1/auth/session')).toBeUndefined()
+    expect(of('/api/v1/auth/tokens')).toBe(session().user_id)
+    expect(of('/api/v1/things')).toBe(session().user_id)
+  })
+
+  it.each(['GET', 'POST'])('replaces the page on a refused %s, which never settles', async (method) => {
+    const { calls } = server({ [`${method} /api/v1/refused`]: refused })
+    await open()
+    const settled = vi.fn()
+    void apiFetch('/api/v1/refused', { method }).then(settled, settled)
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    expect(document.body).not.toBeVisible()
+    await settle()
+    expect(settled).not.toHaveBeenCalled()
+    const asked = calls.length
+    void save()
+    await settle()
+    expect(calls.length).toBe(asked)
+  })
+})
+
+describe('the retry after a password check', () => {
+  it('names the person again, and replaces the page when it is refused as somebody else’s', async () => {
+    let n = 0
+    const { calls } = server({
+      'POST /api/v1/things': () => (n++ === 0 ? fail(403, 'reauthentication_required', 'Confirm your password.') : fail(409, 'signed_in_user_changed', 'another user is signed in')),
+      'POST /api/v1/auth/reauthenticate': ok(session()),
+    })
+    const { user } = await open()
+    const settled = vi.fn()
+    act(() => void save().then(settled, settled))
+    const prompt = await screen.findByRole('dialog', { name: /Confirm/ })
+    await user.type(await within(prompt).findByLabelText('Password'), 'a long password')
+    await user.click(within(prompt).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    await settle()
+    expect(settled).not.toHaveBeenCalled()
+    expect(calls.filter((c) => c.path === '/api/v1/things').map((c) => c.headers['X-Ledger-User'])).toEqual([session().user_id, session().user_id])
+  })
+})
+
 describe('another person signs in from another tab', () => {
   it('replaces an idle page at once, and nothing of it is sent any more', async () => {
     const { calls, state } = server()
