@@ -314,7 +314,7 @@ describe('edit rule', () => {
     else {
       expect(await screen.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
       expect(screen.queryByTestId('conflict')).toBeNull()
-      expect(screen.queryByText(/changed elsewhere|Not confirmed/)).toBeNull()
+      expect(screen.getByRole('main')).not.toHaveTextContent(/changed elsewhere|Not confirmed/)
     }
     expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2)
   })

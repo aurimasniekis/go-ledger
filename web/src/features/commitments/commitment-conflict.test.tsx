@@ -925,7 +925,7 @@ describe('a write after one whose answer was lost', () => {
     await press(s.user, 'Save changes')
     expect(await noted()).toHaveTextContent('Your earlier save was stored. There is nothing left to save.')
     expect(field('Amount per due date')).toHaveValue('810.50')
-    expect(screen.queryByText(/changed elsewhere|Not saved|Not confirmed/i)).toBeNull()
+    expect(screen.getByRole('main')).not.toHaveTextContent(/changed elsewhere|Not saved|Not confirmed/i)
     expect(s.writes()).toHaveLength(2)
   })
 

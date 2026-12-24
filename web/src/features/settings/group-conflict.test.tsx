@@ -374,7 +374,7 @@ describe('a save after one whose answer was lost', () => {
     await s.user.click(save())
     expect(await noted()).toHaveTextContent('Your earlier save was stored. There is nothing left to save.')
     expect(document.querySelector('[data-stored-note]')).toHaveFocus()
-    expect(screen.queryByText(/changed elsewhere|Not saved|Not confirmed/i)).toBeNull()
+    expect(screen.getByRole('main')).not.toHaveTextContent(/changed elsewhere|Not saved|Not confirmed/i)
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull()
     expect(interval()).toHaveValue('3h0m0s')
     // Nothing was sent again by itself.
