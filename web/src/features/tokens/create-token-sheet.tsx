@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch, splitErrors } from '@/lib/api'
 import { api, holds, useMe } from '@/lib/auth'
-import { useSave } from '@/lib/saves'
+import { mayBeSaved, maybeSavedText, useSave } from '@/lib/saves'
 import { useSheetForm } from '@/lib/sheet-form'
 import type { CreatedApiToken, GrantVocabulary } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -141,7 +141,7 @@ export function CreateTokenSheet({ onClose, onCreated }: { onClose: () => void; 
           )
         ) : (
           <div className="space-y-4">
-            <FormError message={form} />
+            <FormError message={form && mayBeSaved(error) ? maybeSavedText(form) : form} />
             <Field label="Name" name="name" hint="So you can recognise it later, such as the tool that uses it." error={err.name}>
               {(p) => <Input {...p} maxLength={100} data-autofocus="" autoFocus autoComplete="off" value={d.name} onChange={(e) => set({ name: e.target.value })} />}
             </Field>

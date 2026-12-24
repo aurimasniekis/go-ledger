@@ -6,6 +6,7 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { QueryState } from '@/components/query-state'
 import { useSheetUnsaved } from '@/components/sheet-guard'
+import { useReportUnsaved } from '@/lib/session-end'
 import { useSave } from '@/lib/saves'
 import { holds, useMe } from '@/lib/auth'
 import { DateText } from '@/components/formatted'
@@ -206,6 +207,8 @@ function CategoryPart({ a, canWrite, busy, pending, subject, run, objectType, ob
   // A choice that "Set category" would save and nobody has pressed it for.
   const unapplied = canWrite && choice !== '' && !(choice === currentValue && cur?.origin === 'user')
   useSheetUnsaved(unapplied)
+  // A choice that is still in the picker was never sent, whatever became of an earlier one (lib/session-end).
+  useReportUnsaved(unapplied)
   return (
     <Part title="Category">
       {cur === null ? (
@@ -269,6 +272,7 @@ function LabelsPart({ a, canWrite, busy, pending, subject, run, objectType, obje
   const [pick, setPick] = useState('')
   const free = labels.items.filter((l) => !a.labels.some((x) => x.label.id === l.id))
   useSheetUnsaved(pick !== '')
+  useReportUnsaved(pick !== '')
   return (
     <Part title="Labels">
       {a.labels.length === 0 ? (
@@ -342,6 +346,7 @@ function BucketsPart({ a, canWrite, busy, pending, subject, run, objectType, obj
   const type = objectType as 'commitment' | 'account'
   const free = buckets.items.filter((b) => !a.buckets.some((x) => x.id === b.id))
   useSheetUnsaved(pick !== '')
+  useReportUnsaved(pick !== '')
   return (
     <Part title="Buckets">
       {a.buckets.length === 0 ? (

@@ -141,20 +141,27 @@ export function hasUnsaved() {
 
 // The saves this page sent that have no confirmation: still out, or the answer was lost. Only for what the notice says.
 
-interface Sent {
-  key: string
-  /** The form that was submitted for it, if one was, and what its fields held then. */
+/** The form that was submitted for a save, if one was, and what its fields held then. */
+export interface Submitted {
   form?: HTMLFormElement
-  values?: Map<Field, string>
+  values?: Map<HTMLElement, string>
+}
+interface Sent extends Submitted {
+  key: string
 }
 const unconfirmed = new Set<Sent>()
-let submitted: Pick<Sent, 'form' | 'values'> | undefined
+let submitted: Submitted | undefined
+/** What was sent to a place that refused it: a button that sends it again submits no form. */
+const refused = new Map<string, Submitted>()
 
-const fieldsOf = (form: HTMLFormElement) => [...form.querySelectorAll<Field>('input, textarea, select')].filter((f) => !f.matches(SECRET) && !f.matches(IGNORED))
+// A switch is a button, so it is not a field that can be typed in. What it showed when its form was sent counts all the same.
+const fieldsOf = (form: HTMLFormElement) =>
+  [...form.querySelectorAll<HTMLElement>('input, textarea, select, [role="switch"]')].filter((f) => !f.matches(SECRET) && !f.matches(IGNORED))
+const shown = (f: HTMLElement) => (isField(f) ? read(f) : String(f.getAttribute('aria-checked')))
 document.addEventListener(
   'submit',
   (e) => {
-    if (e.target instanceof HTMLFormElement) submitted = { form: e.target, values: new Map(fieldsOf(e.target).map((f) => [f, read(f)])) }
+    if (e.target instanceof HTMLFormElement) submitted = { form: e.target, values: new Map(fieldsOf(e.target).map((f) => [f, shown(f)])) }
   },
   true,
 )
@@ -172,20 +179,32 @@ document.addEventListener(
 /**
  * A save is about to be sent (lib/api). The result says how it ended: a save that succeeds also settles an earlier one
  * to the same place, a refusal says nothing about an earlier one, and 'lost' (or no call at all) leaves it unconfirmed.
+ *
+ * What it was sent from is the form just submitted. The same request sent again after a password check names what the
+ * first one was sent from (`again`, the result's `from`): the form submitted last is then the password's. A button that
+ * sends a refused save again submits no form, so it takes the refused one's.
  */
-export function noteSave(key: string) {
-  const mine: Sent = { key, ...submitted }
+export function noteSave(key: string, again?: Submitted) {
+  const before = refused.get(key)
+  const from: Submitted = again ?? submitted ?? (before?.form?.isConnected ? before : {})
+  const mine: Sent = { key, ...from }
   submitted = undefined
+  refused.delete(key)
   unconfirmed.add(mine)
-  return (end: 'saved' | 'refused' | 'lost') => {
-    if (end === 'refused') unconfirmed.delete(mine)
+  const ended = (end: 'saved' | 'refused' | 'lost') => {
+    if (end === 'refused') {
+      unconfirmed.delete(mine)
+      refused.set(key, from)
+    }
     if (end === 'saved') unconfirmed.forEach((s) => s.key === key && unconfirmed.delete(s))
   }
+  return Object.assign(ended, { from })
 }
 
 /** The page is left: what became of its saves is no longer said on the next one. */
 export function forgetSaves() {
   unconfirmed.clear()
+  refused.clear()
   submitted = undefined
 }
 
@@ -197,7 +216,7 @@ function unsavedKind(): Unsaved {
   // A form that has left the page holds nothing on it any more.
   const saves = [...unconfirmed].filter((s) => !s.form || s.form.isConnected)
   const sent = saves.length > 0 || reports.some((r) => r !== 'typed')
-  const changedSince = ({ form, values }: Sent) => !!form && fieldsOf(form).some((f) => (values!.has(f) ? read(f) !== values!.get(f) : entered.has(f) && edited([f, entered.get(f)!])))
+  const changedSince = ({ form, values }: Sent) => !!form && fieldsOf(form).some((f) => (values!.has(f) ? shown(f) !== values!.get(f) : isField(f) && entered.has(f) && edited([f, entered.get(f)!])))
   const onlyTyped =
     reports.some((r) => r !== 'sent') || [...entered].some((e) => edited(e) && !saves.some((s) => s.form?.contains(e[0]))) || saves.some(changedSince)
   return !sent ? 'typed' : onlyTyped ? 'both' : 'sent'

@@ -1,5 +1,5 @@
 import { stillThisPersons } from '@/lib/page-person'
-import { noteRefusal, noteSave, sessionEnd } from '@/lib/session-end'
+import { noteRefusal, noteSave, sessionEnd, type Submitted } from '@/lib/session-end'
 
 // Minimal API client. Server state is read through TanStack Query hooks built on
 // apiFetch; nothing here caches or copies it.
@@ -96,12 +96,14 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
    * browser to the identity provider without its leave prompt. Leave it out for every other request.
    */
   leaveTold?: boolean
+  /** Set by the retry after a password check: what the first try was sent from (lib/session-end). */
+  sentFrom?: Submitted
 }
 
 /** Fetches `path` (which must start with /api/) and returns the parsed JSON body. */
 export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> {
   if (!path.startsWith('/api/')) throw new Error(`API paths start with /api/: ${path}`)
-  const { json, noReauth, leaveTold, ...rest } = init
+  const { json, noReauth, leaveTold, sentFrom, ...rest } = init
   // A page kept after its session ended sends nothing and loads nothing: the request never settles, so the page does not
   // change under the person either (ADR-0036).
   if (sessionEnd().over) return new Promise<T>(() => {})
@@ -115,7 +117,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     body = JSON.stringify(json)
     headers['Content-Type'] = method === 'PATCH' ? 'application/merge-patch+json' : 'application/json'
   }
-  const saving = SAFE_METHODS.has(method) || NOT_A_SAVE.test(path) ? undefined : noteSave(method + ' ' + path.split('?')[0])
+  const saving = SAFE_METHODS.has(method) || NOT_A_SAVE.test(path) ? undefined : noteSave(method + ' ' + path.split('?')[0], sentFrom)
   let res: Response
   try {
     res = await fetch(path, { ...rest, method, headers, body })
@@ -137,7 +139,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     const ra = Number(res.headers.get('Retry-After'))
     const err = new ApiError(res.status, errBody, Number.isFinite(ra) && ra > 0 ? ra : undefined)
     if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && (await reauthHandler(leaveTold === true))) {
-      return apiFetch<T>(path, { ...init, noReauth: true })
+      return apiFetch<T>(path, { ...init, noReauth: true, sentFrom: saving?.from })
     }
     // The session request is left out: its own 401 is its answer, and asking again for it would never end.
     if (err.status === 401 && err.code === 'unauthenticated' && path !== '/api/v1/auth/session' && sessionLostHandler) {

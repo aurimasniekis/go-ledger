@@ -6,6 +6,8 @@ import { App } from '@/App'
 import { setCsrfToken } from '@/lib/api'
 import { resetSessionEnd } from '@/lib/session-end'
 import { commitment } from '@/features/commitments/fixtures'
+import { plan } from '@/features/deferrals/fixtures'
+import { item, summary } from '@/features/month/fixtures'
 import { makeQueryClient } from '@/lib/query'
 import type { CurrentSession } from '@/lib/types'
 import { ALL_GRANTS, fail, installApi, ok, session, signedIn, token, type Handler, type Req } from '@/test/fake-api'
@@ -547,6 +549,130 @@ describe('what the notice says about a save', () => {
     api.end()
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
     expect(await held()).toHaveTextContent(SENT)
+  })
+})
+
+// A save that the server answers only after a password check: what is sent again is still the form's.
+describe('what the notice says after a password check', () => {
+  const lost = () => {
+    throw new TypeError('connection lost')
+  }
+  const retries: [string, Handler][] = [
+    ['got no answer', lost],
+    ['got a 5xx', fail(503, 'unavailable', 'try later')],
+    ['is still out', () => new Promise<never>(() => {})],
+  ]
+  const afterCheck = (reply: Handler): Handler => {
+    let n = 0
+    return (req) => (n++ === 0 ? fail(403, 'reauthentication_required', 'Confirm your password.') : (reply as (r: Req) => ReturnType<typeof ok>)(req))
+  }
+  const confirm = async (user: ReturnType<typeof userEvent.setup>) => {
+    const prompt = await screen.findByRole('dialog', { name: /Confirm/ })
+    await user.type(await within(prompt).findByLabelText('Password'), 'a long password')
+    await user.click(within(prompt).getByRole('button', { name: 'Confirm' }))
+  }
+  const check = { 'POST /api/v1/auth/reauthenticate': ok(session()) }
+  const sends = (api: ReturnType<typeof server>, path: string) => waitFor(() => expect(api.calls.filter((c) => c.method !== 'GET' && c.path === path)).toHaveLength(2))
+
+  it.each(retries)('says a settings group that %s is not confirmed', async (_, reply) => {
+    const api = server({ ...signedIn(), ...banking, ...check, 'PATCH /api/v1/settings/banking': afterCheck(reply) })
+    const { client, user } = open('/admin/settings/banking')
+    const field = await screen.findByLabelText('Consent lifetime')
+    await waitFor(() => expect(field).toBeEnabled())
+    await user.type(field, '0m')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await confirm(user)
+    await sends(api, '/api/v1/settings/banking')
+    await settle()
+    api.end()
+    await act(() => client.invalidateQueries({ queryKey: ['session'] }))
+    expect(await held()).toHaveTextContent(SENT)
+  })
+
+  it.each(retries)('says a token in a Sheet that %s is not confirmed', async (_, reply) => {
+    const api = server({ ...tokens, ...check, 'POST /api/v1/auth/tokens': afterCheck(reply) })
+    const { client, user } = open('/account/tokens')
+    await screen.findByRole('table')
+    await user.click(screen.getByRole('button', { name: 'Create token' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Create a token' })
+    await user.type(await within(sheet).findByLabelText('Name'), 'ci')
+    await user.click(within(sheet).getByRole('checkbox', { name: 'Read Commitments' }))
+    await user.click(within(sheet).getByRole('button', { name: 'Create token' }))
+    await confirm(user)
+    await sends(api, '/api/v1/auth/tokens')
+    await settle()
+    api.end()
+    await act(() => client.invalidateQueries({ queryKey: ['session'] }))
+    expect(await held()).toHaveTextContent(SENT)
+  })
+})
+
+describe.each([
+  {
+    form: 'the plan’s fee form',
+    write: 'POST /api/v1/deferral-plans/p1/adjustments',
+    start: 'Record a fee or interest',
+    group: 'Record a fee or interest',
+    sent: /Amount/,
+    value: '5.00',
+    send: 'Save fee',
+    later: /Note/,
+  },
+  { form: 'the plan’s undo form', write: 'POST /api/v1/deferral-plans/p1/undo', start: 'Undo plan', group: 'Undo this plan', sent: /Reason/, value: 'paid after all', send: 'Undo plan', later: /Reason/ },
+])('what the notice says on $form', (f) => {
+  const lost = () => {
+    throw new TypeError('connection lost')
+  }
+  const openForm = async (reply: Handler) => {
+    const due = item('a', { due_date: '2026-11-05', deferral: plan({ version: 3 }) })
+    const api = server({
+      ...signedIn(),
+      'GET /api/v1/occurrences/summary': ok(summary([due])),
+      'GET /api/v1/payment-matches': ok({ items: [], next_cursor: null }),
+      'GET /api/v1/deferral-plans/p1': ok(plan({ version: 3 })),
+      [f.write]: reply,
+    })
+    const { client, user } = open('/month?month=2026-11')
+    await user.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Manage plan' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Manage the plan' })
+    await user.click(within(dialog).getByRole('button', { name: f.start }))
+    const group = within(dialog).getByRole('group', { name: f.group })
+    const send = async () => {
+      await user.click(within(group).getByRole('button', { name: f.send }))
+      await waitFor(() => expect(api.calls.some((c) => c.method === 'POST' && c.path.endsWith(f.write.split('/').at(-1)!))).toBe(true))
+      await settle()
+    }
+    const end = async () => {
+      api.end()
+      await act(() => client.invalidateQueries({ queryKey: ['session'] }))
+      return held()
+    }
+    await user.type(within(group).getByLabelText(f.sent), f.value)
+    return { user, group, send, end }
+  }
+
+  it('that typed and never sent is not saved', async () => {
+    const { end } = await openForm(lost)
+    expect(await end()).toHaveTextContent(TYPED)
+  })
+
+  it.each([
+    ['was refused', fail(422, 'validation_failed', 'no'), TYPED],
+    ['got no answer', lost, SENT],
+    ['got a 5xx', fail(503, 'unavailable', 'try later'), SENT],
+    ['is still out', () => new Promise<never>(() => {}), SENT],
+  ] as [string, Handler, string][])('after a save that %s', async (_, reply, words) => {
+    const { send, end } = await openForm(reply)
+    await send()
+    expect(await end()).toHaveTextContent(words)
+  })
+
+  it('says both when more was typed after the answer was lost', async () => {
+    const { send, end, user, group } = await openForm(lost)
+    await send()
+    await user.type(within(group).getByLabelText(f.later), ' and more')
+    expect(await end()).toHaveTextContent(BOTH)
   })
 })
 
