@@ -1,0 +1,108 @@
+# Throwaway: shows what the combined-result condition of ci.yml does. Never merge.
+name: combine-trial
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  ok:
+    name: ok part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - env:
+          PART: ${{ matrix.part }}
+        run: true
+  ok-result:
+    name: ok result
+    needs: ok
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.ok.result }}
+        run: |
+          echo "ok parts: $RESULT"
+          test "$RESULT" = success
+  failing:
+    name: failing part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - env:
+          PART: ${{ matrix.part }}
+        run: test "$PART" = 1
+  failing-result:
+    name: failing result
+    needs: failing
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.failing.result }}
+        run: |
+          echo "failing parts: $RESULT"
+          test "$RESULT" = success
+  timing-out:
+    name: timing-out part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - env:
+          PART: ${{ matrix.part }}
+        run: test "$PART" = 1 || sleep 240
+  timing-out-result:
+    name: timing-out result
+    needs: timing-out
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.timing-out.result }}
+        run: |
+          echo "timing-out parts: $RESULT"
+          test "$RESULT" = success
+  skipped:
+    name: skipped part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    if: github.event_name == 'never'
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - env:
+          PART: ${{ matrix.part }}
+        run: true
+  skipped-result:
+    name: skipped result
+    needs: skipped
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.skipped.result }}
+        run: |
+          echo "skipped parts: $RESULT"
+          test "$RESULT" = success
