@@ -2,8 +2,8 @@ import { Fragment, useId, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
 import { ChevronRight, Ellipsis, Info, Sparkles } from 'lucide-react'
-import { MENU_CONTENT } from '@/components/actions-menu'
-import { MenuRoot, PopoverRoot } from '@/components/menu-roots'
+import { MenuContent } from '@/components/menu-content'
+import { MenuRoot, PopoverRoot, POPOVER_CONTENT } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
@@ -385,7 +385,7 @@ function PlannedHelp({ t }: { t: MonthTotals }) {
           align="end"
           sideOffset={6}
           collisionPadding={12}
-          className="z-50 w-80 max-w-[calc(100vw-24px)] space-y-2 rounded-xl border border-border bg-surface-raised p-4 text-small text-foreground shadow-card"
+          className={cn(POPOVER_CONTENT, 'w-80 space-y-2 text-small text-foreground')}
         >
           <p className="font-semibold">Planned this month, {t.currency}</p>
           <p className="text-muted-foreground">Planned this month = still due − deferred to a later month + carried in + fees still planned. A plan changes when an amount is planned, not whether it is owed.</p>
@@ -723,7 +723,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
             <Ellipsis aria-hidden className="size-4" />
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={MENU_CONTENT}>
+            <MenuContent>
               {canRecord && (
                 <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('record', i, trigger())}>
                   Record payment
@@ -758,7 +758,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
               <DropdownMenu.Item className={MENU_ITEM} onSelect={() => p.onAction('details', i, trigger())}>
                 Details
               </DropdownMenu.Item>
-            </DropdownMenu.Content>
+            </MenuContent>
           </DropdownMenu.Portal>
         </MenuRoot>
       </div>
