@@ -34,6 +34,8 @@ interface Words<T, V> {
   late?: 'itself' | ((data: T, vars: V) => ToastInput)
   /** The question's sentence where the usual one does not fit. */
   asks?: { sent: string; unanswered: string }
+  /** The notice after closing over an answer that never came, or a 5xx, where the save cannot have changed anything. */
+  unconfirmed?: () => ToastInput
   /** The waiting save was dropped: for state the caller keeps about it. */
   onDrop?: () => void
 }
@@ -106,12 +108,17 @@ export class TrackedSave {
     const out = this.running().filter((r) => sent.has(r))
     if (out.length === 0) {
       this.drop()
-      if (this.lost) toast(notConfirmed(this.words.what))
+      if (!this.lost) return
+      // The answer is already gone: the list behind is fetched again, so that "check" shows what is there.
+      void this.client.invalidateQueries()
+      toast(this.unconfirmed())
       return
     }
     this.closed = true
     out.forEach((r) => this.follow(r, toast))
   }
+
+  private unconfirmed = () => this.words.unconfirmed?.() ?? notConfirmed(this.words.what)
 
   private follow(run: Run, toast: (t: ToastInput) => void) {
     const { what, late } = this.words
@@ -127,7 +134,7 @@ export class TrackedSave {
       void this.client.invalidateQueries()
       if (status === 'success') {
         if (late !== 'itself') toast(late ? late(data as never, variables as never) : { title: what + ' was saved' })
-      } else if (this.lost || mayBeSaved(error)) toast(notConfirmed(what))
+      } else if (this.lost || mayBeSaved(error)) toast(this.unconfirmed())
       else toast({ tone: 'error', title: what + ' was not saved', description: error?.message, duration: UNTIL_READ })
     })
   }
@@ -151,7 +158,7 @@ export function saveStateOf(saves: readonly TrackedSave[]): SaveState {
 export type SaveOptions<T, V, C> = Omit<UseMutationOptions<T, Error, V, C>, 'mutationFn' | 'mutationKey'> & Words<T, V> & { mutationFn: (vars: V) => Promise<T> }
 
 /** useMutation for what a form in a Sheet saves. Give `tracked` to the Sheet's guard (useSheetForm, GuardedSheet or useSheetUnsaved). */
-export function useSave<T, V = void, C = unknown>({ what, late, asks, onDrop, mutationFn, onSuccess, onError, ...options }: SaveOptions<T, V, C>): UseMutationResult<T, Error, V, C> & { tracked: TrackedSave } {
+export function useSave<T, V = void, C = unknown>({ what, late, asks, unconfirmed, onDrop, mutationFn, onSuccess, onError, ...options }: SaveOptions<T, V, C>): UseMutationResult<T, Error, V, C> & { tracked: TrackedSave } {
   const client = useQueryClient()
   const [tracked] = useState(() => new TrackedSave(client))
   const m = useMutation<T, Error, V, C>({
@@ -162,6 +169,6 @@ export function useSave<T, V = void, C = unknown>({ what, late, asks, onDrop, mu
     onError: (...a) => (tracked.heard() ? onError?.(...a) : undefined),
   })
   const { reset } = m
-  useEffect(() => tracked.use({ what, late, asks, onDrop, reset } as Words<never, never> & { reset: () => void }))
+  useEffect(() => tracked.use({ what, late, asks, unconfirmed, onDrop, reset } as Words<never, never> & { reset: () => void }))
   return { ...m, tracked }
 }

@@ -58,13 +58,16 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
   const [enrol, setEnrol] = useState<TOTPEnrollment | null>(null)
   const [local, setLocal] = useState<string>()
   const [factorLocal, setFactorLocal] = useState<string>()
+  // Nothing changes before a code is confirmed, so a key that is late or never comes leaves nothing to check.
+  const notFinished = () => ({ title: 'The setup was not finished', description: 'You closed the form, so nothing changed. Start again for a new key.' })
   const start = useSave({
     what: 'The setup key',
     asks: {
       sent: 'A setup key was asked for. If you close, it is not shown, and nothing changes: two-factor needs a code from it first.',
       unanswered: 'A setup key was asked for, but it did not arrive. Nothing has changed: two-factor needs a code from it first.',
     },
-    late: () => ({ title: 'The setup was not finished', description: 'You closed the form, so nothing changed. Start again for a new key.' }),
+    late: notFinished,
+    unconfirmed: notFinished,
     gcTime: 0,
     mutationFn: () => apiFetch<TOTPEnrollment>(api('/auth/two-factor/totp'), { method: 'POST' }),
     onSuccess: (e) => {

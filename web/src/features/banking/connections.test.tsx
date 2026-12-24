@@ -917,7 +917,7 @@ describe('the Sheets on the connections page ask before they drop what was enter
 describe('Connect a bank while the bank is being opened (C-S10-UI-10)', () => {
   const start = async (post: Handler) => {
     const user = userEvent.setup()
-    installApi({
+    const calls = installApi({
       ...signedIn(),
       ...list([]),
       'GET /api/v1/bank-applications': ok({ items: [application()] }),
@@ -932,7 +932,7 @@ describe('Connect a bank while the bank is being opened (C-S10-UI-10)', () => {
     await user.selectOptions(await within(sheet).findByLabelText('Country of the bank'), 'FI')
     await user.click(within(sheet).getByRole('button', { name: 'Find banks' }))
     await user.click(await within(sheet).findByRole('radio', { name: /Fake Bank/ }))
-    return { user, sheet }
+    return { user, sheet, calls }
   }
   const opened = ok({ connection: connection({ status: 'pending', accounts: [], last_refresh_run: null }), authorization_url: 'https://bank.example/authorize?state=s1' }, 201)
   const asksToLeave = () => {
@@ -954,6 +954,20 @@ describe('Connect a bank while the bank is being opened (C-S10-UI-10)', () => {
     expect(within(sheet).getByRole('radio', { name: /Fake Bank/ })).toBeChecked()
     await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
     await closedUnasked(sheet)
+  })
+
+  it.each([
+    ['a lost answer', () => Promise.reject(new TypeError('gone'))],
+    ['a 503', () => fail(503, 'provider_unavailable', 'the bank is out')],
+  ])('closed after %s, the list of connections is fetched again', async (_, reply) => {
+    const { user, sheet, calls } = await start(reply)
+    const listed = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/bank-connections').length
+    await user.click(within(sheet).getByRole('button', { name: 'Continue to your bank' }))
+    await within(sheet).findByRole('alert')
+    const before = listed()
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(listed()).toBeGreaterThan(before))
   })
 
   it('closed while the answer is out, it does not send the person to the bank and says so', async () => {
