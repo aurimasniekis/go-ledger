@@ -1,18 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Toast as T } from 'radix-ui'
-import { CircleCheck, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
+import { CircleCheck, Info, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { guardSpot } from '@/lib/press-guard'
 import { onSessionLeft } from '@/lib/session-end'
 import { onUndoEnded } from '@/lib/undo-window'
+import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
 
 export interface ToastInput {
   /** What happened, in a few words ("Marked Rent as paid"); text, or text with a nowrap date. */
   title: ReactNode
   /** Plain text, or text with a <DateText> so an ISO date never breaks at its hyphen. */
   description?: ReactNode
-  /** 'error' for a failure; the icon and words say so, never the colour alone. */
-  tone?: 'success' | 'error'
+  /** 'error' for a failure, 'info' where nothing was done or changed; the icon and words say so, never the colour alone. */
+  tone?: 'success' | 'error' | 'info'
   /**
    * Reverses what was just done. The toast shows an Undo button; Undo is also reachable by keyboard (F8 moves focus
    * to the notifications). The reversal goes through the same audited path as any other change.
@@ -213,7 +214,8 @@ const ACTION =
 
 function ToastView({ item, update, onOpenChange }: { item: Item; update: Update; onOpenChange: (open: boolean) => void }) {
   const error = item.tone === 'error' || !!item.failed
-  const Icon = error ? OctagonX : CircleCheck
+  const info = !error && item.tone === 'info'
+  const Icon = error ? OctagonX : info ? Info : CircleCheck
   const [busy, setBusy] = useState(false)
   // A refused Undo removes its own button: focus moves to Dismiss, in the same toast, rather than falling to the page.
   const close = useRef<HTMLButtonElement>(null)
@@ -259,7 +261,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
       )}
     >
       <div className="flex items-start gap-[min(0.75rem,12px)]">
-        <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', error ? 'text-status-error' : 'text-status-paid')} />
+        <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', error ? 'text-status-error' : info ? 'text-muted-foreground' : 'text-status-paid')} />
         <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-2">
           <T.Title className="min-w-0 flex-1 basis-40 text-sm font-semibold break-words">
             {error && <span className="sr-only">Error: </span>}
@@ -279,10 +281,10 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
               try {
                 await item.retry?.()
                 leave()
-              } catch {
+              } catch (err) {
                 pressedAt.current = null
                 // The failed-save toast stays with its Retry and now says the retry failed too: never swallowed.
-                update(item.id, { failed: { title: 'Retry failed.', description: 'Still not saved. Try again, or dismiss to leave it.' } })
+                update(item.id, { failed: mayBeSaved(err) ? { title: 'Retry not confirmed.', description: MAY_BE_SAVED } : { title: 'Retry failed.', description: 'Still not saved. Try again, or dismiss to leave it.' } })
               } finally {
                 setBusy(false)
               }
@@ -315,7 +317,8 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
                   update(item.id, { undo: undefined, failed: { title: 'Not undone.', description: err.message } })
                   refocus.current = true
                 }
-                // The change still stands: this toast says so and keeps its Undo, and is no longer evicted or timed out.
+                // With no answer the undo may be done. Either way this toast says so, keeps its Undo, and is no longer evicted or timed out.
+                else if (mayBeSaved(err)) update(item.id, { failed: { title: 'Undo not confirmed.', description: 'The change may be undone: check before you try again.' } })
                 else update(item.id, { failed: { title: 'Could not undo.', description: 'The change still stands. Try Undo again.' } })
               } finally {
                 setBusy(false)

@@ -414,7 +414,7 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
           <Origins s={s} members={shown.map((m) => [m, MEMBERS[m].label])}>
             {s.capability && <p>Capability: {s.capability}. It is the task’s own and cannot be changed.</p>}
           </Origins>
-          {patch.isPending && <p role="status" className="text-small text-muted-foreground">Not saved yet</p>}
+          {patch.isPending && <p role="status" className="text-small text-muted-foreground">Not confirmed yet</p>}
         </div>
       </SheetContent>
     </Sheet>

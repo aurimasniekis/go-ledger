@@ -80,7 +80,7 @@ describe('Planning a later payment date', () => {
     await userEvent.type(within(form).getByLabelText(/Reason/), 'salary arrives late')
     await userEvent.click(within(form).getByRole('button', { name: 'Save plan' }))
     // Pending: not saved, inputs locked, nothing claims it is planned.
-    expect(await within(form).findByText('Not saved yet')).toBeInTheDocument()
+    expect(await within(form).findByText('Not confirmed yet')).toBeInTheDocument()
     expect(screen.queryByText('Plan saved')).toBeNull()
     expect(within(form).getByLabelText(/Planned date/)).toBeDisabled()
     const post = calls.find((c) => c.method === 'POST' && c.path === PLANS)!
@@ -378,6 +378,19 @@ describe('The plan Sheets ask before they drop what was entered (C-S10-UI-8)', (
     await user.click(within(form).getByRole('button', { name: 'Save fee' }))
     await waitFor(() => expect(within(dialog).queryByRole('group', { name: 'Record a fee or interest' })).toBeNull())
     await closesAtOnce(user, dialog)
+  })
+
+  // The fee form is a <form> for the notice about an ended session: Enter must not record money through it.
+  it('a fee: Enter in a field sends nothing', async () => {
+    const user = userEvent.setup()
+    withPlan(plan({ version: 3 }))
+    routes['addFee'] = () => json(201, plan({ version: 4 }))
+    open()
+    const dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Record a fee or interest' }))
+    await user.type(within(dialog).getByLabelText(/Amount/), '5.00{Enter}')
+    await user.type(within(dialog).getByLabelText(/Note/), 'late{Enter}')
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([])
   })
 
   it('undoing a plan: a typed reason asks', async () => {

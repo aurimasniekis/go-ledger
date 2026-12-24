@@ -3,8 +3,8 @@ import { useBlocker } from '@tanstack/react-router'
 import { leavingAsTold } from '@/lib/oidc'
 import { pageGone } from '@/lib/page-person'
 import { guardSpot } from '@/lib/press-guard'
-import { saveStateOf, type SaveState, type TrackedSave } from '@/lib/saves'
-import { sessionEnd, useReportUnsaved, useSessionEnd } from '@/lib/session-end'
+import { kindOfUnsaved, saveStateOf, type SheetState, type TrackedSave } from '@/lib/saves'
+import { sessionEnd, useReportUnsaved, useSessionEnd, type Unsaved } from '@/lib/session-end'
 import { useToast } from '@/components/toast'
 import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
@@ -16,7 +16,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components
  * The browser's prompt also stays away for the one departure to the identity provider that the page has just explained
  * (goToAsTold); a link followed after that asks as usual.
  */
-export function useLeaveGuard(unsaved: boolean) {
+export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved) {
   const shouldBlockFn = useCallback(
     ({ current, next }: { current: { pathname: string }; next: { pathname: string } }) =>
       unsaved && !sessionEnd().over && next.pathname !== current.pathname && next.pathname !== '/sign-in',
@@ -25,7 +25,7 @@ export function useLeaveGuard(unsaved: boolean) {
   const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold() && !pageGone(), [unsaved])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const leaving = useRef(false)
-  useReportUnsaved(unsaved)
+  useReportUnsaved(unsaved, kind)
   // Once the session is over there is nothing to ask: a question already open goes, so it does not lie over the notice.
   const { over } = useSessionEnd()
   const { status, reset } = blocker
@@ -66,9 +66,11 @@ type Place = { pathname: string; search: unknown }
 const samePlace = (a: Place, b: Place) => a.pathname === b.pathname && JSON.stringify(a.search) === JSON.stringify(b.search)
 
 /** What closing the Sheet would do now: 'unsaved' loses what was typed, the others are about a save under way (lib/saves). */
-type Closing = 'unsaved' | Exclude<SaveState, 'idle'>
+type Closing = 'unsaved' | Exclude<SheetState, 'idle'>
 /** A new try behind a first one that may be saved: closing drops only the new one. A form's own words about the first one follow RETRY. */
 const RETRY = 'Your new try is not sent: closing drops it. '
+/** The same with two different saves. */
+const OTHER = 'Another change is not sent: closing drops it. '
 const TEXT: Record<Closing, { title: string; text: string; keep: string; close: string }> = {
   unsaved: { title: 'Close without saving?', text: 'What you changed in this form will be lost.', keep: 'Keep editing', close: 'Close without saving' },
   waiting: {
@@ -92,6 +94,12 @@ const TEXT: Record<Closing, { title: string; text: string; keep: string; close: 
   retrying: {
     title: 'Close this form?',
     text: RETRY + 'The first one may be saved: check it.',
+    keep: 'Keep waiting',
+    close: 'Close anyway',
+  },
+  mixed: {
+    title: 'Close this form?',
+    text: OTHER + 'Ledger did not confirm an earlier one, so it may be saved: check it.',
     keep: 'Keep waiting',
     close: 'Close anyway',
   },
@@ -137,7 +145,7 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
     setAsking(false)
     reset?.()
   }
-  useReportUnsaved(unsaved || closing === 'waiting' || closing === 'retrying')
+  useReportUnsaved(unsaved || closing === 'waiting' || closing === 'retrying' || closing === 'mixed', () => kindOfUnsaved(saves))
   const { over } = useSessionEnd()
   // Nothing left to ask: the session is over, or the save finished in a Sheet that stays open.
   const settled = over || closing === null
@@ -147,8 +155,8 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
   }, [settled, status, reset])
   const asks = closing ?? 'unsaved'
   const words = TEXT[asks]
-  const about = saves.find((s) => s.now() === asks)?.asks
-  const first = asks === 'retrying' && about ? RETRY + about.unanswered : undefined
+  const about = saves.find((s) => (asks === 'mixed' ? ['unanswered', 'retrying'].includes(s.now()) : s.now() === asks))?.asks
+  const first = (asks === 'retrying' || asks === 'mixed') && about ? (asks === 'mixed' ? OTHER : RETRY) + about.unanswered : undefined
   const own = asks === 'sent' || asks === 'unanswered' ? about?.[asks] : asks === 'unsaved' ? losing : first
   return {
     request: () => {
@@ -206,7 +214,8 @@ function Choices({ asks, onClose }: { asks: Closing; onClose: () => void }) {
     drawn.current = { asks, box }
   })
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    // Stuck to the bottom of a dialog that scrolls (320 px at 200 % text, the longest words): both stay whole.
+    <div className="sticky bottom-[calc(-1*min(1.25rem,5vw))] -mt-2 -mb-[min(1.25rem,5vw)] flex flex-wrap justify-end gap-2 bg-surface-raised pt-2 pb-[min(1.25rem,5vw)]">
       <AlertDialogCancel asChild>
         <Button ref={keep}>{TEXT[asks].keep}</Button>
       </AlertDialogCancel>

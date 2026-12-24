@@ -220,7 +220,11 @@ describe('two-factor enrolment', () => {
     await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
     await waitFor(() => expect(sheet).not.toBeInTheDocument())
     answer()
-    expect((await screen.findAllByText('The setup was not finished'))[0]).toBeInTheDocument()
+    const title = (await screen.findAllByText('The setup was not finished'))[0]!
+    // Nothing was done: the information sign, never the check mark of a success.
+    const notice = title.closest('[data-toast]')!
+    expect(notice.querySelector('svg.lucide-info')).not.toBeNull()
+    expect(notice.querySelector('svg.lucide-circle-check')).toBeNull()
     expect(screen.getAllByText('You closed the form, so nothing changed. Start again for a new key.')[0]).toBeInTheDocument()
     expect(screen.queryByText(/may be saved|not confirmed/)).not.toBeInTheDocument()
   })

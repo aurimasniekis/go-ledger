@@ -33,7 +33,7 @@ Only when **all** of these hold: the same currency, the exact amount (or your to
 | Unconfirm, unmatch, reverse | Undo a decision; the history keeps it. |
 | Record a manual payment | For a payment Ledger cannot see; marked as yours, not a bank fact. |
 
-Every action says what it changed. While a save is in flight the card shows **Not saved yet**; a failure says nothing was saved and keeps what you typed. If the match changed elsewhere, Ledger refuses to overwrite it and offers the current version. Closed matches stay readable, with how they came about.
+Every action says what it changed. While a save is in flight the card shows **Not confirmed yet**. A refusal says **Not saved** and keeps what you typed. If no answer arrives, or the server fails, it says **Not confirmed**: the change was sent, so it may be saved. Check before you try again. If the match changed elsewhere, Ledger refuses to overwrite it and offers the current version. Closed matches stay readable, with how they came about.
 
 A payment Ledger cannot see is recorded by hand instead: see [correcting an occurrence](/guide/monthly-view#correcting-an-occurrence).
 

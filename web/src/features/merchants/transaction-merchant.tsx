@@ -135,7 +135,7 @@ function Panel({ m, sources, canWrite }: { m: TransactionMerchant; sources: Merc
 
       <FormError message={error ? merchantProblem(error) : undefined} />
       {saved && <p role="status" className="text-xs font-medium">{saved}</p>}
-      {busy && <p role="status" className="text-xs text-muted-foreground">Saving… not saved until the server confirms.</p>}
+      {busy && <p role="status" className="text-xs text-muted-foreground">Saving… not confirmed until the server answers.</p>}
       {shown && m.merchant_id && <MerchantOrganise merchantId={m.merchant_id} name={m.name} />}
       {canWrite ? (
         <div className="space-y-3">

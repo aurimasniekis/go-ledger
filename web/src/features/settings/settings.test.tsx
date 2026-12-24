@@ -257,7 +257,7 @@ describe('settings group', () => {
     await user.clear(ttl)
     await user.type(ttl, '1000000h')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
-    expect(await screen.findByText('Not saved yet')).toBeInTheDocument()
+    expect(await screen.findByText('Not confirmed yet')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
     await act(async () => release(fail(400, 'validation_failed', 'invalid', { field: 'banking.consent_ttl', errors: [{ field: 'banking.consent_ttl', message: 'banking.consent_ttl: too long' }] })))
     expect(await screen.findByText('banking.consent_ttl: too long')).toBeInTheDocument()
@@ -678,7 +678,7 @@ describe('unsaved changes', () => {
     expect(undo).toBeDisabled()
     await user.click(undo)
     expect(ttl).toHaveValue('48h')
-    expect(bar()).toHaveTextContent(/1 unsaved change.*Not saved yet/)
+    expect(bar()).toHaveTextContent(/1 unsaved change.*Not confirmed yet/)
     await user.click(toSettings())
     await user.click(within(await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).getByRole('button', { name: 'Stay' }))
     await save.answer(fail(500, 'internal_error', 'internal error'))
@@ -938,7 +938,7 @@ describe('closing the secret Sheet while its save waits or runs (C-S10-UI-10)', 
     const sheet = await open()
     act(() => onlineManager.setOnline(false))
     await user.click(within(sheet).getByRole('button', { name: 'Save' }))
-    await within(sheet).findByText('Not saved yet')
+    await within(sheet).findByText('Not confirmed yet')
     await user.keyboard('{Escape}')
     expect(await screen.findByRole('alertdialog', { name: 'Close without saving?' })).toHaveTextContent('it is dropped and never sent')
     await user.click(screen.getByRole('button', { name: 'Close without saving' }))
@@ -996,6 +996,222 @@ describe('closing the secret Sheet while its save waits or runs (C-S10-UI-10)', 
     await waitFor(() => expect(patches(calls)).toHaveLength(2))
     expect(patches(calls)[1]!.headers['If-Match']).toBe('"2"')
     expect(screen.queryByText(/changed elsewhere/)).toBeNull()
+  })
+
+  const written = (version: number, over: Record<string, unknown> = {}) => merchants({ version, api_key_set: true, api_key_set_at: `2026-11-21T10:0${version}:00Z`, ...over })
+  const groupKey = ['settings', 'group', 'merchant_enrichment']
+
+  /** A secret saved with its Sheet closed and no answer yet, on a server that refuses a write made on another version. */
+  const secretOut = async () => {
+    const server = {
+      current: merchants(),
+      /** While set, the page cannot load the group again. */
+      hang: false,
+      answer: (() => {}) as (r: Reply) => void,
+      lose: () => {},
+    }
+    let secretSent = false
+    const user = userEvent.setup()
+    const { calls, client, open } = await replace(user, {
+      'GET /api/v1/settings/merchant_enrichment': () => (server.hang ? new Promise<Reply>(() => {}) : ok(server.current)),
+      'GET /api/v1/settings': ok({ items: [{ group: 'merchant_enrichment', grant: 'integrations', version: 1, updated_at: null, pinned: false, apply_state: { state: 'applied' } }], next_cursor: null }),
+      [PATCH]: (r) => {
+        if (!secretSent) {
+          secretSent = true
+          return new Promise<Reply>((res, rej) => {
+            server.answer = res
+            server.lose = () => rej(new TypeError('the connection was reset'))
+          })
+        }
+        const v = (server.current as { version: number }).version
+        if (r.headers['If-Match'] !== `"${v}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: v } })
+        return ok((server.current = written(v + 1, { country: (r.body as { country?: string }).country ?? '' })))
+      },
+    })
+    const sheet = await open()
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await user.click(await within(sheet).findByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    const savePage = () => user.click(screen.getByRole('button', { name: 'Save changes' }))
+    const sentAs = () => patches(calls).map((c) => c.headers['If-Match'])
+    return { user, client, server, savePage, sentAs }
+  }
+
+  it('Save pressed while the secret is still out is not said to be a change from elsewhere', async () => {
+    const { user, server, savePage, sentAs } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    server.current = written(2)
+    await savePage()
+    expect(await screen.findByText('Not saved: your new API key was on its way too. Save again once it is saved.')).toBeInTheDocument()
+    expect(screen.queryByText(/elsewhere/)).toBeNull()
+    await act(async () => server.answer(ok(server.current as never)))
+    expect(await screen.findByText('Not saved: your new API key was stored first. Save again.')).toBeInTheDocument()
+    expect(screen.queryByText(/elsewhere/)).toBeNull()
+    expect(screen.getByLabelText('Country')).toHaveValue('LT')
+    await savePage()
+    await waitFor(() => expect(sentAs()).toEqual(['"1"', '"1"', '"2"']))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('the page left and opened again before the answer saves at the first try', async () => {
+    const { user, server, savePage, sentAs } = await secretOut()
+    await user.click(screen.getAllByRole('link', { name: 'Settings' }).at(-1)!)
+    await waitFor(() => expect(screen.queryByLabelText('Country')).toBeNull())
+    await user.click(await screen.findByRole('link', { name: /^Merchant enrichment/ }))
+    await user.type(await screen.findByLabelText('Country'), 'LT')
+    await act(async () => server.answer(ok((server.current = written(2)))))
+    await screen.findAllByText('API key was saved')
+    await savePage()
+    await waitFor(() => expect(sentAs()).toEqual(['"1"', '"2"']))
+    expect(screen.queryByText(/elsewhere/)).toBeNull()
+  })
+
+  it('a field edited before the secret’s answer was lost saves at the first try', async () => {
+    const { user, server, savePage, sentAs } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    server.current = written(2)
+    await act(async () => server.lose())
+    await screen.findAllByText('API key is not confirmed as saved')
+    await waitFor(() => expect(document.querySelector('[data-version]')).toHaveAttribute('data-version', '2'))
+    await savePage()
+    await waitFor(() => expect(sentAs()).toEqual(['"1"', '"2"']))
+    expect(screen.queryByText(/elsewhere/)).toBeNull()
+  })
+
+  it.each([
+    ['after the secret was saved', true],
+    ['with the secret’s answer lost', false],
+  ])('a change from elsewhere %s is still refused', async (_when, answered) => {
+    const { user, client, server, savePage } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    if (answered) await act(async () => server.answer(ok((server.current = written(2)))))
+    server.current = written(answered ? 3 : 2, { timeout: '9s' })
+    if (!answered) await act(async () => server.lose())
+    else await savePage()
+    if (!answered) {
+      await act(() => client.invalidateQueries({ queryKey: groupKey }))
+      await savePage()
+    }
+    expect(await screen.findByText(/these settings were changed elsewhere/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Changed elsewhere' })).toHaveTextContent('9s')
+  })
+
+  it('a secret refused because somebody else wrote it first is listed as written elsewhere', async () => {
+    const { user, client, server, savePage } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    server.current = written(2)
+    // The other person's version is loaded while our write is still out; the query tells the page on a timer.
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: groupKey })
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    await act(async () => server.answer(fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 2 } })))
+    await screen.findAllByText('API key was not saved')
+    await savePage()
+    expect(await screen.findByRole('region', { name: 'Changed elsewhere' })).toHaveTextContent('written again or cleared elsewhere')
+  })
+
+  const keyUnstored = 'Not saved: these settings changed before this save arrived. Your new API key was sent too and got no answer, so it may be stored. The latest values have not loaded yet; what you typed is kept.'
+
+  it('a secret that never arrived is not said to be stored, also while the group cannot be loaded', async () => {
+    const { user, client, server, savePage } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    // Somebody else changes the timeout; the secret's request never gets there.
+    server.current = merchants({ version: 2, timeout: '9s' })
+    server.hang = true
+    await act(async () => server.lose())
+    await savePage()
+    expect(await screen.findByText(keyUnstored)).toBeInTheDocument()
+    expect(screen.queryByText(/stored first/)).toBeNull()
+    server.hang = false
+    await act(() => client.invalidateQueries({ queryKey: groupKey }))
+    expect(await screen.findByText(/these settings were changed elsewhere/)).toBeInTheDocument()
+    expect(screen.queryByText(/stored first/)).toBeNull()
+  })
+
+  it('a secret whose answer was lost is said to be stored once the loaded group shows it', async () => {
+    const { user, client, server, savePage } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    server.current = written(2)
+    server.hang = true
+    await act(async () => server.lose())
+    await savePage()
+    expect(await screen.findByText(keyUnstored)).toBeInTheDocument()
+    server.hang = false
+    await act(() => client.invalidateQueries({ queryKey: groupKey }))
+    expect(await screen.findByText('Not saved: your new API key was stored first. Save again.')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a member pinned', { pinned: ['timeout'] }],
+    ['the source of a value changed', { sources: { enabled: 'api', url: 'default', api_key: 'api' } }],
+  ])('%s beside the secret write is not taken for the page’s own: the save stays on the version it was made on', async (_what, over) => {
+    const { user, client, server, savePage, sentAs } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    server.current = written(2, over)
+    await act(async () => server.lose())
+    await act(() => client.invalidateQueries({ queryKey: groupKey }))
+    await savePage()
+    await waitFor(() => expect(sentAs()).toEqual(['"1"', '"1"']))
+  })
+
+  it.each([
+    ['no answer', () => new Promise<never>((_, rej) => rej(new TypeError('the connection was reset'))), 'Cannot reach the server. It may be saved: check before you try again.'],
+    ['a 5xx', () => fail(503, 'unavailable', 'try later'), 'try later. It may be saved: check before you try again.'],
+    ['a refusal', () => fail(422, 'validation_failed', 'not now'), 'not now'],
+  ])('the secret’s Sheet after %s says what that leaves open', async (_, reply, words) => {
+    const user = userEvent.setup()
+    const { open } = await replace(user, { 'GET /api/v1/settings/merchant_enrichment': ok(merchants()), [PATCH]: reply })
+    const sheet = await open()
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(words)
+    if (words === 'not now') expect(within(sheet).queryByText(/may be saved/)).toBeNull()
+  })
+
+  it('two versions on is not explained by the one secret write', async () => {
+    const { user, server, savePage } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    server.current = written(3, { timeout: '9s' })
+    server.hang = true
+    await savePage()
+    expect(await screen.findByText(/these settings were changed elsewhere/)).toBeInTheDocument()
+    expect(screen.queryByText(/your new API key/)).toBeNull()
+  })
+
+  it.each([
+    ['a refusal', 400, 'Not saved'],
+    ['a 5xx', 500, 'Not confirmed'],
+  ])('after %s the unsaved bar says what is known of the save', async (_what, status, badge) => {
+    const user = userEvent.setup()
+    await replace(user, { [PATCH]: fail(status, 'internal_error', 'internal error') })
+    await user.type(await screen.findByLabelText('Country'), 'LT')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    const bar = screen.getByRole('region', { name: 'Unsaved changes' })
+    await waitFor(() => expect(bar).toHaveTextContent(badge))
+    if (status >= 500) {
+      expect(bar).not.toHaveTextContent('Not saved')
+      expect(screen.getByRole('alert')).toHaveTextContent('It may be saved: check before you try again.')
+    }
+  })
+
+  it('a late answer does not go over a newer version', async () => {
+    const { client, server } = await secretOut()
+    server.current = written(3)
+    await act(() => client.invalidateQueries({ queryKey: groupKey }))
+    server.hang = true
+    await act(async () => server.answer(ok(written(2))))
+    await screen.findAllByText('API key was saved')
+    expect((client.getQueryData(groupKey) as { version: number }).version).toBe(3)
+  })
+
+  it('a late answer puts nothing into a cache that signing out has emptied', async () => {
+    const { client, server } = await secretOut()
+    act(() => client.clear())
+    await act(async () => server.answer(ok(written(2))))
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    expect(client.getQueryData(groupKey)).toBeUndefined()
+    expect(client.getQueryData(['own-secret-writes', 'merchant_enrichment'])).toBeUndefined()
   })
 
   // The page with changes comes first: the going that was announced counts for one second (lib/oidc).

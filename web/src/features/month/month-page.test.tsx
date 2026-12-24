@@ -98,7 +98,7 @@ describe('Month page', () => {
     expect(screen.queryByText('Could not load this month')).toBeNull()
   })
 
-  it('records a payment in the Sheet: Not saved yet while pending, saved only after the server answers, then Undo from the Toast', async () => {
+  it('records a payment in the Sheet: Not confirmed yet while pending, saved only after the server answers, then Undo from the Toast', async () => {
     let release: (r: Reply) => void = () => {}
     const posted = new Promise<Reply>((res) => (release = res))
     let paid = false
@@ -120,7 +120,7 @@ describe('Month page', () => {
     expect(within(form).getByLabelText(/Amount paid/)).toHaveValue('10.00') // the server's outstanding amount, not computed here
     expect(within(form).getByLabelText('Paid on (YYYY-MM-DD)')).toHaveValue('2026-11-21')
     await userEvent.click(within(form).getByRole('button', { name: 'Save payment' }))
-    expect(await within(form).findByText('Not saved yet')).toBeInTheDocument()
+    expect(await within(form).findByText('Not confirmed yet')).toBeInTheDocument()
     const post = calls.find((c) => c.method === 'POST')!
     expect(post.path).toBe(PAY)
     expect(post.headers['X-CSRF-Token']).toBe('csrf-abc')
@@ -539,7 +539,7 @@ describe('Month page: closing the payment Sheet while the save waits or runs (C-
     const dialog = await typed(user, '1.00')
     act(() => onlineManager.setOnline(false))
     await user.click(within(dialog).getByRole('button', { name: 'Save payment' }))
-    await within(dialog).findByText('Not saved yet')
+    await within(dialog).findByText('Not confirmed yet')
     await user.click(within(dialog).getByRole('button', { name: 'Close' }))
     await user.click(await screen.findByRole('button', { name: 'Keep waiting' }))
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))

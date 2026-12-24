@@ -343,11 +343,11 @@ test.describe('desktop', () => {
     const before = requests.length
     await mark.getByRole('button', { name: 'Mark as own transfer' }).click()
     await expect(mark).toContainText('Saving…')
-    await expect(mark).toContainText('Not saved yet')
+    await expect(mark).toContainText('Not confirmed yet')
     const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
     await expect(toast).toBeVisible()
     await expect(mark).toContainText('Own transfer')
-    await expect(mark).not.toContainText('Not saved yet')
+    await expect(mark).not.toContainText('Not confirmed yet')
     // The pill counts are the server's, read again after the confirmation; the row's chip follows.
     await expect(own).toHaveText('Own transfers 3')
     await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Possible transfers/ })).toHaveText('Possible transfers 0')

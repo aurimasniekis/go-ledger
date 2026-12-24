@@ -59,7 +59,7 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
   const [local, setLocal] = useState<string>()
   const [factorLocal, setFactorLocal] = useState<string>()
   // Nothing changes before a code is confirmed, so a key that is late or never comes leaves nothing to check.
-  const notFinished = () => ({ title: 'The setup was not finished', description: 'You closed the form, so nothing changed. Start again for a new key.' })
+  const notFinished = () => ({ tone: 'info' as const, title: 'The setup was not finished', description: 'You closed the form, so nothing changed. Start again for a new key.' })
   const start = useSave({
     what: 'The setup key',
     asks: {

@@ -5,6 +5,7 @@ import { ApiError } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { isNetworkError } from '@/lib/connection'
 import { SEP, formatInstantUtc } from '@/lib/format'
+import { mayBeSaved } from '@/lib/saves'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Facts } from '@/components/facts'
 import { DateText } from '@/components/formatted'
@@ -204,6 +205,7 @@ function disconnectProblem(e: unknown): string {
     if (e.code === 'version_conflict') return 'Not disconnected: this bank changed in the meantime. Its latest state is loaded now; check it, then try again.'
     if (e.code === 'bank_unavailable' || e.code === 'bank_rate_limited')
       return `Not disconnected. The provider could not be reached${providerCode(e)}, so access at the bank may still be open. Nothing changed; try again later.`
+    if (mayBeSaved(e)) return `${e.message} It is not known whether this bank was disconnected. Check this page before you try again.`
     return 'Not disconnected, and nothing changed: ' + e.message
   }
   return e instanceof Error ? e.message : 'The bank was not disconnected.'

@@ -6,7 +6,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
 import { formatInstantUtc } from '@/lib/format'
 import { SheetCancel, useSheetClose, useSheetUnsaved } from '@/components/sheet-guard'
-import { mayBeSaved, useSave } from '@/lib/saves'
+import { kindOfUnsaved, MAY_BE_SAVED, mayBeSaved, useSave, type TrackedSave } from '@/lib/saves'
 import { useReportUnsaved } from '@/lib/session-end'
 import { monthLabel } from '@/features/month/month'
 import type { MonthItem } from '@/features/month/types'
@@ -37,7 +37,7 @@ export interface PlanDetailsProps {
 
 /**
  * The plan of one occurrence: what it says, its fees with their own paid marker, its history, and the ways to change or
- * undo it. Every write waits for the server ("Not saved yet") and reports a refusal in words; the plan shown is always
+ * undo it. Every write waits for the server ("Not confirmed yet") and reports a refusal in words; the plan shown is always
  * the one the server last sent, so the version used for a write is never an old one.
  */
 export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDetailsProps) {
@@ -81,18 +81,18 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
         Plan for {name}
       </h3>
 
-      <Fees plan={plan} offline={offline} busy={busy} run={(label, run, cb) => act.mutate({ label, run }, { onSuccess: cb?.onDone, onError: cb?.onFailed })} />
+      <Fees plan={plan} offline={offline} busy={busy} save={act.tracked} run={(label, run, cb) => act.mutate({ label, run }, { onSuccess: cb?.onDone, onError: cb?.onFailed })} />
 
       {act.isPending && (
         <p role="status">
-          <StatusBadge status="pending" label="Not saved yet" /> {act.variables?.label}…
+          <StatusBadge status="pending" label="Not confirmed yet" /> {act.variables?.label}…
         </p>
       )}
       {act.isError && (
         <div role="alert" className="space-y-1">
           <StatusBadge status="save_failed" label={mayBeSaved(act.error) ? 'Not confirmed' : 'Not saved'} />
           <p>{planFailure(act.error)}</p>
-          <p className="text-sm text-muted-foreground">{mayBeSaved(act.error) ? 'It was sent, so it may be saved. Check the plan before you try again.' : 'Nothing was changed.'}</p>
+          <p className="text-sm text-muted-foreground">{mayBeSaved(act.error) ? MAY_BE_SAVED : 'Nothing was changed.'}</p>
         </div>
       )}
 
@@ -134,7 +134,7 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
   )
 }
 
-function Fees({ plan, offline, busy, run }: { plan: DeferralPlan; offline?: boolean; busy: boolean; run: (label: string, fn: () => Promise<DeferralPlan>, cb?: { onDone?: () => void; onFailed?: () => void }) => void }) {
+function Fees({ plan, offline, busy, save, run }: { plan: DeferralPlan; offline?: boolean; busy: boolean; save: TrackedSave; run: (label: string, fn: () => Promise<DeferralPlan>, cb?: { onDone?: () => void; onFailed?: () => void }) => void }) {
   const uid = useId()
   const [adding, setAdding] = useState(false)
   // Counts failed saves of the fee form, so it can move focus back to its input.
@@ -162,6 +162,7 @@ function Fees({ plan, offline, busy, run }: { plan: DeferralPlan; offline?: bool
       )}
       {adding ? (
         <FeeForm
+          save={save}
           idPrefix={uid}
           currency={plan.original_amount.currency}
           busy={busy}
@@ -232,21 +233,32 @@ function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: Def
   )
 }
 
-function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPrefix: string; currency: string; busy: boolean; failures: number; onAdd: (v: { kind: AdjustmentKind; amount: string; note: string | null }) => void; onCancel: () => void }) {
+function FeeForm({ save, idPrefix, currency, busy, failures, onAdd, onCancel }: { save: TrackedSave; idPrefix: string; currency: string; busy: boolean; failures: number; onAdd: (v: { kind: AdjustmentKind; amount: string; note: string | null }) => void; onCancel: () => void }) {
   const [kind, setKind] = useState<AdjustmentKind>('fee')
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const amountInput = useRef<HTMLInputElement>(null)
-  // Not a <form>, so it says itself what a session that ends must not take (lib/session-end).
+  // A form, so that a session that ends can tell what was typed after it was sent (lib/session-end). Enter sends nothing:
+  // there is no submit button and more than one text field.
   const unsaved = amount.trim() !== '' || note.trim() !== ''
-  useReportUnsaved(unsaved)
+  useReportUnsaved(unsaved, () => kindOfUnsaved([save]))
   useSheetUnsaved(unsaved || kind !== 'fee')
   useEffect(() => {
     if (failures > 0) amountInput.current?.focus()
   }, [failures])
   return (
-    <div role="group" aria-label="Record a fee or interest" className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-md border border-border p-2">
+    <form
+      noValidate
+      role="group"
+      aria-label="Record a fee or interest"
+      className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-md border border-border p-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!/^\d+(\.\d+)?$/.test(amount.trim()) || isZero(amount.trim())) return setError('Enter a positive amount such as 5.00.')
+        onAdd({ kind, amount: amount.trim(), note: note.trim() || null })
+      }}
+    >
       <label className="grid gap-1 text-sm">
         Kind
         <select className={CONTROL} value={kind} onChange={(e) => setKind(e.target.value as AdjustmentKind)}>
@@ -283,28 +295,19 @@ function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPr
         <input className={CONTROL} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
       </label>
       <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            if (!/^\d+(\.\d+)?$/.test(amount.trim()) || isZero(amount.trim())) return setError('Enter a positive amount such as 5.00.')
-            onAdd({ kind, amount: amount.trim(), note: note.trim() || null })
-          }}
-        >
+        <Button type="button" size="sm" disabled={busy} onClick={(e) => e.currentTarget.form!.requestSubmit()}>
           Save fee
         </Button>
         <SheetCancel size="sm" variant="ghost" onCancel={onCancel} busy={busy}>
           Cancel
         </SheetCancel>
       </div>
-    </div>
+    </form>
   )
 }
 
 function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralPlan; item: MonthItem; offline?: boolean; onCancel: () => void; onUndone: (p: DeferralPlan) => void }) {
   const [reason, setReason] = useState('')
-  // Not a <form>, as in FeeForm.
-  useReportUnsaved(reason.trim() !== '')
   const refresh = useRefreshAfterPlanChange()
   const m = useSave({
     what: 'Undoing the plan',
@@ -317,9 +320,19 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
     },
     onError: () => void refresh(plan.id),
   })
+  // A form, as FeeForm is.
+  useReportUnsaved(reason.trim() !== '', () => kindOfUnsaved([m.tracked]))
   useSheetUnsaved(reason.trim() !== '', m.tracked)
   return (
-    <div className="space-y-2 rounded-md border border-border p-2" role="group" aria-label="Undo this plan">
+    <form
+      className="space-y-2 rounded-md border border-border p-2"
+      role="group"
+      aria-label="Undo this plan"
+      onSubmit={(e) => {
+        e.preventDefault()
+        m.mutate()
+      }}
+    >
       <p className="text-sm break-words">
         Undo this plan? {item.commitment_name || item.commitment_id} is planned in {monthLabel(item.month)} again, on its original due date,{' '}
         <DateText value={item.due_date} />. Nothing is marked paid and the history of the plan is kept. You can plan a later date again afterwards.
@@ -336,7 +349,7 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
         />
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={() => m.mutate()} disabled={m.isPending || offline}>
+        <Button type="button" size="sm" onClick={(e) => e.currentTarget.form!.requestSubmit()} disabled={m.isPending || offline}>
           {m.isPending ? 'Undoing…' : 'Undo plan'}
         </Button>
         <SheetCancel size="sm" variant="ghost" onCancel={onCancel} busy={m.isPending}>
@@ -352,10 +365,10 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
         <div role="alert" className="space-y-1">
           <StatusBadge status="save_failed" label={mayBeSaved(m.error) ? 'Undo not confirmed' : 'Undo failed'} />
           <p>{planFailure(m.error)}</p>
-          <p className="text-sm text-muted-foreground">{mayBeSaved(m.error) ? 'It was sent, so the plan may be undone. Check it before you try again.' : 'The plan is still in place.'}</p>
+          <p className="text-sm text-muted-foreground">{mayBeSaved(m.error) ? 'The plan may be undone: check before you try again.' : 'The plan is still in place.'}</p>
         </div>
       )}
-    </div>
+    </form>
   )
 }
 

@@ -242,7 +242,7 @@ export function SettingRow({
  * field scrolls clear of it; on a phone it sits above the tab bar. Save submits `form`, so Enter in a field does too, and
  * keeps its width while it saves, so the bar does not change shape under the person's finger.
  */
-export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, className }: { count: number; invalid?: number; phase: 'editing' | 'pending' | 'failed'; form: string; onDiscard: () => void; className?: string }) {
+export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, className }: { count: number; invalid?: number; /** 'unconfirmed': no answer or a 5xx, so it may be saved. */ phase: 'editing' | 'pending' | 'failed' | 'unconfirmed'; form: string; onDiscard: () => void; className?: string }) {
   const pending = phase === 'pending'
   return (
     <div
@@ -256,14 +256,14 @@ export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, classNa
         <div className="flex flex-wrap items-center gap-2">
           <div role="status" className="min-w-0 flex-1 basis-32 px-2 text-sm font-semibold @max-[17rem]:basis-full">
             {count} unsaved {count === 1 ? 'change' : 'changes'}
-            {pending && <span className="block text-xs font-medium text-muted-foreground">Not saved yet</span>}
+            {pending && <span className="block text-xs font-medium text-muted-foreground">Not confirmed yet</span>}
             {!pending && invalid > 0 && (
               // At 320 px with 200 % text this line would leave no room for the field, which says it and has the focus.
               <span className="block text-xs font-medium text-status-error @max-[12rem]:sr-only">
                 {invalid} {invalid === 1 ? 'value needs' : 'values need'} fixing before you can save
               </span>
             )}
-            {phase === 'failed' && invalid === 0 && <span className="block text-xs font-medium text-status-error">Not saved</span>}
+            {(phase === 'failed' || phase === 'unconfirmed') && invalid === 0 && <span className="block text-xs font-medium text-status-error">{phase === 'failed' ? 'Not saved' : 'Not confirmed'}</span>}
           </div>
           <div className="flex gap-2 @max-[17rem]:w-full">
             <Button type="button" variant="ghost" disabled={pending} onClick={onDiscard} className="@max-[17rem]:flex-1 @max-[17rem]:px-1">

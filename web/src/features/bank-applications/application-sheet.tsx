@@ -249,7 +249,7 @@ export function ApplicationSheet({
             onChange={(enabled) => set({ enabled })}
           />
           {mut.isPending && (
-            <p role="status" className="text-small text-muted-foreground">Not saved yet</p>
+            <p role="status" className="text-small text-muted-foreground">Not confirmed yet</p>
           )}
         </div>
       </SheetContent>

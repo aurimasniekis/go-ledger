@@ -1,8 +1,9 @@
 import { QueryClient } from '@tanstack/react-query'
-import { screen, within, waitFor } from '@testing-library/react'
+import { act, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
+import { holdPage, markSessionOver, resetSessionEnd, sessionEnd } from '@/lib/session-end'
 import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn } from '@/test/fake-api'
 import { item, summary } from '@/features/month/fixtures'
 import { assignments, catAssignment, def, labelAssignment } from './fixtures'
@@ -243,6 +244,27 @@ describe('Organise control', () => {
     down = false
     await user.click(within(panel).getByRole('button', { name: 'Try again' }))
     expect(await within(panel).findByText(/No category yet/)).toBeInTheDocument()
+  })
+})
+
+describe('what a session that ends says about a picker', () => {
+  afterEach(resetSessionEnd)
+
+  it('says both when a change got no answer and another choice was only picked', async () => {
+    const user = userEvent.setup()
+    start({ a: assignments() }, {
+      ['PUT ' + OBJ + '/category']: () => {
+        throw new TypeError('connection lost')
+      },
+    })
+    const panel = await openPanel(user)
+    await user.selectOptions(await within(panel).findByLabelText('Category for Rent a'), GROC.id)
+    await user.click(within(panel).getByRole('button', { name: 'Set category' }))
+    await within(panel).findByRole('alert')
+    await user.selectOptions(within(panel).getByLabelText('Label to add to Rent a'), GIFT.id)
+    // Over, so that the reset after the test drops what is held.
+    act(() => (markSessionOver(), holdPage(() => {})))
+    expect(sessionEnd().unsaved).toBe('both')
   })
 })
 

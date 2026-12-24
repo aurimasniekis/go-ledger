@@ -16,6 +16,7 @@ import { formatDate } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useOrgFilters } from '@/features/organisation/org-filters'
 import { matchAction, matchesKey, refreshMatches, runMatching, useLatestRun, useMatchCounts, type PaymentMatchCounts } from './api'
 import { ReplacedNotice } from './replace-manual'
@@ -117,7 +118,7 @@ function RunMatching({ offline, onResult, onFailed }: { offline?: boolean; onRes
         {/* An icon button beside the pills on a phone (design review R1); the name stays the words. */}
         <span className="max-sm:sr-only">{pending ? 'Running…' : 'Run matching'}</span>
       </Button>
-      {pending && <span role="status" className="text-small text-muted-foreground">Running matching. Nothing has changed yet.</span>}
+      {pending && <span role="status" className="text-small text-muted-foreground">Running matching. Not confirmed yet.</span>}
     </>
   )
 }
@@ -304,7 +305,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
             {runResult && <RulesIncompleteNote run={runResult} />}
             {runFailure && state !== 'closed' && (
               <p role="alert" className="text-small">
-                <StatusBadge status="save_failed" label="Matching did not run" /> {runFailure.error.message} Nothing was saved from this request; if the run had started, actions it already applied stay applied.{' '}
+                <StatusBadge status="save_failed" label={mayBeSaved(runFailure.error) ? 'Matching not confirmed' : 'Matching did not run'} /> {mayBeSaved(runFailure.error) ? maybeSavedText(runFailure.error.message, 'Matching may have run: check the lists before you try again.') : `${runFailure.error.message} Nothing was saved from this request.`}{' '}
                 <Button size="sm" variant="ghost" onClick={runFailure.retry}>Try again</Button>
               </p>
             )}
