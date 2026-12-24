@@ -64,6 +64,35 @@ async function waitingSave(client: ReturnType<typeof makeQueryClient>) {
   await waitFor(() => expect(m.getCurrentResult().isPaused).toBe(true))
 }
 
+describe('the server refuses a request made for another person', () => {
+  const refused = () => fail(409, 'signed_in_user_changed', 'another user is signed in; nothing was read or changed')
+
+  it('names the user the page holds on every request once it holds one', async () => {
+    const { calls } = server()
+    await open()
+    await save()
+    const of = (path: string) => calls.find((c) => c.path === path)!.headers['X-Ledger-User']
+    expect(of('/api/v1/auth/session')).toBeUndefined()
+    expect(of('/api/v1/auth/tokens')).toBe(session().user_id)
+    expect(of('/api/v1/things')).toBe(session().user_id)
+  })
+
+  it.each(['GET', 'POST'])('replaces the page on a refused %s, which never settles', async (method) => {
+    const { calls } = server({ [`${method} /api/v1/refused`]: refused })
+    await open()
+    const settled = vi.fn()
+    void apiFetch('/api/v1/refused', { method }).then(settled, settled)
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    expect(document.body).not.toBeVisible()
+    await settle()
+    expect(settled).not.toHaveBeenCalled()
+    const asked = calls.length
+    void save()
+    await settle()
+    expect(calls.length).toBe(asked)
+  })
+})
+
 describe('another person signs in from another tab', () => {
   it('replaces an idle page at once, and nothing of it is sent any more', async () => {
     const { calls, state } = server()

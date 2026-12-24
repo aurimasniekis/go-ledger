@@ -35,8 +35,12 @@ const (
 	// CodeInvalidCredentials: a username and password (sign-in, 401) or a
 	// password (re-authentication, 403: the session stays valid) did not
 	// match. The same answer for every reason (ADR-0026).
-	CodeInvalidCredentials       Code = "invalid_credentials"
-	CodeCSRF                     Code = "csrf_failed"                  // 403: a cookie-authenticated write without the session's CSRF token, or from another origin
+	CodeInvalidCredentials Code = "invalid_credentials"
+	CodeCSRF               Code = "csrf_failed" // 403: a cookie-authenticated write without the session's CSRF token, or from another origin
+	// CodeSignedInUserChanged: 409, the request names another user in
+	// X-Ledger-User than its session cookie's. Nothing was read or changed
+	// (ADR-0117).
+	CodeSignedInUserChanged      Code = "signed_in_user_changed"
 	CodeReauthRequired           Code = "reauthentication_required"    // 403: the action needs a recent password check (POST /auth/reauthenticate)
 	CodeRootTokenRequired        Code = "root_token_required"          // 403: only a root token of the root account may do this with a token (D32)
 	CodeDeferralCurrency         Code = "deferral_plan_currency"       // 409: a terms edit would change the currency of an occurrence with an active deferral plan
@@ -184,6 +188,10 @@ func Unavailable(message string, cause error) *Error {
 // Internal wraps an unexpected failure. The client sees a generic message.
 func Internal(cause error) *Error {
 	return &Error{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "internal error", Cause: cause}
+}
+
+func signedInUserChanged() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeSignedInUserChanged, Message: "another user is signed in; nothing was read or changed"}
 }
 
 func csrfFailed() *Error {
