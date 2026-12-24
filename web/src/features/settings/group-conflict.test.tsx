@@ -434,6 +434,49 @@ describe('a save after one whose answer was lost', () => {
     expect(await noted()).toHaveTextContent('Your earlier save was stored.')
   })
 
+  it.each([
+    ['before', false],
+    ['after', true],
+  ])('saves a value put back to what it was, typed %s the page loaded the stored one', async (_when, reloaded) => {
+    const s = await lost('stored')
+    if (reloaded) await s.reload()
+    await retype(s.user, '1h')
+    await s.user.click(save())
+    expect(await noted()).toHaveTextContent('Your earlier save was stored. What you changed after it is not saved yet: save again.')
+    expect(interval()).toHaveValue('1h')
+    await s.user.click(save())
+    await waitFor(() => expect(s.patches()).toHaveLength(3))
+    expect(s.patches()[2]).toMatchObject({ body: { interval: '1h' } })
+    expect(s.patches()[2]!.headers['If-Match']).toBe('"2"')
+  })
+
+  it('does not take a removal for stored while the value is still stored here', async () => {
+    const s = server('alerts', { ...alerts, interval: '2h' })
+    await screen.findByRole('textbox', { name: 'Check for alerts every' })
+    await s.user.clear(interval())
+    s.lose('dropped')
+    await s.user.click(save())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('It may be saved'))
+    s.change({ consent_horizon_days: 30 })
+    await s.user.click(save())
+    expect(await elsewhere()).toHaveTextContent('Now 30 (was 14).')
+    expect(document.querySelector('[data-stored-note]')).toBeNull()
+  })
+
+  it('does not take a list with a repeated name for another one', async () => {
+    const s = server('oidc', oidc)
+    const scopes = await screen.findByLabelText('Scopes')
+    await s.user.clear(scopes)
+    await s.user.type(scopes, 'openid openid')
+    s.lose('dropped')
+    await s.user.click(save())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('It may be saved'))
+    s.change({ scopes: ['openid', 'email'] })
+    await s.user.click(save())
+    expect(await elsewhere()).toHaveTextContent('Scopes.')
+    expect(document.querySelector('[data-stored-note]')).toBeNull()
+  })
+
   it('claims nothing until the latest values are here', async () => {
     const s = server('alerts', alerts)
     await screen.findByRole('textbox', { name: 'Check for alerts every' })

@@ -64,6 +64,12 @@ export class Unanswered<V = Record<string, unknown>> {
       throw e
     }
   }
+  /**
+   * `base` as the saves on `version` that got no answer would have left it. A form also sends what differs from this, so a
+   * value put back to what it was is sent, not taken for unchanged.
+   */
+  left = <T extends object>(version: number | null | undefined, base: T): T =>
+    this.all.reduce<T>((b, s) => (s.version === version ? { ...b, ...s.values } : b), base)
   /** Whether a save on this version has had no answer. */
   on = (version: number | undefined) => this.all.some((s) => s.version === version)
   /** What was sent on `version` and is stored: the server takes one save per version, and `holds` finds all its values in the loaded object. */

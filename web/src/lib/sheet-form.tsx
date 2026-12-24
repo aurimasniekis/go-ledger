@@ -299,7 +299,9 @@ export function useSheetForm<S extends object, D extends object>({
   const v = { ...base, ...edits }
   const keys = Object.keys(members) as (keyof D)[]
   for (const k of keys) if (locked(k, s)) v[k] = base[k]
-  const changed = (k: keyof D) => !same(spec(members, k), v[k], base[k])
+  // A save without an answer may be stored: a member put back to what it was then still differs, and can be saved.
+  const sentAs = draftOf(s === undefined ? s : saves.reduce((o, x) => x.unanswered.left(versionOf(s), o), s))
+  const changed = (k: keyof D) => !same(spec(members, k), v[k], base[k]) || (!locked(k, s) && !same(spec(members, k), v[k], sentAs[k]))
   const dirty = keys.some(changed)
   const using = (c: Change<D>) => c.mine !== undefined && same(spec(members, c.member), v[c.member], c.mine.value)
   const set = (e: Partial<D>) => setEdits((x) => ({ ...x, ...e }))

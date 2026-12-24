@@ -215,6 +215,39 @@ describe('decision settings page', () => {
     expect(sheet.queryByText(/changed elsewhere/i)).toBeNull()
   })
 
+  it('saves providers put back to what they were after a lost answer', async () => {
+    let version = 1
+    let upstreams = ['mistral']
+    const calls = installApi(
+      routes({
+        'GET /api/v1/decision-providers/openrouter': () => ok(provider({ version, allowed_upstreams: upstreams })),
+        'PATCH /api/v1/decision-providers/openrouter': (r) => {
+          const body = r.body as { version: number; allowed_upstreams: string[] }
+          if (body.version !== version) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: version } })
+          version++
+          upstreams = body.allowed_upstreams
+          if (version === 2) throw new TypeError('Failed to fetch')
+          return ok(provider({ version, allowed_upstreams: upstreams }))
+        },
+      }),
+    )
+    renderApp('/settings/decisions')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Edit OpenRouter' }))
+    const sheet = within(await screen.findByRole('dialog', { name: 'Edit OpenRouter' }))
+    const field = () => sheet.getByLabelText('Allowed upstream providers')
+    const press = () => user.click(sheet.getByRole('button', { name: 'Save changes' }))
+    await user.type(field(), '{Enter}anthropic')
+    await press()
+    await sheet.findByRole('alert')
+    await user.clear(field())
+    await user.type(field(), 'mistral')
+    await press()
+    expect(await sheet.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    await press()
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH').at(-1)!.body).toEqual({ allowed_upstreams: ['mistral'], version: 2 }))
+  })
+
   it('leaves Clear out when no key is stored here, and shows a pinned key as text', async () => {
     installApi(routes({ 'GET /api/v1/decision-providers/openai': ok(openaiKey({ api_key_source: 'environment', api_key_set_at: null, pinned: ['api_key'], sources: { api_key: 'environment' } })) }))
     renderApp('/settings/decisions')

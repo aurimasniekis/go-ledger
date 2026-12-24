@@ -330,6 +330,37 @@ describe('bank applications', () => {
     expect(sent(calls, 'PATCH')).toHaveLength(2)
   })
 
+  it('saves a value put back to what it was after a lost answer', async () => {
+    const user = userEvent.setup()
+    let current = stored()
+    const calls = installApi(
+      withApps([], {
+        'GET /api/v1/bank-applications': () => ok({ items: [current] }),
+        'PATCH /api/v1/bank-applications/personal': (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version! } })
+          current = stored({ ...(r.body as Partial<ManagedApplication>), version: current.version! + 1 })
+          if (sent(calls, 'PATCH').length === 1) throw new TypeError('Failed to fetch')
+          return ok(current)
+        },
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Change')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
+    const environment = () => dlg.getByLabelText('Environment')
+    const was = (environment() as HTMLSelectElement).value
+    const press = () => user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await user.selectOptions(environment(), was === 'sandbox' ? 'production' : 'sandbox')
+    await press()
+    await dlg.findByRole('alert')
+    await user.selectOptions(environment(), was)
+    await press()
+    expect(await dlg.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    await press()
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(3))
+    expect(current.environment).toBe(was)
+  })
+
   it('tells of a key replaced meanwhile, and closing with a typed key asks first', async () => {
     const user = userEvent.setup()
     let current = stored()

@@ -942,6 +942,53 @@ describe('a write after one whose answer was lost', () => {
     await waitFor(() => expect(s.writes()[2]).toEqual({ name: 'Flat', version: 5 }))
   })
 
+  it.each([
+    ['stored', 5],
+    ['dropped', 3],
+  ] as const)('sends a name put back to what it was after a lost answer (the save was %s)', async (how, version) => {
+    const s = await open()
+    const was = (field('Name') as HTMLInputElement).value
+    await type(s.user, field('Name'), 'Flat')
+    s.lose(how)
+    await press(s.user, 'Save changes')
+    await screen.findByText(/It may be saved/)
+    await type(s.user, field('Name'), was)
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()).toHaveLength(2))
+    expect(screen.queryByText(/nothing to save/)).toBeNull()
+    if (how === 'stored') {
+      expect(await noted()).toHaveTextContent('What you changed after it is not saved yet: save again.')
+      await press(s.user, 'Save changes')
+    }
+    expect((await screen.findAllByText('Changes saved.')).length).toBeGreaterThan(0)
+    expect(s.writes().at(-1)).toEqual({ name: was, version: version - (how === 'stored' ? 1 : 0) })
+  })
+
+  it('does not take a lost tolerance for stored when the commitment holds another', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Match tolerance (optional)'), '2.00')
+    s.lose('dropped')
+    await press(s.user, 'Save changes')
+    await screen.findByText(/It may be saved/)
+    s.change({ notes: 'theirs' })
+    await press(s.user, 'Save changes')
+    expect(await list()).toHaveTextContent('Notes. Now theirs (was empty).')
+    expect(document.querySelector('[data-stored-note]')).toBeNull()
+  })
+
+  it('compares the tolerance sent along with a new currency, though its number is the same', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Currency'), 'SEK')
+    await type(s.user, field('Match tolerance (optional)'), '1.00')
+    s.lose('dropped')
+    await press(s.user, 'Save changes')
+    await screen.findByText(/It may be saved/)
+    s.change({ amount: { amount: '800.00', currency: 'SEK' }, match_tolerance: { amount: '5.00', currency: 'SEK' } })
+    await press(s.user, 'Save changes')
+    expect(await list()).toBeInTheDocument()
+    expect(document.querySelector('[data-stored-note]')).toBeNull()
+  })
+
   it('refuses and lists another amount or currency', async () => {
     const s = await lostEdit('dropped')
     s.change({ amount: { amount: '810.50', currency: 'USD' } })

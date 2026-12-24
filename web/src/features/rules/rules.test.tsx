@@ -319,6 +319,38 @@ describe('edit rule', () => {
     expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2)
   })
 
+  it('saves a name put back to what it was after a lost answer', async () => {
+    let current = rule()
+    const calls = installApi(
+      routes({
+        [URL1]: () => ok(current),
+        ['PATCH /api/v1/rules/' + ID1]: (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version } })
+          current = rule({ ...(r.body as object), version: current.version + 1 })
+          if (current.version === 2) throw new TypeError('Failed to fetch')
+          return ok(current)
+        },
+      }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    const name = async (to: string) => {
+      await user.clear(screen.getByLabelText('Name'))
+      await user.type(screen.getByLabelText('Name'), to)
+    }
+    const press = () => user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByLabelText('Name')
+    await name('My edit')
+    await press()
+    await screen.findByText(/Not confirmed/)
+    await name(rule().name)
+    await press()
+    expect(await screen.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    await press()
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(3))
+    expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { name: rule().name } })
+  })
+
   it('keeps the edits on a version conflict and loads the current version only on request', async () => {
     let current = rule()
     const calls = installApi(

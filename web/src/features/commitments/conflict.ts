@@ -69,7 +69,7 @@ export function fieldsOf<K extends keyof Draft>(k: K, value: Draft[K]): Partial<
 }
 
 /** A tolerance carried inside the money wins over the separate member. */
-const fromDraft = (d: Draft): FormValues =>
+export const fromDraft = (d: Draft): FormValues =>
   Object.assign({}, ...(Object.keys(d) as (keyof Draft)[]).map((k) => fieldsOf(k, d[k])), d.money.tolerance === undefined ? {} : { tolerance: d.money.tolerance }) as FormValues
 
 const trimmed = (a: string, b: string) => a.trim() === b.trim()
@@ -110,11 +110,14 @@ export const same = <K extends keyof Draft>(k: K, a: Draft[K], b: Draft[K]) => {
   return eq ? eq(a, b) : trimmed(a as string, b as string)
 }
 
-/** What an edit sends of a form made on `on`: the members that differ. */
-export function sentOf(on: Commitment, v: FormValues): Partial<Draft> {
+/**
+ * What an edit sends of a form made on `on`: the members that differ, from it or from `left`, what saves without an answer
+ * would have left.
+ */
+export function sentOf(on: Commitment, v: FormValues, left: Draft = toDraft(toValues(on))): Partial<Draft> {
   const [was, now] = [toDraft(toValues(on)), toDraft(v)]
   // The tolerance is in the commitment's currency, so it goes along when that changes.
-  const sent = (k: keyof Draft) => !same(k, was[k], now[k]) || (k === 'tolerance' && !trimmed(was.money.currency, now.money.currency))
+  const sent = (k: keyof Draft) => !same(k, was[k], now[k]) || !same(k, left[k], now[k]) || (k === 'tolerance' && !trimmed(was.money.currency, now.money.currency))
   return Object.fromEntries((Object.keys(now) as (keyof Draft)[]).filter(sent).map((k) => [k, now[k]]))
 }
 

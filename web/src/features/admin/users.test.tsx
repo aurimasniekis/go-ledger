@@ -341,6 +341,37 @@ describe('users', () => {
     await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { display_name: 'Bobby B' } }))
   })
 
+  it.each([
+    ['put back to what it was', '', null],
+    ['typed on', 'Bobby B', 'Bobby B'],
+  ])('keeps a display name %s after a lost answer, and saves it on the stored version', async (_what, then, body) => {
+    const user = userEvent.setup()
+    let now: ReturnType<typeof mkUser> = BOB
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/users': () => ok({ items: [ALICE, now], next_cursor: null }),
+      ['PATCH /api/v1/users/' + BOB.id]: (r) => {
+        if (r.headers['If-Match'] !== `"${now.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: now.version } })
+        now = { ...now, ...(r.body as object), version: now.version + 1 }
+        return now.version === 2 ? fail(502, 'bad_gateway', 'bad gateway') : ok(now)
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'bob', 'Edit')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
+    const field = () => dlg.getByLabelText('Display name (optional)')
+    await user.type(field(), 'Bobby{Enter}')
+    await dlg.findByRole('alert')
+    await user.clear(field())
+    if (then) await user.type(field(), then)
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    expect(await dlg.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    expect(field()).toHaveValue(then)
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(3))
+    expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { display_name: body } })
+  })
+
   it('keeps a role changed on both sides: the other change is shown, yours is offered, and only what you pick is sent', async () => {
     const user = userEvent.setup()
     let now: ReturnType<typeof mkUser> = { ...BOB, display_name: 'Bob' }

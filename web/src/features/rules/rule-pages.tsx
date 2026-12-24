@@ -149,6 +149,9 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     setStored(true)
   }
 
+  /** The rule as this form's saves without an answer would have left it. */
+  const sentAs = base && unanswered.left(base.version, base as MatchingRule & Record<string, unknown>)
+
   const validate = () => {
     const e: Record<string, string> = {}
     if (!draft.name.trim()) e.name = 'Enter a name for the rule.'
@@ -164,11 +167,13 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
       const body = { name: draft.name.trim(), expression: draft.expression, confirming: draft.confirming, enabled: draft.enabled, priority: priorityNum }
       if (!base) return createRule(body)
       const patch: Partial<typeof body> = {}
-      if (body.name !== base.name) patch.name = body.name
-      if (body.expression !== base.expression) patch.expression = body.expression
-      if (body.confirming !== base.confirming) patch.confirming = body.confirming
-      if (body.enabled !== base.enabled) patch.enabled = body.enabled
-      if (body.priority !== base.priority) patch.priority = body.priority
+      // Also what differs from what a save without an answer would have left: a value put back is sent.
+      const differs = <K extends keyof typeof body>(k: K) => body[k] !== base[k] || body[k] !== sentAs![k]
+      if (differs('name')) patch.name = body.name
+      if (differs('expression')) patch.expression = body.expression
+      if (differs('confirming')) patch.confirming = body.confirming
+      if (differs('enabled')) patch.enabled = body.enabled
+      if (differs('priority')) patch.priority = body.priority
       if (Object.keys(patch).length === 0) return base
       return unanswered.send({ version: base.version, values: patch }, () => patchRule(base, patch))
     },
@@ -253,7 +258,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   }
   const readOnly = !canWrite
   const archived = base?.archived ?? false
-  const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(base))
+  const dirty = [base, sentAs].some((b) => JSON.stringify(draft) !== JSON.stringify(toDraft(b)))
   const busy = save.isPending || archive.isPending
   // For a session that ends under the page (lib/session-end): kept while the draft differs from what was saved.
   useReportUnsaved(!readOnly && dirty, () => sentFrom(document.getElementById(formId)))

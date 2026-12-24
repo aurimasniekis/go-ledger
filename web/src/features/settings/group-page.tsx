@@ -81,6 +81,16 @@ function buildPatch(def: GroupDef, g: SettingsGroup, draft: Draft) {
   return { patch, errors }
 }
 
+/**
+ * The patch, with what saves without an answer would have changed (`sent`): a value put back to what it was is sent. To
+ * remove what one of those may have stored, the member counts as stored here.
+ */
+function patchSince(def: GroupDef, g: SettingsGroup, draft: Draft, sent: Record<string, unknown>) {
+  const now = buildPatch(def, g, draft)
+  const sources = { ...g.sources, ...Object.fromEntries(Object.entries(sent).flatMap(([k, v]) => (v === null ? [] : [[k, 'api' as const]]))) }
+  return { errors: now.errors, patch: { ...buildPatch(def, { ...g, ...sent, sources } as SettingsGroup, draft).patch, ...now.patch } }
+}
+
 /** The name a configuration layer sets a member by: its variable, flag or key. A value is never part of it. */
 function outsideName(key: string, source: SettingsSource): string {
   if (source === 'environment' || source === 'dotenv') return 'LEDGER_' + key.toUpperCase().replaceAll('.', '_')
@@ -115,7 +125,8 @@ function focusProblem(name: string | undefined) {
 // A group for takeOver: a list is a set of names, a secret only says that it was written.
 type Values = Record<string, string | boolean | string[]>
 const names = (text: string) => text.split(/[\s,]+/).filter(Boolean)
-const sameNames = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x))
+/** The same names in any order, each as often: a repeated name is not passed for another one. */
+const sameNames = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort())
 const valueOf = (m: MemberDef, v: string | boolean): string | boolean | string[] => (m.kind === 'list' ? names(String(v)) : v)
 const valuesOf = (def: GroupDef, g: SettingsGroup): Values => Object.fromEntries(def.members.map((m) => [m.name, isSecret(m) ? '' : valueOf(m, asText(g[m.name]))]))
 const written = (g: SettingsGroup, m: MemberDef) => {
@@ -296,7 +307,9 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   }
   // A value of theirs that is still beside the form is not saved either.
   const offered = changes.some((c) => c.mine && !using(c))
-  const editing = pending || offered || secretFor !== null || clearing !== null || resetting || def.members.some((m) => differs(m, held))
+  const sentOn = (s: SettingsGroup) => save.tracked.unanswered.left(s.version, {} as Record<string, unknown>)
+  const putBack = Object.keys(patchSince(def, held, draft, sentOn(held)).patch).length > 0
+  const editing = pending || offered || secretFor !== null || clearing !== null || resetting || putBack || def.members.some((m) => differs(m, held))
   if (!editing && held !== latest) {
     setHeld(latest)
     setDraft({})
@@ -307,7 +320,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   }
   /** What the page shows, and what a write is made on. */
   const g = editing ? held : latest
-  const { patch, errors } = buildPatch(def, g, draft)
+  const { patch, errors } = patchSince(def, g, draft, sentOn(g))
   const refusals = [save.phase === 'failed' ? save.error : undefined, refusal].filter(
     (e): e is ApiError => e instanceof ApiError && (e.code === 'version_conflict' || e.code === 'setting_pinned') && !settled.includes(e),
   )

@@ -69,10 +69,10 @@ export function UserSheet({
   const [local, setLocal] = useState<string>()
   const mut = useSave({
     what: 'The user',
-    sends: (): Sent | undefined => (u ? { version: u.version, values: patchOf(u, d) } : undefined),
+    sends: (): Sent | undefined => (u ? { version: u.version, values: patch } : undefined),
     mutationFn: (): Promise<User> =>
       u
-        ? apiFetch<User>(api('/users/' + u.id), { method: 'PATCH', headers: { 'If-Match': `"${u.version}"` }, json: patchOf(u, d), leaveTold: true })
+        ? apiFetch<User>(api('/users/' + u.id), { method: 'PATCH', headers: { 'If-Match': `"${u.version}"` }, json: patch, leaveTold: true })
         : apiFetch<User>(api('/users'), {
             method: 'POST',
             json: { username: d.username.trim(), role: d.role, ...(d.display_name.trim() ? { display_name: d.display_name.trim() } : {}) },
@@ -86,7 +86,9 @@ export function UserSheet({
   const f = useSheetForm<ListedUser, UserDraft>({ latest, draftOf, members: MEMBERS, error: mut.error, pending: mut.isPending, save: mut.tracked, onClose })
   const u = f.s
   const d = f.v
-  const unchanged = u !== undefined && Object.keys(patchOf(u, d)).length === 0
+  // With what a save without an answer would have changed: putting that back is a change to save.
+  const patch = u ? { ...patchOf(mut.tracked.unanswered.left(u.version, u), d), ...patchOf(u, d) } : {}
+  const unchanged = u !== undefined && Object.keys(patch).length === 0
   const { fields, form } = splitErrors(mut.error, ['username', 'display_name', 'role'])
   const demotes = u?.role === 'administrator' && d.role !== 'administrator'
   const submit = () => {

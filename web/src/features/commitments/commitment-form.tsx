@@ -15,7 +15,7 @@ import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
 import { sentFrom, useReportUnsaved } from '@/lib/session-end'
 import { maybeOwnText, mayBeSaved, maybeSavedText, storedText, Unanswered } from '@/lib/saves'
-import { carryOver, chosen, givenUp, holds, holdsEdit, loadedFor, MEMBERS, same, sentOf, toDraft, type Draft } from './conflict'
+import { carryOver, chosen, fromDraft, givenUp, holds, holdsEdit, loadedFor, MEMBERS, same, sentOf, toDraft, type Draft } from './conflict'
 import { KINDS, PRIORITIES, type Commitment } from './types'
 
 const MONTHS = MONTH_NAMES
@@ -57,7 +57,7 @@ export interface CommitmentFormProps {
   commitment?: Commitment
   mode: 'create' | 'edit'
   /** Saves; rejects with the server's error. The form keeps every entry when it does. An edit answers with the saved commitment. */
-  onSave: (v: FormValues, on?: Commitment) => Promise<Commitment | void>
+  onSave: (v: FormValues, on?: Commitment, left?: FormValues) => Promise<Commitment | void>
   /** Disables every control (a role without commitments:write). */
   readOnly?: boolean
   /** In edit mode: whether the entries differ from what was loaded, from the caller's point of view (drives the note about occurrences). */
@@ -140,8 +140,10 @@ export function CommitmentForm(p: CommitmentFormProps) {
       setStored(false)
       try {
         const sent = removed
-        const save = () => p.onSave(value, held)
-        const saved = held ? await unanswered.send({ version: held.version, values: sentOf(held, value) }, save) : await save()
+        // As saves without an answer would have left it: a value put back since is sent, not taken for unchanged.
+        const left = held && { ...toDraft(toValues(held)), ...unanswered.left(held.version, {} as Partial<Draft>) }
+        const save = () => p.onSave(value, held, left && fromDraft(left))
+        const saved = held ? await unanswered.send({ version: held.version, values: sentOf(held, value, left) }, save) : await save()
         if (saved) {
           // What was removed before the save is settled by it.
           setRemoved((r) => (r === sent ? undefined : r))
