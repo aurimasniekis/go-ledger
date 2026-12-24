@@ -37,6 +37,8 @@ export function usePatchDecisionObject(kind: ObjectKind, name: string, what = 'T
     what,
     // A key travels in the variables: they are dropped as soon as nothing shows the mutation.
     gcTime: 0,
+    // A key cannot be found again in what the server shows, so a save with one is not compared.
+    sends: (v) => ('api_key' in v.patch ? undefined : { version: v.version, values: v.patch }),
     // leaveTold: the save of an open form (lib/sheet-form), whose own edits need no second question on the way to the provider.
     mutationFn: (v: { version: number; patch: Record<string, unknown>; leaveTold?: boolean }) =>
       apiFetch<DecisionProviderSettings | DecisionTaskSettings>(path(kind, name), { method: 'PATCH', json: { ...v.patch, version: v.version }, leaveTold: v.leaveTold }),

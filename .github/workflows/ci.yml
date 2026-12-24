@@ -3,8 +3,9 @@
 name: ci
 
 on:
+  # A branch with a pull request runs once, on pull_request. Pushes run only for main and work, which take the merges.
   push:
-    branches: ["**"]
+    branches: [main, work]
   pull_request:
 
 # Read-only by default. No job in this file requests a write scope.
@@ -57,6 +58,9 @@ jobs:
       # Negative fixtures run first, so a broken pattern cannot pass the real workflows silently.
       - name: Permission policy (read-only scopes only)
         run: make workflow-policy
+      # A package or a test that no part of the matrices below ran would pass unnoticed.
+      - name: The test parts run everything once
+        run: make ci-split-check
       # A broken .goreleaser.yaml would otherwise show only on a tag or a dispatch, after merge (ADR-0018).
       - name: GoReleaser configuration
         run: make release-check
@@ -85,11 +89,18 @@ jobs:
       - name: golangci-lint
         run: make lint
 
-  go-test:
-    name: go test (race)
+  # `make test` in six parts; scripts/ci/go-test-part.sh says which packages each runs.
+  go-test-part:
+    name: go test (race) part ${{ matrix.part }}
     runs-on: ubuntu-latest
-    # A full -race run takes about 14 min on the hosted runner (cmd/ledger, internal/store and internal/outbox dominate); 15 was cancelled twice. Keep above TEST_TIMEOUT in the Makefile.
-    timeout-minutes: 30
+    # In one run the whole set took about 23 min on the hosted runner; a part takes 3 to 8 min. Keep above the step's
+    # TEST_TIMEOUT, which is per package.
+    timeout-minutes: 20
+    strategy:
+      # A failure in one part must not cancel the others: their results are still wanted.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +111,27 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Offline tests with the race detector
-        run: make test
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+          TEST_TIMEOUT: 15m
+        run: sh scripts/ci/go-test-part.sh "$PART" "$PARTS"
+
+  # The one result for the parts above, under the name the single job had. always() matters: a skipped job counts as
+  # passed to a branch rule.
+  go-test:
+    name: go test (race)
+    needs: go-test-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.go-test-part.result }}
+        run: |
+          echo "go test (race) parts: $RESULT"
+          test "$RESULT" = success
 
   go-build:
     name: go build (pure Go, with the built frontend embedded)
@@ -149,11 +180,16 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/nope)" = 404
           test "$(curl -s http://127.0.0.1:18080/api/nope | grep -c '"code":"not_found"')" = 1
 
-  e2e:
-    name: end-to-end (Playwright, offline)
+  # `make e2e` in four parts (Playwright --shard), which between them take every spec, named nowhere here.
+  e2e-part:
+    name: end-to-end part ${{ matrix.part }}
     runs-on: ubuntu-latest
-    # 12 to 17 min when healthy; 20 min cancelled runs whose apt mirror was slow (PR #378), so 40 leaves room for that.
-    timeout-minutes: 40
+    # 5 to 10 min when healthy; 30 leaves room for a slow apt mirror or browser download (PR #378).
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -207,7 +243,10 @@ jobs:
           echo "::error title=Install Chromium::Chromium did not download in 2 tries of 4.5 minutes; the download is slow. Re-run the job."
           exit 1
       - name: Build the binary and run the end-to-end tests
-        run: make e2e
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: make e2e E2E_ARGS="--shard=$PART/$PARTS"
       # Playwright keeps a trace (with its page snapshots) and error context for failed tests only (retain-on-failure in
       # web/playwright.config.ts). No spec writes screenshots here: the capture specs write only to the directories named by
       # their *_SHOTS_DIR variables, which CI never sets.
@@ -217,10 +256,25 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-test-results
+          name: e2e-test-results-${{ matrix.part }}
           path: web/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # The one result for the parts above, under the name the single job had (see go-test).
+  e2e:
+    name: end-to-end (Playwright, offline)
+    needs: e2e-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.e2e-part.result }}
+        run: |
+          echo "end-to-end parts: $RESULT"
+          test "$RESULT" = success
 
   govulncheck:
     name: govulncheck
