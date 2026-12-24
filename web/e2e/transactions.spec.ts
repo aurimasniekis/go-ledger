@@ -751,15 +751,17 @@ test.describe('the Dates popover', () => {
     await expect(trigger).toBeFocused()
   })
 
-  test('the focused field is in view on opening, and scrolling past an end leaves the page', async ({ page }) => {
-    await reflowSetUp(page, 'light')
-    await page.setViewportSize({ width: 1024, height: 600 })
-    await stub(page)
-    await page.goto('/transactions?from=2026-11-01&to=2026-11-10')
-    const trigger = page.getByRole('button', { name: /^Dates/ })
-    const popover = page.getByRole('dialog', { name: 'Dates' })
-    const from = popover.getByRole('textbox', { name: 'From date' })
-    for (const height of [600, 500, 400, 320]) {
+  // One test per window height, so that each stays well under the 30 s limit: one test with all four heights took about
+  // 18 s in CI and timed out twice on a busy machine (PR 409 review).
+  for (const height of [600, 500, 400, 320]) {
+    test('the focused field is in view on opening, and scrolling past an end leaves the page, ' + height + ' px high', async ({ page }) => {
+      await reflowSetUp(page, 'light')
+      await page.setViewportSize({ width: 1024, height: 600 })
+      await stub(page)
+      await page.goto('/transactions?from=2026-11-01&to=2026-11-10')
+      const trigger = page.getByRole('button', { name: /^Dates/ })
+      const popover = page.getByRole('dialog', { name: 'Dates' })
+      const from = popover.getByRole('textbox', { name: 'From date' })
       for (const block of ['start', 'center', 'end'] as const) {
         const at = height + ' px high, button at the ' + block
         await page.setViewportSize({ width: 1024, height })
@@ -783,8 +785,8 @@ test.describe('the Dates popover', () => {
         await page.keyboard.press('Escape')
         await expect(popover).toHaveCount(0)
       }
-    }
-  })
+    })
+  }
 })
 
 test.describe('transactions at 320 (chip)', () => {
