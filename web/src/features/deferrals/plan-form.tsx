@@ -83,24 +83,24 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
         when the server confirms it, and you can undo it afterwards.
       </p>
       <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="plan-occurrence">
-        <span className="font-medium break-words">{name}</span>
+        <span className="min-w-0 font-medium break-words">{name}</span>
         <span>
           originally due <DateText value={item.due_date} />, still owed <Amount amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} />
         </span>
       </p>
-      <fieldset className="space-y-1" disabled={pending}>
+      <fieldset className="min-w-0 space-y-1 break-words" disabled={pending}>
         <legend className="text-sm font-medium">Kind of plan</legend>
         {(Object.keys(PLAN_TYPE_LABEL) as PlanType[]).map((t) => (
           <label key={t} className="flex items-start gap-2 text-sm">
             <input type="radio" name={`${uid}-type`} value={t} checked={type === t} onChange={() => setType(t)} className="mt-1" />
-            <span>
+            <span className="min-w-0">
               {PLAN_TYPE_LABEL[t]}
               <span className="block text-xs text-muted-foreground">{PLAN_TYPE_HELP[t]}</span>
             </span>
           </label>
         ))}
       </fieldset>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
         <label className="grid min-w-0 content-start gap-1 text-sm">
           Planned date (YYYY-MM-DD)
           <input
