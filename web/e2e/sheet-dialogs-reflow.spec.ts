@@ -546,7 +546,10 @@ for (const theme of reflowThemes) {
         await expectNoLineStartsWithSemicolon(removed, 'the removed fee, ' + at)
         await expectAmountsInside(removed, 'the removed fee, ' + at)
         await expectSheetForm(page, 'the plan with a removed fee, ' + at)
-        if (process.env.PLAN_SHOTS_DIR) await sheet.screenshot({ path: process.env.PLAN_SHOTS_DIR + '/plan-sheet-' + width + '-' + text + '-' + theme + '.png' })
+        if (process.env.PLAN_SHOTS_DIR) {
+          await summary.screenshot({ path: process.env.PLAN_SHOTS_DIR + '/plan-summary-' + width + 'px-' + text + '-' + theme + '.png' })
+          await removed.screenshot({ path: process.env.PLAN_SHOTS_DIR + '/removed-fee-' + width + 'px-' + text + '-' + theme + '.png' })
+        }
       })
     })
   }
