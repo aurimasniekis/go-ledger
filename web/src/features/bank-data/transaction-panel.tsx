@@ -30,7 +30,7 @@ import { bankDataKey, deleteTransferMark, putTransferMark, transferMarkKey, useT
 import { accountTitle } from './accounts-page'
 import { useApplicationOff } from '@/features/banking/application-off'
 import { reconnectSuperseded, shownFreshness } from '@/features/banking/diagnosis'
-import { FreshnessBadge, freshnessNote, RENEWED_NOTE } from './freshness'
+import { FreshnessBadge, freshnessNote, renewedNote } from './freshness'
 import { payee, payeeInitials } from './transactions-model'
 import type { BankAccountEntry, BankTransaction, TransactionMatchLink, TransferMark, TransferMarkValue } from './types'
 
@@ -450,7 +450,7 @@ export function TransactionPanel({
     account?.freshness.last_error?.kind,
     connection,
   )
-  const note = account && connection && reconnectSuperseded(account, connection) ? RENEWED_NOTE : freshnessNote(freshness, why)
+  const note = account && connection && reconnectSuperseded(account, connection) ? renewedNote(t.freshness.account_last_success_at) : freshnessNote(freshness, why)
   return (
     <article aria-labelledby={headingId} className="space-y-3" data-testid="transaction-panel" data-transaction-id={t.id}>
       {/* A size container: narrower than 15rem (a phone or the side panel at 200 % text) the title takes a line of its own

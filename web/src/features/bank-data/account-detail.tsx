@@ -32,7 +32,7 @@ import { AccountName, ConsentDate, consentEnd, NOT_SPENDABLE } from './accounts-
 import { reconnectSuperseded, shownFreshness } from '@/features/banking/diagnosis'
 import { connectionWords, consentSoon, providerName, purposeOf } from './accounts-model'
 import { BalanceChart } from './balance-chart'
-import { freshnessNote, RENEWED_NOTE } from './freshness'
+import { freshnessNote, renewedNote } from './freshness'
 import { PurposeControl, PurposeSummary } from './purpose-control'
 import { PURPOSES, bankTypeLong, usePurposeSettings } from './purposes'
 import type { BankAccountEntry, BankTransaction } from './types'
@@ -78,7 +78,7 @@ function tileGrid(balances: number) {
 function BalanceTiles({ a, why, connection }: { a: BankAccountEntry; why?: OffReason; connection?: BankConnection }) {
   const f = a.freshness
   const shown = shownFreshness(f, f.last_error?.kind, connection)
-  const note = why ? freshnessNote('disconnected', why) : connection && reconnectSuperseded(a, connection) ? RENEWED_NOTE : freshnessNote(shown)
+  const note = why ? freshnessNote('disconnected', why) : connection && reconnectSuperseded(a, connection) ? renewedNote(f.last_success_at) : freshnessNote(shown)
   const layout = tileGrid(a.balances.length)
   return (
     // A lone balance and Bank data side by side from sm (640 px); two or more balances side by side from 380 px. Bank data beside them at xl, or under them.

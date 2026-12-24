@@ -66,7 +66,7 @@ export type AccountState = 'fresh' | 'stale' | 'never' | 'reconnect' | 'temporar
  * account that is no longer reported (and keeps its old error) is judged by its own last attempt.
  */
 export function reconnectSuperseded(a: BankAccount, c: BankConnection): boolean {
-  return superseded(a.freshness, a.freshness.last_error?.kind, c)
+  return refusalSuperseded(a.freshness, a.freshness.last_error?.kind, c)
 }
 
 /** What any reading of an account says about its freshness: the bank account's, the outlook's or a transaction's. */
@@ -76,12 +76,15 @@ interface Clocks {
   last_attempt_at: string | null
 }
 
-function superseded(f: Clocks, errorKind: string | null | undefined, c: BankConnection): boolean {
+export function refusalSuperseded(f: Clocks, errorKind: string | null | undefined, c: BankConnection): boolean {
   if (c.status !== 'active' || !c.consent_granted_at || !f.last_attempt_at) return false
   if (f.state !== 'reconnect_required' && errorKind !== 'reconnect_required') return false
   // The account is being fetched right now on an active connection: the consent is good, and the old error stays only
   // until the refresh ends (the attempt is stamped before the old error is cleared).
   if (c.refresh_running) return true
+  // A run that began before the renewal speaks for the old access, also for an account it reached afterwards: the bank
+  // reads as renewed, so its accounts do too.
+  if (diagnose(c).kind === 'reconnected') return true
   return Date.parse(f.last_attempt_at) < Date.parse(c.consent_granted_at)
 }
 
@@ -100,7 +103,7 @@ export function accessEnded(c: BankConnection): boolean {
  */
 export function shownFreshness(f: Clocks, errorKind: string | null | undefined, c: BankConnection | undefined): FreshnessState {
   if (f.state === 'disconnected') return f.state
-  if (c && superseded(f, errorKind, c)) return f.last_success_at ? 'stale' : 'never_refreshed'
+  if (c && refusalSuperseded(f, errorKind, c)) return f.last_success_at ? 'stale' : 'never_refreshed'
   if (c && accessEnded(c)) return 'reconnect_required'
   return f.state === 'failed' && errorKind === 'reconnect_required' ? 'reconnect_required' : f.state
 }

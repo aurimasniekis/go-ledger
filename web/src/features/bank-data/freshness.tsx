@@ -31,10 +31,15 @@ export function FreshnessBadge({ state, why }: { state: FreshnessState; why?: Of
   return <StatusBadge {...freshnessStatus(state, why)} />
 }
 
-/** What a non-fresh state means for the figures shown next to it. */
-/** For a stale account whose access was renewed and that was not fetched since: it is not the threshold that made it so. */
-export const RENEWED_NOTE = 'Access is renewed, but nothing was fetched since. The figures are from before the renewal.'
+/**
+ * For an account whose access was renewed and that was not fetched since: it is not the threshold that made it so. There
+ * are figures from before the renewal only when the account was ever fetched.
+ */
+export function renewedNote(lastSuccessAt: string | null | undefined): string {
+  return lastSuccessAt ? 'Access is renewed, but nothing was fetched since. The figures are from before the renewal.' : 'Access is renewed, but nothing has been fetched from this account yet.'
+}
 
+/** What a non-fresh state means for the figures shown next to it. */
 export function freshnessNote(state: FreshnessState, why?: OffReason): string | null {
   switch (state) {
     case 'fresh':

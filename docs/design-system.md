@@ -203,12 +203,11 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 | Commitment | Overdue | triangle alert | strong |
 | Commitment | Deferred | hourglass | quiet |
 | Data state | Stale | history | default |
-| Data state | Error | octagon X | strong |
+| Data state | Error (a failed refresh is labelled "Refresh failed", whether or not a retry can help) | octagon X | strong |
 | Data state | Not confirmed yet (pending save) | spinner | default |
 | Data state | Disconnected | unplug | default |
 | Data state | Not saved (save refused). After no answer or a 5xx the label is "Not confirmed": it may be saved | save off | strong |
 | Data state | Reconnect needed (bank consent ended; retrying cannot help) | link off | strong |
-| Data state | Temporary problem (bank unreachable; retry can help) | cloud off | default |
 | Data state | Waiting for the bank (consent started, not completed) | key | default |
 | Data state | Plan date passed (a deferral plan's date has passed and something planned is still unpaid; DF3) | calendar X | default |
 | Data state | Not fetched yet (connected, never refreshed) | question circle | quiet |
@@ -222,7 +221,7 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 
 **Provenance markers** (C4, `features/month/provenance.tsx`) are a third axis next to commitment status and data state: where a settled row came from. *Manual payment* (a payment recorded by hand), *Set by hand* (an override with a reason) and *Bank match* (a confirmed match of a bank transaction), or *Bank match and manual payment* when a row has both. The kind comes from the payload's `manual_evidence_count` and `bank_evidence_count`; evidence of no known kind shows no marker, and a bank match is never labelled manual. They are neutral chips (text plus icon, `border-control`), so a bank fact, a user correction and a manual payment never read as a status. The Monthly view (S3) uses `ProvenanceChips` instead: the bank match stays neutral, while a payment you recorded or a status you set takes the dashed violet correction style and the dashed left border, so your changes and bank facts are told apart at a glance.
 
-**Used by the matches screen (X4, S6) with existing badges, no new hue:** a bank-pending transaction (the pending badge, "Pending at the bank") and a confirmed match whose bank transaction is gone (the error pill "Needs review" on its card, which leads the queue). **Reserved, not yet built:** a dedicated needs-review state for ambiguous matches. Disconnected and save-failed exist (U1) and the bank connection states with B4; they reuse the stale and error hues, so icon and words, not a new colour, tell them apart. **Reconnect and retry are never the same badge or the same button**: Reconnect needed is a solid strong badge with a "Reconnect bank" action and no retry; Temporary problem is a tinted default badge with "Try again" and no reconnect.
+**Used by the matches screen (X4, S6) with existing badges, no new hue:** a bank-pending transaction (the pending badge, "Pending at the bank") and a confirmed match whose bank transaction is gone (the error pill "Needs review" on its card, which leads the queue). **Reserved, not yet built:** a dedicated needs-review state for ambiguous matches. Disconnected and save-failed exist (U1) and the bank connection states with B4; they reuse the stale and error hues, so icon and words, not a new colour, tell them apart. **Reconnect and retry are never the same badge or the same button**: Reconnect needed has its own link-off badge with a "Reconnect bank" action and no retry; a failed refresh is "Refresh failed" on every screen (octagon X), and the bank's band says why: with "Try again" and no reconnect when the bank could not be reached or asked for a pause, with neither when the provider refused the request.
 
 ## Shell (S2b, [ADR-0091](decisions/0091-bento-app-shell.md))
 

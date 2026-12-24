@@ -69,11 +69,12 @@ function byBank(reads: Read[]): Read[][] {
 }
 
 /**
- * One bank in the summary. One account is named; several are counted, with each state they are in once, worst first, and
+ * One bank in the summary. One account is named; several are counted, out of the bank's `total` when some of those are
+ * fresh (`total` is unknown while not all accounts are loaded), with each state they are in once, worst first, and
  * the oldest last success. An account the bank no longer reports keeps its old state: it speaks for the bank only when
  * no reported account is in the entry.
  */
-function BankEntry({ entries, first, why }: { entries: Read[]; first: boolean; why: OffReason }) {
+function BankEntry({ entries, total, first, why }: { entries: Read[]; total?: number; first: boolean; why: OffReason }) {
   const one = entries.length === 1 ? entries[0]!.account : undefined
   const reported = entries.filter((r) => !r.account.no_longer_reported)
   const speaking = reported.length > 0 ? reported : entries
@@ -84,10 +85,11 @@ function BankEntry({ entries, first, why }: { entries: Read[]; first: boolean; w
   const fetched = times.filter((t): t is string => !!t).sort((a, b) => Date.parse(a) - Date.parse(b))
   const never = times.length - fetched.length
   const institution = entries[0]!.account.institution.name
+  const count = total !== undefined && entries.length < total ? `${entries.length} of ${total}` : String(entries.length)
   return (
     <li className="inline">
       {!first && '; '}
-      <span className="font-semibold">{one ? `${accountTitle(one)} (${institution})` : `${institution}, ${entries.length} accounts`}</span>{' '}
+      <span className="font-semibold">{one ? `${accountTitle(one)} (${institution})` : `${institution}, ${count} accounts`}</span>{' '}
       {states.map((s) => (
         <Fragment key={s}>
           <FreshnessBadge state={s} why={why} />{' '}
@@ -133,7 +135,13 @@ function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccount
       {/* Inline flow: the accounts, then Details, wrap as one sentence (one line on a laptop, two on a phone). */}
       <ul className="inline">
         {byBank(notFresh).map((entries, i) => (
-          <BankEntry key={entries[0]!.account.connection_id} entries={entries} first={i === 0} why={bank.reason(entries[0]!.account.connection_id)} />
+          <BankEntry
+            key={entries[0]!.account.connection_id}
+            entries={entries}
+            total={complete ? inScope.filter((a) => a.connection_id === entries[0]!.account.connection_id).length : undefined}
+            first={i === 0}
+            why={bank.reason(entries[0]!.account.connection_id)}
+          />
         ))}
       </ul>{' '}
       <button
