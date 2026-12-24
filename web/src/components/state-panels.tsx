@@ -97,9 +97,12 @@ export function FailedState({
   const api = error instanceof ApiError ? error : null
   return (
     <div role="alert" className={cn('space-y-2', !bare && 'rounded-xl border border-border bg-surface p-4')}>
-      <p className="flex items-center gap-2 text-sm font-semibold">
+      {/* Never narrower than its longest word, so no word is broken: where the word does not fit beside the icon (320 px at
+          200 % text) the title goes under it, and where the panel starts beside the floated top bar (a page without a
+          title, on a wide window with large text) the title moves below the bar. */}
+      <p className="flex min-w-min flex-wrap items-center gap-2 text-sm font-semibold">
         <OctagonX aria-hidden className="size-4 shrink-0 text-status-error" />
-        {title}
+        <span className="flex-1 basis-[min-content] font-semibold">{title}</span>
       </p>
       {children && <p className="text-small text-muted-foreground">{children}</p>}
       <p className="text-xs break-words text-muted-foreground">

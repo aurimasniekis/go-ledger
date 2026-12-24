@@ -4,13 +4,24 @@ import { formatAmount, formatDate, formatInstantUtc, spokenAmount } from '@/lib/
  * A money amount: the sighted text is "1 124.19 EUR" (fixed narrow no-break space grouping, D38-3a) and the spoken text
  * is "1 124.19 Euro", so a screen reader does not spell the code. The amount and currency stay together on one line,
  * and amounts of different currencies are never combined here: this only displays what the server sent.
+ *
+ * `wrapCode`: in a narrow box (a 320 px phone at 200 % text) the figure stays whole in one no-break run and the currency
+ * may move under it, so the amount never runs past its border. Use it only where the box can be narrower than the amount.
  */
-export function Amount({ amount, currency, className }: { amount: string; currency: string; className?: string }) {
+export function Amount({ amount, currency, className, wrapCode = false }: { amount: string; currency: string; className?: string; wrapCode?: boolean }) {
   const shown = formatAmount(amount)
   return (
-    <span className={`whitespace-nowrap ${className ?? ''}`.trim()}>
+    <span className={`${wrapCode ? '' : 'whitespace-nowrap '}${className ?? ''}`.trim()}>
       <span aria-hidden data-amount="visual">
-        {shown}&nbsp;{currency}
+        {wrapCode ? (
+          <>
+            <span className="whitespace-nowrap">{shown}</span> {currency}
+          </>
+        ) : (
+          <>
+            {shown}&nbsp;{currency}
+          </>
+        )}
       </span>
       <span className="sr-only">
         {spokenAmount(amount, currency)}

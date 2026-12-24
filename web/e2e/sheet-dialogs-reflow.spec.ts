@@ -9,7 +9,9 @@ import { fee, plan } from '../src/features/deferrals/fixtures'
 // edge without the page scrolling, and expectNoSideways alone cannot see it.
 // Covered: the Record payment sheet (a row's and the header's chooser), the Plan and Mark paid sheets of a row, the
 // Filters sheet of the transactions list (the phone's), the commitment edit page and its Delete confirm dialog, and every
-// form of the Manage the plan sheet (also at 1440x900, where the sheet is 440 px wide on a wide screen).
+// form of the Manage the plan sheet (also at 1440x900, where the sheet is 440 px wide on a wide screen), and the plan's
+// figures: long and negative amounts stay whole inside their border, and a removed fee keeps its icon beside "Removed" and
+// never starts a line with a semicolon.
 const now = '2026-11-18T15:00:00Z'
 const eur = (amount: string) => ({ amount, currency: 'EUR' })
 const pay = (amount: ReturnType<typeof eur>) => ({
@@ -375,12 +377,21 @@ for (const theme of reflowThemes) {
 // One unbroken word, as a pasted reference number is: it must wrap inside its box.
 const LONG_WORD = 'REF-2026-11-0000000000000000000000000000000000000000-ABCDEFGHIJ'
 
-async function stubPlanned(page: Page, feePaidAt: string | null) {
+// Seven and eight digits, and a negative amount, each as a planned, a paid and a removed fee.
+const longFees = () =>
+  ['1234567.89', '12345678.90', '-1234567.89'].flatMap((amount, i) => [
+    fee({ id: 'planned-' + i, amount: eur(amount) }),
+    fee({ id: 'paid-' + i, amount: eur(amount), paid_at: '2026-11-12T08:00:00Z' }),
+    fee({ id: 'removed-' + i, amount: eur(amount), removed_at: '2026-11-13T08:00:00Z' }),
+  ])
+
+async function stubPlanned(page: Page, feePaidAt: string | null, opts: { outstanding?: string; longFees?: boolean } = {}) {
   await stub(page)
   const data = month()
   const planned = plan({
     occurrence_id: 'elec', commitment_id: 'c-elec', original_due_date: '2026-11-22', planned_date: '2026-12-05', planned_month: '2026-12', reason: LONG_WORD,
-    original_amount: eur('64.30'), outstanding_amount: eur('64.30'), adjustment_total: eur('5.00'), unpaid_adjustment_total: eur(feePaidAt ? '0.00' : '5.00'), adjustments: [fee({ note: LONG_WORD, paid_at: feePaidAt })],
+    original_amount: eur('64.30'), outstanding_amount: eur(opts.outstanding ?? '64.30'), adjustment_total: eur('5.00'), unpaid_adjustment_total: eur(feePaidAt ? '0.00' : '5.00'),
+    adjustments: [fee({ note: LONG_WORD, paid_at: feePaidAt }), ...(opts.longFees ? longFees() : [])],
   })
   const json = { ...data, items: data.items.map((i) => (i.id === 'elec' ? { ...i, deferral: planned } : i)) }
   await page.route('**/api/v1/occurrences/summary*', (r) => r.fulfill({ json }))
@@ -415,6 +426,80 @@ async function expectSheetForm(page: Page, label: string) {
   })
   expect(wrong, label + ': overlapping or cut').toEqual([])
 }
+
+// Every amount under root is drawn inside root's border and its figure stays on one line (a seven-digit amount is not split).
+async function expectAmountsInside(root: Locator, label: string) {
+  const wrong = await root.evaluate((r) => {
+    const box = r.getBoundingClientRect()
+    const out: string[] = []
+    const amounts = r.querySelectorAll('[data-amount="visual"]')
+    if (amounts.length === 0) out.push('no amount found')
+    for (const a of amounts) {
+      const x = a.getBoundingClientRect()
+      const past = Math.max(box.left - x.left, x.right - box.right)
+      if (past > 0.5) out.push((a.textContent ?? '').trim() + ' runs ' + Math.round(past) + ' px past the border')
+      const figure = ((a.firstElementChild ?? a).firstChild) as Text
+      const range = document.createRange()
+      const tops: number[] = []
+      for (let i = 0; i < figure.length; i++) {
+        range.setStart(figure, i)
+        range.setEnd(figure, i + 1)
+        for (const rc of range.getClientRects()) if (rc.width > 0) tops.push(rc.top)
+      }
+      if (tops.length && Math.max(...tops) - Math.min(...tops) > 2) out.push((a.textContent ?? '').trim() + ': the figure is split over lines')
+    }
+    return out
+  })
+  expect(wrong, label + ': amounts').toEqual([])
+}
+
+// No line of text under root starts with a semicolon (a stray one left on its own line after an element, as in a removed fee).
+async function expectNoLineStartsWithSemicolon(root: Locator, label: string) {
+  const starts = await root.evaluate((r) => {
+    const out: string[] = []
+    const walker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    let prevTop: number | null = null
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = n as Text
+      if (t.parentElement?.closest('.sr-only')) continue
+      for (let i = 0; i < t.length; i++) {
+        range.setStart(t, i)
+        range.setEnd(t, i + 1)
+        const rc = range.getClientRects()[0]
+        if (!rc || rc.width === 0) continue
+        if (t.data[i] === ';' && prevTop !== null && rc.top > prevTop + 2) out.push(t.data.slice(Math.max(0, i - 20), i + 20))
+        prevTop = rc.top
+      }
+    }
+    return out
+  })
+  expect(starts, label + ': a line starts with a semicolon').toEqual([])
+}
+
+// The bin icon of a removed fee is on the same line as the word "Removed", not alone above it.
+async function expectIconBesideRemoved(row: Locator, label: string) {
+  const apart = await row.evaluate((r) => {
+    const icon = r.querySelector('svg')!.getBoundingClientRect()
+    const walker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const at = (n as Text).data.indexOf('Removed')
+      if (at < 0) continue
+      const range = document.createRange()
+      range.setStart(n, at)
+      range.setEnd(n, at + 1)
+      const word = range.getClientRects()[0]!
+      const middle = (icon.top + icon.bottom) / 2
+      return middle > word.top && middle < word.bottom ? null : 'icon ' + Math.round(icon.top) + '-' + Math.round(icon.bottom) + ' px, "Removed" ' + Math.round(word.top) + '-' + Math.round(word.bottom) + ' px'
+    }
+    return 'no "Removed"'
+  })
+  expect(apart, label + ': the icon is not beside "Removed"').toBeNull()
+}
+
+// How many lines an amount (figure and currency) is drawn on.
+const amountLines = (root: Locator) =>
+  root.locator('[data-amount="visual"]').first().evaluate((a) => new Set([...a.getClientRects()].map((r) => Math.round(r.top))).size)
 
 // Opens a row's plan entry in the sheet: 'Manage plan' for Electricity, which has a plan, and 'Plan a later date' for one that has none.
 async function openPlanSheet(page: Page, row: string, item: string) {
@@ -480,6 +565,35 @@ for (const theme of reflowThemes) {
         const form = page.getByRole('form', { name: 'Plan a later payment date' })
         await expectSheetForm(page, 'the new plan form, ' + at)
         await expectDateError(page, form, 'Save plan', 'the new plan form with its error, ' + at)
+      })
+
+      test('long amounts stay whole inside their border, and a removed fee keeps its icon and semicolon in place', async ({ page }) => {
+        await stubPlanned(page, null, { outstanding: '1234567.89', longFees: true })
+        await openPlanSheet(page, 'Electricity', 'Manage plan')
+        const sheet = page.getByRole('dialog', { name: 'Manage the plan' })
+        const summary = sheet.getByTestId('plan-summary')
+        await expect(summary).toContainText(/Still owed in November 2026 \(1.234.567\.89.EUR/)
+        await expectAmountsInside(summary, 'the plan summary, ' + at)
+        const rows = sheet.locator('li[data-testid^="fee-"]')
+        await expect(rows).toHaveCount(10)
+        for (const row of await rows.all()) await expectAmountsInside(row, 'a fee, ' + at)
+        for (const removed of await sheet.getByTestId('fee-removed').all()) {
+          await expect(removed).toContainText('kept as history, not counted')
+          await expectNoLineStartsWithSemicolon(removed, 'a removed fee, ' + at)
+          await expectIconBesideRemoved(removed, 'a removed fee, ' + at)
+        }
+        await expectSheetForm(page, 'the plan with long fees, ' + at)
+        if (process.env.PLAN_SHOTS_DIR) {
+          await summary.screenshot({ path: process.env.PLAN_SHOTS_DIR + '/plan-summary-' + width + 'px-' + text + '-' + theme + '.png' })
+          await sheet.getByTestId('fee-removed').first().screenshot({ path: process.env.PLAN_SHOTS_DIR + '/removed-fee-' + width + 'px-' + text + '-' + theme + '.png' })
+        }
+        // At normal text size the summary's amount keeps its currency beside it.
+        if (text === 100) {
+          for (const w of width === 390 ? [390, 360, 340, 320] : [width]) {
+            await page.setViewportSize({ width: w, height })
+            expect(await amountLines(summary), 'lines of the still-owed amount at ' + w + ' px, ' + theme).toBe(1)
+          }
+        }
       })
     })
   }

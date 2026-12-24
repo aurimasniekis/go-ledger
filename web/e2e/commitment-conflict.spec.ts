@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { reflowSetUp, reflowThemes } from './reflow'
 import { checkScreens } from './settings-screens'
 
 // A commitment edited, or about to be ended or deleted, while somebody else changes it, against the embedded UI with the
@@ -48,6 +49,18 @@ const note = (page: Page) => page.getByRole('region', { name: 'Changed elsewhere
 const shown = async (page: Page) => {
   await expect(note(page)).toBeVisible()
   await note(page).evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
+}
+
+/** Signed in, and the commitment's own request fails. */
+async function stubFailed(page: Page) {
+  const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  await page.route('**/api/v1/auth/session', (r) =>
+    r.fulfill(json(200, { user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
+      session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
+  await page.route('**/api/v1/me', (r) => r.fulfill(json(200, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'connections:read'], username: 'alice', display_name: null, reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-21' } })))
+  // The top bar's freshness pill makes it as wide as a real one, which is what squeezed the heading.
+  await page.route('**/api/v1/bank-connections*', (r) => r.fulfill(json(200, { items: [], next_cursor: null })))
+  await page.route('**/api/v1/commitments/c-rent', (r) => r.fulfill(json(500, { code: 'internal', message: 'The server could not answer.', request_id: 'req-e2e' })))
 }
 
 /** The person changes the amount, somebody else changes its currency and the notes, and the person saves. */
@@ -243,3 +256,36 @@ checkScreens(
   ],
   'COMMITMENT_CONFLICT_SHOTS_DIR',
 )
+
+// A commitment that cannot be loaded has no page title, so the shared failed panel starts beside the floated top bar.
+for (const theme of reflowThemes) {
+  test('a commitment that cannot be loaded, at 1440 px and 200 % text: no word of the heading is broken, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stubFailed(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/commitments/c-rent')
+    const label = 'commitment not loaded, 1440 px, 200% text, ' + theme
+    const title = page.getByText('Could not load this commitment')
+    await expect(title, label).toBeVisible({ timeout: 15_000 })
+    const shots = process.env.COMMITMENT_CONFLICT_SHOTS_DIR
+    if (shots) await page.screenshot({ path: shots + '/not-loaded-1440x900-200-' + theme + '.png', animations: 'disabled' })
+    const found = await title.evaluate((el) => {
+      const text = el.firstChild!
+      // A word drawn on one line has one box.
+      const broken = [...(text.textContent ?? '').matchAll(/\S+/g)]
+        .filter((m) => {
+          const range = document.createRange()
+          range.setStart(text, m.index)
+          range.setEnd(text, m.index + m[0].length)
+          return range.getClientRects().length > 1
+        })
+        .map((m) => m[0])
+      const bar = document.querySelector('[data-shell-topbar]')!.getBoundingClientRect()
+      const t = el.getBoundingClientRect()
+      return { broken, overBar: t.right > bar.left && t.left < bar.right && t.bottom > bar.top && t.top < bar.bottom }
+    })
+    expect(found.broken, label + ': words broken across lines').toEqual([])
+    expect(found.overBar, label + ': the heading lies over the top bar').toBe(false)
+    await expect(page.getByRole('button', { name: 'Try again' }), label).toBeInViewport()
+  })
+}
