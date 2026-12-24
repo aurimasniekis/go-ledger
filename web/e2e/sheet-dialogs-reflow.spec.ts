@@ -583,6 +583,10 @@ for (const theme of reflowThemes) {
           await expectIconBesideRemoved(removed, 'a removed fee, ' + at)
         }
         await expectSheetForm(page, 'the plan with long fees, ' + at)
+        if (process.env.PLAN_SHOTS_DIR) {
+          await summary.screenshot({ path: process.env.PLAN_SHOTS_DIR + '/plan-summary-' + width + 'px-' + text + '-' + theme + '.png' })
+          await sheet.getByTestId('fee-removed').first().screenshot({ path: process.env.PLAN_SHOTS_DIR + '/removed-fee-' + width + 'px-' + text + '-' + theme + '.png' })
+        }
         // At normal text size the summary's amount keeps its currency beside it.
         if (text === 100) {
           for (const w of width === 390 ? [390, 360, 340, 320] : [width]) {
