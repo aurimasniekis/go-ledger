@@ -387,7 +387,7 @@ describe('edit rule', () => {
   })
 
   it('has nothing left to save once the value put back is accepted after a lost one', async () => {
-    let current = rule()
+    const current = rule()
     let sends = 0
     const calls = installApi(
       routes({
