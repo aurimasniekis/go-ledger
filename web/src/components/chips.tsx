@@ -107,7 +107,7 @@ const NOT_FRESH: Record<Exclude<FreshReading, 'fresh'>, { label: string; Icon: I
 }
 
 // A freshness pill's words wrap inside it where they are wider than the card (320 px at 200 % text).
-const WRAPS = 'h-auto min-h-6 py-0.5 whitespace-normal'
+const WRAPS = 'h-auto min-h-6 py-0.5 flex-wrap whitespace-normal'
 
 /**
  * Our fetch state as a pill: "Fresh" (only when the bank date is also recent), "Stale · fetched 3 days ago", "Refresh

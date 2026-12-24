@@ -72,6 +72,8 @@ const SIZES = [
   { width: 390, height: 844, text: 200 },
   { width: 1440, height: 900, text: 200 },
   { width: 1440, height: 900, text: 100 },
+  // A phone at normal text size: the sub-line must keep "planned <date>" and "suggestion waiting" on one line each.
+  { width: 390, height: 844, text: 100 },
 ] as const
 
 // The two places a carried-over row is listed: Home's commitments card and the Monthly view.
@@ -107,6 +109,14 @@ for (const theme of reflowThemes) {
           expect(wide, label + ': the page scrolls sideways').toBe(false)
         }
         for (const shown of pg.shows(row)) await expect(shown, label).toBeVisible()
+        if (pg.name === 'Home' && s.width === 390 && s.text === 100) {
+          for (const part of [row.locator('span').filter({ hasText: /^planned / }), row.locator('span').filter({ hasText: /^suggestion waiting$/ })]) {
+            await expect(part, label).toHaveCount(1)
+            // The tops of its boxes: one line means one top (a box split over two lines has two).
+            const lines = await part.evaluate((el) => new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size)
+            expect(lines, label + ': "' + (await part.textContent()) + '" is on one line').toBe(1)
+          }
+        }
         await expectRowContained(row, label)
         if (shots) {
           await row.scrollIntoViewIfNeeded()
@@ -115,4 +125,73 @@ for (const theme of reflowThemes) {
       }
     })
   }
+}
+
+// ---- Home's other small-screen overflows (320 px, 200 % text): an overdue-from row's amount, and a stale second balance ----
+
+/** One currency of the outlook (the fields Home reads), with the given overrides. */
+function outlookCurrency(over: Record<string, unknown>) {
+  return {
+    currency: 'EUR', still_due: eur('0.00'), overdue: eur('0.00'), upcoming: eur('0.00'), overdue_count: 0, unconverted_evidence_count: 0,
+    balance: eur('1250.40'), balance_less_still_due: eur('1250.40'), account_count: 1, stale_account_count: 0, overdue_months: [],
+    balance_as_of: '2026-11-20', oldest_balance_obtained_at: now, payments_after_balance: { count: 0, amount: eur('0.00') }, ...over,
+  }
+}
+
+async function stubOutlook(page: Page, currencies: unknown[], accounts: unknown[]) {
+  await page.route('**/api/v1/outlook*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      as_of: '2026-11-21', notice: '', slice: null, window: { from: null, through: '2026-11', truncated: false, not_recorded_count: 0 },
+      currencies, balances: { shown: true, note: '', stale_after_seconds: null }, accounts, converted: null,
+      planned_outflows: { included: false, note: '' }, freshness: { computed_at: now, occurrences_changed_at: now },
+    }) }))
+}
+
+for (const theme of reflowThemes) {
+  test('Home at 320 px and 200 % text: an "overdue from" row keeps a long amount inside its box, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    await stubOutlook(page, [outlookCurrency({ overdue_months: [{ month: '2026-09', count: 2, amount: eur('12345.60') }], overdue_count: 2 })], [])
+    await page.goto('/')
+    const label = 'Home, overdue from September, 320 px, 200% text, ' + theme
+    const li = page.getByTestId('overdue-month-2026-09')
+    await expect(li, label).toBeVisible()
+    await expect(li, label).toContainText('2 overdue from September 2026')
+    await expectNoSideways(page, label)
+    await expectRowContained(li, label)
+    await expect(li.locator('[data-amount="visual"]'), label).toContainText(/12\D345\.60/)
+    await expect(li.locator('[data-amount="visual"]'), label).toContainText('EUR')
+  })
+
+  test('Home at 320 px and 200 % text: a stale second-currency balance keeps its chip inside its box, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    // The Balance tile needs connections:read (Home's canBank); the stub's user has no bank grant.
+    await page.route('**/api/v1/me', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator',
+      grants: ['commitments:read', 'commitments:write', 'organisation:read', 'connections:read'], reporting: { today: '2026-11-21', currency: 'EUR' } }) }))
+    const sixDaysAgo = new Date(Date.now() - 6 * 864e5).toISOString()
+    const usd = { amount: '800.00', currency: 'USD' }
+    const fresh = { state: 'fresh', stale: false, last_success_at: now, last_attempt_at: now, last_error_kind: null, last_error_code: null, notice_code: null }
+    const stale = { state: 'stale', stale: true, last_success_at: sixDaysAgo, last_attempt_at: sixDaysAgo, last_error_kind: null, last_error_code: null, notice_code: null }
+    await stubOutlook(
+      page,
+      [
+        outlookCurrency({ account_count: 1 }),
+        outlookCurrency({ currency: 'USD', balance: usd, balance_less_still_due: usd, balance_as_of: '2026-11-15', oldest_balance_obtained_at: sixDaysAgo, stale_account_count: 1 }),
+      ],
+      [
+        { id: 'a1', connection_id: 'c1', name: 'Everyday', institution: 'Fake Bank', currency: 'EUR', counted: true, not_counted_reason: null,
+          balances: [{ type: 'booked', provider_type: 'CLBD', amount: eur('1250.40'), reference_date: '2026-11-20', obtained_at: now }], freshness: fresh },
+        { id: 'a2', connection_id: 'c2', name: 'Dollars', institution: 'Fake Bank', currency: 'USD', counted: true, not_counted_reason: null,
+          balances: [{ type: 'booked', provider_type: 'CLBD', amount: usd, reference_date: '2026-11-15', obtained_at: sixDaysAgo }], freshness: stale },
+      ],
+    )
+    await page.goto('/')
+    const label = 'Home, stale second balance, 320 px, 200% text, ' + theme
+    const well = page.getByTestId('balance-USD')
+    await expect(well, label).toBeVisible()
+    await expect(well, label).toContainText('Stale')
+    await expectNoSideways(page, label)
+    await expectRowContained(well, label)
+  })
 }
