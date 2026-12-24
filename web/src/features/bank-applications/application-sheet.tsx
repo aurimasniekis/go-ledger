@@ -135,7 +135,7 @@ export function ApplicationSheet({
   const connections = app ? countOf(app.name) : 0
   const pinned = app !== undefined && connections > 0
   // With what a save without an answer would have changed: putting that back is a change to save.
-  const patch = app ? { ...buildPatch(mut.tracked.unanswered.left(app.version, app) as ManagedApplication, d), ...buildPatch(app, d) } : {}
+  const patch: Record<string, unknown> = app ? Object.assign({}, ...[...mut.tracked.unanswered.lefts(app.version, app), app].map((x) => buildPatch(x as ManagedApplication, d))) : {}
   const { fields, form } = splitErrors(mut.error, FIELDS)
   const err = mut.error
   const inUse = err instanceof ApiError && err.code === 'bank_application_name_in_use'

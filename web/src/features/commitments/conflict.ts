@@ -111,13 +111,13 @@ export const same = <K extends keyof Draft>(k: K, a: Draft[K], b: Draft[K]) => {
 }
 
 /**
- * What an edit sends of a form made on `on`: the members that differ, from it or from `left`, what saves without an answer
- * would have left.
+ * What an edit sends of a form made on `on`: the members that differ, from it or from one of `lefts`, what each save
+ * without an answer would have left.
  */
-export function sentOf(on: Commitment, v: FormValues, left: Draft = toDraft(toValues(on))): Partial<Draft> {
+export function sentOf(on: Commitment, v: FormValues, lefts: Draft[] = []): Partial<Draft> {
   const [was, now] = [toDraft(toValues(on)), toDraft(v)]
   // The tolerance is in the commitment's currency, so it goes along when that changes.
-  const sent = (k: keyof Draft) => !same(k, was[k], now[k]) || !same(k, left[k], now[k]) || (k === 'tolerance' && !trimmed(was.money.currency, now.money.currency))
+  const sent = (k: keyof Draft) => [was, ...lefts].some((l) => !same(k, l[k], now[k])) || (k === 'tolerance' && !trimmed(was.money.currency, now.money.currency))
   return Object.fromEntries((Object.keys(now) as (keyof Draft)[]).filter(sent).map((k) => [k, now[k]]))
 }
 

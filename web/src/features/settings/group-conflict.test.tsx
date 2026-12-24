@@ -31,9 +31,13 @@ function server(name: string, initial: Record<string, unknown>) {
       return ok(current)
     },
     [`PATCH /api/v1/settings/${name}`]: (req) => {
-      if (req.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version } })
       const how = losing
       losing = undefined
+      // A refusal's answer can be lost too.
+      if (req.headers['If-Match'] !== `"${current.version}"`) {
+        if (how) throw new TypeError('Failed to fetch')
+        return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version } })
+      }
       if (how !== 'dropped') change(req.body as Record<string, unknown>)
       if (how) throw new TypeError('Failed to fetch')
       return ok(current)
@@ -448,6 +452,31 @@ describe('a save after one whose answer was lost', () => {
     await waitFor(() => expect(s.patches()).toHaveLength(3))
     expect(s.patches()[2]).toMatchObject({ body: { interval: '1h' } })
     expect(s.patches()[2]!.headers['If-Match']).toBe('"2"')
+  })
+
+  it('keeps the bar with Save after two lost answers, the value put back', async () => {
+    const s = await lost('stored')
+    await retype(s.user, '1h')
+    s.lose('dropped')
+    await s.user.click(save())
+    await waitFor(() => expect(s.patches()).toHaveLength(2))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('It may be saved'))
+    await s.user.click(save())
+    expect(await noted()).toHaveTextContent('Your earlier save was stored.')
+    expect(interval()).toHaveValue('1h')
+  })
+
+  it('removes a value that a lost save may have stored where there was none', async () => {
+    const s = server('alerts', alerts)
+    const channels = await screen.findByLabelText('Also send new alerts to')
+    await s.user.type(channels, 'pulse')
+    s.lose('dropped')
+    await s.user.click(save())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('It may be saved'))
+    await s.user.clear(channels)
+    await s.user.click(save())
+    await waitFor(() => expect(s.patches()).toHaveLength(2))
+    expect(s.patches()[1]).toMatchObject({ body: { channels: null } })
   })
 
   it('does not take a removal for stored while the value is still stored here', async () => {

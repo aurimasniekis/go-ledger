@@ -57,7 +57,7 @@ export interface CommitmentFormProps {
   commitment?: Commitment
   mode: 'create' | 'edit'
   /** Saves; rejects with the server's error. The form keeps every entry when it does. An edit answers with the saved commitment. */
-  onSave: (v: FormValues, on?: Commitment, left?: FormValues) => Promise<Commitment | void>
+  onSave: (v: FormValues, on?: Commitment, lefts?: FormValues[]) => Promise<Commitment | void>
   /** Disables every control (a role without commitments:write). */
   readOnly?: boolean
   /** In edit mode: whether the entries differ from what was loaded, from the caller's point of view (drives the note about occurrences). */
@@ -140,10 +140,10 @@ export function CommitmentForm(p: CommitmentFormProps) {
       setStored(false)
       try {
         const sent = removed
-        // As saves without an answer would have left it: a value put back since is sent, not taken for unchanged.
-        const left = held && { ...toDraft(toValues(held)), ...unanswered.left(held.version, {} as Partial<Draft>) }
-        const save = () => p.onSave(value, held, left && fromDraft(left))
-        const saved = held ? await unanswered.send({ version: held.version, values: sentOf(held, value, left) }, save) : await save()
+        // As each save without an answer would have left it: a value put back since is sent, not taken for unchanged.
+        const lefts = held ? unanswered.lefts<Partial<Draft>>(held.version, toDraft(toValues(held))) as Draft[] : []
+        const save = () => p.onSave(value, held, lefts.map(fromDraft))
+        const saved = held ? await unanswered.send({ version: held.version, values: sentOf(held, value, lefts) }, save) : await save()
         if (saved) {
           // What was removed before the save is settled by it.
           setRemoved((r) => (r === sent ? undefined : r))

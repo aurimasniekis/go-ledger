@@ -82,13 +82,15 @@ function buildPatch(def: GroupDef, g: SettingsGroup, draft: Draft) {
 }
 
 /**
- * The patch, with what saves without an answer would have changed (`sent`): a value put back to what it was is sent. To
- * remove what one of those may have stored, the member counts as stored here.
+ * The patch, with what each save without an answer would have changed (`sent`): a value put back to what it was is sent.
+ * To remove what one of those may have stored, the member counts as stored here.
  */
-function patchSince(def: GroupDef, g: SettingsGroup, draft: Draft, sent: Record<string, unknown>) {
+function patchSince(def: GroupDef, g: SettingsGroup, draft: Draft, sent: Record<string, unknown>[]) {
   const now = buildPatch(def, g, draft)
-  const sources = { ...g.sources, ...Object.fromEntries(Object.entries(sent).flatMap(([k, v]) => (v === null ? [] : [[k, 'api' as const]]))) }
-  return { errors: now.errors, patch: { ...buildPatch(def, { ...g, ...sent, sources } as SettingsGroup, draft).patch, ...now.patch } }
+  const stored = sent.flatMap((s) => Object.entries(s).flatMap(([k, v]) => (v === null ? [] : [[k, 'api' as const]])))
+  const sources = { ...g.sources, ...Object.fromEntries(stored) }
+  const since = sent.map((s) => buildPatch(def, { ...g, ...s, sources } as SettingsGroup, draft).patch)
+  return { errors: now.errors, patch: Object.assign({}, ...since, now.patch) as Record<string, unknown> }
 }
 
 /** The name a configuration layer sets a member by: its variable, flag or key. A value is never part of it. */
@@ -307,7 +309,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   }
   // A value of theirs that is still beside the form is not saved either.
   const offered = changes.some((c) => c.mine && !using(c))
-  const sentOn = (s: SettingsGroup) => save.tracked.unanswered.left(s.version, {} as Record<string, unknown>)
+  const sentOn = (s: SettingsGroup) => save.tracked.unanswered.lefts(s.version, {} as Record<string, unknown>)
   const putBack = Object.keys(patchSince(def, held, draft, sentOn(held)).patch).length > 0
   const editing = pending || offered || secretFor !== null || clearing !== null || resetting || putBack || def.members.some((m) => differs(m, held))
   if (!editing && held !== latest) {

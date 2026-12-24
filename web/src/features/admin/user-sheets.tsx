@@ -87,7 +87,7 @@ export function UserSheet({
   const u = f.s
   const d = f.v
   // With what a save without an answer would have changed: putting that back is a change to save.
-  const patch = u ? { ...patchOf(mut.tracked.unanswered.left(u.version, u), d), ...patchOf(u, d) } : {}
+  const patch: Record<string, unknown> = u ? Object.assign({}, ...[...mut.tracked.unanswered.lefts(u.version, u), u].map((x) => patchOf(x, d))) : {}
   const unchanged = u !== undefined && Object.keys(patch).length === 0
   const { fields, form } = splitErrors(mut.error, ['username', 'display_name', 'role'])
   const demotes = u?.role === 'administrator' && d.role !== 'administrator'

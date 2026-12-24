@@ -351,6 +351,67 @@ describe('edit rule', () => {
     expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { name: rule().name } })
   })
 
+  it.each([
+    ['two lost answers', ['My edit', rule().name]],
+    ['three lost answers', ['My edit', 'Another', rule().name]],
+  ])('can still save after %s in a row, the first of them stored', async (_what, names) => {
+    let current = rule()
+    let sends = 0
+    const calls = installApi(
+      routes({
+        [URL1]: () => ok(current),
+        ['PATCH /api/v1/rules/' + ID1]: (r) => {
+          const stale = r.headers['If-Match'] !== `"${current.version}"`
+          if (!stale) current = rule({ ...(r.body as object), version: current.version + 1 })
+          if (++sends <= names.length) throw new TypeError('Failed to fetch')
+          return stale ? fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version } }) : ok(current)
+        },
+      }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await screen.findByLabelText('Name')
+    const press = () => user.click(screen.getByRole('button', { name: 'Save changes' }))
+    for (const [i, to] of names.entries()) {
+      await user.clear(screen.getByLabelText('Name'))
+      await user.type(screen.getByLabelText('Name'), to)
+      await press()
+      await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(i + 1))
+    }
+    // The name typed is the opened one, and Ledger holds the first edit.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled())
+    await press()
+    await screen.findByText(/Your earlier save was stored/)
+    await press()
+    await waitFor(() => expect(current.name).toBe(rule().name))
+  })
+
+  it('has nothing left to save once the value put back is accepted after a lost one', async () => {
+    let current = rule()
+    let sends = 0
+    const calls = installApi(
+      routes({
+        [URL1]: () => ok(current),
+        // The first save never arrives; the second changes nothing, so the version stays.
+        ['PATCH /api/v1/rules/' + ID1]: () => {
+          if (++sends === 1) throw new TypeError('Failed to fetch')
+          return ok(current)
+        },
+      }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.clear(await screen.findByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'My edit')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByText(/Not confirmed/)
+    await user.clear(screen.getByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), rule().name)
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled())
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2)
+  })
+
   it('keeps the edits on a version conflict and loads the current version only on request', async () => {
     let current = rule()
     const calls = installApi(

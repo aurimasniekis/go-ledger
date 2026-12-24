@@ -33,6 +33,9 @@ export interface Sent<V = Record<string, unknown>> {
   values: V
 }
 
+/** `settled`: a later save was accepted on the same version, so this one had not been stored by then. */
+type Kept<V> = Sent<V> & { settled?: boolean }
+
 /** A refused save, after an earlier one of the same form that turned out to be stored with other values. */
 export class StoredBefore extends NotSent {}
 
@@ -50,26 +53,33 @@ export const maybeOwnText = (what: string) => `Not confirmed: ${what} changed si
  * (ADR-0116, point 8). Only a value this form sent is ever taken for its own.
  */
 export class Unanswered<V = Record<string, unknown>> {
-  private all: Sent<V>[] = []
+  private all: Kept<V>[] = []
 
   add = (sent: Sent<V>) => {
     this.all = [...this.all, sent]
   }
+  /** A save on `version` was accepted: what went before it on that version no longer makes a value count as changed. */
+  accepted = (version: number) => {
+    this.all = this.all.map((s) => (s.version === version ? { ...s, settled: true } : s))
+  }
   /** Sends a save that useSave does not. */
   async send<T>(sent: Sent<V>, request: () => Promise<T>): Promise<T> {
     try {
-      return await request()
+      const answer = await request()
+      this.accepted(sent.version)
+      return answer
     } catch (e) {
       if (mayBeSaved(e)) this.add(sent)
       throw e
     }
   }
   /**
-   * `base` as the saves on `version` that got no answer would have left it. A form also sends what differs from this, so a
-   * value put back to what it was is sent, not taken for unchanged.
+   * `base` as each save on `version` that got no answer would have left it. A form also sends what differs from any of
+   * these, so a value put back to what it was is sent, not taken for unchanged.
    */
-  left = <T extends object>(version: number | null | undefined, base: T): T =>
-    this.all.reduce<T>((b, s) => (s.version === version ? { ...b, ...s.values } : b), base)
+  // Each one by itself: any of them may be what is stored, and laid over each other a later one hides an earlier one.
+  lefts = <T extends object>(version: number | null | undefined, base: T): T[] =>
+    this.all.filter((s) => s.version === version && !s.settled).map((s) => ({ ...base, ...s.values }))
   /** Whether a save on this version has had no answer. */
   on = (version: number | undefined) => this.all.some((s) => s.version === version)
   /** What was sent on `version` and is stored: the server takes one save per version, and `holds` finds all its values in the loaded object. */
@@ -167,6 +177,7 @@ export class TrackedSave {
     try {
       const answer = await request()
       this.lost = false
+      if (what) this.unanswered.accepted(what.version)
       return answer
     } catch (e) {
       // Kept until a save succeeds: a later refusal says nothing about the one whose answer was lost.

@@ -336,6 +336,19 @@ describe('saves that got no answer', () => {
     expect(u.stored(2, holds)).toBeUndefined()
   })
 
+  it('count a value as changed by each of them on the version, until a save on it is accepted', async () => {
+    const u = new Unanswered<{ name: string }>()
+    const base = { name: 'opened' }
+    u.add(sent)
+    u.add({ version: 1, values: base })
+    u.add({ version: 2, values: { name: 'other' } })
+    expect(u.lefts(1, base)).toEqual([{ name: 'mine' }, base])
+    await u.send({ version: 1, values: base }, () => Promise.resolve())
+    expect(u.lefts(1, base)).toEqual([])
+    // What was sent is still known: it may arrive late.
+    expect(u.stored(1, holds)).toEqual({ name: 'mine' })
+  })
+
   it.each([
     ['the next one', 2, 'done'],
     ['a later one, which somebody else had a part in', 3, 'refused'],

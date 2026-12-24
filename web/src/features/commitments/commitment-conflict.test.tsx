@@ -4,7 +4,9 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { fail, installApi, none, ok, renderApp, signedIn, type Req } from '@/test/fake-api'
+import { sentOf, toDraft } from './conflict'
 import { commitment } from './fixtures'
+import { toValues } from './form-model'
 import type { Commitment } from './types'
 
 afterEach(() => {
@@ -29,9 +31,13 @@ async function open(start: Partial<Commitment> = {}) {
     'PATCH /api/v1/commitments/c-rent': async (req: Req) => {
       await gate
       const { version, ...body } = req.body as Record<string, unknown>
-      if (version !== held.version) return stale()
       const how = losing
       losing = undefined
+      // A refusal's answer can be lost too.
+      if (version !== held.version) {
+        if (how) throw new TypeError('Failed to fetch')
+        return stale()
+      }
       if (how === 'dropped') throw new TypeError('Failed to fetch')
       held = { ...held, ...(body as Partial<Commitment>), version: held.version + 1 }
       if (how) throw new TypeError('Failed to fetch')
@@ -962,6 +968,31 @@ describe('a write after one whose answer was lost', () => {
     }
     expect((await screen.findAllByText('Changes saved.')).length).toBeGreaterThan(0)
     expect(s.writes().at(-1)).toEqual({ name: was, version: version - (how === 'stored' ? 1 : 0) })
+  })
+
+  it.each([
+    ['two', ['Flat']],
+    ['three', ['Flat', 'House']],
+  ])('can still save after %s lost answers in a row, the name put back to what it was', async (_how, names) => {
+    const s = await open()
+    const was = (field('Name') as HTMLInputElement).value
+    for (const [i, name] of [...names, was].entries()) {
+      await type(s.user, field('Name'), name)
+      s.lose('stored')
+      await press(s.user, 'Save changes')
+      await waitFor(() => expect(s.writes()).toHaveLength(i + 1))
+      await screen.findByText(/It may be saved/)
+    }
+    await press(s.user, 'Save changes')
+    expect(await noted()).toHaveTextContent('Your earlier save was stored.')
+    expect(screen.queryByText(/nothing to save/)).toBeNull()
+  })
+
+  it('records as sent a member put back to what it was', () => {
+    const held = commitment()
+    const opened = toDraft(toValues(held))
+    expect(sentOf(held, toValues(held), [{ ...opened, name: 'Flat' }])).toHaveProperty('name', held.name)
+    expect(sentOf(held, toValues(held))).not.toHaveProperty('name')
   })
 
   it('does not take a lost tolerance for stored when the commitment holds another', async () => {

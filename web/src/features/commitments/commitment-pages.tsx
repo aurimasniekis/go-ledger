@@ -285,8 +285,8 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         }}
         onCancel={() => void nav({ to: '/commitments' })}
         after={stopCard}
-        onSave={async (v, on, left) => {
-          const body = { ...patchBody(on!, v, left), ...patchBody(on!, v) }
+        onSave={async (v, on, lefts) => {
+          const body: Record<string, unknown> = Object.assign({}, ...(lefts ?? []).map((l) => patchBody(on!, v, l)), patchBody(on!, v))
           if (Object.keys(body).length === 0) throw new NotSent('Nothing has changed, so there is nothing to save.')
           let updated: Commitment
           try {

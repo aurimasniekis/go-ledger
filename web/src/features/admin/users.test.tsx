@@ -372,6 +372,36 @@ describe('users', () => {
     expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { display_name: body } })
   })
 
+  it('can still save after two lost answers, the name put back to what it was', async () => {
+    const user = userEvent.setup()
+    let now: ReturnType<typeof mkUser> = BOB
+    let sends = 0
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/users': () => ok({ items: [ALICE, now], next_cursor: null }),
+      ['PATCH /api/v1/users/' + BOB.id]: (r) => {
+        const stale = r.headers['If-Match'] !== `"${now.version}"`
+        if (!stale) now = { ...now, ...(r.body as object), version: now.version + 1 }
+        return ++sends <= 2 ? fail(502, 'bad_gateway', 'bad gateway') : stale ? fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: now.version } }) : ok(now)
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'bob', 'Edit')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
+    const field = () => dlg.getByLabelText('Display name (optional)')
+    const press = () => user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await user.type(field(), 'Bobby{Enter}')
+    await dlg.findByRole('alert')
+    await user.clear(field())
+    await press()
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2))
+    await waitFor(() => expect(dlg.getByRole('button', { name: 'Save changes' })).toBeEnabled())
+    await press()
+    await dlg.findByText(/Your earlier save was stored/)
+    await press()
+    await waitFor(() => expect(now.display_name).toBeNull())
+  })
+
   it('keeps a role changed on both sides: the other change is shown, yours is offered, and only what you pick is sent', async () => {
     const user = userEvent.setup()
     let now: ReturnType<typeof mkUser> = { ...BOB, display_name: 'Bob' }
