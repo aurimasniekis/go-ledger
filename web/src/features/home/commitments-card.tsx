@@ -342,8 +342,10 @@ function Row({
     ) : (
       <span key="d" className="whitespace-nowrap">Due {shortDay(item.due_date)}</span>
     ),
+    // Not nowrap: "planned" and the date part company at their space when the row is narrow (320 px at 200 % text). The
+    // date itself stays whole (DateText).
     carried && item.deferral ? (
-      <span key="p" className="whitespace-nowrap">
+      <span key="p">
         planned <DateText value={item.deferral.planned_date} />
       </span>
     ) : null,
@@ -353,7 +355,7 @@ function Row({
         <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} /> paid
       </span>
     ) : null,
-    waiting ? <span key="w" className="whitespace-nowrap">suggestion waiting</span> : null,
+    waiting ? <span key="w">suggestion waiting</span> : null,
   ].filter(Boolean)
   const menuId = 'row-menu-' + item.id
   return (
