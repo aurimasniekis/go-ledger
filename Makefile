@@ -26,13 +26,17 @@ lint: ## golangci-lint with .golangci.yml
 
 # cmd/ledger opens hundreds of databases; under -race on a loaded machine it ran
 # near go test's default 10m timeout before the migrated-database seed
-# (cmd/ledger/testmain_test.go). A full -race run on the hosted runner takes about
-# 14 minutes (see the go test (race) job in .github/workflows/ci.yml), so the limit
-# is 25m, and the job's timeout-minutes (30) must stay above it.
+# (cmd/ledger/testmain_test.go). internal/store took about 17 minutes of a full
+# -race run on the hosted runner, so the limit for one package is 25m. CI runs the
+# set in parts with its own, lower limit (.github/workflows/ci.yml).
 TEST_TIMEOUT ?= 25m
+# CI narrows these two to run one part (scripts/ci/go-test-part.sh). Left alone,
+# make test runs every test.
+TEST_PKGS ?= ./...
+TEST_FLAGS ?=
 
 test: ## offline unit tests with the race detector
-	$(GO) test -race -timeout $(TEST_TIMEOUT) ./...
+	$(GO) test -race -timeout $(TEST_TIMEOUT) $(TEST_FLAGS) $(TEST_PKGS)
 
 test-nocgo: ## run the store tests with CGO_ENABLED=0 (pure-Go SQLite driver, ADR-0003)
 	CGO_ENABLED=0 $(GO) test -count=1 ./internal/store/...
@@ -93,7 +97,7 @@ demo-test: build ## tests of the demo data scripts in demo/ against the built bi
 	LEDGER_BIN="$(abspath $(BINARY))" node --test demo/*.test.mjs
 
 e2e: build-full ## Playwright against the built binary (needs: pnpm exec playwright install chromium)
-	cd web && E2E_LEDGER_BIN=../$(BINARY) pnpm test:e2e
+	cd web && E2E_LEDGER_BIN=../$(BINARY) pnpm test:e2e $(E2E_ARGS)
 
 check: fmt-check vet lint test test-nocgo licences-test web-check build demo-test workflow-policy ## everything the checks need, in order
 
