@@ -406,3 +406,27 @@ for (const [who, name, ends] of [['another', OTHER, url + '/'], ['the same perso
     if (name === OTHER) expect(asked).toEqual([])
   })
 }
+
+test('the same person signs in again in another tab, and the first tab saves on the first press', async ({ context, page }) => {
+  await page.goto(url + '/organisation?kind=label')
+  await signIn(page, JOURNEY_USER)
+  await page.getByRole('button', { name: 'Add label' }).first().click()
+  const form = page.getByRole('dialog')
+  await form.getByLabel('Name').fill('Saved after signing in again')
+
+  const second = await context.newPage()
+  await second.goto(url + '/')
+  await second.getByRole('button', { name: /account/i }).first().click()
+  await second.getByRole('button', { name: 'Sign out' }).click()
+  await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  await signIn(second, JOURNEY_USER)
+
+  const writes: number[] = []
+  page.on('response', (r) => r.request().method() === 'POST' && r.url().endsWith('/api/v1/labels') && writes.push(r.status()))
+  await form.getByRole('button', { name: 'Add label' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('Saved after signing in again').first()).toBeVisible()
+  await expect(page.locator('body')).not.toContainText('CSRF')
+  // Refused for the earlier token, then taken.
+  expect(writes).toEqual([403, 201])
+})
