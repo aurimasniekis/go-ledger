@@ -226,6 +226,53 @@ describe('organisation page', () => {
     expect(patch.body).toEqual({ name: 'Taxes' })
   })
 
+  it('knows a rename again whose answer was lost, and refuses one that is not there', async () => {
+    const user = userEvent.setup()
+    let current = TAX
+    let store = true
+    const calls = installApi(
+      routes({
+        ['GET /api/v1/labels/' + TAX.id]: () => ok(current),
+        ['PATCH /api/v1/labels/' + TAX.id]: (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale')
+          if (store) current = { ...TAX, name: (r.body as { name: string }).name, version: current.version + 1 }
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/organisation?kind=label')
+    const rename = async (to: string) => {
+      await choose(user, 'Tax', 'Rename')
+      const dlg = await screen.findByRole('dialog', { name: 'Rename Tax' })
+      const press = () => user.click(within(dlg).getByRole('button', { name: 'Save changes' }))
+      const type = async (name: string) => {
+        await user.clear(within(dlg).getByLabelText('Name'))
+        await user.type(within(dlg).getByLabelText('Name'), name)
+      }
+      await type(to)
+      await press()
+      await within(dlg).findByText('Cannot reach the server.')
+      return { dlg, press, type }
+    }
+    const first = await rename('Taxes')
+    // Another name than the stored one is not saved by itself, and goes out on the stored version.
+    await first.type('Levies')
+    await first.press()
+    expect(await within(first.dlg).findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    await first.press()
+    await within(first.dlg).findByText('Cannot reach the server.')
+    expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ body: { name: 'Levies' }, headers: { 'If-Match': '"2"' } })
+    await first.press()
+    expect(await screen.findByText('Levies was saved.')).toBeInTheDocument()
+
+    current = TAX
+    store = false
+    const second = await rename('Taxes')
+    current = { ...TAX, name: 'Theirs', version: 2 }
+    await second.press()
+    expect(await within(second.dlg).findByText(/changed elsewhere.*Nothing was changed/)).toBeInTheDocument()
+  })
+
   it('archives without a confirmation, offers Undo, and shows nothing as done when the server refuses', async () => {
     const user = userEvent.setup()
     let archived = false

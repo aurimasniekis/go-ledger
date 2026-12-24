@@ -3,8 +3,8 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { Amount, DateText } from '@/components/formatted'
-import { MAY_BE_SAVED, mayBeSaved, useSave } from '@/lib/saves'
-import { setStatusOverride } from './api'
+import { MAY_BE_SAVED, mayBeSaved, StoredBefore, Unanswered, useSave } from '@/lib/saves'
+import { getOverride, setStatusOverride, type OverrideResult } from './api'
 import type { MonthItem } from './types'
 
 /**
@@ -17,12 +17,19 @@ export function OverrideForm({ item, offline, onClose, onSaved }: { item: MonthI
   const [reason, setReason] = useState('')
   const [missing, setMissing] = useState(false)
   const p = item.payment
+  /** The saves that got no answer, and the version one of them made (ADR-0116, point 8). */
+  const [unanswered] = useState(() => new Unanswered())
+  const [made, setMade] = useState(0)
+  const version = Math.max(item.version, made)
   const save = useSave({
     what: 'The status',
     // onSaved says it, in the page's notification.
     late: 'itself',
     networkMode: 'always',
-    mutationFn: () => setStatusOverride(item.id, item.version, { status: 'paid', reason: reason.trim() }),
+    mutationFn: () => {
+      const body = { status: 'paid' as const, reason: reason.trim() }
+      return unanswered.save<OverrideResult>({ version, values: body }, () => setStatusOverride(item.id, version, body), () => getOverride(item.id), (now) => setMade(now.version))
+    },
     onSuccess: (saved) => onSaved(saved.version),
   })
   const pending = save.isPending
@@ -82,11 +89,11 @@ export function OverrideForm({ item, offline, onClose, onSaved }: { item: MonthI
       </div>
       {save.isError && (
         <div role="alert" className="space-y-1">
-          <StatusBadge status="save_failed" label={mayBeSaved(save.error) ? 'Not confirmed' : 'Not marked paid'} />
+          <StatusBadge status="save_failed" label={mayBeSaved(save.error) ? 'Not confirmed' : save.error instanceof StoredBefore ? 'Reason not saved' : 'Not marked paid'} />
           <p>{save.error.message}</p>
-          <p className="text-muted-foreground">
+          {!(save.error instanceof StoredBefore) && <p className="text-muted-foreground">
             {mayBeSaved(save.error) ? MAY_BE_SAVED + ' Your reason is still here.' : 'Nothing changed. Your reason is still here; try again or cancel.'}
-          </p>
+          </p>}
         </div>
       )}
     </form>

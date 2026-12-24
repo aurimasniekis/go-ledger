@@ -27,12 +27,22 @@ Ledger often runs on the same machine as the browser, which may report no networ
    - After a failure that is not a refusal (no answer, or a 5xx) no screen says that nothing was saved or changed: it says "Not confirmed", that the change may be saved, and to check first. A refusal (4xx) still says "Not saved". This holds for every save, Undo and confirmation, with or without a Sheet (`mayBeSaved` in `lib/saves.ts`).
    - `lib/saves.ts` (`useSave`) knows the state and is the only way such a form reaches the network; the Sheet's guard (ADR-0109) asks.
 
+8. **Saving again after a lost answer.** A form names the version its values were loaded at, so when the first save was stored and its answer lost, the server refuses the second one for a newer version. That is not a change made elsewhere:
+   - The form keeps what it sent on which version, only while that save has no answer. After a refusal for a newer version it compares the loaded object with it, member by member and by value (3h is 3h0m0s, 810.5 is 810.50).
+   - Everything that was sent is there: "Your earlier save was stored." What the person typed after it stays in the form and is not sent by itself. What else changed is listed as made elsewhere.
+   - Anything that was sent is missing or different: refused and listed as before. A value that was typed and not sent is never taken for the form's own.
+   - Until the latest values are here the form says that the change is perhaps its own, not whose it is.
+   - The settings pages, the commitment form with End and its Undo, the forms of a user, a bank application, a decision provider, a decision task and a matching rule, renaming a category, label, bucket or merchant, and "Mark paid" follow this. `lib/saves.ts` (`Unanswered`) holds the rule. Forms that load their object again after every failure (the plan of a later payment, purposes, transfer marks) already name the version their earlier save made.
+
 ## Limits
 
 - The offline banner, the freshness pill and the actions that are off while offline still follow the browser's report.
 - A waiting save lives in the page: a reload or closing the tab loses it, as before.
 - A save whose form was closed is followed by the page: a reload or closing the tab before the answer loses the notice, not the save.
 - After a lost answer to a secret write, somebody else writing that same secret, and nothing else, in the same step cannot be told apart from it. The page's next save is then accepted; it does not send the secret, so their value stays.
+- Somebody else storing exactly the values a form sent, after its own save was lost on the way, reads as the form's own save (point 8). The stored values are the same either way.
+- A save that wrote a secret cannot be found again, because the server never shows one: after a lost answer the next save of that form still says that it changed elsewhere (point 8).
+- The date from which changed terms of a commitment apply is not part of the commitment, so it is not compared (point 8).
 - A request that never reached Ledger (the server is down) looks the same as one whose answer was lost, so it reads "may be saved". So does a save that waits for a confirmation of who you are.
 - An API token created after its form was closed is announced without its secret, which can be shown only once: revoke it and create another.
 - A session that ends or expires discards a waiting save without saying which. The page is kept only if something typed on it is unsaved.

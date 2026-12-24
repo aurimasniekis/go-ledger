@@ -17,6 +17,8 @@ function server(name: string, initial: Record<string, unknown>) {
   const change = (over: Record<string, unknown>) => {
     current = { ...current, ...over, version: current.version + 1 }
   }
+  /** The next write's answer is lost: 'stored' after it was saved, 'dropped' before it arrived. */
+  let losing: 'stored' | 'dropped' | undefined
   /** While set, a GET answers with this: a reload that has not caught up yet. */
   let lagging: SettingsGroup | undefined
   const calls = installApi({
@@ -30,7 +32,10 @@ function server(name: string, initial: Record<string, unknown>) {
     },
     [`PATCH /api/v1/settings/${name}`]: (req) => {
       if (req.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version } })
-      change(req.body as Record<string, unknown>)
+      const how = losing
+      losing = undefined
+      if (how !== 'dropped') change(req.body as Record<string, unknown>)
+      if (how) throw new TypeError('Failed to fetch')
       return ok(current)
     },
   })
@@ -48,7 +53,10 @@ function server(name: string, initial: Record<string, unknown>) {
       // The query tells the page on a timer: without this, "nothing changed" would hold before it was told.
       await new Promise((r) => setTimeout(r, 10))
     })
-  return { change, patches, sentAs, lag, reload, user: userEvent.setup() }
+  const lose = (how: 'stored' | 'dropped') => {
+    losing = how
+  }
+  return { change, lose, patches, sentAs, lag, reload, user: userEvent.setup() }
 }
 
 const elsewhere = () => screen.findByRole('region', { name: 'Changed elsewhere' })
@@ -340,5 +348,102 @@ describe('Clear and Reset with a reload while their question is open', () => {
     await user.click(within(dialog).getByRole('button', { name: confirm }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(sentAs(method).map((c) => c.headers['If-Match'])).toEqual(['"1"', '"2"'])
+  })
+})
+
+describe('a save after one whose answer was lost', () => {
+  const interval = () => screen.getByRole('textbox', { name: 'Check for alerts every' })
+  const noted = () => waitFor(() => expect(document.querySelector('[data-stored-note]')).not.toBeNull()).then(() => document.querySelector('[data-stored-note]')!)
+  const retype = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+    await user.clear(interval())
+    await user.type(interval(), text)
+  }
+  const lost = async (how: 'stored' | 'dropped', over = alerts) => {
+    const s = server('alerts', over)
+    await screen.findByRole('textbox', { name: 'Check for alerts every' })
+    await retype(s.user, '3h')
+    s.lose(how)
+    await s.user.click(save())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('It may be saved: check before you try again.'))
+    return s
+  }
+
+  it('says that it was stored, also when the server writes the value in another way', async () => {
+    const s = await lost('stored')
+    s.change({ interval: '3h0m0s' })
+    await s.user.click(save())
+    expect(await noted()).toHaveTextContent('Your earlier save was stored. There is nothing left to save.')
+    expect(document.querySelector('[data-stored-note]')).toHaveFocus()
+    expect(screen.queryByText(/changed elsewhere|Not saved|Not confirmed/i)).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull()
+    expect(interval()).toHaveValue('3h0m0s')
+    // Nothing was sent again by itself.
+    expect(s.patches()).toHaveLength(2)
+  })
+
+  it('keeps what was typed since, on the stored save', async () => {
+    const s = await lost('stored')
+    await retype(s.user, '4h')
+    await s.user.click(save())
+    expect(await noted()).toHaveTextContent('Your earlier save was stored. What you changed after it is not saved yet: save again.')
+    expect(interval()).toHaveValue('4h')
+    await s.user.click(save())
+    await waitFor(() => expect(s.patches()).toHaveLength(3))
+    expect(s.patches()[2]).toMatchObject({ body: { interval: '4h' } })
+    expect(s.patches()[2]!.headers['If-Match']).toBe('"2"')
+    await waitFor(() => expect(document.querySelector('[data-stored-note]')).toBeNull())
+  })
+
+  it('lists what somebody else changed besides', async () => {
+    const s = await lost('stored')
+    s.change({ consent_horizon_days: 30 })
+    await s.user.click(save())
+    expect(await noted()).toHaveTextContent('Your earlier save was stored. Something else was changed elsewhere: see below.')
+    const list = await elsewhere()
+    expect(list).toHaveTextContent('Now 30 (was 14).')
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('refuses and lists another value, whether or not the lost save was stored', async () => {
+    const s = await lost('dropped')
+    s.change({ interval: '6h' })
+    await s.user.click(save())
+    expect(await elsewhere()).toHaveTextContent('Check for alerts every. Now 6h (was 1h). You had: 3h.')
+    expect(document.querySelector('[data-stored-note]')).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('Not saved: these settings were changed elsewhere.')
+  })
+
+  it('does not take a value for its own that it typed but never sent', async () => {
+    const s = await lost('dropped')
+    await retype(s.user, '6h')
+    s.change({ interval: '6h' })
+    await s.user.click(save())
+    expect(await elsewhere()).toHaveTextContent('Check for alerts every. Now 6h (was 1h).')
+    expect(document.querySelector('[data-stored-note]')).toBeNull()
+  })
+
+  it('knows a removed value again', async () => {
+    const s = server('alerts', { ...alerts, interval: '2h' })
+    await screen.findByRole('textbox', { name: 'Check for alerts every' })
+    await s.user.clear(interval())
+    s.lose('dropped')
+    await s.user.click(save())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('It may be saved'))
+    s.change({ interval: '1h', sources: { ...alerts.sources, interval: 'default' } })
+    await s.user.click(save())
+    expect(await noted()).toHaveTextContent('Your earlier save was stored.')
+  })
+
+  it('claims nothing until the latest values are here', async () => {
+    const s = server('alerts', alerts)
+    await screen.findByRole('textbox', { name: 'Check for alerts every' })
+    s.lag()
+    await retype(s.user, '3h')
+    s.lose('stored')
+    await s.user.click(save())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('It may be saved'))
+    await s.user.click(save())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Not confirmed: these settings changed since, perhaps by your earlier save.'))
+    expect(screen.queryByText(/changed elsewhere/)).toBeNull()
   })
 })

@@ -5,6 +5,7 @@ import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { useAnnounce } from '@/components/announcer'
+import { StoredNote } from '@/components/stored-note'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError } from '@/lib/api'
 import { ChangedElsewhere, type Change } from '@/lib/sheet-form'
@@ -13,8 +14,8 @@ import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
 import { sentFrom, useReportUnsaved } from '@/lib/session-end'
-import { mayBeSaved, maybeSavedText } from '@/lib/saves'
-import { carryOver, chosen, givenUp, holds, loadedFor, MEMBERS, same, toDraft, type Draft } from './conflict'
+import { maybeOwnText, mayBeSaved, maybeSavedText, storedText, Unanswered } from '@/lib/saves'
+import { carryOver, chosen, givenUp, holds, holdsEdit, loadedFor, MEMBERS, same, sentOf, toDraft, type Draft } from './conflict'
 import { KINDS, PRIORITIES, type Commitment } from './types'
 
 const MONTHS = MONTH_NAMES
@@ -67,6 +68,8 @@ export interface CommitmentFormProps {
   onDirtyChange?: (dirty: boolean) => void
   /** Fetches the commitment again, after a refused save that the latest version has not arrived for. */
   onReload?: () => void
+  /** An earlier save whose answer was lost turned out to be stored. */
+  onStored?: () => void
   onCancel: () => void
   /** What the page shows under the form's cards (desktop) or after the Preview (phone): Stop this commitment. */
   after?: ReactNode
@@ -83,6 +86,9 @@ export function CommitmentForm(p: CommitmentFormProps) {
   const [refusal, setRefusal] = useState<ApiError>()
   /** The server's version conflict message is about the last save, also once the latest is here. */
   const [conflict, setConflict] = useState(false)
+  /** This form's saves that got no answer, and whether a refusal showed that one of them was stored (ADR-0116, point 8). */
+  const [unanswered] = useState(() => new Unanswered<Partial<Draft>>())
+  const [stored, setStored] = useState(false)
   /** The commitment the entries were made on: a reload behind typed entries changes nothing, so the save is refused. */
   const [on, setOn] = useState<{ held?: Commitment; entries: Partial<FormValues>; n: number }>({ held: p.commitment, entries: {}, n: 0 })
   const { held } = on
@@ -131,9 +137,11 @@ export function CommitmentForm(p: CommitmentFormProps) {
       setUnconfirmed(false)
       setRefusal(undefined)
       setConflict(false)
+      setStored(false)
       try {
         const sent = removed
-        const saved = await p.onSave(value, held)
+        const save = () => p.onSave(value, held)
+        const saved = held ? await unanswered.send({ version: held.version, values: sentOf(held, value) }, save) : await save()
         if (saved) {
           // What was removed before the save is settled by it.
           setRemoved((r) => (r === sent ? undefined : r))
@@ -213,7 +221,14 @@ export function CommitmentForm(p: CommitmentFormProps) {
       if (loadedFor(refusal, held, latest)) {
         // With a half-typed code the entries go over under the last whole one.
         const typed = codeOf(current.money.currency) ? current : { ...current, money: { ...current.money, currency: lastCode ?? held.amount.currency } }
-        const next = carryOver(held, latest, typed, changes)
+        const own = unanswered.stored(held.version, (v) => holdsEdit(v, latest))
+        const next = carryOver(held, latest, typed, changes, own)
+        if (own) {
+          setStored(true)
+          setConflict(false)
+          setConfirmedFor(undefined)
+          if (own.tolerance !== undefined) setRemoved(undefined)
+        }
         show(latest, next.values, next.changes)
         setRefusal(undefined)
         const currency = next.values.currency ?? latest.amount.currency
@@ -242,10 +257,17 @@ export function CommitmentForm(p: CommitmentFormProps) {
   useReportUnsaved(!p.readOnly && (dirty || offered), () => (offered && sentFrom(formEl.current) === 'sent' ? 'both' : sentFrom(formEl.current)))
   const conflictMessage = !conflict
     ? undefined
+    : refusal && held && unanswered.on(held.version)
+      ? maybeOwnText('this commitment')
     : refusal
       ? 'Not saved: this commitment was changed elsewhere. The latest values have not loaded yet; what you typed is kept.'
       : `Not saved: this commitment was changed elsewhere. The latest values have been loaded; ${dirty ? 'review them and save again' : 'see what changed below'}.${restored ? ' ' + restored : ''}`
-  const onDirtyChange = p.onDirtyChange
+  const { onDirtyChange, onStored } = p
+  useEffect(() => {
+    if (stored) onStored?.()
+    // Once, when it turned out.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stored])
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
@@ -362,6 +384,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
         )}
         {(formError || conflictMessage) && <StatusBadge status="save_failed" label={unconfirmed && !conflictMessage ? 'Not confirmed' : undefined} />}
         <FormError message={conflictMessage ?? formError} />
+        {stored && <StoredNote>{storedText(dirty, changes.length > 0)}</StoredNote>}
         {refusal && p.onReload && (
           <Button type="button" variant="outline" onClick={p.onReload}>
             Load the latest version

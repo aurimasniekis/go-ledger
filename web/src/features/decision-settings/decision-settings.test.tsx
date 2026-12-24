@@ -188,6 +188,33 @@ describe('decision settings page', () => {
     ])
   })
 
+  it('says that an earlier save of the providers was stored when its answer was lost', async () => {
+    let version = 1
+    let upstreams = ['mistral']
+    installApi(
+      routes({
+        'GET /api/v1/decision-providers/openrouter': () => ok(provider({ version, allowed_upstreams: upstreams })),
+        'PATCH /api/v1/decision-providers/openrouter': (r) => {
+          const body = r.body as { version: number; allowed_upstreams: string[] }
+          if (body.version !== version) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: version } })
+          version++
+          upstreams = body.allowed_upstreams
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/settings/decisions')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Edit OpenRouter' }))
+    const sheet = within(await screen.findByRole('dialog', { name: 'Edit OpenRouter' }))
+    await user.type(sheet.getByLabelText('Allowed upstream providers'), '{Enter}anthropic')
+    await user.click(sheet.getByRole('button', { name: 'Save changes' }))
+    await sheet.findByRole('alert')
+    await user.click(sheet.getByRole('button', { name: 'Save changes' }))
+    expect(await sheet.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
+    expect(sheet.queryByText(/changed elsewhere/i)).toBeNull()
+  })
+
   it('leaves Clear out when no key is stored here, and shows a pinned key as text', async () => {
     installApi(routes({ 'GET /api/v1/decision-providers/openai': ok(openaiKey({ api_key_source: 'environment', api_key_set_at: null, pinned: ['api_key'], sources: { api_key: 'environment' } })) }))
     renderApp('/settings/decisions')
@@ -495,6 +522,37 @@ describe('two people change one task', () => {
     await user.click(cat.getByRole('button', { name: 'Use mine for Model' }))
     await save(user)
     await waitFor(() => expect(patches().at(-1)).toEqual({ model: 'm-mine', version: 2 }))
+  })
+
+  it('knows its own save again when the answer was lost, with the values as the server writes them', async () => {
+    let current = task({ version: 1, model: 'm-1', timeout: '30s' })
+    installApi(
+      routes({
+        'GET /api/v1/decision-tasks/categorisation': () => ok(current),
+        'PATCH /api/v1/decision-tasks/categorisation': (r) => {
+          const { version, ...body } = r.body as { version: number }
+          if (version !== current.version) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version } })
+          // A removed model reads as empty.
+          current = task({ ...current, ...body, model: '', timeout: '1m30s', version: version + 1 })
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/settings/decisions?tab=tasks')
+    const user = userEvent.setup()
+    const cat = await editTask(user, 'Categorisation')
+    const timeout = cat.getByLabelText('Time limit per run')
+    await user.clear(timeout)
+    await user.type(timeout, '90s')
+    await user.clear(cat.getByLabelText('Model'))
+    await save(user)
+    await cat.findByRole('alert')
+    // Typed after the save: it is not in what was sent.
+    await user.type(cat.getByLabelText('Retries'), '1')
+    await save(user)
+    expect(await cat.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    expect(timeout).toHaveValue('1m30s')
+    expect(cat.queryByText(/changed elsewhere/i)).toBeNull()
   })
 
   it('stays on the version it was opened with, and takes a newer one over once for each refusal', async () => {

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { sentFrom, useReportUnsaved } from '@/lib/session-end'
@@ -22,9 +22,12 @@ import { DryRun } from './dry-run'
 import { compilePosition, isConflict, isSensitive, offsetOf, ruleProblem } from './problems'
 import { NoRulesAccess, RULES_DESCRIPTION } from './rules-page'
 import { MAX_EXPRESSION, MAX_NAME, MAX_PRIORITY, type MatchingRule } from './types'
+import { maybeOwnText, storedText, Unanswered } from '@/lib/saves'
+import { holdsSent } from '@/lib/same-value'
 import { RuleLastRun } from './last-run'
 import { Archive, Braces, ListFilter } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
+import { StoredNote } from '@/components/stored-note'
 import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
 
@@ -107,6 +110,9 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   // The version the draft is based on. A change made elsewhere is not adopted silently: see the conflict notice.
   const [base, setBase] = useState<MatchingRule | null>(rule)
   const [draft, setDraft] = useState<Draft>(() => toDraft(rule))
+  /** This form's saves that got no answer, and whether one of them turned out to be stored (ADR-0116, point 8). */
+  const [unanswered] = useState(() => new Unanswered())
+  const [stored, setStored] = useState(false)
   const [notice, setNotice] = useState<string | undefined>(created ? 'The rule was created.' : undefined)
   const [local, setLocal] = useState<Record<string, string>>({})
   const [exprProblem, setExprProblem] = useState<string>()
@@ -133,6 +139,15 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   const sensitive = canWrite && isSensitive(base, next)
   const becomingConfirming = draft.confirming && !base?.confirming
   const conflicted = !!base && !!latest && latest.version !== base.version
+  const own = conflicted ? unanswered.stored(base.version, (v) => holdsSent(v, latest)) : undefined
+  // Nothing but this form's own save: the draft is now made on it, and keeps what was typed since.
+  if (own && holdsSent({ name: base!.name, expression: base!.expression, confirming: base!.confirming, enabled: base!.enabled, priority: base!.priority, archived: base!.archived, ...own }, latest!)) {
+    const now = toDraft(latest)
+    const kept = (Object.keys(own) as (keyof Draft)[]).filter((k) => String(draft[k]).trim() === String(now[k]).trim())
+    setBase(latest)
+    setDraft((d) => ({ ...d, ...Object.fromEntries(kept.map((k) => [k, now[k]])) }))
+    setStored(true)
+  }
 
   const validate = () => {
     const e: Record<string, string> = {}
@@ -155,11 +170,12 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
       if (body.enabled !== base.enabled) patch.enabled = body.enabled
       if (body.priority !== base.priority) patch.priority = body.priority
       if (Object.keys(patch).length === 0) return base
-      return patchRule(base, patch)
+      return unanswered.send({ version: base.version, values: patch }, () => patchRule(base, patch))
     },
     onMutate: () => {
       setRowError(undefined)
       setExprProblem(undefined)
+      setStored(false)
     },
     onSuccess: async (r) => {
       qc.setQueryData(ruleKey(r.id), r)
@@ -181,7 +197,13 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   const fe = splitErrors(save.error, ['name', 'expression', 'priority', 'purpose'])
   const expressionError = exprProblem ?? local.expression ?? fe.fields.expression
   const pos = expressionError ? compilePosition(expressionError) : null
-  const formError = save.isError && !(isConflict(save.error) && conflicted) && fe.form ? ruleProblem(save.error) : undefined
+  const formError = save.isError && !(isConflict(save.error) && conflicted) && fe.form ? (isConflict(save.error) && unanswered.on(base?.version) ? maybeOwnText('this rule') : ruleProblem(save.error)) : undefined
+  const { reset: forgetSave } = save
+  useLayoutEffect(() => {
+    if (!stored) return
+    forgetSave()
+    void qc.invalidateQueries({ queryKey: rulesKey })
+  }, [stored, forgetSave, qc])
 
   const submit = () => {
     setNotice(undefined)
@@ -270,10 +292,11 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
           </p>
         )}
         <FormError message={rowError} />
+        {stored && <StoredNote>{storedText(dirty)}</StoredNote>}
         {conflicted && (
           <div role="alert" data-testid="conflict" className="space-y-2 rounded-xl border border-status-error bg-status-error-bg p-3 text-sm text-status-error">
             <p>
-              This rule was changed elsewhere: it is now at version {latest!.version}, and your edits were made on version {base!.version}. Nothing was saved. Your edits are kept below; load the current version to see what changed and
+              {own ? 'Your earlier save was stored, and this rule was changed elsewhere too' : 'This rule was changed elsewhere'}: it is now at version {latest!.version}, and your edits were made on version {base!.version}. {!own && 'Nothing was saved. '}Your edits are kept below; load the current version to see what changed and
               decide again.
             </p>
             <Button

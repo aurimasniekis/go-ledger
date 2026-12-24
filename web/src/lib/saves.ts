@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient, type Mutation, type QueryClient, type UseMutationOptions, type UseMutationResult } from '@tanstack/react-query'
+import { holdsSent } from '@/lib/same-value'
 import type { ToastInput } from '@/components/toast'
 import { ApiError } from '@/lib/api'
 import type { Unsaved } from '@/lib/session-end'
@@ -26,6 +27,68 @@ export const MAY_BE_SAVED = 'It may be saved: check before you try again.'
 /** What the server or the browser said, as a sentence of its own, with what that leaves open behind it. */
 export const maybeSavedText = (said = 'The request failed.', open = MAY_BE_SAVED) => said.replace(/[.\s]+$/, '') + '. ' + open
 
+/** What a save writes, and the version it names. Never with a secret: the loaded object cannot show one. */
+export interface Sent<V = Record<string, unknown>> {
+  version: number
+  values: V
+}
+
+/** A refused save, after an earlier one of the same form that turned out to be stored with other values. */
+export class StoredBefore extends NotSent {}
+
+/** Said when a save was refused and the loaded values show that the form's earlier one, which got no answer, was stored. */
+export const storedText = (more: boolean, elsewhere = false) =>
+  'Your earlier save was stored.' +
+  (elsewhere ? ' Something else was changed elsewhere: see below.' : '') +
+  (more ? ' What you changed after it is not saved yet: save again.' : elsewhere ? '' : ' There is nothing left to save.')
+
+/** Said about a refusal after such a save until the latest values are here to compare. */
+export const maybeOwnText = (what: string) => `Not confirmed: ${what} changed since, perhaps by your earlier save. The latest values have not loaded yet; what you typed is kept.`
+
+/**
+ * A form's saves whose answer was lost, so that a later refusal for a newer version is not blamed on somebody else
+ * (ADR-0116, point 8). Only a value this form sent is ever taken for its own.
+ */
+export class Unanswered<V = Record<string, unknown>> {
+  private all: Sent<V>[] = []
+
+  add = (sent: Sent<V>) => {
+    this.all = [...this.all, sent]
+  }
+  /** Sends a save that useSave does not. */
+  async send<T>(sent: Sent<V>, request: () => Promise<T>): Promise<T> {
+    try {
+      return await request()
+    } catch (e) {
+      if (mayBeSaved(e)) this.add(sent)
+      throw e
+    }
+  }
+  /** Whether a save on this version has had no answer. */
+  on = (version: number | undefined) => this.all.some((s) => s.version === version)
+  /** What was sent on `version` and is stored: the server takes one save per version, and `holds` finds all its values in the loaded object. */
+  stored = (version: number | undefined, holds: (values: V) => boolean) => this.all.findLast((s) => s.version === version && holds(s.values))?.values
+
+  /**
+   * For a form too small to list what changed (a rename). After a refusal the object is read once (`load`). When nothing
+   * but an earlier save of the form was stored since, a refused one that says the same is done; other values are the
+   * person's to save again, on what was read (`onto`). Anything else stays the refusal it was. Nothing is sent again.
+   */
+  async save<T extends { version: number }>(sent: Sent<V>, request: () => Promise<T>, load: () => Promise<T>, onto?: (now: T) => void): Promise<T> {
+    try {
+      return await this.send(sent, request)
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === 'version_conflict' && this.on(sent.version))) throw e
+      const now = await load().catch(() => undefined)
+      if (now?.version !== sent.version + 1 || !this.stored(sent.version, (v) => holdsSent(v as object, now))) throw e
+      if (holdsSent(sent.values as object, now)) return now
+      if (!onto) throw e
+      onto(now)
+      throw new StoredBefore(storedText(true))
+    }
+  }
+}
+
 type Run = Mutation<unknown, Error, unknown, unknown>
 /** The runs whose request was handed to the network. The library's own "paused" is not used: it can lag behind a reconnect. */
 const sent = new WeakSet<Run>()
@@ -43,6 +106,8 @@ interface Words<T, V> {
   asks?: { sent: string; unanswered: string }
   /** The notice after closing over an answer that never came, or a 5xx, where the save cannot have changed anything. */
   unconfirmed?: () => ToastInput
+  /** For a form that names a version: what the save writes on which one. Undefined when it writes a secret. */
+  sends?: (vars: V) => Sent | undefined
   /** The waiting save was dropped: for state the caller keeps about it. */
   onDrop?: () => void
 }
@@ -53,6 +118,8 @@ export class TrackedSave {
   private readonly client: QueryClient
   private words: Words<never, never> & { reset: () => void } = { what: 'The change', reset: () => {} }
   private lost = false
+  /** What was sent and got no answer, for a form that names a version (`sends`). */
+  readonly unanswered = new Unanswered()
   private closed = false
   private readonly listeners = new Set<() => void>()
 
@@ -68,6 +135,8 @@ export class TrackedSave {
   use(words: Words<never, never> & { reset: () => void }) {
     this.words = words
   }
+  /** The form has dealt with the save's refusal: its error is over. */
+  forget = () => this.words.reset()
   subscribe = (fn: () => void) => {
     this.listeners.add(fn)
     const stop = this.cache().subscribe(fn)
@@ -84,7 +153,7 @@ export class TrackedSave {
   heard = () => !this.closed || this.words.late === 'itself'
 
   /** The only way to the network: what was dropped is not in the cache any more and never gets past here. */
-  async send<T>(request: () => Promise<T>): Promise<T> {
+  async send<T>(request: () => Promise<T>, what?: Sent): Promise<T> {
     const all = this.running()
     if (all.length === 0) return new Promise<T>(() => {})
     all.forEach((r) => sent.add(r))
@@ -95,7 +164,10 @@ export class TrackedSave {
       return answer
     } catch (e) {
       // Kept until a save succeeds: a later refusal says nothing about the one whose answer was lost.
-      if (mayBeSaved(e)) this.lost = true
+      if (mayBeSaved(e)) {
+        this.lost = true
+        if (what) this.unanswered.add(what)
+      }
       throw e
     }
   }
@@ -176,13 +248,13 @@ export function saveStateOf(saves: readonly TrackedSave[]): SheetState {
 export type SaveOptions<T, V, C> = Omit<UseMutationOptions<T, Error, V, C>, 'mutationFn' | 'mutationKey'> & Words<T, V> & { mutationFn: (vars: V) => Promise<T> }
 
 /** useMutation for what a form in a Sheet saves. Give `tracked` to the Sheet's guard (useSheetForm, GuardedSheet or useSheetUnsaved). */
-export function useSave<T, V = void, C = unknown>({ what, late, asks, unconfirmed, onDrop, mutationFn, onSuccess, onError, ...options }: SaveOptions<T, V, C>): UseMutationResult<T, Error, V, C> & { tracked: TrackedSave } {
+export function useSave<T, V = void, C = unknown>({ what, late, asks, unconfirmed, onDrop, sends, mutationFn, onSuccess, onError, ...options }: SaveOptions<T, V, C>): UseMutationResult<T, Error, V, C> & { tracked: TrackedSave } {
   const client = useQueryClient()
   const [tracked] = useState(() => new TrackedSave(client))
   const m = useMutation<T, Error, V, C>({
     ...options,
     mutationKey: tracked.key,
-    mutationFn: (vars) => tracked.send(() => mutationFn(vars)),
+    mutationFn: (vars) => tracked.send(() => mutationFn(vars), sends?.(vars)),
     onSuccess: (...a) => (tracked.heard() ? onSuccess?.(...a) : undefined),
     onError: (...a) => (tracked.heard() ? onError?.(...a) : undefined),
   })

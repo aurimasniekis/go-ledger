@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ApiError } from '@/lib/api'
 import { isVersionConflict } from '@/lib/optimistic-save'
+import { sameDecimal } from '@/lib/same-value'
 import { takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { describeSchedule, toValues, type FormValues } from './form-model'
 import { kindLabel, type Commitment, type Schedule } from './types'
@@ -109,6 +110,25 @@ export const same = <K extends keyof Draft>(k: K, a: Draft[K], b: Draft[K]) => {
   return eq ? eq(a, b) : trimmed(a as string, b as string)
 }
 
+/** What an edit sends of a form made on `on`: the members that differ. */
+export function sentOf(on: Commitment, v: FormValues): Partial<Draft> {
+  const [was, now] = [toDraft(toValues(on)), toDraft(v)]
+  // The tolerance is in the commitment's currency, so it goes along when that changes.
+  const sent = (k: keyof Draft) => !same(k, was[k], now[k]) || (k === 'tolerance' && !trimmed(was.money.currency, now.money.currency))
+  return Object.fromEntries((Object.keys(now) as (keyof Draft)[]).filter(sent).map((k) => [k, now[k]]))
+}
+
+/** Whether a loaded commitment holds all that an edit sent, amounts by value. The date the terms apply from is not part of a commitment. */
+export function holdsEdit(sent: Partial<Draft>, now: Commitment): boolean {
+  const d = toDraft(toValues(now))
+  return (Object.keys(sent) as (keyof Draft)[]).every((k) => {
+    if (k === 'effectiveFrom') return true
+    if (k === 'tolerance') return sameDecimal(sent.tolerance!, d.tolerance)
+    if (k === 'money') return sameDecimal(sent.money!.amount, d.money.amount) && trimmed(sent.money!.currency, d.money.currency)
+    return same(k, sent[k]!, d[k])
+  })
+}
+
 /** The match tolerance of the person's that waits beside the form in `currency`, if there is one. */
 function typedWaiting(before: Change<Draft>[], currency: string): string | undefined {
   const of = (c: Change<Draft> | undefined, t: (c: Change<Draft>) => string | undefined) => (c && trimmed(hadOf(c).currency, currency) ? t(c) : undefined)
@@ -147,10 +167,18 @@ export function givenUp(changes: Change<Draft>[], k: keyof Draft, on: FormValues
 
 /**
  * The person's edits, made on `was`, carried over to `now`, and what changed between the two. `before` is what an earlier
- * conflict still lists.
+ * conflict still lists. `stored` is what an earlier save of the person's stored (ADR-0116, point 8): the edits start from
+ * it, so it is not listed, and only what was typed since is still an edit.
  */
-export function carryOver(was: Commitment, now: Commitment, edits: Partial<Draft>, before: Change<Draft>[] = []) {
-  const [a, b] = [toDraft(toValues(was)), toDraft(toValues(now))]
+export function carryOver(was: Commitment, now: Commitment, typedOn: Partial<Draft>, before: Change<Draft>[] = [], stored: Partial<Draft> = {}) {
+  const b = toDraft(toValues(now))
+  const a = { ...toDraft(toValues(was)) }
+  const edits = { ...typedOn }
+  const take = <K extends keyof Draft>(k: K) => {
+    a[k] = b[k]
+    if (edits[k] !== undefined && same(k, edits[k] as Draft[K], stored[k] as Draft[K])) edits[k] = b[k]
+  }
+  ;(Object.keys(stored) as (keyof Draft)[]).forEach(take)
   const offered = before.filter((c) => isMoney(c.member) && c.mine)
   const m = edits.money ?? a.money
   const inCurrency = (x: Money) => trimmed(m.currency, x.currency)
@@ -241,19 +269,22 @@ export function useHeldCommitment(
   start: Commitment,
   latest: Commitment,
   mine: Partial<Draft> | ((listed: Change<Draft>[]) => Partial<Draft>),
-  taken?: (kept: Partial<Draft>, was: Commitment, now: Commitment) => void,
+  taken?: (kept: Partial<Draft>, was: Commitment, now: Commitment, own?: Partial<Draft>) => void,
+  /** What an earlier write whose answer was lost turns out to have stored. */
+  ownOf?: (was: Commitment, now: Commitment) => Partial<Draft> | undefined,
 ) {
   const [held, setHeld] = useState(start)
   const [changes, setChanges] = useState<Change<Draft>[]>([])
   const [refusal, setRefusal] = useState<ApiError>()
   const [takenOver, setTakenOver] = useState(false)
   if (refusal && loadedFor(refusal, held, latest)) {
-    const next = carryOver(held, latest, typeof mine === 'function' ? mine(changes) : mine, changes)
+    const own = ownOf?.(held, latest)
+    const next = carryOver(held, latest, typeof mine === 'function' ? mine(changes) : mine, changes, own)
     setHeld(latest)
     setChanges(next.changes)
     setRefusal(undefined)
     setTakenOver(true)
-    taken?.(next.edits, held, latest)
+    taken?.(next.edits, held, latest, own)
   }
   return {
     held,

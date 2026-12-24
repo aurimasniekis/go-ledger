@@ -4,7 +4,7 @@ import { ApiError, apiFetch, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { sentence } from '@/lib/format'
 import { isVersionConflict } from '@/lib/optimistic-save'
-import { useSave } from '@/lib/saves'
+import { useSave, type Sent } from '@/lib/saves'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import type { ListedUser, Role, User } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -69,6 +69,7 @@ export function UserSheet({
   const [local, setLocal] = useState<string>()
   const mut = useSave({
     what: 'The user',
+    sends: (): Sent | undefined => (u ? { version: u.version, values: patchOf(u, d) } : undefined),
     mutationFn: (): Promise<User> =>
       u
         ? apiFetch<User>(api('/users/' + u.id), { method: 'PATCH', headers: { 'If-Match': `"${u.version}"` }, json: patchOf(u, d), leaveTold: true })

@@ -288,6 +288,37 @@ describe('edit rule', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
+  it.each([
+    ['nothing else', {}],
+    ['something else too', { priority: 7 }],
+  ])('after a lost answer to a stored save, with %s changed elsewhere', async (_what, theirs) => {
+    let current = rule()
+    const calls = installApi(
+      routes({
+        [URL1]: () => ok(current),
+        ['PATCH /api/v1/rules/' + ID1]: (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version } })
+          current = rule({ ...(r.body as object), ...theirs, version: 2 })
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.clear(await screen.findByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'My edit')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByText(/Not confirmed/)
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    if ('priority' in theirs) expect(await screen.findByTestId('conflict')).toHaveTextContent('Your earlier save was stored, and this rule was changed elsewhere too: it is now at version 2')
+    else {
+      expect(await screen.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
+      expect(screen.queryByTestId('conflict')).toBeNull()
+      expect(screen.queryByText(/changed elsewhere|Not confirmed/)).toBeNull()
+    }
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2)
+  })
+
   it('keeps the edits on a version conflict and loads the current version only on request', async () => {
     let current = rule()
     const calls = installApi(

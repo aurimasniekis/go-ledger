@@ -36,6 +36,7 @@ export function useAllDefinitions(kind: Kind, archived?: 'true' | 'false', enabl
   return { query: q, items: q.data ?? [], complete: q.data !== undefined && !q.hasNextPage }
 }
 
+export const getDefinition = (k: Kind, id: string) => apiFetch<Definition>(`${base(k)}/${enc(id)}`)
 export const createDefinition = (k: Kind, body: { name: string; parent_id?: string | null }) => apiFetch<Definition>(base(k), { method: 'POST', json: body })
 export const patchDefinition = (k: Kind, d: Definition, patch: { name?: string; parent_id?: string | null }) =>
   apiFetch<Definition>(`${base(k)}/${enc(d.id)}`, { method: 'PATCH', headers: ifMatch(d), json: patch })

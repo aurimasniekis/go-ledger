@@ -7,7 +7,7 @@ import { ApiError, NetworkError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
-import { MAY_BE_SAVED, mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { MAY_BE_SAVED, mayBeSaved, maybeSavedText, Unanswered } from '@/lib/saves'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -28,6 +28,7 @@ import {
   archiveDefinition,
   createDefinition,
   deleteDefinition,
+  getDefinition,
   orgKey,
   patchDefinition,
   removeBucketMember,
@@ -520,7 +521,7 @@ function State({ d, pending }: { d: Definition; pending: boolean }) {
 
 function DefinitionForm({
   kind,
-  definition,
+  definition: opened,
   hasChildren,
   onDone,
   onCancel,
@@ -534,6 +535,9 @@ function DefinitionForm({
   onConflict: () => void
 }) {
   const names = KIND_NAME[kind]
+  /** This form's saves that got no answer, and the definition it is about: the opened one, or the one an earlier save stored. */
+  const [unanswered] = useState(() => new Unanswered())
+  const [definition, setDefinition] = useState(opened)
   const [name, setName] = useState(definition?.name ?? '')
   const [parent, setParent] = useState(definition?.parent_id ?? '')
   const [local, setLocal] = useState<Record<string, string>>({})
@@ -545,7 +549,10 @@ function DefinitionForm({
       const patch: { name?: string; parent_id?: string | null } = {}
       if (name.trim() !== definition.name) patch.name = name.trim()
       if (kind === 'category' && parent !== (definition.parent_id ?? '')) patch.parent_id = parent || null
-      return patchDefinition(kind, definition, patch)
+      return unanswered.save({ version: definition.version, values: patch }, () => patchDefinition(kind, definition, patch), () => getDefinition(kind, definition.id), (now) => {
+        setDefinition(now)
+        onConflict()
+      })
     },
     onSuccess: (d) => onDone(d, !definition),
     onError: (e) => {

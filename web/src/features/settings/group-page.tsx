@@ -1,12 +1,13 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { CircleCheck, Clock } from 'lucide-react'
 import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
-import { mayBeSaved, useSave, maybeSavedText } from '@/lib/saves'
+import { maybeOwnText, mayBeSaved, useSave, maybeSavedText, storedText } from '@/lib/saves'
+import { holdsSent, sameDuration, type Same } from '@/lib/same-value'
 import { sentFrom } from '@/lib/session-end'
 import { ChangedElsewhere, takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { cn } from '@/lib/utils'
@@ -25,6 +26,7 @@ import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { SheetContent } from '@/components/sheet'
 import { GuardedSheet, SheetCancel } from '@/components/sheet-guard'
+import { StoredNote } from '@/components/stored-note'
 import { Switch } from '@/components/switch'
 import { useToast } from '@/components/toast'
 import { Mono } from '@/components/mono'
@@ -144,6 +146,14 @@ function carryOver(def: GroupDef, was: SettingsGroup, now: SettingsGroup, draft:
   return { draft: kept, changes: [...next.changes, ...rewritten] }
 }
 
+/** Whether the group holds all that a save sent: a removed value is one that is not stored here any more. */
+function holdsPatch(def: GroupDef, now: SettingsGroup, patch: Record<string, unknown>): boolean {
+  const kinds: Partial<Record<MemberDef['kind'], Same[string]>> = { duration: sameDuration, list: sameNames, pem: (a: string, b: string) => a.trim() === b.trim() }
+  const same = Object.fromEntries(def.members.flatMap((m) => (kinds[m.kind] ? [[m.name, kinds[m.kind]!]] : [])))
+  const [removed, set] = [true, false].map((gone) => Object.entries(patch).filter(([, v]) => (v === null) === gone)) as [[string, unknown][], [string, unknown][]]
+  return removed.every(([k]) => now.sources[k] !== 'api') && holdsSent(Object.fromEntries(set), now, same)
+}
+
 /** Whether the two differ in nothing but the secrets named. */
 const onlySecrets = (def: GroupDef, was: SettingsGroup, now: SettingsGroup, secrets: string[]) =>
   was.pinned.join() === now.pinned.join() &&
@@ -186,6 +196,9 @@ function GroupPage({ def }: { def: GroupDef }) {
   )
 }
 
+/** A new zone or currency changes what other screens show. */
+const refreshOthers = (qc: QueryClient) => void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'settings' && q.queryKey[0] !== 'session' && q.queryKey[0] !== 'me' })
+
 function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const qc = useQueryClient()
   const me = useMe()
@@ -224,6 +237,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const changesView = useRef<HTMLDivElement>(null)
   /** A refused save that the page has since followed the server past: what it says is no longer about anything here. */
   const [outdated, setOutdated] = useState<unknown>(null)
+  /** An earlier save of this page whose answer was lost turned out to be stored (ADR-0116, point 8): what it sent, until the next save. */
+  const [stored, setStored] = useState<Record<string, unknown> | null>(null)
   const staleConflict = (e: unknown) => {
     // A conflict means the loaded version is old: reload it, so the retry sends the current If-Match.
     if (!isVersionConflict(e)) throw e
@@ -242,6 +257,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const save = useOptimisticSave<PatchVars, SettingsGroup, SettingsGroup>({
     queryKey: groupKey(def.name),
     mutationFn: (v) => patchGroup(def.name, v, { leaveTold: true }),
+    sends: (v) => ({ version: v.version, values: v.patch }),
     // The edits are now made on the save's answer, which holds nobody else's changes (the write named its version).
     reconcile: (_c, server) => {
       setHeld(server)
@@ -260,13 +276,13 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         toast({ title: `${def.title} settings saved`, description: cleared.length > 0 ? cleared.join(' ') : undefined })
       }
       void qc.invalidateQueries({ queryKey: [...settingsKey, 'list'] })
-      // A new zone or currency changes what other screens show.
-      if (def.name === 'reporting') void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'settings' && q.queryKey[0] !== 'session' && q.queryKey[0] !== 'me' })
+      if (def.name === 'reporting') refreshOthers(qc)
     },
     messages: {
       saved: (s) => (s.apply_state.state === 'failed' ? `${def.title} settings saved, but not applied (${s.apply_state.code ?? 'apply_failed'}).` : ''),
-      failed: (e) =>
-        e instanceof ApiError && e.code === 'reclassification_required' ? '' : mayBeSaved(e) ? `Not confirmed: ${maybeSavedText(e.message)}` : `Not saved: ${e.message}`,
+      failed: (e): string =>
+        // Whose change it was is known only once the latest values are here.
+        (e instanceof ApiError && e.code === 'reclassification_required') || (isVersionConflict(e) && save.tracked.unanswered.on(held.version)) ? '' : mayBeSaved(e) ? `Not confirmed: ${maybeSavedText(e.message)}` : `Not saved: ${e.message}`,
     },
   })
 
@@ -308,7 +324,15 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     if (past.length > 0) setSettled((s) => [...s, ...past])
   }
   if (!own && editing && refusals.length > 0 && latest !== held && !(typeof wanted === 'number' && latest.version < wanted)) {
-    const next = carryOver(def, held, latest, draft, (k) => latest.pinned.includes(k) || locked(def.members.find((m) => m.name === k)!), changes)
+    // What an earlier save of this page stored is where the edits start from: only what was typed since is still one.
+    const sentBefore = save.tracked.unanswered.stored(held.version, (v) => holdsPatch(def, latest, v))
+    const [from, typed] = [{ ...held }, { ...draft }]
+    for (const k of Object.keys(sentBefore ?? {})) {
+      from[k] = latest[k]
+      if (JSON.stringify(patch[k]) === JSON.stringify(sentBefore![k])) delete typed[k]
+    }
+    setStored(sentBefore ?? null)
+    const next = carryOver(def, from, latest, typed, (k) => latest.pinned.includes(k) || locked(def.members.find((m) => m.name === k)!), changes)
     setHeld(latest)
     setDraft(next.draft)
     setLocal({})
@@ -333,6 +357,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   // The server asks for the confirmation itself when a write changes the zone in a way this form did not foresee (removing a stored zone).
   const ask = err instanceof ApiError && err.code === 'reclassification_required' ? err.reclassification : undefined
   const conflict = isVersionConflict(err)
+  const perhapsOwn = conflict && refusals.includes(err) && save.tracked.unanswered.on(held.version)
   // Refused because a secret this page wrote got there first: that is not a change from elsewhere.
   const raced =
     isVersionConflict(err) && changes.length === 0
@@ -341,15 +366,17 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const racedMember = raced && def.members.find((m) => m.name === raced.member)!
   const racedName = racedMember && lower(racedMember.label)
   // Without its answer, only the loaded group can show that the secret was stored.
-  const stored = raced && (raced.state === 'saved' || (latest.version > raced.version && written(latest, racedMember!) !== raced.before))
+  const secretStored = raced && (raced.state === 'saved' || (latest.version > raced.version && written(latest, racedMember!) !== raced.before))
   // No answer to the save, or a 5xx: it may be saved, so nothing says that it was not.
   const unconfirmed = save.phase === 'failed' && mayBeSaved(save.error)
   const formMessage = raced
     ? raced.state === 'out'
       ? `Not saved: your new ${racedName} was on its way too. Save again once it is saved.`
-      : stored
+      : secretStored
         ? `Not saved: your new ${racedName} was stored first. Save again.`
         : `Not saved: these settings changed before this save arrived. Your new ${racedName} was sent too and got no answer, so it may be stored. ${refusals.includes(err as ApiError) ? 'The latest values have not loaded yet; what you typed is kept.' : 'Check the values, then save again.'}`
+    : perhapsOwn
+    ? maybeOwnText('these settings')
     : conflict
     ? err === outdated
       ? undefined
@@ -373,8 +400,18 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     changesView.current?.scrollIntoView?.({ block: 'nearest' })
   }, [changes])
 
+  // The refusal, or the lost answer before it, is dealt with: nothing says any more that the save failed.
+  const { discard: forgetSave } = save
+  useLayoutEffect(() => {
+    if (!stored) return
+    forgetSave()
+    void qc.invalidateQueries({ queryKey: [...settingsKey, 'list'] })
+    if (def.name === 'reporting') refreshOthers(qc)
+  }, [stored, forgetSave, qc, def.name])
+
   const send = (vars: PatchVars) => {
     setEdited([])
+    setStored(null)
     save.save(vars)
   }
   const submit = () => {
@@ -476,6 +513,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
           }}
         >
           <FormError message={formMessage} />
+          {stored && <StoredNote>{storedText(count > 0, changes.length > 0)}</StoredNote>}
           {changes.length > 0 && (
             <div ref={changesView}>
               <ChangedElsewhere

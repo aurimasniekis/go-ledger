@@ -313,6 +313,34 @@ describe('users', () => {
     expect(within(dlg).getByRole('alert')).toHaveTextContent('only another administrator can give the role back')
   })
 
+  it('says that an earlier save was stored when its answer was lost', async () => {
+    const user = userEvent.setup()
+    let now: ReturnType<typeof mkUser> = BOB
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/users': () => ok({ items: [ALICE, now], next_cursor: null }),
+      ['PATCH /api/v1/users/' + BOB.id]: (r) => {
+        if (r.headers['If-Match'] !== `"${now.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: now.version } })
+        now = { ...now, ...(r.body as object), version: now.version + 1 }
+        return fail(502, 'bad_gateway', 'bad gateway')
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'bob', 'Edit')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
+    await user.type(dlg.getByLabelText('Display name (optional)'), 'Bobby{Enter}')
+    await dlg.findByRole('alert')
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    expect(await dlg.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
+    expect(dlg.queryByText(/changed elsewhere|stale/i)).toBeNull()
+    expect(dlg.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2)
+    // What is typed after it is sent on the stored version.
+    await user.type(dlg.getByLabelText('Display name (optional)'), ' B')
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { display_name: 'Bobby B' } }))
+  })
+
   it('keeps a role changed on both sides: the other change is shown, yours is offered, and only what you pick is sent', async () => {
     const user = userEvent.setup()
     let now: ReturnType<typeof mkUser> = { ...BOB, display_name: 'Bob' }

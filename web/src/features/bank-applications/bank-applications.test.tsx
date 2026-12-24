@@ -295,6 +295,41 @@ describe('bank applications', () => {
     expect(sent(calls, 'PATCH').map((c) => c.headers['If-Match'])).toEqual(['"2"', '"5"'])
   })
 
+  it.each([
+    ['the values alone', false],
+    ['a key, which cannot be found again', true],
+  ])('after a lost answer to a save of %s', async (_what, withKey) => {
+    const user = userEvent.setup()
+    let current = stored()
+    const calls = installApi(
+      withApps([], {
+        'GET /api/v1/bank-applications': () => ok({ items: [current] }),
+        'PATCH /api/v1/bank-applications/personal': (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version! } })
+          current = stored({ version: current.version! + 1, environment: 'sandbox', ...(withKey ? { private_key_set_at: '2026-11-21T10:00:00Z' } : {}) })
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Change')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
+    await user.selectOptions(dlg.getByLabelText('Environment'), 'sandbox')
+    if (withKey) {
+      await user.click(dlg.getByLabelText('New private key (optional)'))
+      await user.paste(SENTINEL)
+    }
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await dlg.findByRole('alert')
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    if (withKey) expect(await dlg.findByRole('region', { name: 'Changed elsewhere' })).toHaveTextContent('Private key. It was written again or cleared elsewhere.')
+    else {
+      expect(await dlg.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
+      expect(dlg.queryByText(/changed elsewhere/i)).toBeNull()
+    }
+    expect(sent(calls, 'PATCH')).toHaveLength(2)
+  })
+
   it('tells of a key replaced meanwhile, and closing with a typed key asks first', async () => {
     const user = userEvent.setup()
     let current = stored()

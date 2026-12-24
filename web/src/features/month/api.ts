@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { endsUndo, occurrenceChange } from '@/lib/undo-window'
-import type { ManualPayment, MonthSummary } from './types'
+import type { ManualPayment, MonthItem, MonthSummary } from './types'
 
 export const monthKey = (month: string) => ['occurrences', 'summary', month] as const
 
@@ -50,6 +50,12 @@ export function recordPayment(occurrenceId: string, body: { amount: string; curr
 export interface OverrideResult {
   id: string
   version: number
+}
+
+/** The override an occurrence has now, as OverrideForm sent it. */
+export const getOverride = async (occurrenceId: string) => {
+  const o = await apiFetch<{ id: string; version: number; payment: Pick<MonthItem['payment'], 'override'> }>(`/api/v1/occurrences/${encodeURIComponent(occurrenceId)}`)
+  return { id: o.id, version: o.version, status: o.payment.override?.status, reason: o.payment.override?.reason }
 }
 
 /**

@@ -18,17 +18,19 @@ import { isVersionConflict } from '@/lib/optimistic-save'
 import { ChangedElsewhere, type Change } from '@/lib/sheet-form'
 import { ApiError, NetworkError } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
+import { holdsSent } from '@/lib/same-value'
+import { StoredNote } from '@/components/stored-note'
 import { isIsoDate } from '@/lib/format'
 import { CommitmentForm } from './commitment-form'
 import { MEMBERS, same, useHeldCommitment, type Draft } from './conflict'
-import { commitmentKey, createCommitment, deleteCommitment, patchCommitment, useCommitment, useInvalidateCommitments } from './api'
+import { commitmentKey, createCommitment, deleteCommitment, getCommitment, patchCommitment, useCommitment, useInvalidateCommitments } from './api'
 import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, type FormValues } from './form-model'
 import { kindLabel, type Commitment } from './types'
 import { AfterTitle } from '@/components/shell/header-slots'
 import { PageHeader } from '@/components/page-header'
 import { Section } from '@/components/card'
 import { cn } from '@/lib/utils'
-import { mayBeSaved, NotSent, maybeSavedText } from '@/lib/saves'
+import { mayBeSaved, NotSent, maybeSavedText, storedText, Unanswered } from '@/lib/saves'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
@@ -119,6 +121,8 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
   const announce = useAnnounce()
   const canWrite = holds(me.data?.grants, 'commitments:write')
   const [saved, setSaved] = useState<string | null>(created ? 'Commitment created.' : null)
+  /** The Ends and Undos of this page that got no answer. */
+  const [ends] = useState(() => new Unanswered())
   const [ended, setEnded] = useState<{ previous: string | null; on: string; after: Commitment } | null>(null)
   // "End date restored." after an Undo: shown in the Stop card, where the Undo was pressed.
   const [restored, setRestored] = useState(false)
@@ -168,6 +172,11 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
     throw e
   }
 
+  /** End and its Undo: an earlier one whose answer was lost and that was stored is done, not somebody else's change (ADR-0116, point 8). */
+  const setEnd = (version: number, end_date: string | null) =>
+    ends.save({ version, values: { end_date } }, () => patchCommitment(id, version, { end_date }), () => getCommitment(id)).catch(reload)
+  const ownEnd = (was: Commitment, now: Commitment) => (ends.stored(was.version, (v) => holdsSent(v, now)) ? { endDate: now.end_date ?? '' } : undefined)
+
   const stopCard = (
       canWrite && (
         <Section title="Stop this commitment" bodyClassName="space-y-3">
@@ -189,7 +198,8 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
               ended={ended}
               commitment={c}
               blocked={dirty}
-              onRefused={reload}
+              onUndo={(version) => setEnd(version, ended.previous)}
+              ownOf={ownEnd}
               onUndone={async (u) => {
                 await apply(u)
                 setEnded(null)
@@ -269,6 +279,10 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         consequenceWarning={(v, on) => overdueRemovalWarning(on, v)}
         onDirtyChange={onDirty}
         onReload={() => void q.refetch()}
+        onStored={() => {
+          setEnded(null)
+          void invalidate()
+        }}
         onCancel={() => void nav({ to: '/commitments' })}
         after={stopCard}
         onSave={async (v, on) => {
@@ -295,8 +309,9 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         open={endOpen}
         onOpenChange={setEndOpen}
         commitment={c}
+        ownOf={ownEnd}
         onEnd={async (on, held) => {
-          const updated = await patchCommitment(id, held.version, { end_date: on }).catch(reload)
+          const updated = await setEnd(held.version, on)
           setEnded({ previous: held.end_date, on, after: updated })
           setSaved(null)
           setRestored(false)
@@ -352,7 +367,9 @@ function DeleteDialog({ onOpenChange, commitment, onDelete }: { onOpenChange: (o
   )
 }
 
-function EndDialog({ open, onOpenChange, commitment, onEnd }: { open: boolean; onOpenChange: (o: boolean) => void; commitment: Commitment; onEnd: (on: string, held: Commitment) => Promise<void> }) {
+type OwnOf = (was: Commitment, now: Commitment) => Partial<Draft> | undefined
+
+function EndDialog({ open, onOpenChange, commitment, ownOf, onEnd }: { open: boolean; ownOf: OwnOf; onOpenChange: (o: boolean) => void; commitment: Commitment; onEnd: (on: string, held: Commitment) => Promise<void> }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -361,13 +378,13 @@ function EndDialog({ open, onOpenChange, commitment, onEnd }: { open: boolean; o
         title={`End ${commitment.name}`}
         description="The last day the commitment applies, inclusive. Unpaid occurrences due after it are removed, or cancelled when only deleted payments refer to them, even when they are overdue. Occurrences with a payment or a status override you set stay."
       >
-        {open && <EndForm commitment={commitment} onCancel={() => onOpenChange(false)} onEnd={async (on, held) => { await onEnd(on, held); onOpenChange(false) }} />}
+        {open && <EndForm commitment={commitment} ownOf={ownOf} onCancel={() => onOpenChange(false)} onEnd={async (on, held) => { await onEnd(on, held); onOpenChange(false) }} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function EndForm({ commitment: latest, onCancel, onEnd }: { commitment: Commitment; onCancel: () => void; onEnd: (on: string, held: Commitment) => Promise<void> }) {
+function EndForm({ commitment: latest, ownOf, onCancel, onEnd }: { commitment: Commitment; ownOf: OwnOf; onCancel: () => void; onEnd: (on: string, held: Commitment) => Promise<void> }) {
   /** The date the person typed; until then the field follows the commitment the form is about. */
   const [typed, setTyped] = useState<string>()
   const [today] = useState(todayIso)
@@ -375,16 +392,19 @@ function EndForm({ commitment: latest, onCancel, onEnd }: { commitment: Commitme
   const [removed, setRemoved] = useState(false)
   const [error, setError] = useState<string>()
   const [fieldError, setFieldError] = useState<string>()
+  /** An earlier End whose answer was lost turned out to be stored. */
+  const [stored, setStored] = useState(false)
   const [pending, setPending] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [confirmMissing, setConfirmMissing] = useState(false)
-  const h = useHeldCommitment(latest, latest, typed === undefined ? {} : { endDate: typed }, (kept, was) => {
+  const h = useHeldCommitment(latest, latest, typed === undefined ? {} : { endDate: typed }, (kept, was, _now, own) => {
     setTyped(kept.endDate)
     if (was.end_date) setRemoved(true)
     setConfirmed(false)
     setConfirmMissing(false)
-    setError('Not ended: this commitment was changed elsewhere. The latest values have been loaded; review them and end it again.')
-  })
+    setStored(!!own)
+    setError(own ? undefined : 'Not ended: this commitment was changed elsewhere. The latest values have been loaded; review them and end it again.')
+  }, ownOf)
   const commitment = h.held
   const on = typed ?? commitment.end_date ?? (removed ? '' : today)
   const busy = useRef(false)
@@ -397,6 +417,7 @@ function EndForm({ commitment: latest, onCancel, onEnd }: { commitment: Commitme
         e.preventDefault()
         if (busy.current) return
         setError(undefined)
+        setStored(false)
         setFieldError(undefined)
         if (!isIsoDate(on.trim())) return setFieldError('Enter the date as YYYY-MM-DD.')
         if (on.trim() < commitment.start_date) return setFieldError('The end date cannot be before the start date.')
@@ -419,6 +440,7 @@ function EndForm({ commitment: latest, onCancel, onEnd }: { commitment: Commitme
       }}
     >
       <FormError message={h.waiting ? WAITING : error} />
+      {stored && <StoredNote>{storedText(typed !== undefined && typed.trim() !== (commitment.end_date ?? ''), h.changes.length > 0)}</StoredNote>}
       <Changes
         changes={h.changes}
         using={(c) => c.mine !== undefined && same('endDate', on, c.mine.value as string)}
@@ -454,7 +476,7 @@ function EndForm({ commitment: latest, onCancel, onEnd }: { commitment: Commitme
 }
 
 /** The notice after ending: the end is confirmed by the server, and Undo puts the earlier end date (or none) back, also confirmed by the server. */
-function EndedNotice({ ended, commitment, blocked, onRefused, onUndone, onDismiss }: { ended: { previous: string | null; on: string; after: Commitment }; commitment: Commitment; blocked: boolean; onRefused: (e: unknown) => never; onUndone: (c: Commitment) => Promise<void>; onDismiss: () => void }) {
+function EndedNotice({ ended, commitment, blocked, onUndo, ownOf, onUndone, onDismiss }: { ended: { previous: string | null; on: string; after: Commitment }; commitment: Commitment; blocked: boolean; onUndo: (version: number) => Promise<Commitment>; ownOf: OwnOf; onUndone: (c: Commitment) => Promise<void>; onDismiss: () => void }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
   /** The undo got no answer, or a 5xx: it may be done. */
@@ -470,6 +492,7 @@ function EndedNotice({ ended, commitment, blocked, onRefused, onUndone, onDismis
     (listed) => (listed.some((c) => c.member === 'endDate' && c.mine) ? {} : { endDate: previous }),
     // A choice made over one end date does not carry over to another.
     (_, was, now) => was.end_date !== now.end_date && setMine(false),
+    ownOf,
   )
   // Another end date than the one this End set is somebody else's: Undo waits for the person to choose over it.
   const theirs = h.held.end_date !== ended.after.end_date && h.held.end_date !== ended.previous && !mine
@@ -495,7 +518,7 @@ function EndedNotice({ ended, commitment, blocked, onRefused, onUndone, onDismis
             setError(undefined)
             try {
               // From today, as the server does by default: removed occurrences from today on come back from the current terms; earlier ones do not.
-              await onUndone(await patchCommitment(commitment.id, h.held.version, { end_date: ended.previous }).catch(onRefused))
+              await onUndone(await onUndo(h.held.version))
             } catch (e) {
               if (!h.refused(e)) {
                 setUnconfirmed(mayBeSaved(e))

@@ -13,7 +13,7 @@ const rent = {
 }
 
 async function stub(page: Page, over: object = {}) {
-  const s = { held: { ...rent, ...over }, writes: [] as unknown[] }
+  const s = { held: { ...rent, ...over }, writes: [] as unknown[], /** The next answer to an edit is lost. */ losing: undefined as 'stored' | 'dropped' | undefined }
   const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
   const stale = () => json(409, { code: 'version_conflict', message: 'stale', request_id: 'r', reconciliation: { current_version: s.held.version } })
   await page.route('**/api/v1/auth/session', (r) =>
@@ -30,8 +30,11 @@ async function stub(page: Page, over: object = {}) {
     const { version, ...body } = req.postDataJSON() as { version: number }
     s.writes.push(req.postDataJSON())
     if (version !== s.held.version) return r.fulfill(stale())
+    const how = s.losing
+    s.losing = undefined
+    if (how === 'dropped') return r.abort()
     s.held = { ...s.held, ...body, version: version + 1 }
-    return r.fulfill(json(200, s.held))
+    return how ? r.abort() : r.fulfill(json(200, s.held))
   })
   /** Somebody else's change, which the open page has not loaded. */
   const change = (over: Partial<typeof rent>) => (s.held = { ...s.held, ...over, version: s.held.version + 1 })
@@ -178,9 +181,60 @@ test('Undo does not put the earlier end date back over one set elsewhere until t
   expect(s.held.end_date).toBeNull()
 })
 
+/** The person saves, the server stores it, and the answer never arrives. */
+async function lostAnswer(page: Page, how: 'stored' | 'dropped') {
+  const s = await stub(page)
+  await page.getByLabel('Amount per due date').fill('810.5')
+  s.losing = how
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('alert')).toContainText('It may be saved: check before you try again.')
+  return s
+}
+async function storedBefore(page: Page) {
+  const s = await lostAnswer(page, 'stored')
+  // The server writes the amount in its own way, and somebody else changes the notes.
+  s.held = { ...s.held, amount: { amount: '810.50', currency: 'EUR' } }
+  s.change({ notes: 'New lease from January' })
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.locator('[data-stored-note]')).toBeVisible()
+  return s
+}
+
+test('an edit whose answer was lost is not called a change made elsewhere, and what else changed is listed', async ({ page }) => {
+  const s = await storedBefore(page)
+  await expect(page.locator('[data-stored-note]')).toContainText('Your earlier save was stored. Something else was changed elsewhere: see below.')
+  await expect(note(page).getByRole('listitem')).toHaveCount(1)
+  await expect(note(page)).toContainText('Notes. Now New lease from January (was empty).')
+  await expect(page.locator('main')).not.toContainText(/Not saved|Not confirmed/)
+  await expect(page.getByLabel('Amount per due date')).toHaveValue('810.50')
+  expect(s.writes).toEqual([1, 2].map(() => ({ amount: { amount: '810.5', currency: 'EUR' }, version: 1 })))
+})
+
+test('after a lost answer another amount is still refused and listed', async ({ page }) => {
+  const s = await lostAnswer(page, 'dropped')
+  s.change({ amount: { amount: '900.00', currency: 'EUR' } })
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(note(page)).toContainText('Amount. Now 900.00 EUR (was 800.00 EUR). You had: 810.5 EUR.')
+  await expect(page.locator('[data-stored-note]')).toHaveCount(0)
+})
+
+test('an End whose answer was lost is finished by pressing it again', async ({ page }) => {
+  const s = await stub(page)
+  await page.getByRole('button', { name: 'End commitment' }).click()
+  const dialog = page.getByRole('dialog', { name: 'End Rent' })
+  await dialog.getByLabel('End date', { exact: true }).fill('2099-01-31')
+  s.losing = 'stored'
+  await dialog.getByRole('button', { name: 'End commitment' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('It may be saved')
+  await dialog.getByRole('button', { name: 'End commitment' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('main')).toContainText('Rent now ends on')
+})
+
 checkScreens(
   [
     { name: 'commitment-conflict', open: editConflict },
+    { name: 'commitment-earlier-save-stored', open: storedBefore },
     { name: 'commitment-tolerance-removed', open: currencyChange },
     { name: 'commitment-half-code', open: halfCode },
     { name: 'commitment-end-conflict', open: endConflict, over: 'dialog' },
