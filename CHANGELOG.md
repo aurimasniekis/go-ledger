@@ -38,6 +38,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 - **A refused authenticator or recovery code** on a small screen with large text is scrolled into view with its message.
 - **A second press no longer lands on another suggestion or payment match** ([ADR-0101](docs/decisions/0101-review-matches-suggestions-alerts.md), points 12 and 13): under **Suggestions**, a second press after **Accept** or **Reject** decided the next suggestion, which cannot be undone. A decided suggestion now stays in place and says what was saved. Under **Payment matches**, pressing **Cancel** twice could open the next card's reject form, and after a replaced record was undone a second press on **Try again** could reach the next card; cards now keep their height, and the card you pressed on stays put when notices above the list appear or disappear.
 - **Home rows at 320 px and 200 % text**: a carried-over row's "planned" date and "suggestion waiting" stay whole at 390 px and wider and wrap between words only when narrower; the "overdue from" row's amount wraps its currency code instead of running past its box; and the stale chip of a second currency's balance wraps its age, so Home no longer scrolls sideways.
+- **The fee form in "Manage the plan"**: its fields no longer overlap or run off a wide screen; they are in one column, as are the planned date and reason of the plan form. In the plan sheets a long note or reason with no spaces wraps, and at large text on a small screen the plan's dates are listed under their names.
 
 ## [0.1.3] - 2026-12-23
 

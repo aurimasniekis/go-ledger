@@ -1,13 +1,15 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectNoSideways, reflowSetUp, reflowThemes, expectStackedButtonsEqual } from './reflow'
+import { fee, plan } from '../src/features/deferrals/fixtures'
 
 // Sheets and dialogs at 320 and 390 CSS px with 200% text, both themes (WCAG 1.4.10), with the API stubbed in the browser
 // (ADR-0085). Each opened surface must sit inside the screen, every control inside it must lie inside its box, and the
 // page must not scroll sideways: a sheet's body scrolls only up and down, so a field wider than the sheet is cut at its
 // edge without the page scrolling, and expectNoSideways alone cannot see it.
 // Covered: the Record payment sheet (a row's and the header's chooser), the Plan and Mark paid sheets of a row, the
-// Filters sheet of the transactions list (the phone's), the commitment edit page and its Delete confirm dialog.
+// Filters sheet of the transactions list (the phone's), the commitment edit page and its Delete confirm dialog, and every
+// form of the Manage the plan sheet (also at 1440x900, where the sheet is 440 px wide on a wide screen).
 const now = '2026-11-18T15:00:00Z'
 const eur = (amount: string) => ({ amount, currency: 'EUR' })
 const pay = (amount: ReturnType<typeof eur>) => ({
@@ -345,4 +347,117 @@ for (const theme of reflowThemes) {
     await expectNoSideways(page, 'the close question, ' + theme)
     await expectStackedButtonsEqual(page, 'the close question, ' + theme)
   })
+}
+
+// One unbroken word, as a pasted reference number is: it must wrap inside its box.
+const LONG_WORD = 'REF-2026-11-0000000000000000000000000000000000000000-ABCDEFGHIJ'
+
+async function stubPlanned(page: Page, feePaidAt: string | null) {
+  await stub(page)
+  const data = month()
+  const planned = plan({
+    occurrence_id: 'elec', commitment_id: 'c-elec', original_due_date: '2026-11-22', planned_date: '2026-12-05', planned_month: '2026-12', reason: LONG_WORD,
+    original_amount: eur('64.30'), outstanding_amount: eur('64.30'), adjustment_total: eur('5.00'), unpaid_adjustment_total: eur(feePaidAt ? '0.00' : '5.00'), adjustments: [fee({ note: LONG_WORD, paid_at: feePaidAt })],
+  })
+  const json = { ...data, items: data.items.map((i) => (i.id === 'elec' ? { ...i, deferral: planned } : i)) }
+  await page.route('**/api/v1/occurrences/summary*', (r) => r.fulfill({ json }))
+  await page.route('**/p1/history?*', (r) =>
+    r.fulfill({ json: { items: [{ action: 'created', plan_version: 1, plan_type: 'personal', planned_date: '2026-12-05', reason: LONG_WORD, adjustment_id: null, by: { kind: 'user' }, at: '2026-11-10T08:00:00Z' }] } }),
+  )
+}
+
+// As expectDialogFits, and no field or button of the sheet is drawn over another or runs out of the box of its label.
+async function expectSheetForm(page: Page, label: string) {
+  await expectDialogFits(page, label)
+  const wrong = await page.getByRole('dialog').last().evaluate((root) => {
+    const name = (e: Element) => (e.closest('label') ?? e).textContent?.trim().slice(0, 30) || e.tagName.toLowerCase()
+    const controls = [...root.querySelectorAll('input, select, textarea, button')].filter((e) => e.getClientRects().length > 0)
+    const out: string[] = []
+    // The sheet's footer and header lie outside the forms, so only what is in the scrolling body is compared.
+    const body = controls.filter((e) => e.closest('[data-sheet-body]'))
+    for (const [i, a] of body.entries()) {
+      const x = a.getBoundingClientRect()
+      const own = a.closest('label')?.getBoundingClientRect()
+      if (own && (x.left < own.left - 0.5 || x.right > own.right + 0.5)) out.push(name(a) + ' is wider than its label')
+      for (const b of body.slice(i + 1)) {
+        const y = b.getBoundingClientRect()
+        if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1) out.push(name(a) + ' is over ' + name(b))
+      }
+    }
+    for (const e of root.querySelectorAll('[data-sheet-body], [data-sheet-body] *')) {
+      // Text that is wider than its box is cut at the sheet's edge or drawn over its neighbour.
+      if (!e.matches('input, select, textarea, .sr-only') && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1) out.push('"' + (e.textContent ?? '').trim().slice(0, 30) + '" ' + e.scrollWidth + ' px in ' + e.clientWidth)
+    }
+    return out
+  })
+  expect(wrong, label + ': overlapping or cut').toEqual([])
+}
+
+// Opens a row's plan entry in the sheet: 'Manage plan' for Electricity, which has a plan, and 'Plan a later date' for one that has none.
+async function openPlanSheet(page: Page, row: string, item: string) {
+  await page.goto('/month?month=2026-11')
+  await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+  await page.getByRole('button', { name: new RegExp('^Actions for ' + row) }).click()
+  await page.getByRole('menuitem', { name: item }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+}
+
+// A date before the due one is refused in the browser, and the error is shown under the field.
+async function expectDateError(page: Page, form: Locator, save: string, label: string) {
+  await form.getByLabel(/Planned date/).fill('2026-11-01')
+  await form.getByRole('button', { name: save }).click()
+  await expect(form.getByText('must be after the original due date')).toBeVisible()
+  await expectSheetForm(page, label)
+}
+
+for (const theme of reflowThemes) {
+  for (const [width, height, text] of [[1440, 900, 100], [390, 844, 100], [320, 640, 200]] as const) {
+    const at = width + ' px, ' + text + '% text, ' + theme
+    test.describe('the plan sheets, ' + at, () => {
+      test.beforeEach(async ({ page }) => {
+        if (text === 200) await reflowSetUp(page, theme)
+        else await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+        await page.setViewportSize({ width, height })
+      })
+
+      test('Manage the plan: the plan, the fee form and the plan form fit, also with errors', async ({ page }) => {
+        await stubPlanned(page, null)
+        await openPlanSheet(page, 'Electricity', 'Manage plan')
+        const sheet = page.getByRole('dialog', { name: 'Manage the plan' })
+        await sheet.getByRole('button', { name: 'Show history' }).click()
+        await expect(sheet.getByRole('list', { name: 'Plan history' })).toBeVisible()
+        await expectSheetForm(page, 'the plan, ' + at)
+
+        await sheet.getByRole('button', { name: 'Record a fee or interest' }).click()
+        const feeForm = sheet.getByRole('group', { name: 'Record a fee or interest' })
+        await expectSheetForm(page, 'the fee form, ' + at)
+        await feeForm.getByRole('button', { name: 'Save fee' }).click()
+        await expect(feeForm.getByText('Enter a positive amount')).toBeVisible()
+        await expectSheetForm(page, 'the fee form with its error, ' + at)
+        await feeForm.getByRole('button', { name: 'Cancel' }).click()
+
+        await sheet.getByRole('button', { name: 'Change plan' }).click()
+        const planForm = sheet.getByRole('form', { name: 'Change the plan' })
+        await expectSheetForm(page, 'the plan form, ' + at)
+        await expectDateError(page, planForm, 'Save changes', 'the plan form with its error, ' + at)
+      })
+
+      test('Manage the plan: the undo question fits', async ({ page }) => {
+        // A plan is undone only when none of its fees is still planned.
+        await stubPlanned(page, '2026-11-12T08:00:00Z')
+        await openPlanSheet(page, 'Electricity', 'Manage plan')
+        await page.getByRole('button', { name: 'Undo plan' }).click()
+        await expect(page.getByRole('group', { name: 'Undo this plan' })).toBeVisible()
+        await expectSheetForm(page, 'the undo question, ' + at)
+      })
+
+      test('Plan a later date: the form fits, also with its error', async ({ page }) => {
+        await stub(page)
+        await openPlanSheet(page, 'Server hosting', 'Plan a later date')
+        const form = page.getByRole('form', { name: 'Plan a later payment date' })
+        await expectSheetForm(page, 'the new plan form, ' + at)
+        await expectDateError(page, form, 'Save plan', 'the new plan form with its error, ' + at)
+      })
+    })
+  }
 }

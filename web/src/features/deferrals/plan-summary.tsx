@@ -14,8 +14,9 @@ export function PlanSummary({ plan, ownMonth }: { plan: DeferralPlan; ownMonth: 
   const moved = monthOfDate(plan.planned_date) !== ownMonth
   const feeOnly = plan.occurrence_status === 'paid'
   return (
-    <div data-testid="plan-summary" className="space-y-1 rounded-md border border-border-control p-2 text-sm">
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5">
+    <div data-testid="plan-summary" className="@container space-y-1 rounded-md border border-border-control p-2 text-sm">
+      {/* One column where the two would not fit (large text on a small screen); rem, so it follows the text size. */}
+      <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-2 gap-y-0.5 @min-[18rem]:grid-cols-[auto_minmax(0,1fr)]">
         <dt className="flex items-center gap-1 font-medium">
           <CalendarDays aria-hidden className="size-4" />
           Original due date
