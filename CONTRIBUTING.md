@@ -16,7 +16,7 @@ Ledger is a personal finance application for one maintainer. Changes arrive as p
 
 1. Branch from `main`. Never push to `main` and never force-push a shared branch.
 2. Keep one task or concern per pull request.
-3. Run `make check` before you open a pull request. CI runs on the pull request (a pushed branch without one gets no run), with `go test (race)` and the end-to-end suite each in parts ([ADR-0007](docs/decisions/0007-ci-validation-workflow.md), amendment). It runs gofmt, vet, lint, the race-enabled tests, the frontend checks (pnpm lint, typecheck, test and build in `web/`), the Go build and the tests of the demo data scripts (`make demo-test`). Run `make web-install` once first (a frozen-lockfile `pnpm install`).
+3. Run `make check` before you open a pull request. It runs gofmt, vet, lint, the race-enabled tests, the frontend checks (pnpm lint, typecheck, test and build in `web/`), the Go build and the tests of the demo data scripts (`make demo-test`). Run `make web-install` once first (a frozen-lockfile `pnpm install`). CI runs on the pull request (a pushed branch without one gets no run), with `go test (race)` and the end-to-end suite each in parts ([ADR-0007](docs/decisions/0007-ci-validation-workflow.md), amendment).
 4. Open a pull request that says what changed, how you verified it, and what you did not verify.
 5. Record a significant tradeoff in `docs/decisions/` (see its README).
 6. A schema change is a new numbered file in `internal/store/migrations/`, plus a fixture for the previous version in `internal/store/testdata/fixtures/`. Never edit an applied migration (ADR-0003).

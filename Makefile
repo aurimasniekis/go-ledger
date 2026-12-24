@@ -7,7 +7,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -X main.version=$(VERSION)
 GORELEASER_VERSION ?= v2.20.3
 
-.PHONY: help docs-install docs-build docs-screenshots web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test demo-test release-check release-dry-run check clean
+.PHONY: help docs-install docs-build docs-screenshots web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test demo-test ci-split-check release-check release-dry-run check clean
 
 help: ## list the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -59,6 +59,9 @@ workflow-policy: ## workflow permission policy: the negative fixtures must be re
 	sh scripts/check-workflow-permissions.sh --self-test
 	sh scripts/check-workflow-permissions.sh .github/workflows
 
+ci-split-check: ## the parts CI splits the tests into run every test once, and the part counts agree (runs no test)
+	sh scripts/ci/go-test-part.sh --self-test
+
 release-check: ## validate .goreleaser.yaml with the version the release workflow pins
 	$(GO) run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) check
 
@@ -99,7 +102,7 @@ demo-test: build ## tests of the demo data scripts in demo/ against the built bi
 e2e: build-full ## Playwright against the built binary (needs: pnpm exec playwright install chromium)
 	cd web && E2E_LEDGER_BIN=../$(BINARY) pnpm test:e2e $(E2E_ARGS)
 
-check: fmt-check vet lint test test-nocgo licences-test web-check build demo-test workflow-policy ## everything the checks need, in order
+check: fmt-check vet lint test test-nocgo licences-test web-check build demo-test workflow-policy ci-split-check ## everything the checks need, in order
 
 clean: ## remove build output
 	rm -rf $(BIN_DIR)

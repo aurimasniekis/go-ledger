@@ -58,6 +58,9 @@ jobs:
       # Negative fixtures run first, so a broken pattern cannot pass the real workflows silently.
       - name: Permission policy (read-only scopes only)
         run: make workflow-policy
+      # A package or a test that no part of the matrices below ran would pass unnoticed.
+      - name: The test parts run everything once
+        run: make ci-split-check
       # A broken .goreleaser.yaml would otherwise show only on a tag or a dispatch, after merge (ADR-0018).
       - name: GoReleaser configuration
         run: make release-check
