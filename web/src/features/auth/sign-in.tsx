@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Navigate } from '@tanstack/react-router'
+import { Navigate, useRouter } from '@tanstack/react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ApiError, apiFetch, splitErrors } from '@/lib/api'
 import { api, useSession, useStartSession } from '@/lib/auth'
@@ -13,8 +13,12 @@ import { Message, SignedOutPage } from '@/components/signed-out'
 import { Skeleton } from '@/components/skeleton'
 import { problem } from '@/features/auth/problem'
 import { FALLBACK_METHODS, methodsQuery, navigation, oidcErrorMessage, recoveryErrorMessage } from '@/lib/oidc'
+import { keepForWayBack, wayBackOwner } from '@/lib/page-person'
 import { safeRedirect } from '@/lib/way-back'
 import { forgetLateSaves, readLateSaves, type LateSaves } from '@/lib/sign-out'
+
+/** What the sign-in page's history entry keeps: the id of the person its way back belongs to. Not in the address. */
+type WayBackState = { wayBackOwner?: string }
 
 /**
  * The second-factor challenge the single-sign-on callback leaves in the address fragment
@@ -95,8 +99,20 @@ export function SignInPage({ redirect, oidcError, recoveryError, notice }: { red
     return notice ? { tone: 'note', text: NOTICES[notice] } : null
   })
   const target = safeRedirect(redirect)
+  // The way back belongs to one person (ADR-0117). Read once: the history entry keeps the answer for Back and reload,
+  // and by then the tab may have held somebody else.
+  const { history } = useRouter()
+  const [owner] = useState(() => (target === '/' ? null : ((history.location.state as WayBackState).wayBackOwner ?? wayBackOwner())))
+  const signedIn = !!session.data
+  useEffect(() => {
+    // Not once signed in: this would undo the navigation away.
+    if (owner === null || signedIn) return
+    keepForWayBack(owner)
+    const { pathname, search, state } = history.location
+    if ((state as WayBackState).wayBackOwner !== owner) history.replace(pathname + search, { ...state, wayBackOwner: owner })
+  }, [owner, signedIn, history])
 
-  if (session.data) return <Navigate to={target} replace />
+  if (session.data) return <Navigate to={owner !== null && owner !== session.data.user_id ? '/' : target} replace />
   if (challenge) {
     return (
       <SecondFactorStep

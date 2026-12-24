@@ -10,6 +10,7 @@ import { makeQueryClient } from '@/lib/query'
 import { resetSessionEnd } from '@/lib/session-end'
 import { waitClickable } from '@/test/clickable'
 import { fail, installApi, none, ok, sess, session, signedIn, token, user as mkUser, type Handler } from '@/test/fake-api'
+import type { CurrentSession } from '@/lib/types'
 
 // Somebody else signs in from another tab of the same browser (ADR-0117): no 401 occurs, the cookie is just theirs.
 
@@ -219,6 +220,93 @@ describe('a tab that is at sign-in', () => {
     await screen.findByRole('table', { name: 'Your API tokens' })
     expect(history.location.href).toContain('q=private')
     expect(load).not.toHaveBeenCalled()
+  })
+
+  const alice = session().user_id
+
+  /** A link of the first person's, opened in a new tab while signed out, in the browser that last held them. */
+  async function newTab(path = OLD) {
+    localStorage.setItem(PERSON_KEY, alice)
+    const s = server({
+      'POST /api/v1/auth/sign-in': () => {
+        s.state.live = true
+        return ok(s.state.as)
+      },
+    })
+    s.state.live = false
+    const page = mount(path)
+    await screen.findByRole('heading', { name: 'Sign in' })
+    return { ...s, ...page }
+  }
+
+  async function signInHere(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(await screen.findByLabelText('Username'), 'someone')
+    await user.type(screen.getByLabelText('Password'), 'a long password')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  }
+
+  it('does not open a link opened while signed out for another who signs in on this page', async () => {
+    const { state, history, user } = await newTab()
+    // What a sign-in that loads a new document (single sign-on) is checked against; nothing of it is in the address.
+    expect(sessionStorage.getItem(TAB_KEY)).toBe(alice)
+    expect(history.location.href).not.toContain(alice)
+    state.as = bob
+    await signInHere(user)
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    expect(history.location.pathname).toBe('/sign-in')
+  })
+
+  it('does not open it either when another signed in elsewhere first', async () => {
+    const { calls, state, client, history } = await newTab()
+    state.as = bob
+    state.live = true
+    signInElsewhere(bob.user_id)
+    void client.invalidateQueries({ queryKey: ['session'] })
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    await settle()
+    expect(history.location.pathname).toBe('/sign-in')
+    expect(calls.filter((c) => c.path === '/api/v1/auth/tokens')).toHaveLength(0)
+  })
+
+  it('opens it for the same person', async () => {
+    const { history, user } = await newTab()
+    await signInHere(user)
+    await screen.findByRole('table', { name: 'Your API tokens' })
+    expect(history.location.href).toContain('q=private')
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  /** Another signs in while this tab waits; it is then taken to Home by the address bar, and Back is pressed. */
+  async function backAfter(who: CurrentSession, page: Awaited<ReturnType<typeof newTab>>) {
+    page.state.as = who
+    page.state.live = true
+    window.history.replaceState(null, '', '/') // the document at Home, which is left be
+    act(() => page.history.push('/'))
+    await waitFor(() => expect(sessionStorage.getItem(TAB_KEY)).toBe(who.user_id))
+    await settle()
+    const asked = page.calls.filter((c) => c.path === '/api/v1/auth/tokens').length
+    act(() => page.history.back())
+    await settle()
+    return () => page.calls.filter((c) => c.path === '/api/v1/auth/tokens').length - asked
+  }
+
+  it.each([
+    ['whose page had ended', () => ended()],
+    ['which was opened while signed out', () => newTab()],
+    ['which was opened at the sign-in address itself', () => newTab(atSignIn)],
+  ])('does not give another the first person’s address by Back, in a tab %s', async (_, start) => {
+    const page = await start()
+    const asked = await backAfter(bob, page)
+    expect(page.history.location.pathname).toBe('/')
+    expect(asked()).toBe(0)
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('takes the same person back to where they were by Back', async () => {
+    const page = await newTab()
+    await backAfter(session(), page)
+    expect(await screen.findByRole('table', { name: 'Your API tokens' })).toBeInTheDocument()
+    expect(page.history.location.href).toContain('q=private')
   })
 
   it('loads Home once: the new page there is not replaced again, even when the tab cannot write', async () => {

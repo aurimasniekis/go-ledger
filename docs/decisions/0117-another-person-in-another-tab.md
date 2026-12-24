@@ -15,14 +15,19 @@ The session cookie belongs to the browser, not to a tab. When another person sig
 5. **The page is replaced, not cleared.** It is hidden at once and Home is loaded as a new document. This drops the query cache, typed text, open dialogs, notifications, saves waiting for the network and timers together, without a list of them that could miss one. Unsaved-change guards do not ask: the text is not the second person's to keep or discard. The old address is not reopened, as it may hold search text.
 6. This takes precedence over a page kept for copying after an ended session (ADR-0036): once another person is signed in, it is dropped.
 
-7. **A tab at sign-in keeps the way back for its own person only.** A tab remembers the id of the person it held last, in memory and in the tab's own storage (`sessionStorage`, `ledger.tab-person`: the id only), so that it also knows after a reload or a trip to the identity provider. When somebody else is signed in while the tab is at any address other than Home (the sign-in page with its `redirect`, or the address single sign-on returns to), Home is loaded instead. This narrows the way back of [ADR-0036](0036-auth-and-account-ui.md), and also applies when that other person signs in on this very page.
+7. **An address kept for after sign-in belongs to the person the browser last held.** That is the way back in the sign-in page's `redirect`, also reached by Back, and a link opened in a new tab while signed out. Somebody else who signs in lands on Home and never on that address, because the address itself can hold private words (a search).
+   - A tab remembers the id of the person it held last, in memory and in the tab's own storage (`sessionStorage`, `ledger.tab-person`: the id only). A tab that never held anybody takes the id under `ledger.person` when it shows a sign-in page with a way back.
+   - The sign-in page's history entry keeps the owner of its way back (the id, in the entry's state; never in the address or a log). It is read once when the page opens: by Back, the tab may have held somebody else since.
+   - Somebody else who is signed in while the tab is at any address other than Home (the sign-in page, or the address single sign-on returns to) gets Home loaded instead. A sign-in page whose way back is not theirs goes to Home.
+
+   This narrows the way back of [ADR-0036](0036-auth-and-account-ui.md), and also applies when that other person signs in on this very page. **The accepted price:** somebody who opens their own link while signed out, in a browser last used by another person, lands on Home.
 
 The same person signing in again changes nothing, and returns to where they were.
 
 ## Limits
 
 - A tab learns of a sign-in when the second tab's app has had the server's answer. A request leaving in the moment between the new cookie and that (longer when the sign-in ends in a redirect, as with single sign-on) can carry the new cookie. A write is refused, as its CSRF token is the old session's. A read in that moment is answered for the new person and can show their data on the first person's page until it is replaced. The client cannot close this: the server would have to be told whom the page holds and refuse a mismatch, which is a task of its own and not part of this decision.
-- A tab that never held a session (opened at a protected address while signed out) takes that address to whoever signs in. If the browser refuses the tab's storage, a reload of a tab at sign-in forgets whom it held, with the same result.
+- Whose a way back is comes from what the browser remembers. With no earlier id there (never used, site data deleted, or storage refused), an address opened while signed out goes to whoever signs in. If only the tab's storage is refused, single sign-on can return somebody else to that address, and a reload of a tab at sign-in keeps the owner only through its history entry.
 - If the browser refuses storage (reading or writing), or the sign-in did not go through this app, only the session check notices, and other requests made together with it are already on their way under the new session. Their writes are refused in the same way.
 - A request already on its way cannot be called back.
 - The browser's history of that tab keeps the earlier addresses.

@@ -56,13 +56,29 @@ function heldByTab(): string | null {
   }
 }
 
-function hold(id: string) {
-  person = tabPerson = id
+function remember(id: string) {
+  tabPerson = id
   try {
     sessionStorage.setItem(TAB_KEY, id)
   } catch {
     // Storage refused: the tab remembers until it is reloaded.
   }
+}
+
+function hold(id: string) {
+  person = id
+  remember(id)
+}
+
+/** Whose an address kept for after sign-in is: the person this tab held last, else the one the browser did. */
+export const wayBackOwner = () => heldByTab() ?? markedPerson()
+
+/**
+ * A tab that never held anybody (a link opened while signed out) takes the owner of its way back for the one it held, so
+ * that the address single sign-on returns to, which is a new document, is checked too.
+ */
+export function keepForWayBack(owner: string) {
+  if (heldByTab() === null) remember(owner)
 }
 
 function replacePage() {
