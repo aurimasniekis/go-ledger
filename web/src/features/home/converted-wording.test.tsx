@@ -45,13 +45,54 @@ describe('the converted line', () => {
   it('rate old but usable: the figure keeps its rate date', () => {
     expect(note(outlook(old))!.text).toBe('both currencies, converted for reference at 2026-11-14 rates · includes the stale GBP balance')
   })
-  it.each([['no rate', missing], ['a rate too old to use', tooOld]])('%s: names the one currency held and the one left out', (_, c) => {
-    // No rate took part in an all-EUR figure, so it names none; the GBP balance, stale or not, is not in it.
-    expect(note(outlook(c))).toEqual({ amount: eur('3295.38'), text: 'from EUR only · leaves out GBP (no usable rate)' })
+  const none = (text: string) => ({ amount: null, text })
+  const out = (currency: string, reason = 'no_provider') => ({ currency, status: 'missing' as const, reason, rate: null })
+  /** A further currency with a balance, or with commitments only. */
+  const also = (o: Outlook, currency: string, over: Partial<Outlook['currencies'][number]> = {}) => {
+    o.currencies.push({ ...o.currencies[1]!, currency, stale_account_count: 0, ...over })
+    return o
+  }
+  it.each([['no rate', missing], ['a rate too old to use', tooOld]])('%s: no figure, and only what is missing', (_, c) => {
+    // The one currency left to show would repeat its own balance; no "includes the stale GBP balance" either.
+    expect(note(outlook(c))).toEqual(none('No converted total in EUR: no usable rate for GBP'))
   })
-  it('names several held currencies, and the rate date of what was converted', () => {
-    const o = outlook(converted({ complete: false, included: [used('EUR'), used('GBP', '2026-11-18')], excluded: [{ currency: 'SEK', status: 'missing', reason: 'not_published', rate: null }] }))
-    o.currencies.push({ ...o.currencies[1]!, currency: 'SEK', stale_account_count: 0 })
+  it('names every currency without a rate', () => {
+    const o = also(outlook(converted({ ...missing, excluded: [out('GBP'), out('SEK', 'not_published')] })), 'SEK')
+    expect(note(o)).toEqual(none('No converted total in EUR: no usable rate for GBP and SEK'))
+  })
+  it('says a failed conversion could not be converted', () => {
+    const o = outlook(converted({ ...missing, excluded: [out('GBP', 'conversion_failed')] }))
+    expect(note(o)).toEqual(none('No converted total in EUR: GBP could not be converted'))
+  })
+  it('mixed reasons: each currency with its own', () => {
+    const excluded = [out('GBP'), out('SEK', 'conversion_failed')]
+    expect(note(also(outlook(converted({ ...missing, excluded })), 'SEK'))).toEqual(none('No converted total in EUR: no usable rate for GBP; SEK could not be converted'))
+    const some = also(also(outlook(converted({ complete: false, excluded: [out('SEK'), out('CHF', 'conversion_failed')] })), 'SEK'), 'CHF')
+    expect(note(some)!.text).toBe(
+      'from EUR and GBP, converted for reference at 2026-11-18 rates · leaves out SEK (no usable rate) and CHF (could not be converted) · includes the stale GBP balance',
+    )
+  })
+  it('a reporting currency without a balance, and nothing converts', () => {
+    const c = converted({ currency: 'SEK', complete: false, balance: null, balance_less_still_due: null, included: [], excluded: [out('EUR'), out('GBP')] })
+    expect(note(outlook(c))).toEqual(none('No converted total in SEK: no usable rate for EUR and GBP'))
+  })
+  it('a rate for a currency with no balance does not count: no figure', () => {
+    // GBP has a rate and only commitments due; USD has a balance and no rate.
+    const c = converted({ ...missing, included: [used('EUR'), used('GBP', '2026-11-18')], excluded: [out('USD')] })
+    const o = also(outlook(c), 'USD')
+    o.currencies[1] = { ...o.currencies[1]!, balance: null }
+    expect(note(o)).toEqual(none('No converted total in EUR: no usable rate for USD'))
+  })
+  it('a currency with a rate and no balance is neither held nor dates the figure', () => {
+    const c = converted({ included: [used('EUR'), used('GBP', '2026-11-18'), used('CHF', '2026-11-01')] })
+    expect(note(also(outlook(c), 'CHF', { balance: null }))!.text).toBe('both currencies, converted for reference at 2026-11-18 rates · includes the stale GBP balance')
+  })
+  it('rates of different dates name the oldest and the newest', () => {
+    const c = converted({ included: [used('EUR'), used('GBP', '2026-12-23'), used('USD', '2026-11-18')] })
+    expect(note(also(outlook(c), 'USD'))!.text).toBe('all 3 currencies, converted for reference at rates from 2026-11-18 to 2026-12-23 · includes the stale GBP and USD balance')
+  })
+  it('names several held currencies, and what is left out', () => {
+    const o = also(outlook(converted({ complete: false, excluded: [out('SEK', 'not_published')] })), 'SEK')
     expect(note(o)!.text).toBe('from EUR and GBP, converted for reference at 2026-11-18 rates · leaves out SEK (no usable rate) · includes the stale GBP balance')
   })
   it('a figure converted from one foreign currency alone says so', () => {
@@ -59,8 +100,7 @@ describe('the converted line', () => {
     expect(note(o)!.text).toBe('from EUR only, converted for reference at 2026-11-18 rates · leaves out GBP (no usable rate)')
   })
   it('does not name a currency that has no balance as left out of the balance', () => {
-    const o = outlook(converted({ complete: false, excluded: [{ currency: 'USD', status: 'missing', reason: 'no_provider', rate: null }] }))
-    o.currencies.push({ ...o.currencies[1]!, currency: 'USD', balance: null })
+    const o = also(outlook(converted({ complete: false, excluded: [out('USD')] })), 'USD', { balance: null })
     expect(note(o)!.text).toBe('both currencies, converted for reference at 2026-11-18 rates · includes the stale GBP balance')
   })
 })
@@ -79,11 +119,16 @@ const open = (path: string, c: OutlookConverted) => {
 describe.each(['/', '/accounts'])('the converted line at %s', (path) => {
   it.each([
     ['rate known', known, 'both currencies, converted for reference at 2026-11-18 rates'],
-    ['rate missing', missing, 'from EUR only · leaves out GBP (no usable rate)'],
     ['rate old', old, 'both currencies, converted for reference at 2026-11-14 rates'],
   ])('%s', async (_, c, text) => {
     open(path, c)
-    expect(await screen.findByTestId('balance-converted')).toHaveTextContent(text)
+    const line = await screen.findByTestId('balance-converted')
+    expect(line).toHaveTextContent(text)
+    expect(line).toHaveTextContent('≈')
+  })
+  it.each([['rate missing', missing], ['rate too old', tooOld]])('%s: the words alone, with no amount, "≈" or spoken "About"', async (_, c) => {
+    open(path, c)
+    expect((await screen.findByTestId('balance-converted')).textContent).toBe('No converted total in EUR: no usable rate for GBP')
   })
 })
 

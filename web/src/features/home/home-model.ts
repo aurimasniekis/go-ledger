@@ -135,24 +135,37 @@ export function balanceLines(o: Outlook, reporting: string | null | undefined, b
 }
 
 /**
- * The converted reference line (F10): only with more than one balance currency and a converted balance from the server.
- * What the figure holds and leaves out is the server's `included` and `excluded`, of the currencies with a balance; a
- * line that holds only some of them names them.
+ * The converted reference line (F10): only with more than one balance currency and a reporting currency. What the figure
+ * holds and leaves out is the server's `included` and `excluded`, of the currencies with a balance; a line that holds
+ * only some of them names them. When none of those was converted with a rate there is no figure: it would only repeat the
+ * reporting currency's own balance, so the line says what is missing (C-UI-CONV-1).
  */
-export function convertedNote(o: Outlook, lines: BalanceLine[]): { amount: Money; text: string } | null {
+export function convertedNote(o: Outlook, lines: BalanceLine[]): { amount: Money | null; text: string } | null {
   const c = o.converted
-  if (!c || !c.balance || lines.length < 2) return null
+  if (!c || lines.length < 2) return null
   const inLines = (currency: string) => lines.some((l) => l.currency === currency)
   const held = c.included.filter((i) => inLines(i.currency))
-  const left = c.excluded.filter((e) => inLines(e.currency)).map((e) => e.currency)
+  const left = c.excluded.filter((e) => inLines(e.currency))
+  // Only a failed conversion may have had a rate to use, so it does not read as a missing one.
+  const reasons = [
+    ['no usable rate', left.filter((e) => e.reason !== 'conversion_failed')],
+    ['could not be converted', left.filter((e) => e.reason === 'conversion_failed')],
+  ] as const
+  const missed = reasons.filter(([, es]) => es.length).map(([why, es]) => ({ why, names: joinNames(es.map((e) => e.currency)) }))
+  if (!c.balance || !held.some((i) => i.rate)) {
+    if (!missed.length) return null
+    const why = missed.map((m) => (m.why === 'no usable rate' ? `${m.why} for ${m.names}` : `${m.names} ${m.why}`))
+    return { amount: null, text: `No converted total in ${c.currency}: ${why.join('; ')}` }
+  }
   const holds =
     held.length === lines.length
       ? lines.length === 2 ? 'both currencies' : `all ${lines.length} currencies`
       : `from ${joinNames(held.map((i) => i.currency))}${held.length === 1 ? ' only' : ''}`
-  // The reporting currency needs no rate: a figure of that currency alone was not converted.
   const dates = held.map((i) => i.rate?.date).filter((d): d is string => !!d).sort()
-  const parts = [dates[0] ? `${holds}, converted for reference at ${dates[0]} rates` : holds]
-  if (left.length) parts.push(`leaves out ${joinNames(left)} (no usable rate)`)
+  const first = dates[0]!
+  const last = dates[dates.length - 1]!
+  const parts = [`${holds}, converted for reference at ${first === last ? `${first} rates` : `rates from ${first} to ${last}`}`]
+  if (missed.length) parts.push(`leaves out ${joinNames(missed.map((m) => `${m.names} (${m.why})`))}`)
   const stale = lines.filter((l) => l.behindData && held.some((i) => i.currency === l.currency)).map((l) => l.currency)
   if (stale.length) parts.push(`includes the stale ${stale.join(' and ')} balance`)
   return { amount: c.balance, text: parts.join(' · ') }

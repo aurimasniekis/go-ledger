@@ -68,7 +68,7 @@ export function AccountName({ a, className, suffixClassName }: { a: Pick<BankAcc
 
 // ---- tiles (spec v2 6.1: Balance per currency, Savings and emergency fund, Owed) ----
 
-function BalanceTileView({ line, caption, converted }: { line: BalanceLine; caption: string; converted?: { amount: { amount: string; currency: string }; text: string } | null }) {
+function BalanceTileView({ line, caption, converted }: { line: BalanceLine; caption: string; converted?: ReturnType<typeof convertedNote> }) {
   const n = line.accountCount
   return (
     <StatTile
@@ -86,9 +86,13 @@ function BalanceTileView({ line, caption, converted }: { line: BalanceLine; capt
       footer={
         converted ? (
           <p data-testid="balance-converted" className="flex flex-wrap items-baseline gap-x-1.5 rounded-lg border border-dashed border-border-control px-2 py-1">
-            <span aria-hidden>≈</span>
-            <span className="sr-only">About </span>
-            <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" className="font-semibold text-foreground" />
+            {converted.amount && (
+              <>
+                <span aria-hidden>≈</span>
+                <span className="sr-only">About </span>
+                <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" className="font-semibold text-foreground" />
+              </>
+            )}
             <span>{converted.text}</span>
           </p>
         ) : undefined
