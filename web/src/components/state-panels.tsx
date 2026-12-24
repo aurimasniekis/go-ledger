@@ -97,9 +97,11 @@ export function FailedState({
   const api = error instanceof ApiError ? error : null
   return (
     <div role="alert" className={cn('space-y-2', !bare && 'rounded-xl border border-border bg-surface p-4')}>
-      <p className="flex items-center gap-2 text-sm font-semibold">
+      {/* The title is as narrow as its longest word: where that does not fit beside the icon (320 px at 200 % text) the
+          title goes under it, and a word breaks only when it is wider than the whole panel. */}
+      <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
         <OctagonX aria-hidden className="size-4 shrink-0 text-status-error" />
-        {title}
+        <span className="max-w-full min-w-0 flex-1 basis-[min-content] font-semibold break-words">{title}</span>
       </p>
       {children && <p className="text-small text-muted-foreground">{children}</p>}
       <p className="text-xs break-words text-muted-foreground">

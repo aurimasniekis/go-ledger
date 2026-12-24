@@ -263,7 +263,7 @@ function RemainderRow({ r }: { r: OverdueRemainder }) {
         aria-label={`${label}, open in Monthly view`}
         className="@container flex min-h-14 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl bg-status-overdue-bg py-2 pr-2 pl-3 hover:bg-status-overdue-bg/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
-        <span aria-hidden className="hidden size-8 shrink-0 place-items-center rounded-lg bg-surface text-status-overdue @[22rem]:grid">
+        <span aria-hidden className="hidden size-8 shrink-0 place-items-center rounded-lg bg-surface text-status-overdue @[22rem]/rows:grid">
           <TriangleAlert aria-hidden className="size-4" />
         </span>
         <span className="min-w-0 flex-1 basis-24">
@@ -273,12 +273,8 @@ function RemainderRow({ r }: { r: OverdueRemainder }) {
         {r.amounts.length > 0 && (
           <span className="ml-auto flex min-w-0 max-w-full flex-col items-end text-right">
             {r.amounts.map((m) => (
-              // The figure keeps its digit groups on one line. At 200 % text in a narrow row it shrinks to the row's content
-              // width (the row is the size container, so 100cqi is its content box; the figure is at most 6.8 em), and its
-              // code moves under it when the two do not fit. At normal size the figure is far narrower than that: unchanged.
-              <span key={m.currency} className="block [font-size:min(var(--text-small),calc(100cqi/6.8))] [line-height:var(--text-small--line-height)]">
-                <Money amount={m.amount} currency={m.currency} size="row" wrapCode />
-              </span>
+              // The link is the size container, so a figure too wide for the row's content shrinks to it (Money, `fit`).
+              <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode fit className="text-small" />
             ))}
           </span>
         )}
@@ -303,7 +299,8 @@ function RowList({
 }: CommitmentsCardProps & { title: string; testId: string; rows: MonthItem[]; tone: 'overdue' | 'upcoming'; empty: string | null; after?: ReactNode }) {
   const id = useId()
   return (
-    <div className="@container min-w-0">
+    // Named: the overdue-from row is a size container itself, and its icon follows the list's width like the other rows'.
+    <div className="@container/rows min-w-0">
       <h3 id={id} className="mb-2 text-label font-semibold tracking-wider text-muted-foreground uppercase">
         {title}
       </h3>

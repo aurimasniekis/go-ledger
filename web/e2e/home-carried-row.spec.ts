@@ -147,31 +147,98 @@ async function stubOutlook(page: Page, currencies: unknown[], accounts: unknown[
     }) }))
 }
 
+/** The sighted amount of each "overdue from" row: its font size and how far its text runs past the row's content box. */
+async function overdueFigure(li: Locator) {
+  return li.evaluate((item) => {
+    const link = item.querySelector('a')!
+    const style = getComputedStyle(link)
+    const box = link.getBoundingClientRect()
+    const left = box.left + parseFloat(style.paddingLeft)
+    const right = box.right - parseFloat(style.paddingRight)
+    const visual = item.querySelector('[data-amount="visual"]')!
+    const range = document.createRange()
+    range.selectNodeContents(visual)
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+    const groups = [...visual.querySelectorAll('[data-money-group]')].map((g) => g.getBoundingClientRect())
+    const code = [...visual.querySelectorAll('span')].find((s) => s.textContent === 'EUR')!.getBoundingClientRect()
+    const last = groups[groups.length - 1]!
+    return {
+      size: parseFloat(getComputedStyle(visual).fontSize),
+      past: Math.max(0, ...rects.map((r) => Math.max(left - r.left, r.right - right))),
+      lines: new Set(groups.map((g) => Math.round(g.top))).size,
+      // Only a wrapped code has to end where the figure ends.
+      codeOff: code.top >= last.bottom - 1 ? Math.abs(code.right - last.right) : 0,
+    }
+  })
+}
+
+const OVERDUE_MONTHS = [
+  { month: '2026-07', count: 1, amount: eur('120.00') },
+  { month: '2026-08', count: 2, amount: eur('1234567.89') },
+  { month: '2026-09', count: 3, amount: eur('-12345678.90') },
+]
+
 for (const theme of reflowThemes) {
-  test('Home at 320 px and 200 % text: an "overdue from" row keeps a long amount inside its box, ' + theme, async ({ page }) => {
+  test('Home at 320 px and 200 % text: an "overdue from" figure shrinks only when it does not fit its row, ' + theme, async ({ page }) => {
     await reflowSetUp(page, theme)
     await stub(page)
-    await stubOutlook(page, [outlookCurrency({ overdue_months: [{ month: '2026-09', count: 2, amount: eur('1234567.89') }], overdue_count: 2 })], [])
+    await stubOutlook(page, [outlookCurrency({ overdue_months: OVERDUE_MONTHS, overdue_count: 6 })], [])
     await page.goto('/')
-    const label = 'Home, overdue from September, 320 px, 200% text, ' + theme
-    const li = page.getByTestId('overdue-month-2026-09')
-    await expect(li, label).toBeVisible()
-    await expect(li, label).toContainText('2 overdue from September 2026')
+    const label = 'Home, overdue-from rows, 320 px, 200% text, ' + theme
+    for (const m of OVERDUE_MONTHS) {
+      const li = page.getByTestId('overdue-month-' + m.month)
+      await expect(li, label).toBeVisible()
+      await expectRowContained(li, label)
+      const f = await overdueFigure(li)
+      expect(f.past, label + ', ' + m.amount.amount + ': past the content box').toBeLessThanOrEqual(0.5)
+      expect(f.lines, label + ', ' + m.amount.amount + ': drawn on one line').toBe(1)
+      expect(f.codeOff, label + ', ' + m.amount.amount + ': the code ends where the figure ends').toBeLessThanOrEqual(1)
+      // 13 px at 200 % is 26 px: a short figure keeps it, a long one shrinks but never below the normal 13 px.
+      if (m.amount.amount === '120.00') expect(f.size, label + ': a figure that fits keeps its size').toBe(26)
+      else {
+        expect(f.size, label + ': a long figure shrinks').toBeLessThan(26)
+        expect(f.size, label + ': never below the normal size').toBeGreaterThanOrEqual(13)
+      }
+    }
     await expectNoSideways(page, label)
-    await expectRowContained(li, label)
-    await expect(li.locator('[data-amount="visual"]'), label).toContainText(/1\D234\D567\.89/)
-    await expect(li.locator('[data-amount="visual"]'), label).toContainText('EUR')
-    // A wrapped code lines up with the amount: its right edge is the right edge of the figure's box (text-right).
-    const codeEnd = await li.evaluate((row) => {
-      const visual = row.querySelector('[data-amount="visual"]')!
-      const figure = visual.parentElement!.getBoundingClientRect()
-      const code = [...visual.querySelectorAll('span')].find((s) => s.textContent === 'EUR')!
-      return Math.abs(code.getBoundingClientRect().right - figure.right)
+  })
+
+  test('Home at normal text size: an "overdue from" row keeps its warning icon and its 13 px figure, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    await stubOutlook(page, [outlookCurrency({ overdue_months: OVERDUE_MONTHS, overdue_count: 6 })], [])
+    // 430 px (a large phone) and 800 px: the list is wide enough for the icon, the row's own content box is not.
+    for (const width of [430, 800]) {
+      await page.setViewportSize({ width, height: 932 })
+      await page.goto('/')
+      await page.addStyleTag({ content: 'html { font-size: 100% }' })
+      const label = 'Home, ' + width + ' px, 100% text, ' + theme
+      const li = page.getByTestId('overdue-month-2026-09')
+      await expect(li.locator('svg.lucide-triangle-alert'), label).toBeVisible()
+      expect((await overdueFigure(li)).size, label).toBe(13)
+      await expectRowContained(li, label)
+    }
+  })
+
+  test('Home at 320 px and 200 % text: the "Transactions not loaded" heading stays inside its card\'s content, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    await page.route('**/api/v1/me', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator',
+      grants: ['commitments:read', 'connections:read', 'transactions:read'], reporting: { today: '2026-11-21', currency: 'EUR' } }) }))
+    await page.route('**/api/v1/transactions*', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }))
+    await page.goto('/')
+    const label = 'Home, transactions not loaded, 320 px, 200% text, ' + theme
+    const title = page.getByText('Transactions not loaded')
+    await expect(title, label).toBeVisible({ timeout: 15_000 })
+    const past = await title.evaluate((el) => {
+      const card = el.closest('.rounded-card')!
+      const style = getComputedStyle(card)
+      const right = card.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return Math.max(0, ...[...range.getClientRects()].map((r) => r.right - right))
     })
-    expect(codeEnd, label + ': the code ends where the amount ends').toBeLessThanOrEqual(1)
-    // The figure's digit groups share one line: it is never split (only its code may move under it).
-    const groupLines = await li.locator('[data-money-group]').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size)
-    expect(groupLines, label + ': the amount is drawn on one line').toBe(1)
+    expect(past, label + ': past the content box').toBeLessThanOrEqual(0.5)
   })
 
   test('Home at 320 px and 200 % text: a stale second-currency balance keeps its chip inside its box, ' + theme, async ({ page }) => {

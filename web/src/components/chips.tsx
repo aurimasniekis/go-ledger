@@ -107,9 +107,10 @@ const NOT_FRESH: Record<Exclude<FreshReading, 'fresh'>, { label: string; Icon: I
 }
 
 // A freshness pill's words wrap inside it where they are wider than the card (320 px at 200 % text). Its icon and words
-// are one run (a span), so the icon stays beside the first word: a flex item of its own could wrap alone onto a line.
+// are one run (a span), so the icon shares a line with the first word where the two fit; a first word too wide for that
+// ("Disconnected") still goes under it. The icon's size and offset are in em: 14 px and -3 px at the label size.
 const WRAPS = 'h-auto min-h-6 py-0.5 flex-wrap whitespace-normal'
-const ICON_RUN = 'mr-1 inline size-3.5 align-[-3px]'
+const ICON_RUN = 'mr-1 inline size-[calc(14em/11)] align-[calc(-3em/11)]'
 
 /**
  * Our fetch state as a pill: "Fresh" (only when the bank date is also recent), "Stale · fetched 3 days ago", "Refresh
