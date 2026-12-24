@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Count, CountWord } from '@/components/count'
 import { Link, useLocation } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Plus, Store } from 'lucide-react'
 import { splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
@@ -9,7 +9,7 @@ import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { DialogContent } from '@/components/ui/dialog'
 import { AboutThis } from '@/components/about-this'
 import { Card } from '@/components/card'
 import { Chip } from '@/components/chips'
@@ -19,6 +19,8 @@ import { PageHeader } from '@/components/page-header'
 import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
 import { useLoadAll } from '@/features/organisation/api'
+import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
+import { useSave } from '@/lib/saves'
 import { createMerchant, merchantsKey, useMerchants } from './api'
 import { merchantProblem } from './problems'
 import type { ListedMerchantRecord, MerchantRecord } from './types'
@@ -163,7 +165,7 @@ export function MerchantsPage() {
           </section>
         </Card>
       </div>
-      <Dialog open={adding} onOpenChange={setAdding}>
+      <GuardedDialog open={adding} onClose={() => setAdding(false)}>
         <DialogContent title="Add a merchant" description="The display name becomes the merchant's first alias. Add more aliases on its page.">
           {adding && (
             <CreateForm
@@ -176,7 +178,7 @@ export function MerchantsPage() {
             />
           )}
         </DialogContent>
-      </Dialog>
+      </GuardedDialog>
     </section>
   )
 }
@@ -297,7 +299,8 @@ function MerchantFeed({ items, redacted }: { items: ListedMerchantRecord[]; reda
 function CreateForm({ onDone, onCancel }: { onDone: (m: MerchantRecord) => void | Promise<void>; onCancel: () => void }) {
   const [name, setName] = useState('')
   const [local, setLocal] = useState<string>()
-  const m = useMutation({ mutationFn: () => createMerchant({ display_name: name.trim() }), onSuccess: onDone })
+  const m = useSave({ what: 'The merchant', late: (r) => ({ title: `${r.display_name} was added` }), mutationFn: () => createMerchant({ display_name: name.trim() }), onSuccess: onDone })
+  useSheetUnsaved(name.trim() !== '', m.tracked)
   const { fields } = splitErrors(m.error, ['display_name'])
   return (
     <form
@@ -315,7 +318,7 @@ function CreateForm({ onDone, onCancel }: { onDone: (m: MerchantRecord) => void 
         {(p) => <Input {...p} autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={m.isPending}>Cancel</Button>
+        <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>Cancel</SheetCancel>
         <Button type="submit" disabled={m.isPending}>{m.isPending ? 'Saving…' : 'Add merchant'}</Button>
       </div>
     </form>

@@ -7,10 +7,11 @@ import { ApiError, NetworkError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
-import { MAY_BE_SAVED, mayBeSaved, maybeSavedText, Unanswered } from '@/lib/saves'
+import { MAY_BE_SAVED, mayBeSaved, maybeSavedText, Unanswered, useSave } from '@/lib/saves'
+import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { DialogContent } from '@/components/ui/dialog'
 import { AboutThis } from '@/components/about-this'
 import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
 import { Card } from '@/components/card'
@@ -449,7 +450,7 @@ function DefinitionSection({
         </div>
       </section>
 
-      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+      <GuardedDialog open={editing !== null} onClose={() => setEditing(null)}>
         <DialogContent
           focusInstead={() => toNotice() || backTo(opener.current)()}
           title={editing === null || editing.d === 'new' ? `Add a ${names.one}` : `Rename ${editing.d.name}`}
@@ -471,8 +472,8 @@ function DefinitionSection({
             />
           )}
         </DialogContent>
-      </Dialog>
-      <Dialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
+      </GuardedDialog>
+      <GuardedDialog open={deleting !== null} onClose={() => setDeleting(null)}>
         <DialogContent
           focusInstead={() => toNotice() || backTo(opener.current)()}
           title={`Delete ${deleting?.d.name ?? names.one}`}
@@ -494,7 +495,7 @@ function DefinitionSection({
             />
           )}
         </DialogContent>
-      </Dialog>
+      </GuardedDialog>
       <Sheet open={members !== null} onOpenChange={(o) => !o && setMembers(null)}>
         {members && (
           <SheetContent
@@ -542,7 +543,8 @@ function DefinitionForm({
   const [parent, setParent] = useState(definition?.parent_id ?? '')
   const [local, setLocal] = useState<Record<string, string>>({})
   const parents = useAllDefinitions('category', 'false', kind === 'category')
-  const m = useMutation({
+  const m = useSave({
+    what: `The ${names.one}`,
     mutationFn: () => {
       if (!definition) return createDefinition(kind, { name: name.trim(), ...(kind === 'category' && parent ? { parent_id: parent } : {}) })
       // Merge patch: only what changed.
@@ -561,6 +563,7 @@ function DefinitionForm({
       if (e instanceof ApiError && e.code === 'version_conflict') onConflict()
     },
   })
+  useSheetUnsaved(name.trim() !== (definition?.name ?? '') || parent !== (definition?.parent_id ?? ''), m.tracked)
   const { fields, form } = splitErrors(m.error, ['name', 'parent_id'])
   const err = { ...fields, ...local }
   const conflict = m.error instanceof ApiError && m.error.code === 'version_conflict'
@@ -577,7 +580,7 @@ function DefinitionForm({
         if (!l.name) m.mutate()
       }}
     >
-      <FormError message={conflict ? problemText(m.error) : duplicate ? undefined : form} />
+      <FormError message={conflict || (m.error && mayBeSaved(m.error)) ? problemText(m.error) : duplicate ? undefined : form} />
       <Field label="Name" name="name" hint="Free text, at most 80 characters." error={err.name ?? (duplicate ? (m.error as Error).message : undefined)}>
         {(p) => <Input {...p} autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
@@ -603,9 +606,9 @@ function DefinitionForm({
         </Field>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={m.isPending}>
+        <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>
           Cancel
-        </Button>
+        </SheetCancel>
         <Button type="submit" disabled={m.isPending}>
           {m.isPending ? 'Saving…' : definition ? 'Save changes' : `Add ${names.one}`}
         </Button>
@@ -619,13 +622,16 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
   const names = KIND_NAME[kind]
   const [to, setTo] = useState('')
   const candidates = useAllDefinitions(kind, 'false')
-  const m = useMutation({
+  const m = useSave({
+    what: `Deleting the ${names.one}`,
+    late: () => ({ title: `${definition.name} was deleted` }),
     mutationFn: () => deleteDefinition(kind, definition, to || undefined),
     onSuccess: (r) => onDone(r.reassigned),
     onError: (e) => {
       if (e instanceof ApiError && e.code === 'version_conflict') onConflict()
     },
   })
+  useSheetUnsaved(to !== '', m.tracked)
   const inUse = m.error instanceof ApiError && m.error.code === 'definition_in_use'
   const others = candidates.items.filter((c) => c.id !== definition.id)
   return (
@@ -659,9 +665,9 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
         </Field>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={m.isPending}>
+        <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>
           Cancel
-        </Button>
+        </SheetCancel>
         <Button type="submit" variant="destructive" disabled={m.isPending || (inUse && to === '')}>
           {m.isPending ? 'Deleting…' : inUse ? 'Move assignments and delete' : `Delete ${definition.name}`}
         </Button>

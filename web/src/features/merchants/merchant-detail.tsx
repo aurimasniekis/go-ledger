@@ -4,12 +4,13 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
 import { ApiError, splitErrors } from '@/lib/api'
-import { Unanswered } from '@/lib/saves'
+import { Unanswered, useSave } from '@/lib/saves'
+import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { holds, useMe } from '@/lib/auth'
 import { useMediaQuery } from '@/lib/media'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { DialogContent } from '@/components/ui/dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { InstantText } from '@/components/formatted'
 import { Field } from '@/components/field'
@@ -319,7 +320,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
         </div>
       </div>
 
-      <Dialog open={renaming} onOpenChange={setRenaming}>
+      <GuardedDialog open={renaming} onClose={() => setRenaming(false)}>
         <DialogContent focusInstead={toNotice} title={`Rename ${m.display_name}`} description="The new name is also added as an alias. A name another merchant already has is refused: merge the two instead.">
           {renaming && (
             <RenameForm
@@ -335,8 +336,8 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
             />
           )}
         </DialogContent>
-      </Dialog>
-      <Dialog open={merging} onOpenChange={setMerging}>
+      </GuardedDialog>
+      <GuardedDialog open={merging} onClose={() => setMerging(false)}>
         <DialogContent focusInstead={toNotice} title={`Merge another merchant into ${m.display_name}`} description="Choose the merchant to absorb. Nothing changes until you confirm the merge.">
           {merging && (
             <MergeForm
@@ -355,7 +356,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
             />
           )}
         </DialogContent>
-      </Dialog>
+      </GuardedDialog>
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -516,13 +517,15 @@ function RenameForm({ m, onDone, onCancel, onConflict }: { m: MerchantRecord; on
   const [local, setLocal] = useState<string>()
   /** The renames that got no answer: one that was stored is not a change made elsewhere (ADR-0116, point 8). */
   const [unanswered] = useState(() => new Unanswered())
-  const mut = useMutation({
+  const mut = useSave({
+    what: 'The new name',
     mutationFn: () => unanswered.save({ version: m.version, values: { display_name: name.trim() } }, () => renameMerchant(m, name.trim()), () => getMerchant(m.id), onConflict),
     onSuccess: onDone,
     onError: (e) => {
       if (isConflict(e)) onConflict()
     },
   })
+  useSheetUnsaved(name.trim() !== m.display_name, mut.tracked)
   const { fields } = splitErrors(mut.error, ['display_name'])
   return (
     <form
@@ -540,7 +543,7 @@ function RenameForm({ m, onDone, onCancel, onConflict }: { m: MerchantRecord; on
         {(p) => <Input {...p} autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={mut.isPending}>Cancel</Button>
+        <SheetCancel variant="outline" onCancel={onCancel} busy={mut.isPending}>Cancel</SheetCancel>
         <Button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Save name'}</Button>
       </div>
     </form>
@@ -555,13 +558,16 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
   useLoadAll(list)
   const candidates = (list.data ?? []).filter((c) => c.id !== into.id)
   const from = candidates.find((c) => c.id === fromId)
-  const mut = useMutation({
+  const mut = useSave({
+    what: 'The merge',
+    late: (r) => ({ title: `The merge into ${r.merchant.display_name} was saved` }),
     mutationFn: () => mergeMerchants(into, fromId),
     onSuccess: (r) => onDone(r, from?.display_name ?? 'The merchant'),
     onError: (e) => {
       if (isConflict(e)) onConflict()
     },
   })
+  useSheetUnsaved(fromId !== '', mut.tracked)
   return (
     <form
       className="space-y-4"
@@ -614,7 +620,7 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
         </div>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={mut.isPending}>Cancel</Button>
+        <SheetCancel variant="outline" onCancel={onCancel} busy={mut.isPending}>Cancel</SheetCancel>
         <Button type="submit" disabled={mut.isPending || !from || !ack}>{mut.isPending ? 'Merging…' : 'Merge'}</Button>
       </div>
     </form>
