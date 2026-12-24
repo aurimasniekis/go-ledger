@@ -64,5 +64,5 @@ export function useApplicationOff() {
     // Not listed, or listed with an older status than the one on screen.
     return loading ? 'loading' : 'unreadable'
   }
-  return { behind, unknown, of, reason } satisfies BankOff & { reason: typeof reason }
+  return { all: known ? all : undefined, behind, unknown, of, reason } satisfies BankOff & { reason: typeof reason; all: BankConnection[] | undefined }
 }

@@ -28,6 +28,7 @@ import { effectText } from '@/features/deferrals/deferral'
 import { deletePayment, manualPaymentsKey, setStatusOverride, undoStatusOverride, useMonthSummary } from './api'
 import { monthLabel, monthOf, shiftMonth } from './month'
 import { MonthBoard, OccurrenceFacts, OFFLINE_NOTE_ID, SuggestionPointer, type RowAction } from './month-board'
+import { useBankLine } from './bank-line'
 import { bankPaidCount, type Filter } from './month-model'
 import { PaymentPanel } from './payment-panel'
 import { ReplacedRecords } from './replaced-records'
@@ -39,32 +40,22 @@ const CHANGED_KEYS = [['occurrences'], ...PAYMENT_KEYS]
 
 type SheetState = { kind: Exclude<RowAction, 'undo-override'> | 'record-any'; item: MonthItem; trigger: HTMLElement | null }
 
-const BANK_WORDS: Record<string, string> = {
-  fresh: 'bank data current',
-  stale: 'bank data stale',
-  never_refreshed: 'bank connected, nothing fetched yet',
-  failed: 'latest bank fetch failed',
-  disconnected: 'a bank connection is disconnected',
-  reconnect_required: 'a bank connection needs a new consent',
-  unknown: 'bank status unknown',
-}
-
 /**
  * The page description (spec v2 6.4): "Statuses as of 2026-11-18 · bank data current, fetched 18 h ago · 1 commitment
  * paid by a bank match". The bank part never calls a non-fresh state current.
  */
 function Description({ data, now }: { data: MonthSummary; now: number }) {
-  const bank = data.freshness.bank
+  const bank = useBankLine(data.freshness.bank, now)!
   const matched = bankPaidCount(data.items)
   const parts = [
     <span key="as-of">
       Statuses as of <DateText value={data.as_of} />
     </span>,
     <span key="bank" data-testid="month-bank-line">
-      {bank.available ? (BANK_WORDS[bank.state] ?? 'bank data state unknown') : bank.state === 'unknown' ? 'bank status unknown' : 'no bank connected'}
-      {bank.available && bank.last_success_at ? (
+      {bank.text}
+      {bank.fetchedAt ? (
         <>
-          , fetched <RelativeTime value={bank.last_success_at} now={now} />
+          , fetched <RelativeTime value={bank.fetchedAt} now={now} />
         </>
       ) : null}
     </span>,

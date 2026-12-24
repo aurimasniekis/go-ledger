@@ -82,7 +82,7 @@ describe('balanceLines (W1)', () => {
 
 describe('attentionChips (W0)', () => {
   it('orders the chips by urgency, needs_review before suggested', () => {
-    const chips = attentionChips(homeAttention(), [{ name: 'North Bank', fetchedAt: '2026-11-15T09:00:00Z' }])
+    const chips = attentionChips(homeAttention(), [{ id: 'c1', name: 'North Bank', fetchedAt: '2026-11-15T09:00:00Z' }])
     expect(chips.map((c) => c.kind)).toEqual(['needs-review', 'overdue', 'suggested', 'stale-bank', 'consent', 'unmatched', 'suggestions'])
     expect(chips[0]).toMatchObject({ tone: 'error', text: '1 payment match lost its bank transaction' })
     expect(chips[1]).toMatchObject({ text: '2 overdue', amount: { amount: '65.00', currency: 'EUR' } })
@@ -102,7 +102,7 @@ describe('attentionChips (W0)', () => {
       connections: { needs_action: 0, consent_expiring: 0 }, unmatched_outgoing: { count: 0, since: '2026-10-19' }, overdue: [{ currency: 'EUR', count: 0, amount: m('0.00') }] })
     expect(attentionChips(zero)).toEqual([])
     const none = homeAttention({ matches: null, suggestions_pending: null, alerts_open: null, connections: null, unmatched_outgoing: null, overdue: null })
-    expect(attentionChips(none, [{ name: 'North Bank' }])).toEqual([])
+    expect(attentionChips(none, [{ id: 'c1', name: 'North Bank' }])).toEqual([])
     expect(attentionChips(homeAttention({ alerts_open: [{ kind: 'duplicate_payment', count: 3 }] })).at(-1)!.text).toBe('3 duplicate payment alerts')
   })
 })

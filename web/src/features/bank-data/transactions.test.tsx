@@ -247,6 +247,20 @@ it('never sends a text or category filter from the address without its grant (th
     expect(await table()).toBeInTheDocument()
   })
 
+  // As Accounts reads it: fetched not long ago, but the bank's own date for the balance is more than 3 days behind.
+  it('names a bank whose balance date is old, although its fetch is fresh', async () => {
+    const dated = (date: string) => [{ type: 'booked' as const, amount: { amount: '1124.19', currency: 'EUR' }, reference_date: date, obtained_at: '2026-11-21T10:00:00Z' }]
+    start('/transactions', {
+      'GET /api/v1/bank-accounts': ok({ items: [account(ACC1, { balances: dated('2026-11-01') }), account(ACC2, { name: 'Savings' })], next_cursor: null }),
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+    })
+    const summary = await screen.findByTestId('freshness-summary')
+    expect(summary).toHaveTextContent('Old bank date')
+    expect(summary).toHaveTextContent('bank date 2026-11-01')
+    expect(summary).not.toHaveTextContent('Fresh')
+    expect(summary).toHaveTextContent('1 of 2 accounts may be out of date')
+  })
+
   it('has a clear empty state and a failed state with a retry', async () => {
     start('/transactions?status=pending', { 'GET /api/v1/transactions': txRoute([]) })
     expect(await screen.findByRole('heading', { name: 'No transactions fit these filters' })).toBeInTheDocument()

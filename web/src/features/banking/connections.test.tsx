@@ -121,6 +121,18 @@ describe('bank connections page', () => {
     expect(out.queryByText('Reconnect needed')).toBeNull()
   })
 
+  it('says "Refresh failed" on the row of an account that failed alone', async () => {
+    const user = userEvent.setup()
+    const f = account().freshness
+    const broken = account({ id: 'A2', name: 'Savings', freshness: { ...f, state: 'failed', stale: true, last_error: { kind: 'retryable', code: 'TIMEOUT' } } })
+    installApi({ ...signedIn(), ...list([connection({ freshness: 'failed', accounts: [account(), broken] })]) })
+    renderApp('/connections')
+    const c = await card('Fake Bank')
+    await user.click(c.getByText(/^2 accounts/))
+    const row = within(c.getByRole('table')).getByRole('link', { name: /Savings/ }).closest('tr')!
+    expect(within(row).getByText('Refresh failed')).toBeInTheDocument()
+  })
+
   it('keeps the last good data visible with its age when access is gone', async () => {
     installApi({ ...signedIn(), ...list([reconnectRequired()]) })
     renderApp('/connections')

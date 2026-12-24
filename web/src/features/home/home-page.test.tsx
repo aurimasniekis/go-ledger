@@ -7,6 +7,7 @@ import { fail, installApi, ok, renderApp, signedIn, admin, type Handler, type Re
 import { formatAmount, GROUP_SEPARATOR } from '@/lib/format'
 import { waitClickable } from '@/test/clickable'
 import { tx } from '@/features/bank-data/fixtures'
+import { account, connection, run } from '@/features/banking/fixtures'
 import { item, payment } from '@/features/month/fixtures'
 import { makeQueryClient } from '@/lib/query'
 import { TODAY, acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, homeSummary, streaming } from './fixtures'
@@ -232,6 +233,46 @@ describe('Home', () => {
     }))
     renderApp('/')
     const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    expect(await within(strip).findByText('Nothing needs you right now')).toBeInTheDocument()
+    expect(within(strip).queryAllByRole('link')).toHaveLength(0)
+  })
+
+  // One outlook account of a bank whose access was renewed after a refused run: the server still reads it as failed.
+  const renewedHome = (over: Parameters<typeof connection>[0] = {}, fetched: string | null = '2026-11-15T09:00:00Z') => {
+    const refused = { kind: 'reconnect_required' as const, code: 'EXPIRED_SESSION' }
+    const freshness = { state: 'failed' as const, stale: true, last_success_at: fetched, last_attempt_at: '2026-11-16T09:00:00Z' }
+    const north = connection({
+      id: 'conn-2', institution: { id: 'n', name: 'North Bank', country: 'FI' }, freshness: 'failed', consent_granted_at: '2026-11-17T09:00:00Z',
+      accounts: [account({ freshness: { ...freshness, last_error: refused, notice_code: null } })],
+      last_refresh_run: run({ outcome: 'failed', started_at: '2026-11-16T09:00:00Z', error: refused }),
+      ...over,
+    })
+    return routes({
+      'GET /api/v1/attention': ok(QUIET),
+      'GET /api/v1/outlook': ok(homeOutlook({ accounts: [acct('a3', { connection_id: 'conn-2', institution: 'North Bank', freshness: { ...freshness, last_error_kind: 'reconnect_required', last_error_code: null, notice_code: null } })] })),
+      'GET /api/v1/bank-connections': ok({ items: [north], next_cursor: null }),
+    })
+  }
+
+  it.each([
+    ['figures from before the renewal', '2026-11-15T09:00:00Z', 'North Bank: not fetched since renewal'],
+    ['nothing ever fetched', null, 'North Bank: not fetched yet'],
+  ])('gives a renewed bank with %s its chip instead of "Nothing needs you right now"', async (_, fetched, words) => {
+    calls = installApi(renewedHome({}, fetched))
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    const chip = await within(strip).findByRole('link', { name: words })
+    expect(chip).toHaveAttribute('href', '/connections')
+    expect(chip).toHaveTextContent(new RegExp('^' + words + '$'))
+    expect(within(strip).getAllByRole('link')).toHaveLength(1)
+    expect(within(strip).queryByText('Nothing needs you right now')).toBeNull()
+  })
+
+  it('gives a renewed bank no chip while it is being refreshed', async () => {
+    calls = installApi(renewedHome({ refresh_running: true }))
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/bank-connections')).toBe(true))
     expect(await within(strip).findByText('Nothing needs you right now')).toBeInTheDocument()
     expect(within(strip).queryAllByRole('link')).toHaveLength(0)
   })
