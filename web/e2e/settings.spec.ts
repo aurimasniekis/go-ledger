@@ -486,7 +486,7 @@ test('a running save cannot be undone, stays in the bar and is guarded; the next
   await expect(bar).toContainText('Not confirmed yet')
   await expect(page.getByRole('button', { name: 'Undo the change to Consent lifetime' })).toBeDisabled()
   await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Purposes' }).click()
-  await page.getByRole('alertdialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Stay' }).click()
+  await page.getByRole('alertdialog', { name: 'Leave this page?' }).getByRole('button', { name: 'Stay' }).click()
   // Edited while the save runs: newer than what was sent, so it stays unsaved.
   await page.getByLabel('Refresh interval', { exact: true }).fill('4h')
   release()

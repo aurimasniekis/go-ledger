@@ -163,6 +163,8 @@ describe('the commitment pages', () => {
     await screen.findByText('Not confirmed')
     await toList(user)
     expect(await asked('Leave this page?')).toHaveTextContent('may be saved: check it')
+    // The words can change under the open question (a refusal arrives): they are announced.
+    expect(within(await asked('Leave this page?')).getByText(/may be saved: check it/)).toHaveAttribute('aria-live', 'polite')
     await answer(user, 'Stay', 'Leave this page?')
     // The value it had: the form is as loaded, but what is stored may not be.
     await user.clear(name)
@@ -276,6 +278,73 @@ describe('the other forms that are part of a page', () => {
   })
 
   const toHome = (user: ReturnType<typeof userEvent.setup>) => user.click(within(document.querySelector<HTMLElement>('[data-shell="rail"]')!).getByRole('link', { name: 'Home' }))
+
+  it.each(['Confirmed', 'Closed'])('asks before the %s pill drops a typed reason', async (pill) => {
+    const { user } = start('/matches', matches)
+    const card = await screen.findByRole('article', { name: 'Rent' })
+    await user.click(within(card).getByRole('button', { name: 'Correct amount' }))
+    await user.type(within(card).getByLabelText(/Reason/), 'split bill')
+    const to = () => screen.getByRole('button', { name: new RegExp('^' + pill) })
+    // The view already shown takes nothing away.
+    await user.click(screen.getByRole('button', { name: /^To review/ }))
+    expect(question()).toBeNull()
+    await user.click(to())
+    await answer(user, 'Stay')
+    expect(within(card).getByLabelText(/Reason/)).toHaveValue('split bill')
+    expect(to()).toHaveAttribute('aria-pressed', 'false')
+    await waitFor(() => expect(to()).toHaveFocus())
+    await user.click(to())
+    await answer(user, 'Leave without saving')
+    expect(to()).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(to()).toHaveFocus())
+  })
+
+  const oneMerchant = () => {
+    const m = merchant('L00', 'Lidl')
+    const path = '/api/v1/merchants/' + m.id
+    return { m, path, routes: { ['GET ' + path]: ok(m), 'GET /api/v1/merchants': page } }
+  }
+  const toMerchants = (user: ReturnType<typeof userEvent.setup>) => user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Merchants' }))
+  const onMerchants = () => screen.findByRole('heading', { level: 1, name: 'Merchants' })
+
+  it('asks nothing after the merchant was deleted with an alias typed', async () => {
+    const { m, path, routes } = oneMerchant()
+    const { user } = start('/merchants/' + m.id, { ...routes, ['DELETE ' + path]: () => none() })
+    await user.type(await screen.findByLabelText('Add an alias'), 'Lidl sagt danke')
+    await user.click(screen.getByRole('button', { name: /^(More actions|Actions)/ }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete Lidl' }))
+    expect(await onMerchants()).toBeInTheDocument()
+    expect(question()).toBeNull()
+  })
+
+  it('still says an alias may be saved once the field is emptied after a lost answer', async () => {
+    const { m, path, routes } = oneMerchant()
+    const { user } = start('/merchants/' + m.id, { ...routes, ['POST ' + path + '/aliases']: lost })
+    const alias = await screen.findByLabelText('Add an alias')
+    await user.type(alias, 'Lidl sagt danke')
+    await user.click(screen.getByRole('button', { name: 'Add alias' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add alias' })).toBeEnabled())
+    await user.clear(alias)
+    await toMerchants(user)
+    await answer(user, 'Leave anyway', 'Leave this page?')
+    expect(await onMerchants()).toBeInTheDocument()
+  })
+
+  it('still says a merchant correction may be saved once the field is emptied after a lost answer', async () => {
+    const tx = match('a').transaction!.id
+    const { user } = start('/matches', { ...matches, ['GET /api/v1/transactions/' + tx + '/merchant']: ok(txMerchant({ transaction_id: tx })), 'GET /api/v1/merchants': page, 'GET /api/v1/merchants/sources': ok({ sources: [] }), ['PUT /api/v1/transactions/' + tx + '/merchant/review']: lost })
+    await user.click(await screen.findByRole('button', { name: /^More: / }))
+    await user.click(await screen.findByRole('button', { name: /^Merchant of/ }))
+    await user.click(await screen.findByRole('button', { name: 'Correct the merchant' }))
+    const name = screen.getByLabelText('Merchant name')
+    await user.type(name, 'Corner shop')
+    await user.click(screen.getByRole('button', { name: 'Save correction' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save correction' })).toBeEnabled())
+    await user.clear(name)
+    await toHome(user)
+    expect(await asked('Leave this page?')).toHaveTextContent('may be saved')
+  })
 
   it('asks before the reason for rejecting several suggestions is dropped', async () => {
     const two = [match('a'), match('b', { occurrence_id: 'occ-a' })]

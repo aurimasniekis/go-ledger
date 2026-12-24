@@ -11,7 +11,6 @@ import {
   BadgeCheck,
   CalendarX2,
   CircleHelp,
-  CloudOff,
   KeyRound,
   Link2Off,
   CircleSlash,
@@ -89,10 +88,9 @@ export const DATA_STATES = {
   bank_unknown: { label: 'Bank state not read', Icon: FileQuestion, tier: 'default', color: 'stale' },
   // A change the server did not accept: it was not saved and the earlier value stands.
   save_failed: { label: 'Not saved', Icon: SaveOff, tier: 'strong', color: 'error' },
-  // Bank connections (B4). reconnect and temporary are the two failures people confuse: reconnect needs the
-  // user to approve access again and retrying cannot help (strong); temporary can be retried and the consent is fine (default).
+  // Bank connections (B4): the user has to approve access again, and retrying cannot help. Any other failed refresh is
+  // `error` labelled "Refresh failed"; the bank's band says why and whether trying again can help.
   reconnect: { label: 'Reconnect needed', Icon: Link2Off, tier: 'strong', color: 'error' },
-  temporary: { label: 'Temporary problem', Icon: CloudOff, tier: 'default', color: 'stale' },
   // A deferral plan whose planned date has passed while something planned is still unpaid. A prompt to plan again, not an
   // overdue or error look: the amount's own status badge says whether it is overdue.
   plan_missed: { label: 'Plan date passed', Icon: CalendarX2, tier: 'default', color: 'stale' },

@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { useLeaveGuard } from '@/components/leave-guard'
-import { kindOfUnsaved, useSave } from '@/lib/saves'
+import { kindOfUnsaved, useSave, mayBeSaved } from '@/lib/saves'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Store } from 'lucide-react'
 import { holds, useMe } from '@/lib/auth'
@@ -168,7 +168,8 @@ function CorrectForm({ m, onDone, onCancel }: { m: TransactionMerchant; onDone: 
     mutationFn: () => reviewTransactionMerchant(m.transaction_id, pick ? { decision: 'corrected', merchant_id: pick } : { decision: 'corrected', name: name.trim() }),
     onSuccess: onDone,
   })
-  const leaveDialog = useLeaveGuard(name.trim() !== '' || pick !== '', () => kindOfUnsaved([mut.tracked]), mut.tracked.drop)
+  // A save that is out, or got no answer, may be stored: emptying the fields does not make leaving silent (ADR-0118).
+  const leaveDialog = useLeaveGuard(name.trim() !== '' || pick !== '' || mut.isPending || (mut.isError && mayBeSaved(mut.error)), () => kindOfUnsaved([mut.tracked]), mut.tracked.drop)
   return (
     <form
       className="space-y-3 rounded-md border border-border p-3"

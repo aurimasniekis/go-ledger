@@ -147,7 +147,7 @@ test('connect, consent redirect, refresh; then a withdrawn consent and an outage
   // A bank outage is a temporary problem: retry, never reconnect.
   bank.outage = true
   await card.getByRole('button', { name: 'Refresh Fake Bank' }).click()
-  await expect(card.getByText('Temporary problem').first()).toBeVisible()
+  await expect(card.getByText('Refresh failed').first()).toBeVisible()
   await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible()
   await expect(card.getByRole('button', { name: /Reconnect/ })).toHaveCount(0)
   await expect(card.locator('[data-amount="visual"]', { hasText: /1\s250\.40\s+EUR/ })).toBeVisible()

@@ -37,7 +37,7 @@ function dataLine(b: Bank, canWrite: boolean): string | undefined {
     case 'no-accounts':
       return 'the bank reported no accounts.'
     case 'behind': {
-      if (!canWrite && (b.d.kind === 'reconnected' || (b.d.kind === 'ok' && !b.d.partial))) return b.need === 'first-fetch' ? 'nothing was fetched yet.' : 'no new data was fetched lately.'
+      if (!canWrite && (b.d.kind === 'reconnected' || (b.d.kind === 'ok' && !b.d.partial))) return b.need === 'first-fetch' || (b.d.kind === 'reconnected' && !b.d.lastRefreshedAt) ? 'nothing was fetched yet.' : 'no new data was fetched lately.'
       if (b.d.kind === 'ok' && !b.d.partial) return b.need === 'first-fetch' ? 'fetch its accounts for the first time.' : 'refresh to fetch new data.'
       if (b.d.kind === 'reconnected') return 'refresh to fetch new data.'
       const auto = b.d.kind === 'temporary' ? b.d.nextAttemptAt !== null : b.planned

@@ -37,7 +37,7 @@ export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () 
   const leaving = useRef(false)
   useReportUnsaved(unsaved, kind)
   // Something other than a navigation that is about to leave the page: signing out.
-  const [other, setOther] = useState<{ go: () => void; stay: () => void } | null>(null)
+  const [other, setOther] = useState<Other | null>(null)
   // Where focus goes when the person stays: kept here, since the question is gone by the time it closes.
   const stay = useRef<() => void>(undefined)
   useEffect(() => {
@@ -75,7 +75,7 @@ export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () 
     >
       <AlertDialogContent
         title={words.title}
-        description={words.text}
+        description={<span aria-live="polite">{words.text}</span>}
         onCloseAutoFocus={(e) => {
           // After leaving, focus belongs to the new page's title.
           if (leaving.current) e.preventDefault()
@@ -96,6 +96,11 @@ export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () 
             onClick={() => {
               leaving.current = true
               if (other) {
+                // The person stays on the page: the forms go now, and focus returns to what was pressed.
+                if (other.within) {
+                  leaving.current = false
+                  guards.forEach((g) => g.current.unsaved && g.current.drop?.())
+                }
                 setOther(null)
                 other.go()
                 return
@@ -115,7 +120,8 @@ export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () 
   )
 }
 
-type Guard = { unsaved: boolean; kind?: () => Unsaved; drop?: () => void; ask: (other: { go: () => void; stay: () => void }) => void }
+type Guard = { unsaved: boolean; kind?: () => Unsaved; drop?: () => void; ask: (other: Other) => void }
+type Other = { go: () => void; stay: () => void; within?: boolean }
 /** The page's mounted guards. */
 const guards = new Set<RefObject<Guard>>()
 /** The person has just agreed to leave: a second form of the page does not ask again about the same departure. */
@@ -129,12 +135,13 @@ const SENT = {
 }
 
 /**
- * For leaving that is no navigation the router can hold back (signing out): runs `go` at once when no form of the page
- * has unsaved changes, and else asks first. Returns whether it asked; `stay` then puts focus back.
+ * For leaving that is no navigation the router can hold back (signing out, another view of the same page): runs `go` at
+ * once when no form of the page has unsaved changes, and else asks first. Returns whether it asked; `stay` then puts
+ * focus back. `within` says that the person stays on the page: leaving drops the saves that wait, and `stay` follows too.
  */
-export function askBeforeLeaving(go: () => void, stay: () => void): boolean {
+export function askBeforeLeaving(go: () => void, stay: () => void, within?: boolean): boolean {
   const guard = [...guards].find((g) => g.current.unsaved)
-  if (guard) guard.current.ask({ go, stay })
+  if (guard) guard.current.ask({ go, stay, within })
   else go()
   return !!guard
 }

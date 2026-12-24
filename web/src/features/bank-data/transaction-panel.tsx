@@ -29,7 +29,8 @@ import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-
 import { bankDataKey, deleteTransferMark, putTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
 import { accountTitle } from './accounts-page'
 import { useApplicationOff } from '@/features/banking/application-off'
-import { FreshnessBadge, freshnessNote } from './freshness'
+import { reconnectSuperseded, shownFreshness } from '@/features/banking/diagnosis'
+import { FreshnessBadge, freshnessNote, renewedNote } from './freshness'
 import { payee, payeeInitials } from './transactions-model'
 import type { BankAccountEntry, BankTransaction, TransactionMatchLink, TransferMark, TransferMarkValue } from './types'
 
@@ -443,7 +444,13 @@ export function TransactionPanel({
   const account = accounts.find((a) => a.id === t.account_id)
   const name = payee(t)
   const why = account || !accountsUnknown ? bank.reason(account?.connection_id) : (`accounts_${accountsUnknown}` as const)
-  const note = freshnessNote(t.freshness.state, why)
+  const connection = bank.of(account?.connection_id)
+  const freshness = shownFreshness(
+    { state: t.freshness.state, last_success_at: t.freshness.account_last_success_at, last_attempt_at: account?.freshness.last_attempt_at ?? null },
+    account?.freshness.last_error?.kind,
+    connection,
+  )
+  const note = account && connection && reconnectSuperseded(account, connection) ? renewedNote(t.freshness.account_last_success_at) : freshnessNote(freshness, why)
   return (
     <article aria-labelledby={headingId} className="space-y-3" data-testid="transaction-panel" data-transaction-id={t.id}>
       {/* A size container: narrower than 15rem (a phone or the side panel at 200 % text) the title takes a line of its own
@@ -510,10 +517,10 @@ export function TransactionPanel({
               </>
             )}
           </Fact>
-          {t.freshness.state !== 'fresh' && (
+          {freshness !== 'fresh' && (
             <Fact term="Account data">
               <span className="inline-flex flex-col items-end gap-1 text-right">
-                <FreshnessBadge state={t.freshness.state} why={why} />
+                <FreshnessBadge state={freshness} why={why} />
                 {note && <span className="text-label text-muted-foreground">{note}</span>}
               </span>
             </Fact>
