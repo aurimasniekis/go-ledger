@@ -1,11 +1,15 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { createBrowserHistory } from '@tanstack/react-router'
+import { App } from '@/App'
+import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fail, installApi, ok, renderApp, signedIn, ALL_GRANTS } from '@/test/fake-api'
+import { fail, installApi, ok, renderApp, signedIn, ALL_GRANTS, type Handler, type Reply } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { bankDataKey } from '@/features/bank-data/api'
+import { def } from '@/features/organisation/fixtures'
 import { outlookKey } from '@/features/outlook/api'
 import { account, application, connection, outage, reconnectRequired, run } from './fixtures'
 import { REFRESH_POLL_MS } from './api'
@@ -826,5 +830,157 @@ describe('consent callback', () => {
     renderApp('/connections/callback?state=s1&error=' + encodeURIComponent('call 555 now'))
     expect(await screen.findByRole('heading', { name: 'Your bank did not give access' })).toBeInTheDocument()
     expect(screen.queryByText(/555/)).toBeNull()
+  })
+})
+
+describe('the Sheets on the connections page ask before they drop what was entered (C-S10-UI-8)', () => {
+  it('Connect a bank: asks once something is chosen, not before', async () => {
+    const user = userEvent.setup()
+    installApi({
+      ...signedIn(),
+      ...list([]),
+      'GET /api/v1/bank-applications': ok({ items: [application()] }),
+      'GET /api/v1/bank-applications/fake-app/institutions': ok({ items: [{ id: 'Fake Bank', name: 'Fake Bank', country: 'FI', max_consent_validity_days: 180 }] }),
+      'POST /api/v1/bank-connections': ok({ connection: connection({ status: 'pending', accounts: [], last_refresh_run: null }), authorization_url: 'https://bank.example/authorize?state=s1' }, 201),
+    })
+    renderApp('/connections')
+    const connect = async () => {
+      await user.click((await screen.findAllByRole('button', { name: 'Connect a bank' }))[0]!)
+      const sheet = await screen.findByRole('dialog', { name: 'Connect a bank' })
+      await within(sheet).findByLabelText('Country of the bank')
+      return sheet
+    }
+    await closesAtOnce(user, await connect())
+
+    let sheet = await connect()
+    const country = within(sheet).getByLabelText('Country of the bank')
+    await user.selectOptions(country, 'FI')
+    await asksAndKeeps(user, sheet, country)
+    await discards(user, sheet)
+
+    sheet = await connect()
+    await user.selectOptions(within(sheet).getByLabelText('Country of the bank'), 'FI')
+    await user.click(within(sheet).getByRole('button', { name: 'Find banks' }))
+    await user.click(await within(sheet).findByRole('radio', { name: /Fake Bank/ }))
+    await user.click(within(sheet).getByRole('button', { name: 'Continue to your bank' }))
+    await waitFor(() => expect(goToBank).toHaveBeenCalled())
+  })
+
+  it('Connect a bank: Cancel closes without asking', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), ...list([]), 'GET /api/v1/bank-applications': ok({ items: [application()] }) })
+    renderApp('/connections')
+    await user.click((await screen.findAllByRole('button', { name: 'Connect a bank' }))[0]!)
+    const sheet = await screen.findByRole('dialog', { name: 'Connect a bank' })
+    await user.selectOptions(await within(sheet).findByLabelText('Country of the bank'), 'FI')
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    await closedUnasked(sheet)
+  })
+
+  it('Organise of an account: asks while a label is chosen and not added', async () => {
+    const user = userEvent.setup()
+    const empty = { object_type: 'account', object_id: 'A2', category: null, labels: [], removed_labels: [], buckets: [] }
+    const added = { ...empty, labels: [{ label: def('label', 'L00', 'Home'), origin: 'user', source: null, at: '2026-11-21T10:00:00Z', inherited: false }] }
+    installApi({
+      ...signedIn(),
+      ...list([connection({ accounts: [account({ id: 'A2', name: 'Savings' })] })]),
+      'GET /api/v1/organisation/account/A2': ok(empty),
+      'GET /api/v1/categories': ok({ items: [], next_cursor: null }),
+      'GET /api/v1/buckets': ok({ items: [], next_cursor: null }),
+      'GET /api/v1/labels': ok({ items: [def('label', 'L00', 'Home')], next_cursor: null }),
+      ['PUT /api/v1/organisation/account/A2/labels/' + def('label', 'L00', 'Home').id]: ok(added),
+    })
+    renderApp('/connections')
+    const c = await card('Fake Bank')
+    await user.click(c.getByText(/^1 account/))
+    const organise = async () => {
+      await user.click(c.getByRole('button', { name: 'Actions for Savings' }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Organise' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Organise Savings' })
+      const select = await within(sheet).findByLabelText(/^Label to add/)
+      await within(select).findByRole('option', { name: 'Home' })
+      return [sheet, select] as const
+    }
+    await closesAtOnce(user, (await organise())[0])
+    let [sheet, select] = await organise()
+    await user.selectOptions(select, 'Home')
+    await asksAndKeeps(user, sheet, select)
+    await discards(user, sheet)
+    ;[sheet, select] = await organise()
+    await user.selectOptions(select, 'Home')
+    await user.click(within(sheet).getByRole('button', { name: 'Add label' }))
+    await within(sheet).findByText(/^Saved: Home is on/)
+    await closesAtOnce(user, sheet)
+  })
+})
+
+describe('Connect a bank while the bank is being opened (C-S10-UI-10)', () => {
+  const start = async (post: Handler) => {
+    const user = userEvent.setup()
+    const calls = installApi({
+      ...signedIn(),
+      ...list([]),
+      'GET /api/v1/bank-applications': ok({ items: [application()] }),
+      'GET /api/v1/bank-applications/fake-app/institutions': ok({ items: [{ id: 'Fake Bank', name: 'Fake Bank', country: 'FI', max_consent_validity_days: 180 }] }),
+      'POST /api/v1/bank-connections': post,
+    })
+    // A real browser history: only it asks before the document is left.
+    window.history.replaceState(null, '', '/connections')
+    render(<App history={createBrowserHistory()} />)
+    await user.click((await screen.findAllByRole('button', { name: 'Connect a bank' }))[0]!)
+    const sheet = await screen.findByRole('dialog', { name: 'Connect a bank' })
+    await user.selectOptions(await within(sheet).findByLabelText('Country of the bank'), 'FI')
+    await user.click(within(sheet).getByRole('button', { name: 'Find banks' }))
+    await user.click(await within(sheet).findByRole('radio', { name: /Fake Bank/ }))
+    return { user, sheet, calls }
+  }
+  const opened = ok({ connection: connection({ status: 'pending', accounts: [], last_refresh_run: null }), authorization_url: 'https://bank.example/authorize?state=s1' }, 201)
+  const asksToLeave = () => {
+    const e = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(e)
+    return e.defaultPrevented
+  }
+
+  it('the browser asks before it leaves chosen values, and not on the way to the bank; Back from there finds the form usable', async () => {
+    const { user, sheet } = await start(opened)
+    expect(asksToLeave()).toBe(true)
+    const leaving: boolean[] = []
+    vi.mocked(goToBank).mockImplementation(() => void leaving.push(asksToLeave()))
+    await user.click(within(sheet).getByRole('button', { name: 'Continue to your bank' }))
+    await waitFor(() => expect(leaving).toEqual([false]))
+    expect(within(sheet).getByRole('button', { name: 'Opening your bank…' })).toBeDisabled()
+    act(() => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })))
+    expect(await within(sheet).findByRole('button', { name: 'Continue to your bank' })).toBeEnabled()
+    expect(within(sheet).getByRole('radio', { name: /Fake Bank/ })).toBeChecked()
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    await closedUnasked(sheet)
+  })
+
+  it.each([
+    ['a lost answer', () => Promise.reject(new TypeError('gone'))],
+    ['a 503', () => fail(503, 'provider_unavailable', 'the bank is out')],
+  ])('closed after %s, the list of connections is fetched again', async (_, reply) => {
+    const { user, sheet, calls } = await start(reply)
+    const listed = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/bank-connections').length
+    await user.click(within(sheet).getByRole('button', { name: 'Continue to your bank' }))
+    await within(sheet).findByRole('alert')
+    const before = listed()
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(listed()).toBeGreaterThan(before))
+  })
+
+  it('closed while the answer is out, it does not send the person to the bank and says so', async () => {
+    let answer: (r: Reply) => void = () => {}
+    const { user, sheet } = await start(() => new Promise<Reply>((r) => (answer = r)))
+    await user.click(within(sheet).getByRole('button', { name: 'Continue to your bank' }))
+    await user.click(await within(sheet).findByRole('button', { name: 'Cancel' }))
+    const asked = await screen.findByRole('alertdialog', { name: 'Close this form?' })
+    expect(asked).toHaveTextContent('If you close, you are not sent to your bank.')
+    await user.click(within(asked).getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    await act(async () => answer(opened))
+    expect((await screen.findAllByText('You were not sent to your bank'))[0]).toBeInTheDocument()
+    expect(goToBank).not.toHaveBeenCalled()
   })
 })

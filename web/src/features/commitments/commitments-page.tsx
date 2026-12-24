@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { DropdownMenu } from 'radix-ui'
 import { ArrowDown, ArrowUp, Ellipsis, ListChecks, Plus } from 'lucide-react'
-import { MENU_CONTENT } from '@/components/actions-menu'
+import { MenuContent } from '@/components/menu-content'
 import { MenuRoot } from '@/components/menu-roots'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
@@ -11,7 +11,8 @@ import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { EmptyState, LoadingState } from '@/components/state-panels'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
@@ -20,7 +21,7 @@ import { cn } from '@/lib/utils'
 import { useMonthSummary } from '@/features/month/api'
 import type { MonthItem } from '@/features/month/types'
 import { useLoadAll } from '@/features/organisation/api'
-import { OrganisePanel } from '@/features/organisation/organise-panel'
+import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { useOrgFilters } from '@/features/organisation/org-filters'
 import { describeSchedule } from './form-model'
 import { kindIcon } from './kind-icon'
@@ -187,7 +188,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
           }}
         </QueryState>
       </div>
-      <Sheet open={organise !== null} onOpenChange={(o) => !o && setOrganise(null)}>
+      <GuardedSheet open={organise !== null} onClose={() => setOrganise(null)} losing={ORGANISE_LOSES}>
         {organise && (
           <SheetContent
             title={'Organise ' + organise.name}
@@ -203,7 +204,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
             <OrganisePanel objectType="commitment" objectId={organise.id} subject={organise.name} canWrite={holds(grants, 'organisation:write')} />
           </SheetContent>
         )}
-      </Sheet>
+      </GuardedSheet>
     </section>
   )
 }
@@ -357,7 +358,7 @@ function RowMenu({ r, canOrganise, canWrite, onOrganise }: { r: Row } & Pick<Lis
         <Ellipsis aria-hidden className="size-4" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={MENU_CONTENT}>
+        <MenuContent>
           <DropdownMenu.Item className={MENU_ITEM} asChild>
             <Link to="/commitments/$id" params={{ id: r.id }}>
               {canWrite ? 'Edit' : 'View'}
@@ -371,7 +372,7 @@ function RowMenu({ r, canOrganise, canWrite, onOrganise }: { r: Row } & Pick<Lis
               Organise
             </DropdownMenu.Item>
           )}
-        </DropdownMenu.Content>
+        </MenuContent>
       </DropdownMenu.Portal>
     </MenuRoot>
   )

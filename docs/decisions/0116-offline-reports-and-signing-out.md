@@ -1,6 +1,6 @@
 # ADR-0116: The browser's "no network" report, and signing out with a change waiting
 
-Status: accepted. Extends point 4 of [ADR-0114](0114-sign-in-and-unknown-addresses.md) from sign-in to sign-out and reading data, and says when the "Not available offline" panel of [ADR-0091](0091-bento-app-shell.md), point 9, appears. Decisions C-UI-OFFLINE-1 and C-UI-OFFLINE-2.
+Status: accepted. Extends point 4 of [ADR-0114](0114-sign-in-and-unknown-addresses.md) from sign-in to sign-out and reading data, and says when the "Not available offline" panel of [ADR-0091](0091-bento-app-shell.md), point 9, appears. Decisions C-UI-OFFLINE-1, C-UI-OFFLINE-2 and C-S10-UI-10.
 
 ## Context
 
@@ -15,10 +15,20 @@ Ledger often runs on the same machine as the browser, which may report no networ
 5. **The dialog shows what became of the press.** While the request is out it stays open and keeps its number. A failure is said in it, and it then stays until dismissed, also when the saves have been sent meanwhile; it never says that 0 changes wait, and does not open with an earlier error. A failed sign-out keeps the changes that are still waiting. Once a change the dialog asked about has been sent, it says so: it never reads as saved when it was not. A refusal (a 4xx answer) is named as "not saved". After a lost answer or a 5xx the server may or may not have saved the change, so it reads "was not confirmed as saved", without saying that it was sent. With both kinds, each has its own number. Before any press, the account menu's question closes when nothing waits any more, and nobody is signed out; with nothing waiting, "Sign out" there goes at once.
 6. **A save that starts waiting while a sign-out is out** was not asked about, and the request cannot be called back. If the server has not confirmed that save when the sign-out is accepted, the sign-in page says how many changes were not confirmed. The number is held in memory and said once: it is not in the address or the history, so a reload, Back or a later sign-in does not show it again. After disabling your own account it has its own text, without "sign in".
 
+7. **Closing a form while its save waits or is out** (C-S10-UI-10). Every form in a Sheet can be closed at any time, and the question before that says what is true of the save:
+   - *Not sent yet* (it waits for the network): "Close without saving?", the change is not saved yet and closing drops it. A dropped save is never sent, whatever happens to the network afterwards, and its values are kept nowhere.
+   - *Sent, no answer yet*: "Close this form?", the change was sent and may be saved, closing does not take it back and Ledger will tell the result. It never says that the change is lost. After closing, a notice says that it was saved, was not saved (with the reason) or is not confirmed as saved; the last two stay until dismissed. What the save does for its open form (closing it, going to the bank) no longer happens.
+   - *Sent, and the answer was lost* (no answer or a 5xx): the change may be saved, so check before sending it again. This holds until a later try succeeds: a refusal of the second try says nothing about the first. The words say "not confirmed", not that no answer came: a 5xx is an answer. When a second try waits for the network behind such a one, the question says that closing drops the second and that the first may be saved. Closing then fetches the list behind again, so that checking it shows what is there. A setup key is the exception in the notice: nothing changes before a code is confirmed, so it says that the setup was not finished.
+   - What cannot be told apart counts as sent: a save is sent from the moment its request is handed to the browser. The words change under an open question when the network returns or the answer comes, the focus is then on staying, and a press meant for the earlier words does nothing.
+   - `lib/saves.ts` (`useSave`) knows the state and is the only way such a form reaches the network; the Sheet's guard (ADR-0109) asks.
+
 ## Limits
 
 - The offline banner, the freshness pill and the actions that are off while offline still follow the browser's report.
 - A waiting save lives in the page: a reload or closing the tab loses it, as before.
+- A save whose form was closed is followed by the page: a reload or closing the tab before the answer loses the notice, not the save.
+- A request that never reached Ledger (the server is down) looks the same as one whose answer was lost, so it reads "may be saved". So does a save that waits for a confirmation of who you are.
+- An API token created after its form was closed is announced without its secret, which can be shown only once: revoke it and create another.
 - A session that ends or expires discards a waiting save without saying which. The page is kept only if something typed on it is unsaved.
 - The sign-in page gives only a number of late changes, not which they were, and a reload before reading it loses it.
 - A save that was asked about and goes out while the sign-out is on its way may be saved or refused; the sign-in page does not say which.

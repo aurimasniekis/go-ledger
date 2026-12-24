@@ -106,6 +106,28 @@ describe('Organise control', () => {
     expect(calls.some((c) => c.method === 'DELETE' && c.path === OBJ + '/category')).toBe(true)
   })
 
+  it('a change that is out asks as sent before the Sheet closes, and a refusal is said afterwards', async () => {
+    const user = userEvent.setup()
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    start({ a: assignments() }, {
+      ['PUT ' + OBJ + '/category']: async () => {
+        await gate
+        return fail(409, 'definition_archived', 'the category is archived')
+      },
+    })
+    const panel = await openPanel(user)
+    const dialog = panel.closest<HTMLElement>('[role=dialog]')!
+    await user.selectOptions(await within(panel).findByLabelText('Category for Rent a'), GROC.id)
+    await user.click(within(panel).getByRole('button', { name: 'Set category' }))
+    await user.keyboard('{Escape}')
+    const asked = await screen.findByRole('alertdialog', { name: 'Close this form?' })
+    await user.click(within(asked).getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    release()
+    expect((await screen.findAllByText(/was not saved$/))[0]).toBeInTheDocument()
+  })
+
   it('records "no category" as a choice (null), and shows a refusal without claiming it was saved', async () => {
     const user = userEvent.setup()
     const state = { a: assignments() }

@@ -3,7 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
 import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react'
-import { PopoverRoot } from '@/components/menu-roots'
+import { PopoverRoot, POPOVER_CONTENT } from '@/components/menu-roots'
 import { Button } from '@/components/ui/button'
 import { DateInput } from '@/components/ui/date-input'
 import { Input, Select } from '@/components/ui/input'
@@ -269,7 +269,7 @@ function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch;
           <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content aria-label="Dates" align="start" sideOffset={6} collisionPadding={12} className="z-50 w-[22rem] max-w-[calc(100vw-24px)] space-y-3 rounded-xl border border-border bg-surface-raised p-4 shadow-card">
+          <Popover.Content aria-label="Dates" align="start" sideOffset={6} collisionPadding={12} className={cn(POPOVER_CONTENT, 'w-[22rem] space-y-3')}>
             <p className="text-small font-semibold">Dates</p>
             <p className="text-label text-muted-foreground">The date that places a transaction: booking date, else value date, else transaction date.</p>
             <DateFields s={s} set={set} inline resetKey={clears + '.' + anyDates} />

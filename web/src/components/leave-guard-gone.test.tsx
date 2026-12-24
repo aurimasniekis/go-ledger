@@ -17,7 +17,7 @@ afterEach(() => vi.restoreAllMocks())
 describe('a page that is being replaced for another person (ADR-0117)', () => {
   it.each<[string, () => unknown]>([
     ['a page with unsaved changes', () => useLeaveGuard(true)],
-    ['a form in a sheet', () => useCloseGuard({ unsaved: true, pending: false, onClose: () => {}, onKeep: () => {} })],
+    ['a form in a sheet', () => useCloseGuard({ unsaved: true, saves: [], onClose: () => {}, onKeep: () => {} })],
   ])('raises no browser prompt for %s', (_, guard) => {
     vi.spyOn(newPage, 'load').mockImplementation(() => {})
     renderHook(guard)

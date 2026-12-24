@@ -294,3 +294,44 @@ describe('my API tokens', () => {
     expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'ci', grants: ['commitments:read'] })
   })
 })
+
+describe('closing Create token while the token is being created (C-S10-UI-10)', () => {
+  it.each([
+    ['a lost answer', () => Promise.reject(new TypeError('gone'))],
+    ['a 5xx', () => fail(503, 'unavailable', 'try later')],
+  ])('closed after %s, the list is fetched again', async (_, reply) => {
+    const user = userEvent.setup()
+    const calls = installApi({ ...signedIn(), ...list(), 'POST /api/v1/auth/tokens': reply })
+    const listed = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/auth/tokens').length
+    renderApp('/account/tokens')
+    await user.click(await screen.findByRole('button', { name: 'Create token' }))
+    const dlg = await screen.findByRole('dialog')
+    await user.type(await within(dlg).findByLabelText('Name'), 'ci')
+    await user.click(await within(dlg).findByRole('checkbox', { name: 'Read Commitments' }))
+    await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
+    await within(dlg).findByRole('alert')
+    const before = listed()
+    await user.click(within(dlg).getByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(listed()).toBeGreaterThan(before))
+  })
+
+  it('says that a token was made after the form was closed, and that its secret was not shown', async () => {
+    const user = userEvent.setup()
+    let answer: () => void = () => {}
+    installApi({ ...signedIn(), ...list(), 'POST /api/v1/auth/tokens': () => new Promise((r) => (answer = () => r(ok({ secret: SECRET, token: token() }, 201)))) })
+    renderApp('/account/tokens')
+    await user.click(await screen.findByRole('button', { name: 'Create token' }))
+    const dlg = await screen.findByRole('dialog')
+    await user.type(await within(dlg).findByLabelText('Name'), 'ci')
+    await user.click(await within(dlg).findByRole('checkbox', { name: 'Read Commitments' }))
+    await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
+    await user.click(await within(dlg).findByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(dlg).not.toBeInTheDocument())
+    answer()
+    expect((await screen.findAllByText('The token was created'))[0]).toBeInTheDocument()
+    expect(screen.getAllByText(/Revoke it and create another one/)[0]).toBeInTheDocument()
+    expect(document.body.innerHTML).not.toContain(SECRET)
+  })
+})

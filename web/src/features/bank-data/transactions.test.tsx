@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { asksAndKeeps, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -510,10 +511,21 @@ describe('category in the panel', () => {
     const lists = list().length
     const counts = calls.filter((c) => c.path === '/api/v1/transactions/counts').length
     const reads = calls.filter((c) => c.path === '/api/v1/transactions/t1').length
+    // C-S10-UI-8: a choice that is not applied asks before it is dropped, and stays for Keep editing.
+    await asksAndKeeps(user, sheet, within(sheet).getByLabelText(/Category for/))
     await user.click(within(sheet).getByRole('button', { name: 'Set category' }))
     await waitFor(() => expect(list().length).toBeGreaterThan(lists))
     await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions/counts').length).toBeGreaterThan(counts))
     await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions/t1').length).toBeGreaterThan(reads))
+    await closesAtOnce(user, sheet)
+
+    await user.click(within(panel).getByRole('button', { name: /Change the category of/ }))
+    const again = await screen.findByRole('dialog', { name: 'Organise' })
+    await closesAtOnce(user, again)
+    await user.click(within(panel).getByRole('button', { name: /Change the category of/ }))
+    const third = await screen.findByRole('dialog', { name: 'Organise' })
+    await user.selectOptions(await within(third).findByLabelText(/Category for/), 'No category')
+    await discards(user, third)
   })
 })
 

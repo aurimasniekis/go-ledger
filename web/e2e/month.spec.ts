@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectChipOutlines, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectNoSideways, expectRowMenuInReach, expectRowsInside, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectChipOutlines, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectNoSideways, expectPopoverInReach, expectRowMenuInReach, expectRowsInside, inPopoverView, reflowSetUp, reflowThemes } from './reflow'
 
 // The Monthly view (spec v2 6.4, slice S3) against the real embedded UI with the API stubbed in the browser, using the data
 // of the v2 render (month-1440-*, month-390-*): two overdue rows (one carried in from October with a plan, one with a
@@ -329,6 +329,41 @@ test.describe('row menu', () => {
     await open(page)
     const entries = ['Record payment', 'Plan a later date', 'Mark paid…', 'View matches', 'Organise', 'Details']
     await expectRowMenuInReach(page, row(page, 'Car loan').getByRole('button', { name: /^Actions for/ }), entries, 'Month')
+  })
+})
+
+test.describe('"Planned this month" popover', () => {
+  test.use({ hasTouch: true })
+  test('everything in it can be reached on a small screen with large text', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await stub(page)
+    await open(page)
+    const trigger = page.getByRole('button', { name: 'How Planned this month is worked out, EUR' })
+    const popover = page.getByRole('dialog')
+    const first = popover.getByText('Planned this month, EUR', { exact: true })
+    const last = popover.getByText(/Each currency is totalled on its own/)
+    for (const [width, height] of [[320, 640], [390, 844]] as const) {
+      const at = width + ' px'
+      await page.setViewportSize({ width, height })
+      await page.waitForTimeout(200)
+      await trigger.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await trigger.focus()
+      await page.keyboard.press('Enter')
+      // It has no control of its own, so the panel takes the focus and the keys scroll it.
+      await expect(popover, at).toBeFocused()
+      await expectPopoverInReach(page, popover, first, last, at)
+      await expect(popover, at).toBeFocused()
+      // Pressed again until there: a key that lands while the last scroll still glides is lost.
+      for (const [key, part] of [['End', last], ['Home', first]] as const) {
+        await expect(async () => {
+          await page.keyboard.press(key)
+          await expect.poll(() => inPopoverView(part), { timeout: 1000 }).toBe(true)
+        }, at + ': by keyboard, ' + key).toPass()
+      }
+      await page.keyboard.press('Escape')
+      await expect(popover).toHaveCount(0)
+      await expect(trigger, at).toBeFocused()
+    }
   })
 })
 

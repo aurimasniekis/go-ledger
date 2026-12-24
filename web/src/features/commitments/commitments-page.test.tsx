@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
+import { asksAndKeeps, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -365,5 +366,45 @@ it('shows an ended commitment that still owes this month with that pill, and "En
     renderApp('/commitments')
     expect(await screen.findByText('No commitments yet')).toBeInTheDocument()
     expect(within(await findRail()).getByRole('link', { name: 'Commitments' })).toHaveAttribute('href', '/commitments')
+  })
+})
+
+describe('the Organise Sheet of a commitment (C-S10-UI-8)', () => {
+  it('asks while a choice is not applied, and not without one or after it is saved', async () => {
+    const user = userEvent.setup()
+    const food = def('category', 'F00', 'Food')
+    const label = def('label', 'L00', 'Home')
+    const bucket = def('bucket', 'B00', 'Bills')
+    installApi(routes({
+      'GET /api/v1/organisation/commitment/c-rent': ok(assignments({ object_id: 'c-rent' })),
+      'GET /api/v1/labels': page([label]),
+      'GET /api/v1/buckets': page([bucket]),
+      'PUT /api/v1/organisation/commitment/c-rent/category': ok(assignments({ object_id: 'c-rent' })),
+    }))
+    renderApp('/commitments')
+    const t = await table()
+    const organise = async () => {
+      await user.click(within(t).getByRole('button', { name: 'Actions for Rent' }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Organise' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Organise Rent' })
+      await within(sheet).findByRole('option', { name: 'Food' })
+      return sheet
+    }
+    await closesAtOnce(user, await organise())
+
+    for (const [field, option] of [[/^Category for/, food.id], [/^Label to add/, label.id], [/^Bucket to put/, bucket.id]] as const) {
+      const sheet = await organise()
+      const select = await within(sheet).findByLabelText(field)
+      await within(select).findByRole('option', { name: option === food.id ? 'Food' : option === label.id ? 'Home' : 'Bills' })
+      await user.selectOptions(select, option)
+      await asksAndKeeps(user, sheet, select)
+      await discards(user, sheet)
+    }
+
+    const sheet = await organise()
+    await user.selectOptions(within(sheet).getByLabelText(/^Category for/), food.id)
+    await user.click(within(sheet).getByRole('button', { name: 'Set category' }))
+    await within(sheet).findByText(/^Saved: Food is your choice/)
+    await closesAtOnce(user, sheet)
   })
 })

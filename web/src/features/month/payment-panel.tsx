@@ -1,7 +1,9 @@
 import { useId, useRef, useState, useEffect } from 'react'
 import { Money } from '@/components/money'
 import type { QueryKey } from '@tanstack/react-query'
+import { SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { useOptimisticSave } from '@/lib/optimistic-save'
+import { mayBeSaved, NotSent } from '@/lib/saves'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError } from '@/lib/api'
@@ -52,7 +54,10 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const gone = !current
   // The suggested amount is the outstanding amount as the server computed it.
   const [amount, setAmount] = useState(item.payment.outstanding_amount.amount)
-  const [paidOn, setPaidOn] = useState(p.asOf)
+  const [suggested, setSuggested] = useState(amount)
+  // The day the form opened with: a later reload of the page does not count as something the person entered.
+  const [openedOn] = useState(p.asOf)
+  const [paidOn, setPaidOn] = useState(openedOn)
   const heading = useRef<HTMLHeadingElement>(null)
   const amountInput = useRef<HTMLInputElement>(null)
   const sheet = p.variant === 'sheet'
@@ -65,14 +70,17 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const save = useOptimisticSave<{ amount: string; paid_on: string }, ManualPayment>({
     queryKey: monthKey(p.month),
     alsoInvalidate: p.invalidate,
+    // Named, so that a notice after the Sheet has closed says which one.
+    what: `The payment for ${item.commitment_name || item.commitment_id} due ${item.due_date}`,
     mutationFn: (v) =>
-      gone ? Promise.reject(new Error('This occurrence is no longer unpaid.')) : recordPayment(item.id, { amount: v.amount, currency: item.amount.currency, paid_on: v.paid_on }),
+      gone ? Promise.reject(new NotSent('This occurrence is no longer unpaid.')) : recordPayment(item.id, { amount: v.amount, currency: item.amount.currency, paid_on: v.paid_on }),
     onSaved: (saved) => p.onSaved(saved, item),
     messages: { saved: (s) => `Payment recorded: ${formatAmount(s.amount.amount)} ${s.amount.currency}. Undo is in the notification.`, failed: () => '' },
   })
   const [dateError, setDateError] = useState<string | null>(null)
   const pending = save.phase === 'pending'
   const err = save.error instanceof ApiError ? save.error : null
+  useSheetUnsaved(save.phase !== 'saved' && (id !== p.initialId || amount.trim() !== suggested || paidOn.trim() !== openedOn), save.tracked)
   const fieldError = (f: string) => (err?.field === f || err?.field === `${f}.amount` ? err.message : undefined)
 
   return (
@@ -136,7 +144,10 @@ export function PaymentPanel(p: PaymentPanelProps) {
             onChange={(e) => {
               setId(e.target.value)
               const next = p.items.find((i) => i.id === e.target.value)
-              if (next) setAmount(next.payment.outstanding_amount.amount)
+              if (next) {
+                setAmount(next.payment.outstanding_amount.amount)
+                setSuggested(next.payment.outstanding_amount.amount)
+              }
             }}
           >
             {gone && (
@@ -196,9 +207,9 @@ export function PaymentPanel(p: PaymentPanelProps) {
         <Button type="submit" disabled={pending || gone}>
           {pending ? 'Saving…' : 'Save payment'}
         </Button>
-        <Button type="button" variant="ghost" onClick={p.onClose} disabled={pending}>
+        <SheetCancel variant="ghost" onCancel={p.onClose} busy={pending}>
           Cancel
-        </Button>
+        </SheetCancel>
         {pending && (
           <span role="status">
             <StatusBadge status="pending" label="Not saved yet" />
@@ -216,9 +227,13 @@ export function PaymentPanel(p: PaymentPanelProps) {
       )}
       {save.phase === 'failed' && (
         <div role="alert" className="space-y-1">
-          <StatusBadge status="error" label="Payment not saved" />
+          <StatusBadge status="error" label={mayBeSaved(save.error) ? 'Payment not confirmed' : 'Payment not saved'} />
           <p>{save.error?.message}</p>
-          <p className="text-sm text-muted-foreground">Nothing was recorded. What you typed is still here; fix it or try again.</p>
+          <p className="text-sm text-muted-foreground">
+            {mayBeSaved(save.error)
+              ? 'The payment was sent, so it may be recorded. Check its payments before you save it again. What you typed is still here.'
+              : 'Nothing was recorded. What you typed is still here; fix it or try again.'}
+          </p>
         </div>
       )}
     </form>
