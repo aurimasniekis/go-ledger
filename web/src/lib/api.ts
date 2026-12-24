@@ -1,5 +1,5 @@
-import { stillThisPersons } from '@/lib/page-person'
-import { noteRefusal, sessionEnd } from '@/lib/session-end'
+import { anotherPersonSignedIn, heldPerson, stillThisPersons } from '@/lib/page-person'
+import { noteRefusal, noteSave, sessionEnd, type Submitted } from '@/lib/session-end'
 
 // Minimal API client. Server state is read through TanStack Query hooks built on
 // apiFetch; nothing here caches or copies it.
@@ -67,6 +67,9 @@ export function setCsrfToken(token: string | null) {
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+// Posts that save nothing: a lost answer to one of them leaves nothing to check.
+const NOT_A_SAVE = /\/(sign-in(\/second-factor)?|sign-out|reauthenticate|evaluate)$/
+
 // When the server asks for a recent password check (403 reauthentication_required) the
 // handler prompts the user; true means the check passed and the request is retried once.
 // leaveTold says that the request's own page accounts for leaving to the identity provider with its edits unsaved.
@@ -93,12 +96,14 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
    * browser to the identity provider without its leave prompt. Leave it out for every other request.
    */
   leaveTold?: boolean
+  /** Set by the retry after a password check: what the first try was sent from (lib/session-end). */
+  sentFrom?: Submitted
 }
 
 /** Fetches `path` (which must start with /api/) and returns the parsed JSON body. */
 export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> {
   if (!path.startsWith('/api/')) throw new Error(`API paths start with /api/: ${path}`)
-  const { json, noReauth, leaveTold, ...rest } = init
+  const { json, noReauth, leaveTold, sentFrom, ...rest } = init
   // A page kept after its session ended sends nothing and loads nothing: the request never settles, so the page does not
   // change under the person either (ADR-0036).
   if (sessionEnd().over) return new Promise<T>(() => {})
@@ -107,14 +112,19 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
   const method = (rest.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json', ...(rest.headers as Record<string, string>) }
   if (!SAFE_METHODS.has(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken
+  // The server refuses the request if somebody else's session cookie goes out with it (ADR-0117).
+  const person = heldPerson()
+  if (person !== null) headers['X-Ledger-User'] = person
   let body: string | undefined
   if (json !== undefined) {
     body = JSON.stringify(json)
     headers['Content-Type'] = method === 'PATCH' ? 'application/merge-patch+json' : 'application/json'
   }
+  const saving = SAFE_METHODS.has(method) || NOT_A_SAVE.test(path) ? undefined : noteSave(method + ' ' + path.split('?')[0], sentFrom)
   let res: Response
   try {
     res = await fetch(path, { ...rest, method, headers, body })
+    saving?.(res.ok ? 'saved' : res.status < 500 ? 'refused' : 'lost')
   } catch (e) {
     // fetch rejects with a TypeError when the request could not be made; an abort is not a connection problem.
     if (e instanceof TypeError) throw new NetworkError(e)
@@ -131,8 +141,13 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     }
     const ra = Number(res.headers.get('Retry-After'))
     const err = new ApiError(res.status, errBody, Number.isFinite(ra) && ra > 0 ? ra : undefined)
+    // Somebody else is signed in (ADR-0117): no data, no refusal and nothing about a save reaches this page.
+    if (err.code === 'signed_in_user_changed') {
+      anotherPersonSignedIn()
+      return new Promise<T>(() => {})
+    }
     if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && (await reauthHandler(leaveTold === true))) {
-      return apiFetch<T>(path, { ...init, noReauth: true })
+      return apiFetch<T>(path, { ...init, noReauth: true, sentFrom: saving?.from })
     }
     // The session request is left out: its own 401 is its answer, and asking again for it would never end.
     if (err.status === 401 && err.code === 'unauthenticated' && path !== '/api/v1/auth/session' && sessionLostHandler) {

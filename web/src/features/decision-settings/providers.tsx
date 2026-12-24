@@ -254,7 +254,7 @@ function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tas
               </Field>
             ))}
           <Origins s={s} members={[['api_key', 'API key'], ...(router ? [['allowed_upstreams', 'Allowed upstream providers'] as [string, string]] : [])]} />
-          {patch.isPending && <p role="status" className="text-small text-muted-foreground">Not saved yet</p>}
+          {patch.isPending && <p role="status" className="text-small text-muted-foreground">Not confirmed yet</p>}
         </div>
       </SheetContent>
     </Sheet>

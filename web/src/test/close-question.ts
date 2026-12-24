@@ -38,3 +38,20 @@ export async function closedUnasked(sheet: HTMLElement) {
   await waitFor(() => expect(sheet).not.toBeInTheDocument())
   expect(question()).toBeNull()
 }
+
+/**
+ * Types and then acts in one task, as a browser does for a key or a press that comes right after the last letter: with no
+ * act(), nothing React left for a later task has run when `then` acts.
+ */
+export function typeAndAtOnce(field: HTMLElement, text: string, then: () => void) {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  const was = env.IS_REACT_ACT_ENVIRONMENT
+  env.IS_REACT_ACT_ENVIRONMENT = false
+  try {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    then()
+  } finally {
+    env.IS_REACT_ACT_ENVIRONMENT = was
+  }
+}

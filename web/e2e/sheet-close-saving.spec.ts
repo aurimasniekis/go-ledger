@@ -131,7 +131,7 @@ for (const [name, form] of Object.entries(forms) as [string, Form][]) {
       await openForm(page, form)
       await goOffline(page)
       await send(page, form)
-      await expect(form.sheet(page).getByText('Not saved yet')).toBeVisible()
+      await expect(form.sheet(page).getByText('Not confirmed yet')).toBeVisible()
       for (const [way, leave] of Object.entries(ways)) {
         await leave(page, form)
         await expect(waiting(page), way).toContainText('Your change is not saved yet: it waits for the network. If you close, it is dropped and never sent.')
@@ -289,6 +289,8 @@ for (const theme of reflowThemes) {
       })
       expect(inside, name + ': the question is inside the screen').toBe(true)
       if (name !== 'waiting' && name !== 'retrying') expect(whole, name + ': both buttons show without scrolling').toBe(true)
+      // Also where the question scrolls: its buttons stay at its bottom.
+      for (const b of await question.getByRole('button').all()) await expect(b, name).toBeInViewport({ ratio: 1 })
       await capture(page, name + '-320-200pct-' + theme)
       // By keyboard the second button comes into view, and the focus goes back to the safe one.
       const [keep, close] = [question.getByRole('button').first(), question.getByRole('button').last()]
@@ -300,3 +302,37 @@ for (const theme of reflowThemes) {
     })
   })
 }
+
+// The longest question: the authenticator's own words behind the sentence for a second try that waits.
+for (const theme of reflowThemes)
+  test('the question with a form’s own words keeps both buttons whole at 320 px with 200 % text, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    await page.context().route('**/api/v1/auth/two-factor', (r) => answer(r, 200, { enabled: false, required: false, enabled_at: null, recovery_codes_remaining: 0 }))
+    await page.context().route('**/api/v1/auth/two-factor/totp', (r) =>
+      answer(r, 200, { secret: 'E2ENOTAKEY', otpauth_uri: 'otpauth://totp/Ledger:alice?secret=E2ENOTAKEY', expires_at: '2026-11-18T15:10:00Z' }))
+    await page.context().route('**/api/v1/auth/two-factor/totp/confirm', (r) => r.abort('connectionreset'))
+    await page.goto('/account/security')
+    await page.getByRole('button', { name: 'Set up an authenticator' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Set up an authenticator' })
+    await sheet.getByRole('button', { name: 'Start' }).click()
+    await sheet.getByLabel('Code from your authenticator').fill('123456')
+    const confirm = sheet.getByRole('button', { name: 'Confirm and turn on' })
+    await confirm.click()
+    await expect(sheet.getByRole('alert')).toBeVisible()
+    await goOffline(page)
+    await confirm.press('Enter')
+    await page.keyboard.press('Escape')
+    const question = sent(page)
+    await expect(question).toContainText('Your new try is not sent: closing drops it. Your code was sent but not confirmed')
+    const [keep, close] = [question.getByRole('button', { name: 'Keep waiting' }), question.getByRole('button', { name: 'Close anyway' })]
+    await expect(keep).toBeFocused()
+    await capture(page, 'own-words-320-200pct-' + theme)
+    for (const b of [keep, close]) await expect(b).toBeInViewport({ ratio: 1 })
+    // Scrolled to the end, the words are whole above the buttons.
+    await question.evaluate((q) => q.scrollTo(0, q.scrollHeight))
+    await capture(page, 'own-words-end-320-200pct-' + theme)
+    for (const b of [keep, close]) await expect(b).toBeInViewport({ ratio: 1 })
+    const words = await question.getByText(/Your new try/).boundingBox()
+    expect(words!.y + words!.height).toBeLessThanOrEqual((await keep.boundingBox())!.y)
+  })

@@ -150,7 +150,7 @@ export function ConsentSheet({ onClose }: { onClose: () => void }) {
             </p>
           </div>
           <CheckRow label="I have read the statement above and consent." describedBy={statementId} checked={agree} onChange={(on) => f.set({ agree: on })} />
-          {grant.isPending && <p role="status" className="text-small text-muted-foreground">Not recorded yet</p>}
+          {grant.isPending && <p role="status" className="text-small text-muted-foreground">Not confirmed yet</p>}
         </div>
       </SheetContent>
     </Sheet>

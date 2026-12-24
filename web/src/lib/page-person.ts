@@ -99,6 +99,14 @@ function replacePage() {
   newPage.load()
 }
 
+/** The id of the user this page holds, which its requests name to the server; null before and after it holds one. */
+export const heldPerson = () => person
+
+/** The server refused a request as made for another user than is signed in: what the browser's storage did not tell. */
+export function anotherPersonSignedIn() {
+  if (!gone) replacePage()
+}
+
 /** False once this page is not for whoever is signed in. Read before each request and after its answer. */
 export function stillThisPersons(): boolean {
   const marked = markedPerson()

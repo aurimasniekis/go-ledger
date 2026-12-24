@@ -131,7 +131,7 @@ Terraform provider: `make fmt`, `make docs`, `make notices` (`make fmt` and `mak
 | A live deployment behind a real reverse proxy or TLS terminator | None available | Operations guide only ([docs/operations.md](operations.md)); the management listener is unauthenticated by design and must stay on loopback or a private network |
 | Load, soak and large-database behaviour; behaviour under large clock jumps | Not measured | None |
 | Backup and restore on network file systems | Documented as untested ([docs/backup-restore.md](backup-restore.md)) | Local-disk tests only |
-| Total worst-case shutdown time; whether every UI form shows "Not saved yet" | Listed as unverified in [docs/operations.md](operations.md) | None |
+| Total worst-case shutdown time; whether every UI form shows "Not confirmed yet" | Listed as unverified in [docs/operations.md](operations.md) | None |
 
 ## 4. Limitations and unresolved items
 

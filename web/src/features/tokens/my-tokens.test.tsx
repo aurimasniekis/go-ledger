@@ -184,6 +184,22 @@ describe('my API tokens', () => {
     expect(screen.queryByRole('dialog', { name: /created/ })).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['got no answer', () => { throw new TypeError('connection lost') }, 'Cannot reach the server. It may be saved: check before you try again.'],
+    ['got a 5xx', fail(503, 'unavailable', 'try later'), 'try later. It may be saved: check before you try again.'],
+    ['was refused', fail(422, 'validation_failed', 'not allowed'), 'not allowed'],
+  ])('says in the form what became of a token request that %s', async (_, reply, words) => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), ...list(), 'POST /api/v1/auth/tokens': reply })
+    renderApp('/account/tokens')
+    await user.click(await screen.findByRole('button', { name: 'Create token' }))
+    const dlg = await screen.findByRole('dialog')
+    await user.type(await within(dlg).findByLabelText('Name'), 'ci')
+    await user.click(await within(dlg).findByRole('checkbox', { name: 'Read Commitments' }))
+    await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
+    expect((await within(dlg).findByRole('alert')).textContent).toBe(words)
+  })
+
   it('sends the chosen expiry, and refuses one that has passed', async () => {
     const user = userEvent.setup()
     const calls = installApi({ ...signedIn(), ...list(), 'POST /api/v1/auth/tokens': ok({ secret: SECRET, token: token({ name: 'ci' }), warning: null }, 201) })

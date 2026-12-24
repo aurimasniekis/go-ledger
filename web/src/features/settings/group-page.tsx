@@ -6,7 +6,8 @@ import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
-import { useSave } from '@/lib/saves'
+import { mayBeSaved, useSave, maybeSavedText } from '@/lib/saves'
+import { sentFrom } from '@/lib/session-end'
 import { ChangedElsewhere, takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { cn } from '@/lib/utils'
 import { useAnnounce } from '@/components/announcer'
@@ -28,6 +29,7 @@ import { Switch } from '@/components/switch'
 import { useToast } from '@/components/toast'
 import { Mono } from '@/components/mono'
 import { groupKey, patchGroup, resetGroup, settingsKey, useSettingsGroup, type PatchVars } from './api'
+import { noteOwnWrite, ownSteps, useOwnWrites } from './own-writes'
 import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
 import { Band, ReadOnlyBand } from '@/components/band'
@@ -141,6 +143,11 @@ function carryOver(def: GroupDef, was: SettingsGroup, now: SettingsGroup, draft:
   )
   return { draft: kept, changes: [...next.changes, ...rewritten] }
 }
+
+/** Whether the two differ in nothing but the secrets named. */
+const onlySecrets = (def: GroupDef, was: SettingsGroup, now: SettingsGroup, secrets: string[]) =>
+  was.pinned.join() === now.pinned.join() &&
+  def.members.every((m) => (isSecret(m) ? secrets.includes(m.name) || written(was, m) === written(now, m) : asText(was[m.name]) === asText(now[m.name]) && was.sources[m.name] === now.sources[m.name]))
 
 /** The route's component: one page per group, so moving to another group never carries an edit along. */
 export function SettingsGroupRoutePage() {
@@ -258,7 +265,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     },
     messages: {
       saved: (s) => (s.apply_state.state === 'failed' ? `${def.title} settings saved, but not applied (${s.apply_state.code ?? 'apply_failed'}).` : ''),
-      failed: (e) => (e instanceof ApiError && e.code === 'reclassification_required' ? '' : `Not saved: ${e.message}`),
+      failed: (e) =>
+        e instanceof ApiError && e.code === 'reclassification_required' ? '' : mayBeSaved(e) ? `Not confirmed: ${maybeSavedText(e.message)}` : `Not saved: ${e.message}`,
     },
   })
 
@@ -289,7 +297,17 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   )
   // The refusal can name the version it was refused for: a reload that is still older is not taken for the latest.
   const wanted = refusals[0]?.reconciliation?.current_version
-  if (editing && refusals.length > 0 && latest !== held && !(typeof wanted === 'number' && latest.version < wanted)) {
+  // A newer group that only this page's own secret writes made holds nobody else's changes: the edits are now made on it.
+  // While one of those writes has no answer, nothing is decided: it may yet be refused.
+  const ownWrites = useOwnWrites(def.name)
+  const steps = editing && latest !== held ? ownSteps(ownWrites, held.version, latest.version) : undefined
+  const own = steps && onlySecrets(def, held, latest, steps.members) ? steps.state : undefined
+  if (own === 'done') {
+    setHeld(latest)
+    const past = refusals.filter((e) => (e.reconciliation?.current_version ?? latest.version + 1) <= latest.version)
+    if (past.length > 0) setSettled((s) => [...s, ...past])
+  }
+  if (!own && editing && refusals.length > 0 && latest !== held && !(typeof wanted === 'number' && latest.version < wanted)) {
     const next = carryOver(def, held, latest, draft, (k) => latest.pinned.includes(k) || locked(def.members.find((m) => m.name === k)!), changes)
     setHeld(latest)
     setDraft(next.draft)
@@ -306,7 +324,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const changed = def.members.filter((m) => m.name in patch || m.name in errors)
   // A running save still counts: its values are in the cache already, but the server's answer is not confirmed on screen.
   const count = Math.max(changed.length, pending ? Object.keys(save.vars?.patch ?? {}).length : 0)
-  const leaveDialog = useLeaveGuard(count > 0 || offered)
+  const leaveDialog = useLeaveGuard(count > 0 || offered, () => (offered && sentFrom(document.getElementById(formId)) === 'sent' ? 'both' : sentFrom(document.getElementById(formId))))
   const known = def.members.flatMap((m) => [m.name, def.prefix + m.name])
   const server = splitErrors(save.phase === 'failed' ? save.error : undefined, known)
   const fieldError = (m: MemberDef) => local[m.name] ?? (edited.includes(m.name) ? undefined : (server.fields[m.name] ?? server.fields[def.prefix + m.name]))
@@ -315,7 +333,24 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   // The server asks for the confirmation itself when a write changes the zone in a way this form did not foresee (removing a stored zone).
   const ask = err instanceof ApiError && err.code === 'reclassification_required' ? err.reclassification : undefined
   const conflict = isVersionConflict(err)
-  const formMessage = conflict
+  // Refused because a secret this page wrote got there first: that is not a change from elsewhere.
+  const raced =
+    isVersionConflict(err) && changes.length === 0
+      ? ownWrites.find((w) => w.version === save.vars?.version && err.reconciliation?.current_version === w.version + 1)
+      : undefined
+  const racedMember = raced && def.members.find((m) => m.name === raced.member)!
+  const racedName = racedMember && lower(racedMember.label)
+  // Without its answer, only the loaded group can show that the secret was stored.
+  const stored = raced && (raced.state === 'saved' || (latest.version > raced.version && written(latest, racedMember!) !== raced.before))
+  // No answer to the save, or a 5xx: it may be saved, so nothing says that it was not.
+  const unconfirmed = save.phase === 'failed' && mayBeSaved(save.error)
+  const formMessage = raced
+    ? raced.state === 'out'
+      ? `Not saved: your new ${racedName} was on its way too. Save again once it is saved.`
+      : stored
+        ? `Not saved: your new ${racedName} was stored first. Save again.`
+        : `Not saved: these settings changed before this save arrived. Your new ${racedName} was sent too and got no answer, so it may be stored. ${refusals.includes(err as ApiError) ? 'The latest values have not loaded yet; what you typed is kept.' : 'Check the values, then save again.'}`
+    : conflict
     ? err === outdated
       ? undefined
       : refusals.includes(err as ApiError)
@@ -323,7 +358,9 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
       : `Not saved: these settings were changed elsewhere. The latest values have been loaded${count > 0 ? '; review them and save again' : changes.length > 0 ? '; see what changed below' : ''}.`
     : ask
       ? undefined
-      : server.form
+      : unconfirmed && server.form
+        ? `${maybeSavedText(server.form)}`
+        : server.form
 
   // As the page's own check does, a refusal moves focus to the first field it names: that field can be off screen. Someone
   // who went on typing while the save ran is not interrupted.
@@ -572,7 +609,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         </aside>
       </div>
       {canWrite && count > 0 && (
-        <UnsavedBar count={count} invalid={invalid.length} phase={pending ? 'pending' : save.phase === 'failed' && !ask && err !== outdated ? 'failed' : 'editing'} form={formId} onDiscard={discard} className="xl:mr-[19rem]" />
+        <UnsavedBar count={count} invalid={invalid.length} phase={pending ? 'pending' : save.phase === 'failed' && !ask && err !== outdated ? (unconfirmed ? 'unconfirmed' : 'failed') : 'editing'} form={formId} onDiscard={discard} className="xl:mr-[19rem]" />
       )}
       {leaveDialog}
 
@@ -832,11 +869,19 @@ function SecretSheet({ def, m, g, behind, onWritten, onRefused, onClose }: { def
     // The confirmation says that the secret is entered again after the provider. It says nothing about the page's own
     // changes, so with some of those the browser still asks.
     mutationFn: async (v: string) => {
-      const s = await patchGroup(def.name, { version: g.version, patch: { [m.name]: v } }, { leaveTold: !behind })
+      const answered = noteOwnWrite(qc, def.name, g.version, m.name, written(g, m))
+      let s: SettingsGroup
+      try {
+        s = await patchGroup(def.name, { version: g.version, patch: { [m.name]: v } }, { leaveTold: !behind })
+      } catch (e) {
+        answered(mayBeSaved(e) ? 'lost' : 'refused')
+        throw e
+      }
       // Here and not in onSuccess, which does not run once the Sheet was closed over the save (ADR-0116): the page's next
       // save has to name this version. Not over a newer one, nor into a cache that signing out has emptied.
       const cached = qc.getQueryData<SettingsGroup>(groupKey(def.name))
       if (cached && cached.version <= s.version) onWritten(s)
+      answered('saved')
       return s
     },
     onSuccess: async () => {
@@ -853,7 +898,9 @@ function SecretSheet({ def, m, g, behind, onWritten, onRefused, onClose }: { def
   const { fields, form } = splitErrors(mut.error, [m.name, def.prefix + m.name])
   const [openedOn] = useState(() => written(g, m))
   const message = !isVersionConflict(mut.error)
-    ? form
+    ? form && mayBeSaved(mut.error)
+      ? maybeSavedText(form)
+      : form
     : written(g, m) === openedOn
       ? 'These settings were changed elsewhere. The latest values have been loaded; try again.'
       : `Not saved: the ${lower(m.label)} was written again or cleared elsewhere. Saving now replaces that with what you typed.`
@@ -902,7 +949,7 @@ function SecretSheet({ def, m, g, behind, onWritten, onRefused, onClose }: { def
               ]}
             />
           )}
-          {mut.isPending && <p role="status" className="text-small text-muted-foreground">Not saved yet</p>}
+          {mut.isPending && <p role="status" className="text-small text-muted-foreground">Not confirmed yet</p>}
         </div>
       </SheetContent>
     </GuardedSheet>

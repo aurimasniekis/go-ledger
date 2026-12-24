@@ -309,7 +309,7 @@ describe('transfer mark', () => {
     const listReads = list().length
     await user.click(mark)
     expect(await within(panel).findByText('Saving…')).toBeInTheDocument()
-    expect(within(panel).getByText('Not saved yet')).toBeInTheDocument()
+    expect(within(panel).getByText('Not confirmed yet')).toBeInTheDocument()
     const put = calls.find((c) => c.method === 'PUT')!
     expect(put.body).toEqual({ mark: 'own_transfer' })
     expect(put.headers['If-Match']).toBeUndefined()
@@ -339,6 +339,21 @@ describe('transfer mark', () => {
     expect(await within(panel).findByText(/changed elsewhere/)).toBeInTheDocument()
     const del = calls.find((c) => c.method === 'DELETE')!
     expect(del.headers['If-Match']).toBe('"3"')
+  })
+
+  it('a mark removal with no answer is not said to be unsaved', async () => {
+    const user = userEvent.setup()
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': ok(marked('own_transfer', 3)),
+      'DELETE /api/v1/transactions/t1/transfer-mark': fail(500, 'internal', 'boom'),
+    })
+    const panel = await screen.findByTestId('transaction-panel')
+    await user.click(await within(panel).findByRole('button', { name: 'Remove mark' }))
+    const alert = await within(panel).findByRole('alert')
+    expect(alert).toHaveTextContent('Transfer mark not confirmed')
+    expect(alert).toHaveTextContent('It may be saved')
   })
 
   it('a mark offers one way back: Remove mark, and its Undo puts the mark back as it was (PUT, no version: there is none)', async () => {

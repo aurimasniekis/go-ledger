@@ -25,6 +25,10 @@ const (
 	// CSRFHeader carries the session's CSRF token on every state-changing
 	// request made with the session cookie.
 	CSRFHeader = "X-CSRF-Token"
+	// UserHeader optionally names, on a request made with the session cookie,
+	// the user the caller believes is signed in. It grants nothing: a value
+	// other than the session's user id is refused (ADR-0117).
+	UserHeader = "X-Ledger-User"
 	// DeviceCookie marks a browser that completed a password sign-in (decision
 	// D23-1b): its failed sign-ins count against the cookie instead of the
 	// username. Same attributes as the session cookie, expiring with
@@ -401,7 +405,7 @@ func registerSessions(s *Server, svc *auth.Service) {
 		started(w, r, iss)
 	}))
 
-	s.HandleAPI("GET "+AuthPath+"/session", SessionOnly().DuringEnrollment(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.HandleAPI("GET "+AuthPath+"/session", SessionOnly().DuringEnrollment().ForAnyUser(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tok := sessionToken(r)
 		x, _, err := svc.Authenticate(r.Context(), tok)
 		if err != nil {

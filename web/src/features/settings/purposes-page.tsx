@@ -13,6 +13,7 @@ import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { cn } from '@/lib/utils'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
 import { PURPOSE_KEYS, PURPOSE_ORDER, PURPOSES, purposeSettingsKey, setPurposeCounting, usePurposeSettings, type AccountPurpose, type PurposeSetting } from '@/features/bank-data/purposes'
 import { ReadOnlyBand } from '@/components/band'
@@ -71,7 +72,7 @@ export function PurposesSettingsPage() {
     queryKey: purposeSettingsKey,
     alsoInvalidate: PURPOSE_KEYS,
     mutationFn: (v) => setPurposeCounting(v.purpose, v.counts, v.version),
-    messages: { saved: () => '', failed: (e) => (isVersionConflict(e) ? COUNTING_CONFLICT : `Not saved: ${e.message}`) },
+    messages: { saved: () => '', failed: (e) => (isVersionConflict(e) ? COUNTING_CONFLICT : mayBeSaved(e) ? `Not confirmed: ${maybeSavedText(e.message)}` : `Not saved: ${e.message}`) },
     onSaved: (s, v) => {
       toast({
         title: `${PURPOSES[s.purpose].label} ${s.counts_toward_balance ? 'now counts' : 'no longer counts'} in Balance`,
@@ -121,7 +122,7 @@ export function PurposesSettingsPage() {
         )}
         {save.phase === 'failed' && !save.conflict && (
           <p role="alert" className="mb-4 text-small text-status-error">
-            Not saved: {save.error?.message}
+            {mayBeSaved(save.error) ? `Not confirmed: ${maybeSavedText(save.error?.message)}` : `Not saved: ${save.error?.message}`}
           </p>
         )}
         <div className="grid items-start gap-4 xl:grid-cols-2">

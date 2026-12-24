@@ -21,7 +21,7 @@ function layout() {
 }
 const view = (pending: boolean, evenPending = false) => (
   <HeldHeight evenPending={evenPending} role="listitem">
-    {pending && <span {...SAVE_PENDING}>Not saved yet</span>}
+    {pending && <span {...SAVE_PENDING}>Not confirmed yet</span>}
     <span role="status">a notice that stays</span>
   </HeldHeight>
 )

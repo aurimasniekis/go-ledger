@@ -295,6 +295,14 @@ describe('rates page', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(/cannot be refreshed right now.*Nothing changed/)
     })
 
+    it('after a bare 503 says the refresh may have run', async () => {
+      page({ 'POST /api/v1/rates/refreshes': fail(503, 'unavailable', 'try later') })
+      renderApp('/rates')
+      await userEvent.click(await screen.findByRole('button', { name: 'Refresh now' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('The refresh is not confirmed')
+      expect(screen.getByRole('alert')).not.toHaveTextContent('Nothing changed')
+    })
+
     it('is disabled with the reason when no refresh can run', async () => {
       page({}, { enabled: false, refresh_available: false })
       renderApp('/rates')

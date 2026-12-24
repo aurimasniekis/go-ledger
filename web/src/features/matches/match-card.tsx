@@ -9,6 +9,7 @@ import { Amount, DateText } from '@/components/formatted'
 import { ApiError } from '@/lib/api'
 import { spokenAmount } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useFocusRestore } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 import { ProvenanceMarker } from '@/features/month/provenance'
@@ -161,8 +162,8 @@ export interface MatchCardProps {
 
 /**
  * One match for review. Every action is a real save: nothing is shown as changed until the server confirms it
- * (no optimistic cache change, see useOptimisticSave). While the request is out the card says "Not saved yet"
- * and keeps keyboard focus where it was (aria-disabled, not disabled); a failure says nothing was saved and keeps
+ * (no optimistic cache change, see useOptimisticSave). While the request is out the card says "Not confirmed yet"
+ * and keeps keyboard focus where it was (aria-disabled, not disabled); a refusal says nothing was saved (a lost answer or a 5xx, that it may be) and keeps
  * what was typed; a version conflict shows the server's latest version of the match, with only the actions that
  * version still allows, and offers the same change on it only when it still applies.
  */
@@ -252,6 +253,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   useEffect(() => () => onPending?.(false), [onPending])
   const err = save.error instanceof ApiError ? save.error : null
   const conflict = isVersionConflict(save.error)
+  const unconfirmed = failed && mayBeSaved(save.error)
   const rebased = save.vars && err && conflict ? rebaseInput(save.vars, err) : undefined
   const overpaid = failed && err?.code === 'occurrence_overpaid' && !save.vars?.allowOverpayment
   const invalid = failed && err?.status === 422
@@ -425,7 +427,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           )}
         </span>
       )}
-      {pending && form === null && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
+      {pending && form === null && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
     </div>
   )
   const reasons = (reasonLines.length > 0 || plain.hint || plain.verbatim || alreadyPaid) && (
@@ -541,15 +543,15 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
                 </Button>
               )}
               <Button type="button" size="sm" variant="ghost" className={CTRL} aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-              {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
+              {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
             </div>
           </form>
         )}
-        {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: this match is still {STATE_WORD[m.state]}.</p>}
+        {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Not confirmed yet: the card still shows this match as {STATE_WORD[m.state]}.</p>}
 
         {failed && (
           <div ref={alertBox} tabIndex={-1} role="alert" className="space-y-2 focus:outline-none">
-            <StatusBadge status="save_failed" label={conflict ? 'Not saved: changed elsewhere' : 'Not saved'} />
+            <StatusBadge status="save_failed" label={conflict ? 'Not saved: changed elsewhere' : unconfirmed ? 'Not confirmed' : 'Not saved'} />
             {conflict && err ? (
               <p>
                 {latestKnown ? `This match changed elsewhere, so your change was not sent as it was. The latest version is shown above (it is now ${STATE_WORD[m.state]}).` : 'This match changed elsewhere, so your change was not sent as it was. The card above is out of date.'}{' '}
@@ -558,7 +560,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
             ) : invalid ? (
               <p>{amountInvalid ? 'Nothing was saved. Fix the amount above and save again.' : `${save.error?.message} Nothing was saved.`}</p>
             ) : (
-              <p>{overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.</p>
+              <p>{unconfirmed ? maybeSavedText(save.error?.message) : `${overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.`}</p>
             )}
             <div className="flex flex-wrap gap-2">
               {conflict && rebased && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Save again on the latest version</Button>}
@@ -769,15 +771,15 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
               </Button>
             )}
             <Button type="button" size="sm" variant="ghost" className={CTRL} aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
           </div>
         </form>
       )}
-      {pending && <p className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: this match is still {STATE_WORD[m.state]}.</p>}
+      {pending && <p className="text-xs text-muted-foreground">Waiting for the server. Not confirmed yet: the card still shows this match as {STATE_WORD[m.state]}.</p>}
 
       {failed && (
         <div ref={alertBox} tabIndex={-1} role="alert" className="space-y-2 focus:outline-none">
-          <StatusBadge status="save_failed" label={conflict ? 'Not saved: changed elsewhere' : 'Not saved'} />
+          <StatusBadge status="save_failed" label={conflict ? 'Not saved: changed elsewhere' : unconfirmed ? 'Not confirmed' : 'Not saved'} />
           {conflict && err ? (
             <p>
               {latestKnown ? `This match changed elsewhere, so your change was not sent as it was. The latest version is shown above (it is now ${STATE_WORD[m.state]}).` : 'This match changed elsewhere, so your change was not sent as it was. The card above is out of date.'}{' '}
@@ -786,7 +788,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           ) : invalid ? (
             <p>{amountInvalid ? 'Nothing was saved. Fix the amount above and save again.' : `${save.error?.message} Nothing was saved.`}</p>
           ) : (
-            <p>{overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.</p>
+            <p>{unconfirmed ? maybeSavedText(save.error?.message) : `${overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.`}</p>
           )}
           <div className="flex flex-wrap gap-2">
             {conflict && rebased && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Save again on the latest version</Button>}
