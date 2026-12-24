@@ -1,10 +1,11 @@
+import { useLeaveGuard } from '@/components/leave-guard'
+import { kindOfUnsaved, Unanswered, useSave, type TrackedSave } from '@/lib/saves'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CountWord } from '@/components/count'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
 import { ApiError, splitErrors } from '@/lib/api'
-import { Unanswered } from '@/lib/saves'
 import { holds, useMe } from '@/lib/auth'
 import { useMediaQuery } from '@/lib/media'
 import { Button } from '@/components/ui/button'
@@ -181,8 +182,9 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
     },
     onError: failed,
   })
-  const alias = useMutation({
-    mutationFn: (v: { add: string } | { remove: string; name: string }) => ('add' in v ? addAlias(m, v.add) : removeAlias(m, v.remove)),
+  const alias = useSave<MerchantRecord, { add: string } | { remove: string; name: string }>({
+    what: 'The alias',
+    mutationFn: (v) => ('add' in v ? addAlias(m, v.add) : removeAlias(m, v.remove)),
     onMutate: () => setRowError(undefined),
     onSuccess: async (r, v) => {
       await accepted(r)
@@ -299,7 +301,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
         )}
 
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          <Aliases m={m} canWrite={canWrite && !merged} pending={pending} onAdd={(name) => alias.mutateAsync({ add: name })} onRemove={(a) => alias.mutate({ remove: a.id, name: a.name })} />
+          <Aliases m={m} canWrite={canWrite && !merged} save={alias.tracked} pending={pending} onAdd={(name) => alias.mutateAsync({ add: name })} onRemove={(a) => alias.mutate({ remove: a.id, name: a.name })} />
           {!merged && (
             <Section title="Category and labels" icon={Tags}>
               <p className="mb-3 text-small text-muted-foreground">
@@ -458,11 +460,12 @@ function OrganisationChips({ m }: { m: MerchantRecord }) {
   )
 }
 
-function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord; canWrite: boolean; pending: boolean; onAdd: (name: string) => Promise<unknown>; onRemove: (a: MerchantRecord['aliases'][number]) => void }) {
+function Aliases({ m, canWrite, save, pending, onAdd, onRemove }: { m: MerchantRecord; canWrite: boolean; save: TrackedSave; pending: boolean; onAdd: (name: string) => Promise<unknown>; onRemove: (a: MerchantRecord['aliases'][number]) => void }) {
   const [name, setName] = useState('')
   const [local, setLocal] = useState<string>()
   const [err, setErr] = useState<string>()
   const [adding, setAdding] = useState(false)
+  const leaveDialog = useLeaveGuard(canWrite && name.trim() !== '', () => kindOfUnsaved([save]), save.drop)
   return (
     <Section title="Aliases" icon={Store} count={m.aliases.length}>
       <p className="mb-3 text-small text-muted-foreground">A transaction whose merchant name matches an alias (ignoring capital letters and extra spaces; accents and other characters must match exactly) resolves to this merchant. An alias belongs to one merchant at most.</p>
@@ -507,6 +510,7 @@ function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord;
           <div className="basis-full"><FormError message={err} /></div>
         </form>
       )}
+      {leaveDialog}
     </Section>
   )
 }

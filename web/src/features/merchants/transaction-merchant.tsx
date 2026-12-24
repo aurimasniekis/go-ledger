@@ -1,4 +1,6 @@
 import { useId, useState } from 'react'
+import { useLeaveGuard } from '@/components/leave-guard'
+import { kindOfUnsaved, useSave } from '@/lib/saves'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Store } from 'lucide-react'
 import { holds, useMe } from '@/lib/auth'
@@ -161,10 +163,12 @@ function CorrectForm({ m, onDone, onCancel }: { m: TransactionMerchant; onDone: 
   const [local, setLocal] = useState<string>()
   const list = useMerchants(false)
   useLoadAll(list)
-  const mut = useMutation({
+  const mut = useSave<TransactionMerchant>({
+    what: 'The correction',
     mutationFn: () => reviewTransactionMerchant(m.transaction_id, pick ? { decision: 'corrected', merchant_id: pick } : { decision: 'corrected', name: name.trim() }),
     onSuccess: onDone,
   })
+  const leaveDialog = useLeaveGuard(name.trim() !== '' || pick !== '', () => kindOfUnsaved([mut.tracked]), mut.tracked.drop)
   return (
     <form
       className="space-y-3 rounded-md border border-border p-3"
@@ -194,6 +198,7 @@ function CorrectForm({ m, onDone, onCancel }: { m: TransactionMerchant; onDone: 
         <Button type="button" size="sm" variant="outline" onClick={onCancel} disabled={mut.isPending}>Cancel</Button>
         <Button type="submit" size="sm" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Save correction'}</Button>
       </div>
+      {leaveDialog}
     </form>
   )
 }

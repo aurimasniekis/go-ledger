@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { leavingAsTold } from '@/lib/oidc'
 import { pageGone } from '@/lib/page-person'
@@ -10,36 +10,80 @@ import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
 
 /**
- * Asks before unsaved changes are dropped (ADR-0108): a dialog when the person follows a link or goes Back (another
- * settings group counts as leaving), and the browser's own prompt on reload or close. Staying is the safe choice: it
- * has the primary fill (here and in the question below), focus starts on it, and Escape means it. The sign-in page is let through: when a session ends there is nothing left to save to.
- * The browser's prompt also stays away for the one departure to the identity provider that the page has just explained
- * (goToAsTold); a link followed after that asks as usual.
+ * Asks before unsaved changes are dropped (ADR-0108, ADR-0118): a dialog when the person follows a link, goes Back or
+ * signs out (`askBeforeLeaving`), and the browser's own prompt on reload or close. Every form that is part of a page
+ * uses it; a form in a Sheet uses useCloseGuard below. Staying is the safe choice: it has the primary fill (here and in
+ * the question below), focus starts on it, and Escape means it. The sign-in page is let through: when a session ends
+ * there is nothing left to save to. The browser's prompt also stays away for the one departure to the identity provider
+ * that the page has just explained (goToAsTold); a link followed after that asks as usual. A navigation the form makes
+ * itself once it is done passes `ignoreBlocker`.
+ *
+ * `kind` says what became of what is unsaved: after a save that was sent and has no answer, nothing says that it is
+ * lost (ADR-0116). `drop` drops a save that still waits for the network, so that leaving never sends it later.
  */
-export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved) {
+export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () => void) {
+  // Read when asked, not from the last effect of useBlocker: a Back right after a keystroke is asked about too.
+  const self = useRef<Guard>({ unsaved, kind, drop, ask: () => {} })
+  useLayoutEffect(() => {
+    Object.assign(self.current, { unsaved, kind, drop })
+  })
   const shouldBlockFn = useCallback(
-    ({ current, next }: { current: { pathname: string }; next: { pathname: string } }) =>
-      unsaved && !sessionEnd().over && next.pathname !== current.pathname && next.pathname !== '/sign-in',
-    [unsaved],
+    ({ current, next }: { current: Place; next: Place }) =>
+      self.current.unsaved && !agreed && !sessionEnd().over && leavesForm(current, next) && next.pathname !== '/sign-in',
+    [],
   )
-  const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold() && !pageGone(), [unsaved])
+  const enableBeforeUnload = useCallback(() => self.current.unsaved && !leavingAsTold() && !pageGone(), [])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const leaving = useRef(false)
   useReportUnsaved(unsaved, kind)
-  // Once the session is over there is nothing to ask: a question already open goes, so it does not lie over the notice.
+  // Something other than a navigation that is about to leave the page: signing out.
+  const [other, setOther] = useState<{ go: () => void; stay: () => void } | null>(null)
+  // Where focus goes when the person stays: kept here, since the question is gone by the time it closes.
+  const stay = useRef<() => void>(undefined)
+  useEffect(() => {
+    self.current.ask = (o) => {
+      stay.current = o.stay
+      setOther(o)
+    }
+    guards.add(self)
+    return () => void guards.delete(self)
+  }, [])
+  // Once the session is over, or nothing is unsaved any more, there is nothing to ask: a question already open goes, so
+  // it does not lie over the notice, and does not stay half done.
   const { over } = useSessionEnd()
   const { status, reset } = blocker
+  const moot = over || !unsaved
+  if (moot && other) setOther(null)
   useEffect(() => {
-    if (over && status === 'blocked') reset?.()
-  }, [over, status, reset])
+    if (moot && status === 'blocked') reset?.()
+  }, [moot, status, reset])
+  const release = useRef(reset)
+  useEffect(() => {
+    release.current = reset
+  })
+  useEffect(() => () => release.current?.(), [])
+  const open = !moot && (status === 'blocked' || other !== null)
+  const words = open && [...guards].some((g) => g.current.unsaved && g.current.kind && g.current.kind() !== 'typed') ? SENT : TYPED
   return (
-    <AlertDialog open={blocker.status === 'blocked'} onOpenChange={(o) => !o && !leaving.current && blocker.reset?.()}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(o) => {
+        if (o || leaving.current) return
+        setOther(null)
+        reset?.()
+      }}
+    >
       <AlertDialogContent
-        title="Leave without saving?"
-        description="Your unsaved changes on this page will be lost."
+        title={words.title}
+        description={words.text}
         onCloseAutoFocus={(e) => {
           // After leaving, focus belongs to the new page's title.
           if (leaving.current) e.preventDefault()
+          else if (stay.current) {
+            e.preventDefault()
+            stay.current()
+          }
+          stay.current = undefined
           leaving.current = false
         }}
       >
@@ -51,16 +95,52 @@ export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved) {
             variant="outline"
             onClick={() => {
               leaving.current = true
+              if (other) {
+                setOther(null)
+                other.go()
+                return
+              }
+              // The other forms of the page were answered for too.
+              agreed = true
+              setTimeout(() => (agreed = false))
+              guards.forEach((g) => g.current.unsaved && g.current.drop?.())
               blocker.proceed?.()
             }}
           >
-            Leave without saving
+            {words.leave}
           </Button>
         </div>
       </AlertDialogContent>
     </AlertDialog>
   )
 }
+
+type Guard = { unsaved: boolean; kind?: () => Unsaved; drop?: () => void; ask: (other: { go: () => void; stay: () => void }) => void }
+/** The page's mounted guards. */
+const guards = new Set<RefObject<Guard>>()
+/** The person has just agreed to leave: a second form of the page does not ask again about the same departure. */
+let agreed = false
+
+const TYPED = { title: 'Leave without saving?', text: 'Your unsaved changes on this page will be lost.', leave: 'Leave without saving' }
+const SENT = {
+  title: 'Leave this page?',
+  text: 'A change you sent from this page is not confirmed, so it may be saved: check it. Leaving does not take it back, and what you did not send is lost.',
+  leave: 'Leave anyway',
+}
+
+/**
+ * For leaving that is no navigation the router can hold back (signing out): runs `go` at once when no form of the page
+ * has unsaved changes, and else asks first. Returns whether it asked; `stay` then puts focus back.
+ */
+export function askBeforeLeaving(go: () => void, stay: () => void): boolean {
+  const guard = [...guards].find((g) => g.current.unsaved)
+  if (guard) guard.current.ask({ go, stay })
+  else go()
+  return !!guard
+}
+
+/** Another page. On the matches page the view is in the search, and another view takes the forms away too. */
+const leavesForm = (current: Place, next: Place) => next.pathname !== current.pathname || (current.pathname === '/matches' && !samePlace(current, next))
 
 type Place = { pathname: string; search: unknown }
 const samePlace = (a: Place, b: Place) => a.pathname === b.pathname && JSON.stringify(a.search) === JSON.stringify(b.search)

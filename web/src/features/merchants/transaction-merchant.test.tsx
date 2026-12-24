@@ -6,6 +6,7 @@ import { setCsrfToken } from '@/lib/api'
 import { ALL_GRANTS, fail, installApi, ok, signedIn } from '@/test/fake-api'
 import { MerchantDisclosure, MerchantPanel, confidenceText } from './transaction-merchant'
 import { merchant, txMerchant } from './fixtures'
+import { InRouter } from '@/test/router-context'
 import type { Enrichment, MerchantSource } from './types'
 
 afterEach(() => {
@@ -26,7 +27,7 @@ function panel(routes: Parameters<typeof installApi>[0], grants = ALL_GRANTS) {
   const calls = installApi({ ...signedIn(undefined, grants), 'GET /api/v1/merchants/sources': ok({ sources: SOURCES }), 'GET /api/v1/merchants': ok({ items: [merchant('L00', 'Lidl')], next_cursor: null }), ...routes })
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MerchantPanel transactionId="tx-1" canWrite={grants.includes('merchants:write')} />
+      <InRouter><MerchantPanel transactionId="tx-1" canWrite={grants.includes('merchants:write')} /></InRouter>
     </QueryClientProvider>,
   )
   return calls
