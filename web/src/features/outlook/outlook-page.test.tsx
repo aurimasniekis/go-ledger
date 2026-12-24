@@ -1,7 +1,9 @@
 import { screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installApi, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
+import { connection, reconnectRequired, run } from '@/features/banking/fixtures'
+import type { BankConnection } from '@/features/banking/types'
+import { installApi, ok, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
 import type { FreshnessState, Outlook, OutlookAccount } from './types'
 
 const PATH = '/api/v1/outlook'
@@ -49,6 +51,9 @@ function outlook(over: Partial<Outlook> = {}): Outlook {
 function withState(a: OutlookAccount, state: FreshnessState, id = a.id): OutlookAccount {
   return { ...a, id, freshness: { ...a.freshness, state, stale: state !== 'fresh' } }
 }
+
+const banks = (...items: BankConnection[]) => ok({ items, next_cursor: null })
+const noProvider = { state: 'no_provider' as const, next_attempt_at: null, consecutive_failures: 0 }
 
 let calls: Req[]
 let responder: (r: Req) => Reply
@@ -309,9 +314,10 @@ describe('Outlook page', () => {
       currencies: base.currencies.map((l) => (l.currency === 'EUR' ? { ...l, account_count: 3, stale_account_count: 2 } : l)),
       accounts: [...base.accounts, withState(eur, 'disconnected', 'a6'), withState(eur, 'stale', 'a7')],
     }) })
+    installApi({ ...signedIn(), ['GET ' + PATH]: (r) => responder(r), 'GET /api/v1/bank-connections': banks(connection({ id: 'c1', status: 'disconnected' })) })
     renderApp('/outlook')
     const e = within(await screen.findByTestId('outlook-EUR'))
-    expect(e.getByTestId('outlook-stale-EUR')).toHaveTextContent('2 of 3 balances not fresh: 1 disconnected, 1 stale.')
+    await waitFor(() => expect(e.getByTestId('outlook-stale-EUR')).toHaveTextContent('2 of 3 balances not fresh: 1 disconnected, 1 stale.'))
     expect(e.queryByText(/not refreshed in/)).toBeNull()
   })
 
@@ -322,6 +328,59 @@ describe('Outlook page', () => {
     }) })
     renderApp('/outlook')
     expect(within(await screen.findByTestId('outlook-GBP')).getByTestId('outlook-stale-GBP')).toHaveTextContent('1 of 1 balance not fresh: 1 last refresh failed.')
+  })
+
+  // The note reads each balance as the line above it does: the account read with its bank's access.
+  const AT = '2026-11-13T08:00:00Z'
+  const RENEWED = '2026-11-14T08:00:00Z'
+  const refusal = { kind: 'reconnect_required' as const, code: 'EXPIRED_SESSION' }
+  const renewed = connection({ id: 'c1', consent_granted_at: RENEWED, freshness: 'failed', last_refresh_run: run({ started_at: AT, outcome: 'failed', error: refusal }) })
+  const refusedAt = (a: OutlookAccount, lastSuccess: string | null): OutlookAccount => ({ ...a, freshness: { ...a.freshness, state: 'failed', stale: true, last_success_at: lastSuccess, last_attempt_at: AT, last_error_kind: 'reconnect_required' } })
+
+  it.each<[string, BankConnection, (a: OutlookAccount) => OutlookAccount, string, RegExp]>([
+    ['renewed, figures from before', renewed, (a) => refusedAt(a, AT), '1 of 1 balance not fresh: 1 not fetched since renewal.', /stale/i],
+    ['renewed, never fetched', renewed, (a) => refusedAt(a, null), '1 of 1 balance not fresh: 1 not fetched yet.', /not fetched/i],
+    ['never fetched', connection({ id: 'c1' }), (a) => withState(a, 'never_refreshed'), '1 of 1 balance not fresh: 1 not fetched yet.', /not fetched/i],
+    ['application off', connection({ id: 'c1', status: 'disconnected', schedule: noProvider }), (a) => withState(a, 'disconnected'), '1 of 1 balance not fresh: 1 with application off.', /application off/i],
+    ['access ended', reconnectRequired({ id: 'c1' }), (a) => a, '1 of 1 balance not fresh: 1 needs reconnect.', /reconnect/i],
+  ])('says in the note what the balance line says: %s', async (_, c, change, note, line) => {
+    const base = outlook()
+    installApi({
+      ...signedIn(),
+      ['GET ' + PATH]: ok(outlook({ accounts: base.accounts.map((a) => (a.id === 'a2' ? change(a) : a)) })),
+      'GET /api/v1/bank-connections': banks(c),
+    })
+    renderApp('/outlook')
+    const g = within(await screen.findByTestId('outlook-GBP'))
+    await waitFor(() => expect(g.getByTestId('outlook-stale-GBP')).toHaveTextContent(note))
+    expect(g.getByTestId('outlook-balance-meta-GBP')).toHaveTextContent(line)
+  })
+
+  it('gives the count only when why one balance reads as disconnected is not known', async () => {
+    const base = outlook()
+    responder = () => ({ status: 200, json: outlook({
+      currencies: base.currencies.map((l) => (l.currency === 'EUR' ? { ...l, account_count: 3, stale_account_count: 2 } : l)),
+      accounts: [...base.accounts, withState(base.accounts[0]!, 'disconnected', 'a6'), withState(base.accounts[0]!, 'stale', 'a7')],
+    }) })
+    renderApp('/outlook')
+    const e = within(await screen.findByTestId('outlook-EUR'))
+    expect(e.getByTestId('outlook-stale-EUR')).toHaveTextContent(/^2 of 3 balances not fresh\.$/)
+  })
+
+  it('orders the states worst first', async () => {
+    const base = outlook()
+    const eur = base.accounts[0]!
+    installApi({
+      ...signedIn(),
+      ['GET ' + PATH]: ok(outlook({
+        currencies: base.currencies.map((l) => (l.currency === 'EUR' ? { ...l, account_count: 4, stale_account_count: 4 } : l)),
+        accounts: [withState(eur, 'never_refreshed', 'n'), refusedAt({ ...eur, id: 'r1' }, AT), refusedAt({ ...eur, id: 'r2' }, AT), { ...withState(eur, 'reconnect_required', 'x'), connection_id: 'c2' }],
+      })),
+      'GET /api/v1/bank-connections': banks(renewed, reconnectRequired({ id: 'c2' })),
+    })
+    renderApp('/outlook')
+    const e = within(await screen.findByTestId('outlook-EUR'))
+    await waitFor(() => expect(e.getByTestId('outlook-stale-EUR')).toHaveTextContent('4 of 4 balances not fresh: 1 needs reconnect, 2 not fetched since renewal, 1 not fetched yet.'))
   })
 
   it('falls back to a plain "not fresh" when the states cannot be matched to the count', async () => {

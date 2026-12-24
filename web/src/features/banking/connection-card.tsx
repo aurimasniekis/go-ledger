@@ -49,6 +49,9 @@ function useDay() {
   return (iso: string) => calendarDateIn(Date.parse(iso), zone)
 }
 
+/** A renewed bank none of whose accounts was ever fetched: there are no figures from before the renewal. */
+const neverFetched = (b: Bank) => b.d.kind === 'reconnected' && !b.d.lastRefreshedAt
+
 function BankPill({ b }: { b: Bank }) {
   if (b.need === 'off' && b.onlyAppOff) return <StatusPill status="stale" icon={PowerOff} label="Application off" />
   switch (b.need) {
@@ -60,7 +63,7 @@ function BankPill({ b }: { b: Bank }) {
     case 'running':
       return <Chip icon={RefreshCw}>Refreshing</Chip>
     case 'refresh-after-renewal':
-      return <StatusPill status="stale" label="Not fetched since renewal" />
+      return neverFetched(b) ? <StatusPill status="never_fetched" /> : <StatusPill status="stale" label="Not fetched since renewal" />
     case 'unfinished':
       return b.d.kind === 'pending' ? <StatusPill status="awaiting" /> : <StatusPill status="error" label="Could not connect" />
     case 'off':
@@ -68,7 +71,7 @@ function BankPill({ b }: { b: Bank }) {
     case 'first-fetch':
       return <FreshnessChip state="never" />
   }
-  if (b.d.kind === 'temporary') return <StatusPill status="temporary" />
+  if (b.d.kind === 'temporary') return <StatusPill status="error" label="Refresh failed" />
   // From here the pill is how current the data is, also while access ends soon.
   switch (b.data) {
     case 'refused':
@@ -111,7 +114,9 @@ function Problem({ b, action, canWrite }: { b: Bank; action?: ReactNode; canWrit
         ),
       )
     case 'refresh-after-renewal':
-      return box('stale', History, 'Access is renewed, but nothing was fetched since', 'The figures are from before the renewal.' + (canWrite ? ' Refresh to fetch new ones.' : ''))
+      return neverFetched(b)
+        ? box('stale', History, 'Access is renewed, but nothing was fetched yet', 'There are no figures yet.' + (canWrite ? ' Refresh to fetch them.' : ''))
+        : box('stale', History, 'Access is renewed, but nothing was fetched since', 'The figures are from before the renewal.' + (canWrite ? ' Refresh to fetch new ones.' : ''))
     case 'unfinished':
       return d.kind === 'consent_failed'
         ? box('error', OctagonX, d.error?.code === 'consent_expired' ? 'The approval was not finished in time' : 'The bank did not give access', <>Nothing was connected.{canWrite && ' Remove this entry and connect again.'}<Code e={d.error} /></>)
@@ -180,7 +185,7 @@ function Problem({ b, action, canWrite }: { b: Bank; action?: ReactNode; canWrit
 const STATE: Partial<Record<AccountState, ReactNode>> = {
   stale: <StatusPill status="stale" />,
   never: <StatusPill status="never_fetched" />,
-  temporary: <StatusPill status="temporary" />,
+  temporary: <StatusPill status="error" label="Refresh failed" />,
   rejected: <StatusPill status="error" label="Refresh failed" />,
   reconnect: <StatusPill status="reconnect" />,
 }

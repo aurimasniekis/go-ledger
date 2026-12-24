@@ -254,7 +254,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await page.goto('/connections')
     await connection().getByRole('button', { name: 'Refresh Example Bank' }).click()
     // The adapter retries a failing bank with a backoff before it gives up, so this takes several seconds.
-    await expect(connection().getByText('Temporary problem').first()).toBeVisible({ timeout: 30_000 })
+    await expect(connection().getByText('Refresh failed').first()).toBeVisible({ timeout: 30_000 })
     await expect(connection().getByRole('button', { name: /Reconnect/ })).toHaveCount(0)
     await expectBalance()
     await page.goto('/outlook?through=' + d.nextMonth)
