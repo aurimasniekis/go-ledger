@@ -134,16 +134,26 @@ export function balanceLines(o: Outlook, reporting: string | null | undefined, b
   return i > 0 ? [lines[i]!, ...lines.slice(0, i), ...lines.slice(i + 1)] : lines
 }
 
-/** The converted reference line (F10): only with more than one balance currency and a converted balance from the server. */
+/**
+ * The converted reference line (F10): only with more than one balance currency and a converted balance from the server.
+ * What the figure holds and leaves out is the server's `included` and `excluded`, of the currencies with a balance; a
+ * line that holds only some of them names them.
+ */
 export function convertedNote(o: Outlook, lines: BalanceLine[]): { amount: Money; text: string } | null {
   const c = o.converted
   if (!c || !c.balance || lines.length < 2) return null
-  const dates = c.included.map((i) => i.rate?.date).filter((d): d is string => !!d).sort()
-  const parts = [
-    `${lines.length === 2 ? 'both currencies' : `all ${lines.length} currencies`}, converted for reference at ${dates[0] ? dates[0] + ' rates' : 'the cached rates'}`,
-  ]
-  if (!c.complete && c.excluded.length) parts.push(`leaves out ${c.excluded.map((e) => e.currency).join(', ')} (no usable rate)`)
-  const stale = lines.filter((l) => l.behindData && c.included.some((i) => i.currency === l.currency)).map((l) => l.currency)
+  const inLines = (currency: string) => lines.some((l) => l.currency === currency)
+  const held = c.included.filter((i) => inLines(i.currency))
+  const left = c.excluded.filter((e) => inLines(e.currency)).map((e) => e.currency)
+  const holds =
+    held.length === lines.length
+      ? lines.length === 2 ? 'both currencies' : `all ${lines.length} currencies`
+      : `from ${joinNames(held.map((i) => i.currency))}${held.length === 1 ? ' only' : ''}`
+  // The reporting currency needs no rate: a figure of that currency alone was not converted.
+  const dates = held.map((i) => i.rate?.date).filter((d): d is string => !!d).sort()
+  const parts = [dates[0] ? `${holds}, converted for reference at ${dates[0]} rates` : holds]
+  if (left.length) parts.push(`leaves out ${joinNames(left)} (no usable rate)`)
+  const stale = lines.filter((l) => l.behindData && held.some((i) => i.currency === l.currency)).map((l) => l.currency)
   if (stale.length) parts.push(`includes the stale ${stale.join(' and ')} balance`)
   return { amount: c.balance, text: parts.join(' · ') }
 }
