@@ -23,6 +23,8 @@ interface Had {
   value: Draft[keyof Draft]
   text: string
   had?: Money
+  /** A match tolerance the person typed that waits with this value, in the currency of `had`. */
+  typed?: string
 }
 const hadOf = (c: Change<Draft>) => (c.mine as Had).had!
 const isMoney = (k: keyof Draft) => k === 'money' || k === 'tolerance'
@@ -107,6 +109,13 @@ export const same = <K extends keyof Draft>(k: K, a: Draft[K], b: Draft[K]) => {
   return eq ? eq(a, b) : trimmed(a as string, b as string)
 }
 
+/** The match tolerance of the person's that waits beside the form in `currency`, if there is one. */
+function typedWaiting(before: Change<Draft>[], currency: string): string | undefined {
+  const of = (c: Change<Draft> | undefined, t: (c: Change<Draft>) => string | undefined) => (c && trimmed(hadOf(c).currency, currency) ? t(c) : undefined)
+  const waits = (k: keyof Draft) => before.find((c) => c.member === k && c.mine)
+  return of(waits('tolerance'), (c) => c.mine!.value as string) ?? of(waits('money'), (c) => (c.mine as Had).typed)
+}
+
 /** What waits beside the form, with a waiting amount or tolerance made into one value with its currency. */
 function together(before: Change<Draft>[], show: (m: Money) => string, now: Money): Change<Draft>[] {
   const money = before.find((c) => c.member === 'money' && c.mine)
@@ -115,9 +124,25 @@ function together(before: Change<Draft>[], show: (m: Money) => string, now: Mone
   const value: Money = money
     ? { ...(money.mine!.value as Money), tolerance: (money.mine!.value as Money).tolerance ?? (tolerance?.mine!.value as string | undefined) ?? hadOf(money).tolerance }
     : { ...hadOf(tolerance!), tolerance: tolerance!.mine!.value as string }
-  const mine: Had = { value, text: show(value), had: value }
+  const typed = typedWaiting(before, value.currency)
+  const mine: Had = { value, text: show(value), had: value, typed }
   // A tolerance's own line would read as the amount under "Amount", so the whole value is said instead.
   return [...before.filter((c) => !isMoney(c.member)), { member: 'money', text: money ? money.text : 'Now ' + show(now) + '.', mine }]
+}
+
+/**
+ * The changes after the person gave up their value of `k` for the newer one, which the form holds (`on`). A waiting amount
+ * or tolerance remembers the other as it was beside it, so there the given-up one is replaced by the newer one too.
+ */
+export function givenUp(changes: Change<Draft>[], k: keyof Draft, on: FormValues): Change<Draft>[] {
+  return changes.map((c) => {
+    if (c.member === k) return { member: c.member, text: c.text }
+    if (!c.mine || !isMoney(k) || !isMoney(c.member)) return c
+    const mine = c.mine as Had
+    const left: Had =
+      k === 'money' ? { ...mine, had: { ...mine.had!, amount: on.amount } } : { ...mine, had: { ...mine.had!, tolerance: on.tolerance }, typed: undefined }
+    return { ...c, mine: left }
+  })
 }
 
 /**
@@ -159,8 +184,20 @@ export function carryOver(was: Commitment, now: Commitment, edits: Partial<Draft
     members = { ...MEMBERS, tolerance: { ...MEMBERS.tolerance, show: (v) => (v.trim() ? v.trim() + ' ' + currency : 'none') } }
   }
   const next = takeOver<Commitment, Draft>(from, to, mine, members, () => false, waiting)
+  // A tolerance of the person's that already waits stays with a newer amount of theirs: they have not given it up. An
+  // empty field beside another currency than the commitment's is not a newer one: the form empties it there.
+  const kept = typed === undefined || (!typed.trim() && !inCurrency(a.money)) ? typedWaiting(before, m.currency) : undefined
   for (const c of next.changes) {
-    if (c.mine && isMoney(c.member)) (c.mine as Had).had ??= one ? (c.mine.value as Money) : own
+    // One without `had` is new from this conflict.
+    if (!c.mine || !isMoney(c.member) || (c.mine as Had).had) continue
+    const had: Had = c.mine as Had
+    had.had = one ? (had.value as Money) : own
+    if (c.member !== 'money') continue
+    had.typed = kept ?? typed
+    if (one && kept !== undefined) {
+      const value: Money = { ...own, tolerance: kept }
+      c.mine = { value, text: members.money.show!(value), had: value, typed: kept } as Had
+    }
   }
   // What differs from `now`: the fields that still hold something of the person's.
   const theirs = fromDraft(to)
