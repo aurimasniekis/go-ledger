@@ -80,7 +80,7 @@ describe('Planning a later payment date', () => {
     await userEvent.type(within(form).getByLabelText(/Reason/), 'salary arrives late')
     await userEvent.click(within(form).getByRole('button', { name: 'Save plan' }))
     // Pending: not saved, inputs locked, nothing claims it is planned.
-    expect(await within(form).findByText('Not saved yet')).toBeInTheDocument()
+    expect(await within(form).findByText('Not confirmed yet')).toBeInTheDocument()
     expect(screen.queryByText('Plan saved')).toBeNull()
     expect(within(form).getByLabelText(/Planned date/)).toBeDisabled()
     const post = calls.find((c) => c.method === 'POST' && c.path === PLANS)!

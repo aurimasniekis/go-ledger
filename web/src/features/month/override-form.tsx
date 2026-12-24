@@ -76,7 +76,7 @@ export function OverrideForm({ item, offline, onClose, onSaved }: { item: MonthI
         </SheetCancel>
         {pending && (
           <span role="status">
-            <StatusBadge status="pending" label="Not saved yet" />
+            <StatusBadge status="pending" label="Not confirmed yet" />
           </span>
         )}
       </div>

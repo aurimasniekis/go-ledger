@@ -256,7 +256,7 @@ export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, classNa
         <div className="flex flex-wrap items-center gap-2">
           <div role="status" className="min-w-0 flex-1 basis-32 px-2 text-sm font-semibold @max-[17rem]:basis-full">
             {count} unsaved {count === 1 ? 'change' : 'changes'}
-            {pending && <span className="block text-xs font-medium text-muted-foreground">Not saved yet</span>}
+            {pending && <span className="block text-xs font-medium text-muted-foreground">Not confirmed yet</span>}
             {!pending && invalid > 0 && (
               // At 320 px with 200 % text this line would leave no room for the field, which says it and has the focus.
               <span className="block text-xs font-medium text-status-error @max-[12rem]:sr-only">

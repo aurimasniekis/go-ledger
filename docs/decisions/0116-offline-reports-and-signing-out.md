@@ -20,6 +20,10 @@ Ledger often runs on the same machine as the browser, which may report no networ
    - *Sent, no answer yet*: "Close this form?", the change was sent and may be saved, closing does not take it back and Ledger will tell the result. It never says that the change is lost. After closing, a notice says that it was saved, was not saved (with the reason) or is not confirmed as saved; the last two stay until dismissed. What the save does for its open form (closing it, going to the bank) no longer happens.
    - *Sent, and the answer was lost* (no answer or a 5xx): the change may be saved, so check before sending it again. This holds until a later try succeeds: a refusal of the second try says nothing about the first. The words say "not confirmed", not that no answer came: a 5xx is an answer. When a second try waits for the network behind such a one, the question says that closing drops the second and that the first may be saved. Closing then fetches the list behind again, so that checking it shows what is there. A setup key is the exception in the notice: nothing changes before a code is confirmed, so it says that the setup was not finished.
    - What cannot be told apart counts as sent: a save is sent from the moment its request is handed to the browser. The words change under an open question when the network returns or the answer comes, the focus is then on staying, and a press meant for the earlier words does nothing.
+   - *One save may be saved and a different one waits*: the question says both, that closing drops the waiting one and that the earlier one may be saved.
+   - The buttons of the question stay at the bottom of a dialog that has to scroll (320 px at 200 % text).
+   - A save that has no answer reads "Not confirmed yet" wherever it is named, since a sent one may be saved already. One label covers a waiting and a sent save; it replaces "Not saved yet" of earlier decisions.
+   - A settings page does not take its own secret write for a change made elsewhere: it notes the version each secret write named (`features/settings/own-writes.ts`, dropped with the cache on sign-out). A newer group that differs only in those secrets becomes the version the page's edits are made on, also when the page was left and reopened or the answer was lost. A save that was already on its way when the secret was stored is still refused by the server; the page says that the secret was stored first and asks to save again.
    - `lib/saves.ts` (`useSave`) knows the state and is the only way such a form reaches the network; the Sheet's guard (ADR-0109) asks.
 
 ## Limits
@@ -27,6 +31,7 @@ Ledger often runs on the same machine as the browser, which may report no networ
 - The offline banner, the freshness pill and the actions that are off while offline still follow the browser's report.
 - A waiting save lives in the page: a reload or closing the tab loses it, as before.
 - A save whose form was closed is followed by the page: a reload or closing the tab before the answer loses the notice, not the save.
+- After a lost answer to a secret write, somebody else writing that same secret, and nothing else, in the same step cannot be told apart from it. The page's next save is then accepted; it does not send the secret, so their value stays.
 - A request that never reached Ledger (the server is down) looks the same as one whose answer was lost, so it reads "may be saved". So does a save that waits for a confirmation of who you are.
 - An API token created after its form was closed is announced without its secret, which can be shown only once: revoke it and create another.
 - A session that ends or expires discards a waiting save without saying which. The page is kept only if something typed on it is unsaved.

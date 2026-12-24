@@ -72,7 +72,7 @@ export interface ReplaceManualProps {
 
 /**
  * "This is the payment I recorded" (D45): a button and its form, rendered inside the card's action row. The save is not
- * optimistic: until the server answers the card says "Not saved yet", and a failure says nothing changed.
+ * optimistic: until the server answers the card says "Not confirmed yet", and a failure says nothing changed.
  */
 export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered }: ReplaceManualProps) {
   const [open, setOpen] = useState(false)
@@ -168,7 +168,7 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
               {pending ? 'Confirming…' : 'Confirm and replace my record'}
             </Button>
             <Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 py-1" aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
           </div>
           {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: the match is still a suggestion and your record still counts.</p>}
           {failed && (

@@ -27,7 +27,7 @@ export interface PlanFormProps {
 
 /**
  * Plan a later payment date, or change an existing plan. Nothing is shown as planned until the server has answered:
- * while the request is out the form says "Not saved yet", and a failure says nothing was saved and keeps what was typed.
+ * while the request is out the form says "Not confirmed yet", and a failure says nothing was saved and keeps what was typed.
  */
 export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProps) {
   const uid = useId()
@@ -155,7 +155,7 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
         </SheetCancel>
         {pending && (
           <span role="status">
-            <StatusBadge status="pending" label="Not saved yet" />
+            <StatusBadge status="pending" label="Not confirmed yet" />
           </span>
         )}
       </div>

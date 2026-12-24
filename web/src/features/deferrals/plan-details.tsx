@@ -37,7 +37,7 @@ export interface PlanDetailsProps {
 
 /**
  * The plan of one occurrence: what it says, its fees with their own paid marker, its history, and the ways to change or
- * undo it. Every write waits for the server ("Not saved yet") and reports a refusal in words; the plan shown is always
+ * undo it. Every write waits for the server ("Not confirmed yet") and reports a refusal in words; the plan shown is always
  * the one the server last sent, so the version used for a write is never an old one.
  */
 export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDetailsProps) {
@@ -85,7 +85,7 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
 
       {act.isPending && (
         <p role="status">
-          <StatusBadge status="pending" label="Not saved yet" /> {act.variables?.label}…
+          <StatusBadge status="pending" label="Not confirmed yet" /> {act.variables?.label}…
         </p>
       )}
       {act.isError && (

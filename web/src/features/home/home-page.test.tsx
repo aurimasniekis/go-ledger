@@ -378,7 +378,7 @@ describe('Home', () => {
     expect(within(sheet).getByTestId('panel-occurrence')).toHaveTextContent('Electricity')
     await user.click(within(sheet).getByRole('button', { name: 'Save payment' }))
     // Sent, not confirmed: the sheet says so and nothing on Home has changed.
-    expect(await within(sheet).findByText('Not saved yet')).toBeInTheDocument()
+    expect(await within(sheet).findByText('Not confirmed yet')).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: 'Saving…' })).toBeDisabled()
     expect(upcoming()).toBe(shown({ amount: '92.29', currency: 'EUR' }))
     release()

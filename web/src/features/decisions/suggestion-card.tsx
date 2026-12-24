@@ -263,7 +263,7 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswer
       {/* Below the buttons, so that they do not move while the save is out. */}
       {busy && (
         <div {...SAVE_PENDING}>
-          <StatusBadge status="pending" label="Not saved yet" />
+          <StatusBadge status="pending" label="Not confirmed yet" />
         </div>
       )}
       {result ? (

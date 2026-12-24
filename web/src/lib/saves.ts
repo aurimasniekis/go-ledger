@@ -149,9 +149,13 @@ const notConfirmed = (what: string): ToastInput => ({
   duration: UNTIL_READ,
 })
 
+/** What a Sheet's saves add up to. 'mixed': one may be saved and another waits, so both have to be said. */
+export type SheetState = SaveState | 'mixed'
+
 /** The state of all of a Sheet's saves: what was sent comes first, since it cannot be taken back. */
-export function saveStateOf(saves: readonly TrackedSave[]): SaveState {
+export function saveStateOf(saves: readonly TrackedSave[]): SheetState {
   const all = saves.map((s) => s.now())
+  if (!all.includes('sent') && all.includes('waiting') && (all.includes('unanswered') || all.includes('retrying'))) return 'mixed'
   return (['sent', 'retrying', 'unanswered', 'waiting'] as const).find((s) => all.includes(s)) ?? 'idle'
 }
 

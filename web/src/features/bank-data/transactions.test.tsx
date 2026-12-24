@@ -309,7 +309,7 @@ describe('transfer mark', () => {
     const listReads = list().length
     await user.click(mark)
     expect(await within(panel).findByText('Saving…')).toBeInTheDocument()
-    expect(within(panel).getByText('Not saved yet')).toBeInTheDocument()
+    expect(within(panel).getByText('Not confirmed yet')).toBeInTheDocument()
     const put = calls.find((c) => c.method === 'PUT')!
     expect(put.body).toEqual({ mark: 'own_transfer' })
     expect(put.headers['If-Match']).toBeUndefined()

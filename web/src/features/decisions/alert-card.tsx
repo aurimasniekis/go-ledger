@@ -81,7 +81,7 @@ export function AlertCard({ alert: a, grants, offline, onSaved, onFailed }: { al
           </>
         )}
       </p>
-      {dismiss.isPending && <StatusBadge status="pending" label="Not saved yet" />}
+      {dismiss.isPending && <StatusBadge status="pending" label="Not confirmed yet" />}
       {a.state === 'open' && holds(grants, 'decisions:write') && (
         <Button size="sm" variant="outline" className="min-h-9" disabled={offline || dismiss.isPending} onClick={() => dismiss.mutate()}>
           Dismiss

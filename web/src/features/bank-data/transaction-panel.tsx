@@ -162,7 +162,7 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
         {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : <span className={cn('text-small text-muted-foreground', writable && !pending && 'sr-only')}>Not marked</span>}
         {pending && (
           <span role="status" className="text-label font-semibold text-muted-foreground">
-            Not saved yet
+            Not confirmed yet
           </span>
         )}
         {writable && saved === null && action('own_transfer', 'Mark as own transfer')}

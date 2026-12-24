@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Toast as T } from 'radix-ui'
-import { CircleCheck, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
+import { CircleCheck, Info, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { guardSpot } from '@/lib/press-guard'
 import { onSessionLeft } from '@/lib/session-end'
@@ -11,8 +11,8 @@ export interface ToastInput {
   title: ReactNode
   /** Plain text, or text with a <DateText> so an ISO date never breaks at its hyphen. */
   description?: ReactNode
-  /** 'error' for a failure; the icon and words say so, never the colour alone. */
-  tone?: 'success' | 'error'
+  /** 'error' for a failure, 'info' where nothing was done or changed; the icon and words say so, never the colour alone. */
+  tone?: 'success' | 'error' | 'info'
   /**
    * Reverses what was just done. The toast shows an Undo button; Undo is also reachable by keyboard (F8 moves focus
    * to the notifications). The reversal goes through the same audited path as any other change.
@@ -213,7 +213,8 @@ const ACTION =
 
 function ToastView({ item, update, onOpenChange }: { item: Item; update: Update; onOpenChange: (open: boolean) => void }) {
   const error = item.tone === 'error' || !!item.failed
-  const Icon = error ? OctagonX : CircleCheck
+  const info = !error && item.tone === 'info'
+  const Icon = error ? OctagonX : info ? Info : CircleCheck
   const [busy, setBusy] = useState(false)
   // A refused Undo removes its own button: focus moves to Dismiss, in the same toast, rather than falling to the page.
   const close = useRef<HTMLButtonElement>(null)
@@ -259,7 +260,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
       )}
     >
       <div className="flex items-start gap-[min(0.75rem,12px)]">
-        <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', error ? 'text-status-error' : 'text-status-paid')} />
+        <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', error ? 'text-status-error' : info ? 'text-muted-foreground' : 'text-status-paid')} />
         <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-2">
           <T.Title className="min-w-0 flex-1 basis-40 text-sm font-semibold break-words">
             {error && <span className="sr-only">Error: </span>}

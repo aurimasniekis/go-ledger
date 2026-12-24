@@ -107,7 +107,7 @@ describe('create a commitment', () => {
     await fillNew(user)
     await user.click(screen.getByRole('button', { name: 'Create commitment' }))
     expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
-    expect(screen.getByText('Not saved yet')).toBeInTheDocument()
+    expect(screen.getByText('Not confirmed yet')).toBeInTheDocument()
     release({ status: 422, json: { code: 'validation_failed', message: 'name: x', errors: [{ field: 'name', message: 'name is taken' }], request_id: 'r' } })
     expect(await screen.findByText('name is taken')).toBeInTheDocument()
   })

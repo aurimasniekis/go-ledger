@@ -161,7 +161,7 @@ export interface MatchCardProps {
 
 /**
  * One match for review. Every action is a real save: nothing is shown as changed until the server confirms it
- * (no optimistic cache change, see useOptimisticSave). While the request is out the card says "Not saved yet"
+ * (no optimistic cache change, see useOptimisticSave). While the request is out the card says "Not confirmed yet"
  * and keeps keyboard focus where it was (aria-disabled, not disabled); a failure says nothing was saved and keeps
  * what was typed; a version conflict shows the server's latest version of the match, with only the actions that
  * version still allows, and offers the same change on it only when it still applies.
@@ -425,7 +425,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           )}
         </span>
       )}
-      {pending && form === null && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
+      {pending && form === null && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
     </div>
   )
   const reasons = (reasonLines.length > 0 || plain.hint || plain.verbatim || alreadyPaid) && (
@@ -541,7 +541,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
                 </Button>
               )}
               <Button type="button" size="sm" variant="ghost" className={CTRL} aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-              {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
+              {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
             </div>
           </form>
         )}
@@ -769,7 +769,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
               </Button>
             )}
             <Button type="button" size="sm" variant="ghost" className={CTRL} aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
           </div>
         </form>
       )}

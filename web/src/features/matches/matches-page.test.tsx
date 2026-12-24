@@ -107,7 +107,7 @@ describe('the review queue', () => {
 })
 
 describe('confirming: nothing is shown as saved before the server confirms it', () => {
-  it('shows "Not saved yet" and keeps the suggestion a suggestion while the request is out, then reports it saved with an Undo', async () => {
+  it('shows "Not confirmed yet" and keeps the suggestion a suggestion while the request is out, then reports it saved with an Undo', async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => (release = r))
     extra['POST /api/v1/payment-matches/a/confirm'] = async () => {
@@ -118,7 +118,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
     start()
     const card = await screen.findByRole('article', { name: 'Rent' })
     await userEvent.click(within(card).getByRole('button', { name: 'Confirm' }))
-    expect(await within(card).findAllByText('Not saved yet')).not.toHaveLength(0)
+    expect(await within(card).findAllByText('Not confirmed yet')).not.toHaveLength(0)
     expect(card).toHaveTextContent('still a suggestion')
     expect(screen.queryByText('Saved')).not.toBeInTheDocument()
     expect(within(card).getByRole('button', { name: 'Saving…' })).toHaveAttribute('aria-disabled', 'true')
@@ -1998,7 +1998,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     const user = userEvent.setup()
     const card = await screen.findByRole('article', { name: 'Rent' })
     await user.click(within(card).getByRole('button', { name: 'Confirm selected' }))
-    expect(await within(card).findAllByText('Not saved yet')).not.toHaveLength(0)
+    expect(await within(card).findAllByText('Not confirmed yet')).not.toHaveLength(0)
     expect(card).toHaveAttribute('aria-busy', 'true')
     const [ra, rb] = within(card).getAllByRole('radio') as [HTMLInputElement, HTMLInputElement]
     expect(rb).toBeDisabled()
@@ -2033,7 +2033,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     await user.click(within(card).getByRole('button', { name: 'Reject both…' }))
     const form = within(card).getByRole('form', { name: 'Reject both' })
     await user.click(within(card).getByRole('button', { name: 'Confirm selected' }))
-    expect(await within(card).findAllByText('Not saved yet')).not.toHaveLength(0)
+    expect(await within(card).findAllByText('Not confirmed yet')).not.toHaveLength(0)
     await user.click(within(form).getByRole('button', { name: 'Reject both now' }))
     expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/confirm'])
     await act(async () => release())
@@ -2150,7 +2150,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     await user.click(within(card).getByRole('button', { name: 'Reject both…' }))
     const form = within(card).getByRole('form', { name: 'Reject both' })
     await user.click(within(form).getByRole('button', { name: 'Reject both now' }))
-    expect(await within(form).findAllByText('Not saved yet')).not.toHaveLength(0)
+    expect(await within(form).findAllByText('Not confirmed yet')).not.toHaveLength(0)
     expect(card).toHaveAttribute('aria-busy', 'true')
     const confirm = within(card).getByRole('button', { name: 'Confirm selected' })
     expect(confirm).toHaveAttribute('aria-disabled', 'true')
