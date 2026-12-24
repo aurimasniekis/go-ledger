@@ -57,7 +57,7 @@ export function PlanSummary({ plan, ownMonth }: { plan: DeferralPlan; ownMonth: 
         <p className="text-muted-foreground">
           {moved ? (
             <>
-              Still owed in {monthLabel(ownMonth)} ({<Amount amount={plan.outstanding_amount.amount} currency={plan.outstanding_amount.currency} wrapCode />}); planned in{' '}
+              Still owed in {monthLabel(ownMonth)} ({<Amount amount={plan.outstanding_amount.amount} currency={plan.outstanding_amount.currency} wrapCode className="@min-[12rem]:whitespace-nowrap" />}); planned in{' '}
               {monthLabel(plan.planned_month)}.{' '}
             </>
           ) : null}
