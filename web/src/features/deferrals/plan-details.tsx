@@ -76,7 +76,7 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
   }
 
   return (
-    <section aria-labelledby={`${uid}-h`} className="space-y-3 rounded-md border border-border-control bg-surface p-4">
+    <section aria-labelledby={`${uid}-h`} className="space-y-3 rounded-md border border-border-control bg-surface p-[min(1rem,5vw)]">
       <h3 id={`${uid}-h`} ref={heading} tabIndex={-1} className="font-semibold">
         Plan for {name}
       </h3>
@@ -157,7 +157,7 @@ function Fees({ plan, offline, busy, save, run }: { plan: DeferralPlan; offline?
       )}
       {!isZero(plan.unpaid_adjustment_total.amount) && (
         <p className="text-sm">
-          Still planned: <Amount amount={plan.unpaid_adjustment_total.amount} currency={plan.unpaid_adjustment_total.currency} />
+          Still planned: <Amount amount={plan.unpaid_adjustment_total.amount} currency={plan.unpaid_adjustment_total.currency} wrapCode />
         </p>
       )}
       {adding ? (
@@ -192,7 +192,7 @@ function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: Def
   return (
     <li data-testid={'fee-' + state} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border p-2 text-sm">
       <span className={'min-w-0 wrap-anywhere' + (state === 'removed' ? ' line-through' : '')}>
-        {ADJUSTMENT_KIND_LABEL[a.kind]} <Amount amount={a.amount.amount} currency={a.amount.currency} />
+        {ADJUSTMENT_KIND_LABEL[a.kind]} <Amount amount={a.amount.amount} currency={a.amount.currency} wrapCode />
         {a.note ? <span>, {a.note}</span> : null}
       </span>
       {state === 'planned' && (
@@ -208,8 +208,9 @@ function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: Def
         </span>
       )}
       {state === 'removed' && a.removed_at && (
-        <span className="inline-flex flex-wrap items-center gap-1 font-medium">
-          <Trash2 aria-hidden className="size-4" />
+        // Plain inline text with the icon in it: the icon stays beside "Removed" and the semicolon stays after the time.
+        <span className="font-medium">
+          <Trash2 aria-hidden className="mr-1 inline size-4 align-[-0.1875em]" />
           Removed <time dateTime={a.removed_at}>{formatInstantUtc(a.removed_at)}</time>; kept as history, not counted
         </span>
       )}

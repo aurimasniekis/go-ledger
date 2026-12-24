@@ -39,6 +39,9 @@ const FIT: Partial<Record<MoneySize, { value: string }>> = {
   hero: { value: '[--money-size:var(--text-hero-sm)] [--money-base:40px] [--money-code:2.25rem] leading-[1.2] lg:[--money-size:var(--text-hero)] lg:[--money-base:44px] lg:[--money-code:2.5rem] lg:leading-[calc(48/44)]' },
   tile: { value: '[--money-size:min(var(--text-tile-sm),40px)] [--money-base:22px] [--money-code:1.75rem] leading-[calc(28/22)] lg:[--money-size:min(var(--text-tile),44px)] lg:[--money-base:30px] lg:[--money-code:2rem] lg:leading-[1.2]' },
 }
+// A row amount given `fit` uses the same rule in a row that is its size container (@container on an ancestor): its 100 %
+// size is also its floor, so it shrinks only when the figure does not fit the row, and never below that.
+const FIT_ROW = '[--money-size:var(--text-small)] [--money-base:13px] [--money-code:1.75rem]'
 const FIT_TENTHS_EM_PER_CHARACTER = 6
 const FIT_TENTHS_EM_SEPARATOR = 3
 
@@ -184,6 +187,7 @@ export function Money({
   direction = false,
   code = true,
   wrapCode = false,
+  fit: fitRow = false,
   secondary = false,
   className,
 }: {
@@ -194,6 +198,8 @@ export function Money({
   direction?: boolean
   code?: boolean
   wrapCode?: boolean
+  /** A row amount with `wrapCode` that must stay inside a narrow row at large text sizes (see FIT_ROW). */
+  fit?: boolean
   /** A figure of a secondary-currency well inside a tile: it is fitted and capped as a tile, but is left out of the
    *  stat cap (decision C-UI-TS-3). */
   secondary?: boolean
@@ -217,6 +223,7 @@ export function Money({
   const statCap = scope?.caps.tile ?? heroCap
   let fontSize: string | undefined
   if (fit) fontSize = fitSize(Math.max(shown.length, rowChars))
+  if (fitRow) fontSize = 'max(var(--money-base), ' + fitSize(shown.length) + ')'
   if (size === 'tile' && heroCap !== undefined) fontSize = 'min(' + fontSize + ', ' + heroCap + 'px)'
   if (size === 'stat' && statCap !== undefined) fontSize = 'max(' + STAT_BASE + ', min(var(--text-stat), ' + statCap + 'px))'
   // A tile whose size changed (the hero cap reached it) changes the tile cap in turn: measured again before the paint.
@@ -232,7 +239,7 @@ export function Money({
   return (
     <span
       ref={ref}
-      className={cn('tabular-nums', fit ? fit.value : !codeBreak && 'whitespace-nowrap', s.value, direction && !negative && !zero && 'text-status-paid', className)}
+      className={cn('tabular-nums', fit ? fit.value : !codeBreak && 'whitespace-nowrap', fitRow && FIT_ROW, s.value, direction && !negative && !zero && 'text-status-paid', className)}
       data-money={size === 'hero' || size === 'tile' || size === 'stat' ? size : undefined}
       data-money-fit={fit ? '' : undefined}
       data-money-secondary={secondary ? '' : undefined}
@@ -256,9 +263,11 @@ export function Money({
         )}
         {code && (
           <>
+            {/* A fitted row's separator goes down with its code, so that the wrapped code ends where the figure ends. */}
+            {fitRow && <wbr />}
             <span className={SEPARATOR_CLASS}>
               {GROUP_SEPARATOR}
-              {codeBreak && <wbr />}
+              {codeBreak && !fitRow && <wbr />}
             </span>
             <span className={cn('tracking-normal', s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
               {currency}
