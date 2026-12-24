@@ -63,8 +63,12 @@ describe('reconnectSuperseded', () => {
     expect(reconnectSuperseded(a, running)).toBe(true)
     expect(accountState(a, true)).toBe('stale')
   })
+  // A run that began after the renewal refused the account: the refusal is about the new access.
+  const refusedAnew = (c: ReturnType<typeof reconnected>) => ({ ...c, last_refresh_run: run({ outcome: 'failed', started_at: '2026-11-21T10:00:30Z', error: { kind: 'reconnect_required', code: 'EXPIRED_SESSION' } }) })
   it('an account being fetched right after a reconnect is superseded even when its attempt is newer than the consent', () => {
-    const { c, a } = withAttempt('2026-11-21T10:01:00Z')
+    const at = withAttempt('2026-11-21T10:01:00Z')
+    const { a } = at
+    const c = refusedAnew(at.c)
     expect(reconnectSuperseded(a, c)).toBe(false)
     expect(reconnectSuperseded(a, { ...c, refresh_running: true })).toBe(true)
     // Only for an active connection, and only for a reconnect error.
@@ -82,7 +86,9 @@ describe('reconnectSuperseded', () => {
     expect(reconnectSuperseded(gone, c)).toBe(true)
   })
   it('an attempt at exactly the consent time is not superseded', () => {
-    const { c, a } = withAttempt('2026-11-21T10:00:00Z')
+    const at = withAttempt('2026-11-21T10:00:00Z')
+    const { a } = at
+    const c = refusedAnew(at.c)
     expect(reconnectSuperseded(a, c)).toBe(false)
     expect(accountState(a, false)).toBe('reconnect')
   })

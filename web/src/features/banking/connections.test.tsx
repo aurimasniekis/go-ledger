@@ -113,7 +113,7 @@ describe('bank connections page', () => {
     expect(rc.queryByRole('button', { name: /Try again|Refresh/ })).toBeNull()
     expect(rc.getByText(/Trying again will not help/)).toBeInTheDocument()
 
-    expect(out.getByText('Temporary problem')).toBeInTheDocument()
+    expect(out.getByText('Refresh failed')).toBeInTheDocument()
     expect(out.getByText('TIMEOUT')).toBeInTheDocument()
     expect(out.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(out.queryByRole('button', { name: /Reconnect/ })).toBeNull()
@@ -294,7 +294,7 @@ describe('bank connections page', () => {
     renderApp('/connections')
     const c = await card('Fake Bank')
     await user.click(c.getByRole('button', { name: 'Refresh Fake Bank' }))
-    expect(await c.findByText('Temporary problem')).toBeInTheDocument()
+    expect(await c.findByText('Refresh failed')).toBeInTheDocument()
     expect(c.queryByRole('button', { name: /Reconnect/ })).toBeNull()
     expect(c.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     await waitFor(() => expect(c.getByRole('heading', { name: 'Fake Bank' })).toHaveFocus())

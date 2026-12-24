@@ -10,7 +10,8 @@ import { useReportingZone } from '@/lib/reporting-zone'
 import { useNow } from '@/components/relative-time'
 import { useConnections } from '@/features/banking/api'
 import { onlyApplicationOff } from '@/features/banking/application-off'
-import type { BankAccount, BankConnection } from '@/features/banking/types'
+import { connectionFreshness } from '@/features/banking/diagnosis'
+import type { BankAccount, BankConnection, FreshnessState } from '@/features/banking/types'
 
 // The FreshnessPill (spec v2 3.3, C-UI-AUDIT-ANSWERS 1): the state of the bank data in the shell, worst first, with the
 // two clocks kept apart: our fetch ("fetched 18 h ago") and the bank's own date ("oldest bank date 2026-11-14"). The
@@ -74,12 +75,14 @@ export function pillReading(all: BankConnection[], { online, now, timeZone }: { 
     const short = all.length ? 'No bank is being fetched' : 'No bank connected'
     return { state: all.length ? 'disconnected' : 'none', tone: 'neutral', short, spoken: short }
   }
-  const reconnect = connections.filter((c) => c.freshness === 'reconnect_required' || c.needs_reconnect || (c.freshness === 'failed' && c.last_error?.kind === 'reconnect_required'))
+  // Each bank's freshness as Bank connections and Accounts read it (features/banking/diagnosis).
+  const is = (state: FreshnessState) => connections.filter((c) => connectionFreshness(c) === state)
+  const reconnect = is('reconnect_required')
   if (reconnect.length) {
     const detail = total > 1 ? `${reconnect.length} of ${total} banks` : undefined
     return { state: 'reconnect', tone: 'error', short: 'Reconnect needed', detail, spoken: `Reconnect needed${detail ? ': ' + detail : ''}` }
   }
-  const failed = connections.filter((c) => c.freshness === 'failed')
+  const failed = is('failed')
   if (failed.length) {
     const detail = total > 1 ? `${failed.length} of ${total} banks` : undefined
     return { state: 'failed', tone: 'error', short: 'Bank refresh failed', detail, spoken: `Bank refresh failed${detail ? ': ' + detail : ''}` }
@@ -90,14 +93,14 @@ export function pillReading(all: BankConnection[], { online, now, timeZone }: { 
   }
   const accounts = connections.flatMap(counted)
   const bankDates = accounts.map(accountBankDate).filter((d): d is string => !!d)
-  const stale = connections.filter((c) => c.freshness === 'stale')
+  const stale = is('stale')
   if (stale.length) {
     const short = `${ofBanks(stale.length, total)} stale`
     const old = oldest(bankDates)
     const detail = old ? `oldest bank date ${old}` : undefined
     return { state: 'stale', tone: 'stale', short, detail, spoken: detail ? `${short}. Oldest bank date ${old}` : short }
   }
-  const never = connections.filter((c) => c.freshness === 'never_refreshed')
+  const never = is('never_refreshed')
   const oldestFetch = oldest(fetches)
   // Each account's bank date against its own fetch, in the reporting zone. An unknown date is handled below: never fresh.
   const lagging = accounts.filter((a) => {
@@ -117,8 +120,7 @@ export function pillReading(all: BankConnection[], { online, now, timeZone }: { 
     }
   }
   // Fail closed (C-UI-S2B-3): a fetched account with no bank date, or one that does not parse, is not fresh.
-  const fetched = new Set(connections.filter((c) => c.freshness !== 'never_refreshed'))
-  const unknownDate = connections.filter((c) => fetched.has(c)).flatMap(counted).filter((a) => accountBankDate(a) === undefined)
+  const unknownDate = connections.filter((c) => connectionFreshness(c) !== 'never_refreshed').flatMap(counted).filter((a) => accountBankDate(a) === undefined)
   if (unknownDate.length && oldestFetch) {
     const detail = `${accounts.length > 1 ? `${unknownDate.length} of ${accounts.length} accounts · ` : ''}fetched ${relativeTime(oldestFetch, now)}`
     return {

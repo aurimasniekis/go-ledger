@@ -34,6 +34,8 @@ export interface BankOff {
   behind: ReadonlySet<string>
   /** Set while not all connections are known: any bank might be one of them. */
   unknown?: 'loading' | 'unreadable'
+  /** The connection behind an account, when it is listed: it says whether the bank's access has ended or was renewed. */
+  of?: (connectionId: string | undefined) => BankConnection | undefined
 }
 
 export const APPLICATION_OFF_NOTE = 'The bank application is turned off: nothing new is fetched until it is turned on again.'
@@ -54,12 +56,13 @@ export function useApplicationOff() {
   const loading = me.isPending || (allowed && (q.isPending || q.isFetching || (q.hasNextPage && !q.isFetchNextPageError)))
   const known = q.data !== undefined && !q.hasNextPage
   const unknown = known ? undefined : me.isPending || (allowed && !q.isError) ? 'loading' : 'unreadable'
+  const of = (connectionId: string | undefined) => all.find((x) => x.id === connectionId)
   const reason = (connectionId: string | undefined, leftOut = false): OffReason => {
-    const c = all.find((x) => x.id === connectionId)
+    const c = of(connectionId)
     if (c && onlyApplicationOff(c)) return 'application_off'
     if (c?.status === 'disconnected' || leftOut) return 'disconnected'
     // Not listed, or listed with an older status than the one on screen.
     return loading ? 'loading' : 'unreadable'
   }
-  return { behind, unknown, reason } satisfies BankOff & { reason: typeof reason }
+  return { behind, unknown, of, reason } satisfies BankOff & { reason: typeof reason }
 }

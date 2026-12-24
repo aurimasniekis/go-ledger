@@ -21,5 +21,5 @@ Status: accepted. A slice of the UI redesign, after [ADR-0110](0110-users-roles-
 ## Limits
 
 - Everything is tested with simulated banks. No live bank was used.
-- After a renewal the top-bar pill still says "Reconnect needed" until the next successful fetch, because the server's freshness does; the page itself says "Not fetched since renewal".
+- After a renewal the server's freshness still says that access ended until the next successful fetch. The screens read the renewal instead: stale (or not fetched yet) on the top bar, Accounts, Transactions, Home and Outlook, and "Not fetched since renewal" (or "Not fetched yet") on this page.
 - Whether Ledger's access at the bank really ended when an earlier one was replaced is known only as far as the provider answers. When it does not, the return page says so.

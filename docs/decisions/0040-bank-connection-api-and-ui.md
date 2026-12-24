@@ -87,3 +87,10 @@ delivers both the HTTP API and the UI. It never needs live banking access: every
   value still needs the Enable Banking check) and whether a 202 job model is wanted for refresh. Whether applications of different modes
   coexist is settled by D10: per connection, each recording its application, mode and environment (the sandbox environment is for fixtures
   and tests). The API journey test covers an app-mode and a developer-mode application side by side.
+
+## Amendment: one name for a failed refresh (C-UI-BANK-1, 2026-12-24)
+
+Point 4's "Temporary problem" badge is gone. A failed refresh reads **Refresh failed** on every screen, Bank connections
+included, with the error badge. The band under the bank still says why and whether trying again can help: "Try again" for
+`retryable` and `rate_limited`, nothing for `permanent`. Ledger does not know that a failure is temporary, and two names
+for one state read as two states.
