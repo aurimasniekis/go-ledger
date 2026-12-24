@@ -27,6 +27,18 @@ const merchants = (version = 1) => ({
   country: '', timeout: '5s', attribution: '', store_logo_ref: false, retention: '720h', sources: { enabled: 'default', url: 'default', api_key: 'api' },
 })
 
+/**
+ * Goes offline and returns once the page has heard so. `setOffline` alone is not enough before a save: a key press can
+ * reach the page ahead of its 'offline' event, and the app, which goes by the event, then sends the save.
+ */
+async function goOffline(page: Page) {
+  // Listening before the switch, and after the app's own listener, so the app has heard it when this one does.
+  const heard = await page.evaluateHandle(() => ({ event: new Promise<void>((r) => addEventListener('offline', () => r(), { once: true })) }))
+  await page.context().setOffline(true)
+  await heard.evaluate((h) => h.event)
+  await heard.dispose()
+}
+
 /** What a save does: `sent` counts the requests that left the page, `reply` answers them. */
 interface Saves {
   sent: number
@@ -117,7 +129,7 @@ for (const [name, form] of Object.entries(forms) as [string, Form][]) {
       const saves = await stub(page)
       saves.reply = (r) => answer(r, form.saved.status, form.saved.body)
       await openForm(page, form)
-      await context.setOffline(true)
+      await goOffline(page)
       await send(page, form)
       await expect(form.sheet(page).getByText('Not saved yet')).toBeVisible()
       for (const [way, leave] of Object.entries(ways)) {
@@ -155,7 +167,7 @@ for (const [name, form] of Object.entries(forms) as [string, Form][]) {
         await answer(r, form.saved.status, form.saved.body)
       }
       await openForm(page, form)
-      await context.setOffline(true)
+      await goOffline(page)
       await send(page, form)
       await page.keyboard.press('Escape')
       await expect(waiting(page)).toBeVisible()
@@ -227,7 +239,7 @@ async function questions(page: Page, each: (name: string) => Promise<void>) {
   await page.goto(forms.payment.path)
   await expect(forms.payment.page(page)).toBeVisible()
   await forms.payment.fill(page)
-  await page.context().setOffline(true)
+  await goOffline(page)
   await send(page, forms.payment)
   await page.keyboard.press('Escape')
   await expect(waiting(page)).toBeVisible()
@@ -239,7 +251,7 @@ async function questions(page: Page, each: (name: string) => Promise<void>) {
   await expect(sent(page)).toContainText('Ledger did not confirm your change, so it may be saved.')
   await each('unanswered')
   await sent(page).getByRole('button', { name: 'Keep open' }).click()
-  await page.context().setOffline(true)
+  await goOffline(page)
   // By keyboard: a press where the question's button was is ignored for a moment after its words changed (lib/press-guard).
   await forms.payment.sheet(page).getByRole('button', { name: forms.payment.submit }).press('Enter')
   await page.keyboard.press('Escape')
