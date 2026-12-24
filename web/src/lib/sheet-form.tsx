@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import { useAnnounce } from '@/components/announcer'
 import { focusFirstInvalid } from '@/components/form-parts'
 import { useCloseGuard } from '@/components/leave-guard'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
-import type { TrackedSave } from '@/lib/saves'
+import { maybeOwnText, storedText, type TrackedSave } from '@/lib/saves'
+import { holdsSent, type Same } from '@/lib/same-value'
+import { StoredNote } from '@/components/stored-note'
 
 /** One member of a form: its name there, and how its values are compared and said. */
 export interface FormMember<S, V> {
@@ -209,6 +211,9 @@ export function ChangedElsewhere<D>({
  * undoes a change they have not seen. Their value stays there through a further refusal, until they use it. A refusal about a field focuses that field (`refused` does it for a problem the
  * form itself found).
  *
+ * A refusal can also follow a save of this form whose answer was lost. When the latest object holds all that one sent, it was
+ * stored: that is said, and only what others changed is listed (ADR-0116, point 8). The save names what it `sends`.
+ *
  * Closing with unsaved changes asks first (useCloseGuard). Put `closeQuestion` in the Sheet, `onOpenChange` on it,
  * `cancel` on Cancel, and `form` on SheetContent's form. The save is a useSave, given as `save`. The save itself passes `leaveTold` to the API client. A form that creates something has no
  * `latest`: `draftOf(undefined)` is then what it starts with.
@@ -221,6 +226,7 @@ export function useSheetForm<S extends object, D extends object>({
   error,
   pending,
   save,
+  sameSent,
   losing,
   onClose,
 }: {
@@ -234,6 +240,8 @@ export function useSheetForm<S extends object, D extends object>({
   pending: boolean
   /** The form's save (useSave), or its saves: closing while one is under way asks what is true of it. */
   save: TrackedSave | readonly TrackedSave[]
+  /** How the sent members that the server may write in another way are compared (holdsSent). */
+  sameSent?: Same
   /** What closing without saving loses, when it is not only what the person changed. */
   losing?: string
   onClose: () => void
@@ -244,6 +252,8 @@ export function useSheetForm<S extends object, D extends object>({
   const [changes, setChanges] = useState<Change<D>[]>([])
   /** The refusal the latest object was already taken over for. */
   const [settled, setSettled] = useState<unknown>(null)
+  /** The refusal after which the form's earlier save turned out to be stored, until the next save. */
+  const [stored, setStored] = useState<unknown>(null)
   const [problems, setProblems] = useState(0)
   const formRef = useRef<HTMLFormElement>(null)
   const lastField = useRef<HTMLElement | null>(null)
@@ -253,9 +263,17 @@ export function useSheetForm<S extends object, D extends object>({
   const outdated = (conflict || pinned) && error !== settled
   // The refusal can name the version it was refused for: a reload that is still older is not taken for the latest.
   const wanted = api?.reconciliation?.current_version
-  const version = (latest as { version?: number | null } | undefined)?.version
+  const versionOf = (x: S | undefined) => (x as { version?: number | null } | undefined)?.version ?? undefined
+  const version = versionOf(latest)
+  const saves = useMemo(() => [save].flat() as TrackedSave[], [save])
+  const unanswered = conflict ? saves.map((x) => x.unanswered) : []
   if (outdated && s && latest && latest !== s && !(typeof wanted === 'number' && typeof version === 'number' && version < wanted)) {
-    const next = takeOver<S, D>(draftOf(s), draftOf(latest), edits, members, (k) => locked(k, latest), changes)
+    const own = unanswered.map((u) => u.stored(versionOf(s), (v) => holdsSent(v, latest, sameSent))).find(Boolean)
+    // What this form stored itself is where its edits start from: only what was typed since is still an edit.
+    const from: S = own ? { ...s, ...Object.fromEntries(Object.keys(own).map((k) => [k, (latest as Record<string, unknown>)[k]])) } : s
+    const [sentAs, typed] = [own && draftOf({ ...latest, ...own }), { ...edits }]
+    if (own && sentAs) for (const k of Object.keys(typed) as (keyof D)[]) if (k in own && same(spec(members, k), typed[k], sentAs[k])) delete typed[k]
+    const next = takeOver<S, D>(draftOf(from), draftOf(latest), typed, members, (k) => locked(k, latest), changes)
     const written = (Object.keys(members) as (keyof D)[]).flatMap((k): Change<D>[] => {
       const w = members[k].written
       if (!w || w(s) === w(latest) || locked(k, latest)) return []
@@ -265,7 +283,14 @@ export function useSheetForm<S extends object, D extends object>({
     setEdits(next.edits)
     setChanges([...next.changes, ...written])
     setSettled(error)
+    setStored(own ? error : null)
   }
+  if (stored && (pending || (error && error !== stored))) setStored(null)
+  // The refusal is dealt with: what the form says about it goes away with it.
+  const refusedOver = stored !== null && error === stored
+  useLayoutEffect(() => {
+    if (refusedOver) saves.forEach((x) => x.forget())
+  }, [refusedOver, saves])
   useEffect(() => {
     if (error || problems) focusFirstInvalid(formRef.current)
   }, [error, problems])
@@ -274,11 +299,12 @@ export function useSheetForm<S extends object, D extends object>({
   const v = { ...base, ...edits }
   const keys = Object.keys(members) as (keyof D)[]
   for (const k of keys) if (locked(k, s)) v[k] = base[k]
-  const changed = (k: keyof D) => !same(spec(members, k), v[k], base[k])
+  // A save without an answer may be stored: a member put back to what it was then still differs, and can be saved.
+  const sentAs = s === undefined ? [] : saves.flatMap((x) => x.unanswered.lefts(versionOf(s), s)).map((o) => draftOf(o))
+  const changed = (k: keyof D) => !same(spec(members, k), v[k], base[k]) || (!locked(k, s) && sentAs.some((o) => !same(spec(members, k), v[k], o[k])))
   const dirty = keys.some(changed)
   const using = (c: Change<D>) => c.mine !== undefined && same(spec(members, c.member), v[c.member], c.mine.value)
   const set = (e: Partial<D>) => setEdits((x) => ({ ...x, ...e }))
-  const saves = useMemo(() => [save].flat() as TrackedSave[], [save])
   const guard = useCloseGuard({
     // A value of theirs that is still beside the form is not saved either.
     unsaved: dirty || changes.some((c) => c.mine && !using(c)),
@@ -298,20 +324,23 @@ export function useSheetForm<S extends object, D extends object>({
     dirty,
     /** The form's message for a version conflict, or for a member that the configuration sets by now. */
     conflict:
-      conflict || pinned
+      refusedOver ? undefined : outdated && unanswered.some((u) => u.on(versionOf(s))) ? maybeOwnText('this') : conflict || pinned
         ? 'Not saved: ' +
           (conflict ? 'this changed elsewhere.' : 'a member you changed is set by configuration and cannot be changed here.') +
           (outdated ? ' The latest values have not loaded yet; what you typed is kept.' : ' The latest values have been loaded; review them and save again.')
         : undefined,
-    changedElsewhere: changes.length > 0 && (
-      <ChangedElsewhere
+    changedElsewhere: (stored !== null || changes.length > 0) && (
+      <>
+        {stored !== null && <StoredNote>{storedText(dirty, changes.length > 0)}</StoredNote>}
+        {changes.length > 0 && <ChangedElsewhere
         since="you opened this"
         changes={changes}
         label={(k) => members[k].label}
         using={using}
         pending={pending}
         onChoose={(c, mine) => set({ [c.member]: mine ? c.mine!.value : base[c.member] } as Partial<D>)}
-      />
+        />}
+      </>
     ),
     form: {
       ref: formRef,

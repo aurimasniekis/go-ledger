@@ -14,6 +14,7 @@ import { Input, Select } from '@/components/ui/input'
 import { Flag } from '@/features/settings/shared'
 import { formatCount } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { sameDecimal, sameDuration, type Same } from '@/lib/same-value'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import { usePatchDecisionObject, useResetDecisionObject } from './api'
 import { NameCell } from './name-cell'
@@ -218,6 +219,8 @@ const MEMBERS: FormMembers<DecisionTaskSettings, Draft> = {
   auto_apply: { label: 'Apply suggestions automatically' },
   auto_apply_min_confidence: { label: 'Lowest confidence' },
 }
+const orNone = (sent: string | null, now: string) => (sent ?? '') === now
+const SAME_SENT: Same = { provider: orNone, model: orNone, fields: sameSet, timeout: sameDuration, auto_apply_min_confidence: sameDecimal }
 const draftOf = (s: DecisionTaskSettings): Draft => ({
   enabled: s.enabled,
   provider: s.provider,
@@ -245,6 +248,7 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
     error: patch.error,
     pending: patch.isPending,
     save: patch.tracked,
+    sameSent: SAME_SENT,
     onClose,
   })
   const { v, dirty } = f

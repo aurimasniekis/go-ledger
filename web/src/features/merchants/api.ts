@@ -43,6 +43,7 @@ export function useMerchantTransactions(merchantId: string, enabled = true) {
   })
 }
 
+export const getMerchant = (id: string) => apiFetch<MerchantRecord>(`${base}/${enc(id)}`)
 export const createMerchant = (body: { display_name: string; aliases?: string[] }) => apiFetch<MerchantRecord>(base, { method: 'POST', json: body })
 export const renameMerchant = (m: MerchantRecord, displayName: string) => apiFetch<MerchantRecord>(`${base}/${enc(m.id)}`, { method: 'PATCH', headers: ifMatch(m), json: { display_name: displayName } })
 export const archiveMerchant = (m: MerchantRecord, archive: boolean) =>

@@ -4,6 +4,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
 import { ApiError, splitErrors } from '@/lib/api'
+import { Unanswered } from '@/lib/saves'
 import { holds, useMe } from '@/lib/auth'
 import { useMediaQuery } from '@/lib/media'
 import { Button } from '@/components/ui/button'
@@ -18,7 +19,7 @@ import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { Chip } from '@/components/chips'
 import { useAllDefinitions, useLoadAll, useObjectOrganisation } from '@/features/organisation/api'
 import { OrganiseDisclosure } from '@/features/organisation/organise-panel'
-import { addAlias, archiveMerchant, deleteMerchant, mergeMerchants, merchantKey, merchantsKey, removeAlias, renameMerchant, useMerchant, useMerchants } from './api'
+import { addAlias, archiveMerchant, deleteMerchant, getMerchant, mergeMerchants, merchantKey, merchantsKey, removeAlias, renameMerchant, useMerchant, useMerchants } from './api'
 import { Badge } from './merchants-page'
 import { isConflict, merchantProblem } from './problems'
 import type { ListedMerchantRecord, MergeResult, MerchantRecord, MerchantUsage } from './types'
@@ -513,8 +514,10 @@ function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord;
 function RenameForm({ m, onDone, onCancel, onConflict }: { m: MerchantRecord; onDone: (r: MerchantRecord) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
   const [name, setName] = useState(m.display_name)
   const [local, setLocal] = useState<string>()
+  /** The renames that got no answer: one that was stored is not a change made elsewhere (ADR-0116, point 8). */
+  const [unanswered] = useState(() => new Unanswered())
   const mut = useMutation({
-    mutationFn: () => renameMerchant(m, name.trim()),
+    mutationFn: () => unanswered.save({ version: m.version, values: { display_name: name.trim() } }, () => renameMerchant(m, name.trim()), () => getMerchant(m.id), onConflict),
     onSuccess: onDone,
     onError: (e) => {
       if (isConflict(e)) onConflict()

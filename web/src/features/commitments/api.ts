@@ -10,6 +10,8 @@ export function useCommitment(id: string) {
   return useQuery({ queryKey: commitmentKey(id), queryFn: ({ signal }) => apiFetch<Commitment>(`${base}/${encodeURIComponent(id)}`, { signal }) })
 }
 
+export const getCommitment = (id: string) => apiFetch<Commitment>(`${base}/${encodeURIComponent(id)}`)
+
 export const createCommitment = (body: Record<string, unknown>) => apiFetch<Commitment>(base, { method: 'POST', json: body })
 
 /** A merge patch (RFC 7396) with the version the form was loaded at; the server refuses it when the commitment changed since. */

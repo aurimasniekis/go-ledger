@@ -587,6 +587,39 @@ describe('Month page: closing the payment Sheet while the save waits or runs (C-
     expect(await toast('The payment for Rent a due 2026-11-25 is not confirmed as saved')).toBeInTheDocument()
   })
 
+  it('knows a status set by hand again when its answer was lost', async () => {
+    const user = userEvent.setup()
+    let held = { version: 4, override: null as { status: string; reason: string } | null }
+    const evidenced = summary([item('a', { version: 4, payment: payment({ status: 'partially_paid', manual_evidence_count: 1, evidence_count: 1 }) })])
+    calls = installApi({
+      ...signedIn(),
+      ['GET ' + MONTH]: json(200, evidenced),
+      'GET /api/v1/occurrences/a': () => json(200, { id: 'a', version: held.version, payment: { override: held.override } }),
+      ['PUT ' + OVERRIDE]: (r) => {
+        if (r.headers['If-Match'] !== `"${held.version}"`) return json(409, { code: 'version_conflict', message: 'the occurrence changed' })
+        held = { version: held.version + 1, override: r.body as { status: string; reason: string } }
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    open()
+    await user.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Mark paid…' }))
+    const dialog = within(await sheet('Mark Rent a paid'))
+    const press = () => user.click(dialog.getByRole('button', { name: 'Mark paid' }))
+    await user.type(dialog.getByLabelText(/Reason/), 'cash')
+    await press()
+    await dialog.findByText('Not confirmed')
+    await user.type(dialog.getByLabelText(/Reason/), ', receipt')
+    await press()
+    expect(await dialog.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    expect(dialog.queryByText(/Nothing changed/)).toBeNull()
+    await press()
+    await dialog.findByText('Not confirmed')
+    await press()
+    expect(await toast('Marked Rent a as paid')).toBeInTheDocument()
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.headers['If-Match'])).toEqual(['"4"', '"4"', '"5"', '"5"'])
+  })
+
   it('a status set by hand that is refused after closing is said', async () => {
     const user = userEvent.setup()
     let answer: (r: Reply) => void = () => {}

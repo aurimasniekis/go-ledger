@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useAnnounce } from '@/components/announcer'
 import { ApiError } from '@/lib/api'
-import { mayBeSaved, useSave, maybeSavedText } from '@/lib/saves'
+import { mayBeSaved, useSave, maybeSavedText, type Sent } from '@/lib/saves'
 
 /**
  * Where a save stands. "pending" means sent and not confirmed: the UI must call it "Not confirmed yet"
@@ -20,6 +20,8 @@ export interface OptimisticSaveOptions<TVars, TServer, TCache> {
   mutationFn: (vars: TVars) => Promise<TServer>
   /** For a form in a Sheet: what is saved ("The payment"), in the notice about a save whose Sheet was closed. onSaved says a success itself, also then. */
   what?: string
+  /** For a form that names a version: what the save writes on which one (useSave). */
+  sends?: (vars: TVars) => Sent | undefined
   /**
    * Optional: show the change in the cache at once. Leave it out for money-facing changes (a recorded
    * payment): the hook then only reports "pending" and nothing is shown as changed before the server confirms.
@@ -72,6 +74,7 @@ export function useOptimisticSave<TVars, TServer = unknown, TCache = unknown>(o:
   const m = useSave<TServer, TVars, { previous: TCache | undefined; applied: boolean }>({
     what: o.what ?? 'The change',
     late: 'itself',
+    sends: o.sends,
     onDrop: () => {
       inFlight.current = false
     },
