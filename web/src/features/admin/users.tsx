@@ -12,6 +12,7 @@ import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
 import { SignOutDialog } from '@/components/sign-out-dialog'
+import { releasePerson } from '@/lib/page-person'
 import { useSignOutRequest, keepLateSaves } from '@/lib/sign-out'
 import { FormError } from '@/components/form-error'
 import { InstantText } from '@/components/formatted'
@@ -272,6 +273,7 @@ export function UsersPage() {
             throw new Error(`Disabling failed: ${why}`, { cause: e })
           }
           setCsrfToken(null)
+          releasePerson()
           keepLateSaves({ count: unsaved(), disabled: true })
           qc.clear()
           await navigate({ to: '/sign-in', search: {} })

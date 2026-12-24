@@ -3,6 +3,7 @@ import { Outlet, useLocation, useRouter, useRouterState } from '@tanstack/react-
 import { focusManager, useQueryClient } from '@tanstack/react-query'
 import { ApiError, setCsrfToken, setSessionLostHandler } from '@/lib/api'
 import { useSession } from '@/lib/auth'
+import { releasePerson } from '@/lib/page-person'
 import { freezePage } from '@/lib/freeze'
 import { clearSecretFields, hasUnsaved, holdPage, markSessionOver, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
 import { isSignInPath } from '@/lib/way-back'
@@ -125,6 +126,7 @@ export function RequireSession() {
     void qc.cancelQueries()
     qc.clear()
     setCsrfToken(null)
+    releasePerson()
     focusManager.setFocused(undefined)
     resetSessionEnd()
   }, [qc])

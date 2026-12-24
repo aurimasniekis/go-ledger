@@ -3,6 +3,7 @@ import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LogOut, Monitor, Moon, Search, Sun } from 'lucide-react'
 import { SignOutDialog } from '@/components/sign-out-dialog'
+import { releasePerson } from '@/lib/page-person'
 import { keepLateSaves, useSignOutRequest, useWaitingSaves } from '@/lib/sign-out'
 import { useSessionEnd } from '@/lib/session-end'
 import { apiFetch, setCsrfToken } from '@/lib/api'
@@ -131,6 +132,7 @@ export function AccountMenu({ className }: { className?: string }) {
     mutationFn: () => signOut(() => apiFetch(api('/auth/sign-out'), { method: 'POST' })),
     onSuccess: async (unsaved) => {
       setCsrfToken(null)
+      releasePerson()
       keepLateSaves({ count: unsaved() })
       qc.clear()
       await navigate({ to: '/sign-in', search: { notice: 'signed_out' } })

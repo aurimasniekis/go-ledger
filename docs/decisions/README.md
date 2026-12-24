@@ -118,5 +118,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0114: Sign-in and "Page not found" on the Bento shell](0114-sign-in-and-unknown-addresses.md)
 - [ADR-0115: Demo data is built outside Ledger and swapped in with restore](0115-demo-data-outside-ledger.md)
 - [ADR-0116: The browser's "no network" report, and signing out with a change waiting](0116-offline-reports-and-signing-out.md)
+- [ADR-0117: Somebody else signs in from another tab](0117-another-person-in-another-tab.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

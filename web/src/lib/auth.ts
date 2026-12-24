@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, setCsrfToken } from '@/lib/api'
+import { adoptPerson, markedPerson } from '@/lib/page-person'
 import type { CurrentSession, Principal } from '@/lib/types'
 
 const V1 = '/api/v1'
@@ -13,7 +14,10 @@ export function useSession() {
   return useQuery({
     queryKey: ['session'],
     queryFn: async () => {
+      const marked = markedPerson()
       const s = await apiFetch<CurrentSession>(api('/auth/session'))
+      // Somebody else: their token is not taken and the answer goes nowhere, as the page is being replaced.
+      if (!adoptPerson(s.user_id, marked)) return new Promise<CurrentSession>(() => {})
       setCsrfToken(s.csrf_token)
       return s
     },
@@ -25,6 +29,7 @@ export function useSession() {
 export function useStartSession() {
   const qc = useQueryClient()
   return (s: CurrentSession) => {
+    if (!adoptPerson(s.user_id)) return
     setCsrfToken(s.csrf_token)
     qc.setQueryData(['session'], s)
     // Everything cached belongs to the previous user, if any.

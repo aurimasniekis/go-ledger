@@ -119,7 +119,7 @@ describe('a session that ends under an open page, with nothing typed', () => {
       'GET /api/v1/auth/tokens': () => ok({ items: [token({ name: who === 'alice' ? 'alice backup' : 'bob export' })], next_cursor: null }),
       'GET /api/v1/auth/session': () => ok(who === 'alice' ? session() : other),
     })
-    const { client, user } = open('/account/tokens')
+    const { client, history, user } = open('/account/tokens')
     await screen.findByText('alice backup')
     api.end()
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
@@ -128,7 +128,8 @@ describe('a session that ends under an open page, with nothing typed', () => {
     who = 'bob'
     api.signInAs(other)
     await signBackIn(user, 'bob')
-    expect(await screen.findByText('bob export')).toBeInTheDocument()
+    // Home, not the earlier person's address (ADR-0117): the address itself can hold what they typed.
+    await waitFor(() => expect(history.location.pathname).toBe('/'))
     expect(document.body.textContent).not.toContain('alice backup')
     // The earlier session's CSRF token went with it.
     expect(api.calls.find((c) => c.path === '/api/v1/auth/sign-in')!.headers['X-CSRF-Token']).toBeUndefined()
