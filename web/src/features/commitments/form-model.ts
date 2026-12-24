@@ -118,8 +118,7 @@ export function createBody(v: FormValues): Record<string, unknown> {
  * The merge patch of an edit: only members that differ from what was loaded. A changed nested member (amount, schedule,
  * match tolerance, leeway) is sent whole, with explicit nulls where a member goes away. Empty when nothing changed.
  */
-export function patchBody(c: Commitment, v: FormValues): Record<string, unknown> {
-  const o = toValues(c)
+export function patchBody(c: Commitment, v: FormValues, o: FormValues = toValues(c)): Record<string, unknown> {
   const p: Record<string, unknown> = {}
   if (v.name.trim() !== o.name) p.name = v.name.trim()
   if (v.kind !== o.kind) p.kind = v.kind

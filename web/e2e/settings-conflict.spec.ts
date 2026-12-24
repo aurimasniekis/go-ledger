@@ -10,7 +10,7 @@ const now = '2026-11-21T10:00:00Z'
 type G = Record<string, unknown> & { version: number }
 
 async function stub(page: Page, name: string, initial: Record<string, unknown>) {
-  const s = { group: { version: 1, updated_at: now, sources: {}, pinned: [], apply_state: { state: 'applied' }, ...initial } as G, writes: [] as { ifMatch?: string; body: unknown }[] }
+  const s = { group: { version: 1, updated_at: now, sources: {}, pinned: [], apply_state: { state: 'applied' }, ...initial } as G, writes: [] as { ifMatch?: string; body: unknown }[], /** The next write's answer is lost. */ losing: undefined as 'stored' | 'dropped' | undefined }
   const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
   await page.route('**/api/v1/auth/session', (r) =>
     r.fulfill(json(200, { user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
@@ -23,9 +23,12 @@ async function stub(page: Page, name: string, initial: Record<string, unknown>) 
     const ifMatch = req.headers()['if-match']
     const body = req.postDataJSON() as Record<string, unknown>
     s.writes.push({ ifMatch, body })
+    const how = s.losing
+    s.losing = undefined
+    if (how === 'dropped') return r.abort()
     if (ifMatch !== '"' + s.group.version + '"') return r.fulfill(json(409, { code: 'version_conflict', message: 'stale', request_id: 'r', reconciliation: { current_version: s.group.version } }))
     s.group = { ...s.group, ...body, version: s.group.version + 1 }
-    return r.fulfill(json(200, s.group))
+    return how ? r.abort() : r.fulfill(json(200, s.group))
   })
   /** Somebody else's change, which the open page has not loaded. */
   const change = (over: Record<string, unknown>) => (s.group = { ...s.group, ...over, version: s.group.version + 1 })
@@ -97,10 +100,49 @@ test('saving again does not put back a scope somebody removed', async ({ page })
   expect(s.writes[1]).toEqual({ ifMatch: '"2"', body: { scopes: ['openid', 'email', 'groups'] } })
 })
 
+/** The person saves, the server stores it, and the answer never arrives. */
+async function lostAnswer(page: Page, how: 'stored' | 'dropped') {
+  const s = await stub(page, 'alerts', alerts)
+  await page.goto('/admin/settings/alerts')
+  await page.getByRole('textbox', { name: 'Check for alerts every' }).fill('3h')
+  s.losing = how
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('alert')).toContainText('It may be saved: check before you try again.')
+  return s
+}
+async function storedBefore(page: Page) {
+  const s = await lostAnswer(page, 'stored')
+  // The server writes the duration in its own way.
+  s.group = { ...s.group, interval: '3h0m0s' }
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.locator('[data-stored-note]')).toBeVisible()
+  return s
+}
+
+test('a save whose answer was lost is not called a change made elsewhere', async ({ page }) => {
+  const s = await storedBefore(page)
+  await expect(page.locator('[data-stored-note]')).toHaveText(/Your earlier save was stored\. There is nothing left to save\./)
+  await expect(page.locator('[data-stored-note]')).toBeFocused()
+  await expect(page.locator('main')).not.toContainText(/changed elsewhere|Not saved|Not confirmed/i)
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden()
+  await expect(page.getByRole('textbox', { name: 'Check for alerts every' })).toHaveValue('3h0m0s')
+  expect(s.writes).toEqual([1, 2].map(() => ({ ifMatch: '"1"', body: { interval: '3h' } })))
+})
+
+test('after a lost answer somebody else’s value is still refused and listed', async ({ page }) => {
+  const s = await lostAnswer(page, 'dropped')
+  s.change({ interval: '6h' })
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(note(page)).toContainText('Check for alerts every. Now 6h (was 1h). You had: 3h.')
+  await expect(page.getByRole('alert')).toContainText('Not saved: these settings were changed elsewhere.')
+  await expect(page.locator('[data-stored-note]')).toHaveCount(0)
+})
+
 checkScreens(
   [
     { name: 'conflict-choice', open: alertsConflict },
     { name: 'conflict-merged-list', open: scopesConflict },
+    { name: 'earlier-save-stored', open: storedBefore },
   ],
   'SETTINGS_CONFLICT_SHOTS_DIR',
 )

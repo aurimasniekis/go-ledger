@@ -206,6 +206,32 @@ describe('merchant record', () => {
     expect(await screen.findByRole('heading', { name: /renamed elsewhere/, level: 1, hidden: true })).toBeInTheDocument()
   })
 
+  it('finishes a rename that was stored when its answer was lost', async () => {
+    const user = userEvent.setup()
+    let current = LIDL
+    installApi(
+      routes({
+        ['GET /api/v1/merchants/' + LIDL.id]: () => ok(current),
+        ['PATCH /api/v1/merchants/' + LIDL.id]: (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale')
+          current = rec({ version: current.version + 1, display_name: (r.body as { display_name: string }).display_name })
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/merchants/' + LIDL.id)
+    await user.click(await screen.findByRole('button', { name: 'Rename' }))
+    const dlg = within(await screen.findByRole('dialog'))
+    await user.type(dlg.getByLabelText('Display name'), ' x{Enter}')
+    await dlg.findByText(/^Not confirmed/)
+    await user.type(dlg.getByLabelText('Display name'), 'y{Enter}')
+    expect(await dlg.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    await user.type(dlg.getByLabelText('Display name'), '{Enter}')
+    await dlg.findByText(/^Not confirmed/)
+    await user.click(dlg.getByRole('button', { name: 'Save name' }))
+    expect(await screen.findByText('Renamed to Lidl xy.')).toBeInTheDocument()
+  })
+
   it('adds an alias, and shows merchant_alias_taken without adding it', async () => {
     const user = userEvent.setup()
     let n = 0

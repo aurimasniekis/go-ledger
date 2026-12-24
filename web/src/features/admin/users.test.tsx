@@ -313,6 +313,95 @@ describe('users', () => {
     expect(within(dlg).getByRole('alert')).toHaveTextContent('only another administrator can give the role back')
   })
 
+  it('says that an earlier save was stored when its answer was lost', async () => {
+    const user = userEvent.setup()
+    let now: ReturnType<typeof mkUser> = BOB
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/users': () => ok({ items: [ALICE, now], next_cursor: null }),
+      ['PATCH /api/v1/users/' + BOB.id]: (r) => {
+        if (r.headers['If-Match'] !== `"${now.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: now.version } })
+        now = { ...now, ...(r.body as object), version: now.version + 1 }
+        return fail(502, 'bad_gateway', 'bad gateway')
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'bob', 'Edit')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
+    await user.type(dlg.getByLabelText('Display name (optional)'), 'Bobby{Enter}')
+    await dlg.findByRole('alert')
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    expect(await dlg.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
+    expect(dlg.queryByText(/changed elsewhere|stale/i)).toBeNull()
+    expect(dlg.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2)
+    // What is typed after it is sent on the stored version.
+    await user.type(dlg.getByLabelText('Display name (optional)'), ' B')
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { display_name: 'Bobby B' } }))
+  })
+
+  it.each([
+    ['put back to what it was', '', null],
+    ['typed on', 'Bobby B', 'Bobby B'],
+  ])('keeps a display name %s after a lost answer, and saves it on the stored version', async (_what, then, body) => {
+    const user = userEvent.setup()
+    let now: ReturnType<typeof mkUser> = BOB
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/users': () => ok({ items: [ALICE, now], next_cursor: null }),
+      ['PATCH /api/v1/users/' + BOB.id]: (r) => {
+        if (r.headers['If-Match'] !== `"${now.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: now.version } })
+        now = { ...now, ...(r.body as object), version: now.version + 1 }
+        return now.version === 2 ? fail(502, 'bad_gateway', 'bad gateway') : ok(now)
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'bob', 'Edit')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
+    const field = () => dlg.getByLabelText('Display name (optional)')
+    await user.type(field(), 'Bobby{Enter}')
+    await dlg.findByRole('alert')
+    await user.clear(field())
+    if (then) await user.type(field(), then)
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    expect(await dlg.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    expect(field()).toHaveValue(then)
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(3))
+    expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { display_name: body } })
+  })
+
+  it('can still save after two lost answers, the name put back to what it was', async () => {
+    const user = userEvent.setup()
+    let now: ReturnType<typeof mkUser> = BOB
+    let sends = 0
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/users': () => ok({ items: [ALICE, now], next_cursor: null }),
+      ['PATCH /api/v1/users/' + BOB.id]: (r) => {
+        const stale = r.headers['If-Match'] !== `"${now.version}"`
+        if (!stale) now = { ...now, ...(r.body as object), version: now.version + 1 }
+        return ++sends <= 2 ? fail(502, 'bad_gateway', 'bad gateway') : stale ? fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: now.version } }) : ok(now)
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'bob', 'Edit')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
+    const field = () => dlg.getByLabelText('Display name (optional)')
+    const press = () => user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await user.type(field(), 'Bobby{Enter}')
+    await dlg.findByRole('alert')
+    await user.clear(field())
+    await press()
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2))
+    await waitFor(() => expect(dlg.getByRole('button', { name: 'Save changes' })).toBeEnabled())
+    await press()
+    await dlg.findByText(/Your earlier save was stored/)
+    await press()
+    await waitFor(() => expect(now.display_name).toBeNull())
+  })
+
   it('keeps a role changed on both sides: the other change is shown, yours is offered, and only what you pick is sent', async () => {
     const user = userEvent.setup()
     let now: ReturnType<typeof mkUser> = { ...BOB, display_name: 'Bob' }

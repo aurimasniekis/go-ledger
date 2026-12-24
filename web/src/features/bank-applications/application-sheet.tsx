@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { splitErrors, ApiError } from '@/lib/api'
-import { useSave } from '@/lib/saves'
+import { useSave, type Sent } from '@/lib/saves'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import { Button } from '@/components/ui/button'
@@ -93,6 +93,8 @@ export function ApplicationSheet({
   const mut = useSave({
     what: 'The bank application',
     gcTime: 0,
+    // A key cannot be found again in what the server shows, so a save with one is not compared.
+    sends: (): Sent | undefined => (app && !('private_key' in patch) ? { version: app.version!, values: patch } : undefined),
     mutationFn: async (): Promise<ManagedApplication> => {
       if (!app) {
         const body: Record<string, unknown> = { name: d.name.trim(), mode: d.mode, environment: d.environment, app_id: d.app_id.trim(), enabled: d.enabled, private_key: d.private_key }
@@ -132,7 +134,8 @@ export function ApplicationSheet({
   }
   const connections = app ? countOf(app.name) : 0
   const pinned = app !== undefined && connections > 0
-  const patch = app ? buildPatch(app, d) : {}
+  // With what a save without an answer would have changed: putting that back is a change to save.
+  const patch: Record<string, unknown> = app ? Object.assign({}, ...[...mut.tracked.unanswered.lefts(app.version, app), app].map((x) => buildPatch(x as ManagedApplication, d))) : {}
   const { fields, form } = splitErrors(mut.error, FIELDS)
   const err = mut.error
   const inUse = err instanceof ApiError && err.code === 'bank_application_name_in_use'
