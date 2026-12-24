@@ -414,7 +414,8 @@ func TestPaymentMatchAPI(t *testing.T) {
 				t.Errorf("%s %s: %+v", name, path, one)
 			}
 			if c.redacted {
-				if found := bankTextIn(t, rec.Body.Bytes(), "RENT 2026-10", "Example Landlord"); len(found) != 0 {
+				// The description was renamed above: the old text for what was written before, the new one after.
+				if found := bankTextIn(t, rec.Body.Bytes(), "RENT 2026-10", "RENT OCTOBER", "Example Landlord"); len(found) != 0 {
 					t.Errorf("%s %s leaks bank text: %v", name, path, found)
 				}
 			}
@@ -433,7 +434,7 @@ func TestPaymentMatchAPI(t *testing.T) {
 	if strings.Join(got, " ") != want {
 		t.Errorf("audit: %v", got)
 	}
-	for _, secret := range []string{"returned by the bank", "wrong month", "800.00", "RENT 2026-10", "Example Landlord"} {
+	for _, secret := range []string{"returned by the bank", "wrong month", "800.00", "RENT 2026-10", "RENT OCTOBER", "Example Landlord"} {
 		for _, l := range auditLines(t, f.log.String()) {
 			if a, _ := l["action"].(string); strings.HasPrefix(a, "payment_match.") && strings.Contains(fmt.Sprint(l), secret) {
 				t.Errorf("audit line carries %q: %v", secret, l)
