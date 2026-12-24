@@ -559,6 +559,78 @@ describe('a deletion from this page whose answer is not known', () => {
     expect(t).not.toHaveTextContent('was not deleted')
   })
 
+  // The earlier request may have deleted the bank, so none of these may say that nothing was deleted or changed.
+  const NOTHING = /[Nn]othing (was|is|has been|changed)|Not deleted/
+
+  it('a new request is refused and the check after it fails: still "Not confirmed"', async () => {
+    let down = false
+    const env = await start({ [PURGE]: inTurn(lost, fail(403, 'forbidden', 'no')), [PREVIEW]: () => (down ? fail(500, 'internal', 'x') : ok(preview())) })
+    await env.user.click(await screen.findByRole('button', { name: 'Check now' }))
+    await within(sheet()).findByText(/^Still in Ledger, checked/)
+    await confirm(env)
+    await within(sheet()).findByText(/^Your new request was refused/)
+    down = true
+    await env.user.click(button('Check again'))
+    const s = await screen.findByRole('dialog', { name: 'Not confirmed' })
+    expect(await within(s).findByRole('alert')).toHaveTextContent('Ledger answered with an error, so it is still not known.')
+    expect(s).toHaveTextContent(`It is not known whether ${BANK} was deleted`)
+    expect(s).not.toHaveTextContent(NOTHING)
+    down = false
+    await env.user.click(button('Check now'))
+    expect(await within(sheet()).findByText(/^Still in Ledger, checked/)).toBeInTheDocument()
+  })
+
+  it('and while it is checked again it does not say that nothing is deleted', async () => {
+    let answers: Handler = ok(preview())
+    const env = await start({ [PURGE]: inTurn(lost, fail(429, 'rate_limited', 'too many requests')), [PREVIEW]: (req) => (typeof answers === 'function' ? answers(req) : answers) })
+    await env.user.click(await screen.findByRole('button', { name: 'Check now' }))
+    await within(sheet()).findByText(/^Still in Ledger, checked/)
+    await confirm(env)
+    await within(sheet()).findByText(/^Your new request was refused/)
+    answers = fail(500, 'internal', 'x')
+    await env.user.click(button('Check again'))
+    await within(await screen.findByRole('dialog', { name: 'Not confirmed' })).findByRole('alert')
+    answers = () => new Promise<Reply>(() => {})
+    await env.user.click(button('Check now'))
+    expect(await within(sheet()).findByRole('button', { name: 'Checking…' })).toBeInTheDocument()
+    expect(sheet()).not.toHaveTextContent(NOTHING)
+  })
+
+  const provider = { 'GET /api/v1/auth/methods': ok({ password: { enabled: false }, oidc: { enabled: true, name: null, authorize_url: '/x' } }) }
+  it('the identity provider question for a new request does not say that nothing was deleted', async () => {
+    const env = await start({ [PURGE]: inTurn(lost, reauth()), ...provider })
+    await env.user.click(await screen.findByRole('button', { name: 'Check now' }))
+    await within(sheet()).findByText(/^Still in Ledger, checked/)
+    await confirm(env)
+    const prompt = await screen.findByRole('dialog', { name: 'Confirm with your identity provider' })
+    expect(prompt).toHaveAccessibleDescription(/^Deleting a bank needs a recent sign-in\. This request deletes nothing before that\./)
+    expect(prompt).not.toHaveTextContent(NOTHING)
+  })
+
+  /** The page's token is refused twice, with a new one read in between: `apiFetch` gives up with its own words. */
+  const outOfDate = () => {
+    let reads = 0
+    const signed = signedIn()['GET /api/v1/auth/session'] as Reply
+    return { 'GET /api/v1/auth/session': () => ({ ...signed, json: { ...(signed.json as object), csrf_token: 'csrf-' + reads++ } }) }
+  }
+  const stale = () => fail(403, 'csrf_failed', 'missing or invalid CSRF token')
+
+  it('a new request refused for an old sign-in of the page does not say that nothing was changed', async () => {
+    const env = await start({ [PURGE]: inTurn(lost, stale()), ...outOfDate() })
+    await env.user.click(await screen.findByRole('button', { name: 'Check now' }))
+    await within(sheet()).findByText(/^Still in Ledger, checked/)
+    await confirm(env)
+    expect(await within(sheet()).findByText(/^Your new request was refused: This page’s sign-in was out of date\. It is still not known/)).toBeInTheDocument()
+    expect(sheet()).not.toHaveTextContent(NOTHING)
+  })
+
+  it('nor does the password question', async () => {
+    const env = await start({ [PURGE]: reauth(), 'POST /api/v1/auth/reauthenticate': stale(), ...outOfDate() })
+    const prompt = await screen.findByRole('dialog', { name: 'Confirm your password' })
+    await env.user.type(within(prompt).getByLabelText('Password'), 'right{Enter}')
+    expect(await within(prompt).findByRole('alert')).toHaveTextContent('This page’s sign-in was out of date. Try again.')
+  })
+
   it('a 200 that is not Ledger’s is not a deletion', async () => {
     await start({ [PURGE]: { status: 200, json: {} } })
     expect(await screen.findByRole('dialog', { name: 'Not confirmed' })).toHaveTextContent('Ledger answered with an error that does not say whether the bank was deleted.')

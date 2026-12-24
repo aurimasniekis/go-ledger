@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, CircleCheck, CircleHelp, Copy, FileArchive, LoaderCircle, RefreshCw, SearchX, Server, TriangleAlert, Undo2, type LucideIcon } from 'lucide-react'
-import { ApiError } from '@/lib/api'
+import { ApiError, withoutNoChangeClaim } from '@/lib/api'
 import { isNetworkError, useOnline } from '@/lib/connection'
 import { formatCount, formatInstantUtc, SEP } from '@/lib/format'
 import { methodsQuery } from '@/lib/oidc'
@@ -403,12 +403,14 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       // Said by the notice if the session ends while the request is out, also after the sheet is closed. While the
       // password is asked for, nothing is out.
       let back: (() => void) | undefined = noteSentOut(notKnown)
+      // Read before this request is noted: an earlier one may have deleted the bank, so the prompt cannot say that nothing was.
+      const earlier = !!unanswered(qc, c.id)
       try {
         const answer = await deleteNoted(qc, shown, {
           text: `Deleting ${name} needs your password again. The deletion starts when you confirm.`,
           confirm: 'Confirm and delete',
           destructive: true,
-          provider: 'Deleting a bank needs a recent sign-in. Nothing has been deleted yet. You go to your provider and come back to Bank connections; then open Delete again and confirm it there.',
+          provider: `Deleting a bank needs a recent sign-in. ${earlier ? 'This request deletes nothing before that.' : 'Nothing has been deleted yet.'} You go to your provider and come back to Bank connections; then open Delete again and confirm it there.`,
           gone: gone.current?.signal,
           onAsk: (open) => {
             back?.()
@@ -477,7 +479,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       sent: 'The deletion was sent and cannot be stopped from here. Closing does not take it back. Ledger will tell you the result while this page stays open in your browser.',
       unanswered: `It is not known whether ${name} was deleted.`,
     },
-    unconfirmed: () => ({ tone: 'error', title: `It is not known whether ${name} was deleted`, description: 'Open Bank connections in a few minutes. If the bank is still listed then, it was not deleted.', duration: STICKY }),
+    unconfirmed: () => ({ tone: 'error', title: `It is not known whether ${name} was deleted`, description: 'Open Bank connections in a few minutes. If the bank is no longer listed, it was deleted. If it is still listed, it has not been deleted so far, and your request may still finish.', duration: STICKY }),
   })
 
   const busy = save.isPending && !asking
@@ -698,9 +700,12 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
   }
 
   const still = step.at === 'lost' && read.n > step.from && !!shown
-  if (step.at === 'lost' && !still) {
-    const looking = read.n > step.from && q.isPending
-    const failed = read.n > step.from && q.isError
+  // Without figures, an unknown earlier request is all there is to say, whatever a later one was answered.
+  if (step.at === 'lost' ? !still : unsure && !figures) {
+    const from = step.at === 'lost' ? step.from : -1
+    const how = step.at === 'lost' ? step.how : (unanswered(qc, c.id) ?? 'sent')
+    const looking = read.n > from && q.isPending
+    const failed = read.n > from && q.isError
     return sheet({
       view: 'lost-' + round,
       title: 'Not confirmed',
@@ -715,7 +720,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       ),
       top: (
         <Result icon={CircleHelp} tone="stale" title={`It is not known whether ${name} was deleted`}>
-          <p>{LOST_WORDS[step.how]}</p>
+          <p>{LOST_WORDS[how]}</p>
         </Result>
       ),
       children: (
@@ -725,7 +730,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
           )}
           <div className="space-y-2 text-small">
             <p>Check now asks Ledger whether the bank is still there. It deletes nothing.</p>
-            <p className="text-muted-foreground">If Ledger cannot be reached, open Bank connections again in a few minutes. If the bank is still listed then, it was not deleted.</p>
+            <p className="text-muted-foreground">If Ledger cannot be reached, open Bank connections again in a few minutes. If the bank is no longer listed, it was deleted. If it is still listed, it has not been deleted so far, and your request may still finish.</p>
           </div>
           <p className="text-small text-muted-foreground">If the bank was deleted, a backup file with its data is next to the database on Ledger’s host, with {MARKED} in its name. The server log names it.</p>
         </>
@@ -815,7 +820,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
     note === 'cancelled'
       ? `Your new request was not carried out: the ${byProvider ? 'sign-in' : 'password'} check was cancelled.`
       : note === 'refused' && step.at === 'ask'
-        ? `Your new request was refused: ${step.said!.replace(/\.+$/, '')}.`
+        ? `Your new request was refused: ${withoutNoChangeClaim(step.said!).replace(/(\. Try again)?\.+$/, '')}.`
         : undefined
   const differ = !!figures.was && SHOWN.some((k) => moved(figures, k))
   const band =

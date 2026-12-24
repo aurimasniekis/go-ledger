@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch, setReauthHandler, splitErrors, type ReauthWords } from '@/lib/api'
+import { apiFetch, setReauthHandler, splitErrors, withoutNoChangeClaim, type ReauthWords } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { goToAsTold, methodsQuery, navigation } from '@/lib/oidc'
 import { useSessionEnd } from '@/lib/session-end'
@@ -22,7 +22,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
   const waiters = useRef<((ok: boolean) => void)[]>([])
   /** Set while every request waiting on the prompt is a page's own save (ApiInit.leaveTold). */
   const told = useRef(true)
-  /** The words of the one request that asks; several at once get the general ones. */
+  /** The words of the one request that asks; several at once get the general ones. Only a deletion has its own. */
   const [words, setWords] = useState<ReauthWords>()
   const [password, setPassword] = useState('')
   // With passwords off the prompt re-authenticates at the identity provider instead. An unreadable
@@ -154,7 +154,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
             </p>
           ) : passwordOff ? (
             <div className="space-y-4">
-              <FormError message={provider.error?.message} />
+              <FormError message={words && provider.error ? withoutNoChangeClaim(provider.error.message) : provider.error?.message} />
               <div className="flex flex-wrap justify-end gap-2">
                 <Button
                   type="button"
@@ -179,7 +179,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
               check.mutate()
             }}
           >
-            <FormError message={form} />
+            <FormError message={words && form ? withoutNoChangeClaim(form) : form} />
             <Field label="Password" name="password" error={fields.password}>
               {(p) => (
                 <Input

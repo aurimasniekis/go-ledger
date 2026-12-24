@@ -142,6 +142,8 @@ export async function readSession(signal?: AbortSignal): Promise<CurrentSession>
 
 // The words for a write refused because the page's token is from an earlier sign-in, when resending did not settle it.
 const STALE_SIGN_IN = 'This page’s sign-in was out of date, so nothing was changed. Try again.'
+/** A refusal in words that claim nothing about what was changed, for where an earlier write's fate is not known. */
+export const withoutNoChangeClaim = (message: string) => message.replace(', so nothing was changed', '')
 
 function refreshSession(): Promise<CurrentSession> {
   // Not kept: a page whose session ended reads nothing, and this would never settle.

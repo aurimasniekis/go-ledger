@@ -142,6 +142,13 @@ const SCREENS: Screen[] = [
     await confirm(p)
     await expect(p.getByText('Ledger is busy with this bank')).toBeVisible()
   }),
+  // And where no figures can be read any more, there is only that it is not known.
+  sheet('still-unreadable', { purge: [lost, (r) => error(r, 403, 'forbidden', 'no')], preview: [LOADED, LOADED, lost] }, /so it is still not known/, async (p) => {
+    await check(p)
+    await confirm(p)
+    await expect(p.getByText(/^Your new request was refused/)).toBeVisible()
+    await p.getByRole('button', { name: 'Check again' }).click()
+  }),
   sheet('session-ended', {}, /^The deletion of Sample Savings Bank was sent/, async (p) => {
     await confirm(p)
     await expect(p.getByRole('heading', { name: 'Backup first, then the deletion' })).toBeVisible()
