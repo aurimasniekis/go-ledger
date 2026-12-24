@@ -90,7 +90,7 @@ jobs:
   go-test-part:
     name: go test (race) part ${{ matrix.part }}
     runs-on: ubuntu-latest
-    # In one run the whole set took about 23 min on the hosted runner; a part takes 4 to 8 min. Keep above the step's
+    # In one run the whole set took about 23 min on the hosted runner; a part takes 3 to 8 min. Keep above the step's
     # TEST_TIMEOUT, which is per package.
     timeout-minutes: 20
     strategy:
@@ -181,7 +181,7 @@ jobs:
   e2e-part:
     name: end-to-end part ${{ matrix.part }}
     runs-on: ubuntu-latest
-    # 5 to 9 min when healthy; 30 leaves room for a slow apt mirror or browser download (PR #378).
+    # 5 to 10 min when healthy; 30 leaves room for a slow apt mirror or browser download (PR #378).
     timeout-minutes: 30
     strategy:
       fail-fast: false
