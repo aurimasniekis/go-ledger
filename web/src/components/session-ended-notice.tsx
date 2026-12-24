@@ -87,7 +87,7 @@ export function SessionEndedNotice({ className }: { className?: string }) {
           <TriangleAlert aria-hidden className="mr-2 inline size-4 align-[-0.125rem]" />
           Your session ended
         </p>
-        {end.unsaved && <p>Your changes on this page were not saved. Copy what you need before you sign in again.</p>}
+        {end.unsaved && <p>Your changes on this page are not confirmed as saved. Copy what you need before you sign in again.</p>}
         {end.cleared && <p>Passwords and codes you typed were cleared.</p>}
         {end.removed && <p>{REMOVED[end.removed]}</p>}
       </div>

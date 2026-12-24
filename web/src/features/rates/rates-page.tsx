@@ -141,7 +141,7 @@ function RefreshResult({ refresh, retryAt }: { refresh: ReturnType<typeof useRef
               )
             : err.code === 'refresh_in_progress'
               ? refused('A refresh is already running', 'Nothing changed; wait a moment and check the list.')
-              : err.code === 'rates_refresh_unavailable' || err.status === 503
+              : err.code === 'rates_refresh_unavailable'
                 ? refused('Exchange rates cannot be refreshed right now', 'The provider is off, not set up or unavailable. Nothing changed and the cached rates are still shown. You can try again later.')
                 : err.status >= 500
                   ? refused('The refresh is not confirmed', err.message.replace(/[.\s]+$/, '') + '. It may have run: check the list before you try again.')

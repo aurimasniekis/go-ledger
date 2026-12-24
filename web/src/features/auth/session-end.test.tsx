@@ -207,7 +207,7 @@ describe('a session that ends under typed text', () => {
     expect(n).toHaveAttribute('role', 'alert')
     await waitFor(() => expect(n).toHaveFocus())
     expect(history.location.pathname).toBe('/admin/settings/banking')
-    expect(n).toHaveTextContent('Your changes on this page were not saved. Copy what you need before you sign in again.')
+    expect(n).toHaveTextContent('Your changes on this page are not confirmed as saved. Copy what you need before you sign in again.')
     expect(n).not.toHaveTextContent('cleared')
     // The notice says why; the server's words for the refusal would read as a second problem.
     expect(screen.queryByText('invalid credentials')).not.toBeInTheDocument()
@@ -314,7 +314,7 @@ describe('a session that ends under typed text', () => {
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
     const n = await held()
     expect(n).toHaveTextContent('The new token was taken off the screen and cannot be shown again. After you sign in, revoke it and create a new one.')
-    expect(n).not.toHaveTextContent('were not saved')
+    expect(n).not.toHaveTextContent('are not confirmed as saved')
     expect(document.body.innerHTML).not.toContain(secret)
   })
 
@@ -328,7 +328,7 @@ describe('a session that ends under typed text', () => {
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
     const n = await held()
     expect(n).toHaveTextContent('The setup key was taken off the screen. Two-factor sign-in has not changed.')
-    expect(n).not.toHaveTextContent('were not saved')
+    expect(n).not.toHaveTextContent('are not confirmed as saved')
     expect(n).not.toHaveTextContent('cleared')
     expect(document.body.innerHTML).not.toContain('JBSWY3DPEHPK3PXP')
   })
@@ -447,7 +447,7 @@ describe.each([
     await user.type(name, ' two')
     api.end()
     await sessionCheck(client)
-    expect(await held()).toHaveTextContent('were not saved')
+    expect(await held()).toHaveTextContent('are not confirmed as saved')
   })
 
   it('is not kept for what was just saved', async () => {
@@ -477,7 +477,7 @@ describe('a commitment changed elsewhere', () => {
     await waitFor(() => expect(amount).toHaveValue('900.00'))
     api.end()
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
-    expect(await held()).toHaveTextContent('were not saved')
+    expect(await held()).toHaveTextContent('are not confirmed as saved')
   })
 })
 
