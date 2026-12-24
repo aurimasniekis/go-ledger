@@ -28,10 +28,11 @@ import { useOutlook } from '@/features/outlook/api'
 import type { Outlook } from '@/features/outlook/types'
 import { useLoadAll } from '@/features/organisation/api'
 import { bankDataKey, useBankAccount } from './api'
-import { AccountName, ConsentDate, NOT_SPENDABLE } from './accounts-page'
+import { AccountName, ConsentDate, consentEnd, NOT_SPENDABLE } from './accounts-page'
+import { reconnectSuperseded, shownFreshness } from '@/features/banking/diagnosis'
 import { connectionWords, consentSoon, providerName, purposeOf } from './accounts-model'
 import { BalanceChart } from './balance-chart'
-import { freshnessNote } from './freshness'
+import { freshnessNote, RENEWED_NOTE } from './freshness'
 import { PurposeControl, PurposeSummary } from './purpose-control'
 import { PURPOSES, bankTypeLong, usePurposeSettings } from './purposes'
 import type { BankAccountEntry, BankTransaction } from './types'
@@ -74,9 +75,10 @@ function tileGrid(balances: number) {
 }
 
 /** `why` is set when the account reads as not fetched because of its bank (useApplicationOff). */
-function BalanceTiles({ a, why }: { a: BankAccountEntry; why?: OffReason }) {
+function BalanceTiles({ a, why, connection }: { a: BankAccountEntry; why?: OffReason; connection?: BankConnection }) {
   const f = a.freshness
-  const note = why ? freshnessNote('disconnected', why) : freshnessNote(f.state)
+  const shown = shownFreshness(f, f.last_error?.kind, connection)
+  const note = why ? freshnessNote('disconnected', why) : connection && reconnectSuperseded(a, connection) ? RENEWED_NOTE : freshnessNote(shown)
   const layout = tileGrid(a.balances.length)
   return (
     // A lone balance and Bank data side by side from sm (640 px); two or more balances side by side from 380 px. Bank data beside them at xl, or under them.
@@ -110,7 +112,7 @@ function BalanceTiles({ a, why }: { a: BankAccountEntry; why?: OffReason }) {
       <StatTile
         className={layout.bank}
         label="Bank data"
-        action={<FreshnessChip state={why ? OFF_FETCH[why] : worstFetch([f.state])} fetchedAt={f.last_success_at ?? undefined} bankDate={a.balances.map((b) => b.reference_date).filter((d): d is string => !!d).sort()[0]} />}
+        action={<FreshnessChip state={why ? OFF_FETCH[why] : worstFetch([shown])} fetchedAt={f.last_success_at ?? undefined} bankDate={a.balances.map((b) => b.reference_date).filter((d): d is string => !!d).sort()[0]} />}
         value={<span className="text-tile-sm font-semibold tracking-tight lg:text-tile">{f.last_success_at ? <RelativeTime value={f.last_success_at} /> : 'Never'}</span>}
         sub={
           <>
@@ -176,6 +178,7 @@ function BankFacts({ a, connection }: { a: BankAccountEntry; connection?: BankCo
   const type = bankTypeLong(a.provider_account_type)
   const now = useNow()
   const soon = connection ? consentSoon(connection, now) : false
+  const end = connection ? consentEnd(connection, now) : undefined
   const row = (term: string, value: ReactNode) => (
     <div className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 py-2">
       <dt className="text-muted-foreground">{term}</dt>
@@ -198,10 +201,10 @@ function BankFacts({ a, connection }: { a: BankAccountEntry; connection?: BankCo
           )}
         {row('Bank', `${a.institution.name} (${a.institution.country})`)}
         {row('Provider', providerName(a.provider))}
-        {connection?.consent_valid_until &&
-          connection.status !== 'disconnected' &&
+        {connection &&
+          end &&
           row(
-            'Consent until',
+            end === 'ran_out' ? 'Access ran out' : 'Consent until',
             // The same words and tone as the Banks card on /accounts: 14 days or fewer left is the stale tone.
             <span data-testid="facts-consent" data-soon={soon ? 'true' : 'false'} className={cn(soon && 'font-semibold text-status-stale')}>
               <ConsentDate c={connection} />
@@ -261,7 +264,8 @@ export function AccountDetailPage({ id }: { id: string }) {
   const notCounted = canOutlook && disconnectedAccounts(outlook.data).some((x) => x.id === a.id)
   const why = a.connection_status === 'disconnected' || bank.behind.has(a.connection_id) ? bank.reason(a.connection_id, notCounted) : undefined
   const off = why === 'application_off'
-  const state = off ? 'application off' : why && why !== 'disconnected' ? UNKNOWN_REASON[why].label.toLowerCase() : connectionWords(a.connection_status)
+  const ended = !why && shownFreshness(a.freshness, a.freshness.last_error?.kind, connection) === 'reconnect_required'
+  const state = off ? 'application off' : why && why !== 'disconnected' ? UNKNOWN_REASON[why].label.toLowerCase() : connectionWords(ended ? 'reconnect_required' : a.connection_status)
   return (
     <div>
       <Breadcrumb current={purpose}>
@@ -288,7 +292,7 @@ export function AccountDetailPage({ id }: { id: string }) {
       <PurposeSummary account={a} settings={settings.data} canWrite={canWrite} canAudit={canAudit} className="mb-4 lg:hidden" />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-4">
-          <BalanceTiles a={a} why={why} />
+          <BalanceTiles a={a} why={why} connection={connection} />
           <BalanceChart id={a.id} />
           <LatestTransactions id={a.id} />
           <p className="text-small text-muted-foreground" data-testid="account-caveat">

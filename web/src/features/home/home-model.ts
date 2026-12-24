@@ -2,6 +2,7 @@
 // says, and the calendar text. Money is never parsed or combined here; counts and calendar dates are.
 import type { FetchState } from '@/lib/freshness'
 import { OFF_FETCH, type BankOff } from '@/features/banking/application-off'
+import { shownFreshness } from '@/features/banking/diagnosis'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthTotals, Money } from '@/features/month/types'
 import type { AccountPurpose, FreshnessState, Outlook, OutlookCurrency } from '@/features/outlook/types'
@@ -66,9 +67,11 @@ const FETCH: Record<FreshnessState, FetchState> = {
   never_refreshed: 'never',
 }
 // Worst first: one account in a bad state makes the whole line say so.
-const SEVERITY: FetchState[] = ['disconnected', 'reconnect', 'failed', 'application_off', 'stale', 'never', 'bank_loading', 'bank_unreadable', 'fresh']
+export const SEVERITY: FetchState[] = ['disconnected', 'reconnect', 'failed', 'application_off', 'stale', 'never', 'bank_loading', 'bank_unreadable', 'fresh']
 
 const worstOf = (states: FetchState[]): FetchState => SEVERITY.find((s) => states.includes(s)) ?? 'never'
+
+export const fetchOf = (state: FreshnessState): FetchState => FETCH[state]
 
 export function worstFetch(states: FreshnessState[]): FetchState {
   return worstOf(states.map((s) => FETCH[s]))
@@ -85,7 +88,7 @@ export function accountsFetch(accounts: Outlook['accounts'], bank: BankOff = NON
   return worstOf(
     accounts.map((a) => {
       if (bank.behind.has(a.connection_id)) return 'application_off'
-      const state = FETCH[a.freshness.state]
+      const state = FETCH[shownFreshness(a.freshness, a.freshness.last_error_kind, bank.of?.(a.connection_id))]
       return state === 'fresh' && bank.unknown ? OFF_FETCH[bank.unknown] : state
     }),
   )

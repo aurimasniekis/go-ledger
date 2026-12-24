@@ -24,6 +24,8 @@ import { refresh, useConnections } from '@/features/banking/api'
 import { OFF_FETCH, onlyApplicationOff, useApplicationOff, type OffReason } from '@/features/banking/application-off'
 import type { BankConnection } from '@/features/banking/types'
 import { accountBankDate } from '@/components/shell/freshness-pill'
+import { accessLeft } from '@/features/banking/answer'
+import { accessEnded, connectionFreshness, shownFreshness } from '@/features/banking/diagnosis'
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
 import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnectedAccounts, disconnectedCount, disconnectedNote, inATotal, isOwedPurpose, isSavings, NOT_IN_BALANCE, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
 import { useOutlook } from '@/features/outlook/api'
@@ -188,10 +190,10 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
 // ---- purpose groups ----
 
 /** off: the bank application is switched off; counts: and the balance is still in a total. */
-function AccountRow({ a, disconnected, why, counts }: { a: BankAccountEntry; disconnected: boolean; why?: OffReason; counts: boolean }) {
+function AccountRow({ a, connection, disconnected, why, counts }: { a: BankAccountEntry; connection?: BankConnection; disconnected: boolean; why?: OffReason; counts: boolean }) {
   const b = rowBalance(a)
   const off = why === 'application_off'
-  const fetch = why ? OFF_FETCH[why] : worstFetch([a.freshness.state])
+  const fetch = why ? OFF_FETCH[why] : worstFetch([shownFreshness(a.freshness, a.freshness.last_error?.kind, connection)])
   return (
     <li className="relative flex flex-wrap items-center gap-x-3 gap-y-1 py-3 hover:bg-muted/50 sm:flex-nowrap" data-testid="account-row" data-account-id={a.id} data-freshness={a.freshness.state}>
       <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
@@ -292,6 +294,7 @@ function GroupCard({ g, outlook, bank }: { g: AccountGroup; outlook: Outlook | u
           <AccountRow
             key={a.id}
             a={a}
+            connection={bank.of(a.connection_id)}
             disconnected={ids.has(a.id)}
             why={a.freshness.state === 'disconnected' || bank.behind.has(a.connection_id) ? bank.reason(a.connection_id, ids.has(a.id)) : undefined}
             counts={inATotal(outlook?.accounts.find((x) => x.id === a.id))}
@@ -305,7 +308,16 @@ function GroupCard({ g, outlook, bank }: { g: AccountGroup; outlook: Outlook | u
 // ---- right column: banks and what counts ----
 
 function bankFetch(c: BankConnection) {
-  return onlyApplicationOff(c) ? 'application_off' : worstFetch([c.freshness])
+  return onlyApplicationOff(c) ? 'application_off' : worstFetch([connectionFreshness(c)])
+}
+
+/**
+ * What the end of a bank's consent still says: when it ends, that it ran out, or nothing. A disconnected bank's access is
+ * not used, and access that has ended or was withdrawn has no end date: either would read as access Ledger still has.
+ */
+export function consentEnd(c: BankConnection, now: number): 'until' | 'ran_out' | undefined {
+  if (!c.consent_valid_until || c.status === 'disconnected' || accessEnded(c)) return undefined
+  return accessLeft(c, now) === 'ran out' ? 'ran_out' : 'until'
 }
 
 /**
@@ -316,7 +328,7 @@ export function ConsentDate({ c }: { c: Pick<BankConnection, 'consent_valid_unti
   const now = useNow()
   const zone = useReportingZone()
   if (!c.consent_valid_until) return null
-  const left = consentDaysLeft(c, now)
+  const left = accessLeft(c, now) === 'ran out' ? undefined : consentDaysLeft(c, now)
   return (
     <>
       <DateText value={calendarDateIn(Date.parse(c.consent_valid_until), zone)} />
@@ -366,6 +378,7 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
             const bankDate = c.accounts.map(accountBankDate).filter((d): d is string => !!d).sort()[0]
             const fetchedAt = c.accounts.map((a) => a.freshness.last_success_at).filter((d): d is string => !!d).sort()[0]
             const soon = consentSoon(c, now)
+            const end = consentEnd(c, now)
             return (
               <li key={c.id} className="space-y-0.5 py-3 first:pt-0" data-testid="bank-row">
                 <p className="flex flex-wrap items-center justify-between gap-2">
@@ -375,13 +388,12 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
                 <p className="text-label text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
                   <FreshnessLine state={bankFetch(c)} fetchedAt={fetchedAt} bankDate={bankDate} oldest={c.accounts.length > 1} withState={false} />
                 </p>
-                {/* A disconnected bank's access is no longer used: its old end date would read as access Ledger still has. */}
-                {c.consent_valid_until && c.status !== 'disconnected' && (
+                {end && (
                   <p data-testid="bank-consent" data-soon={soon ? 'true' : 'false'} className={cn('text-label', soon ? 'font-semibold text-status-stale' : 'text-muted-foreground')}>
-                    Consent until <ConsentDate c={c} />
+                    {end === 'ran_out' ? 'Access ran out' : 'Consent until'} <ConsentDate c={c} />
                   </p>
                 )}
-                {c.needs_reconnect && (
+                {accessEnded(c) && (
                   <Link to="/connections" className="text-label font-semibold text-link underline-offset-4 hover:underline">
                     Reconnect {c.institution.name}
                   </Link>

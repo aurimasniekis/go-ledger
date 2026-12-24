@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
@@ -25,7 +25,10 @@ import { useAllDefinitions } from '@/features/organisation/api'
 import { bankDataKey, txParams, useBankAccounts, useTransactions, type TxGrants } from './api'
 import { accountTitle } from './accounts-page'
 import { purposeOf } from './accounts-model'
-import { useApplicationOff } from '@/features/banking/application-off'
+import { useApplicationOff, type OffReason } from '@/features/banking/application-off'
+import { shownFreshness } from '@/features/banking/diagnosis'
+import type { FreshnessState } from '@/features/banking/types'
+import { fetchOf, SEVERITY } from '@/features/home/home-model'
 import { FreshnessBadge } from './freshness'
 import { PURPOSE_ORDER, purposeLabel } from './purposes'
 import { MatchingChip, TransactionPanel, bookingLabel } from './transaction-panel'
@@ -53,6 +56,63 @@ function useCounts(s: TxSearch, can: TxGrants, enabled: boolean) {
   })
 }
 
+interface Read {
+  account: BankAccountEntry
+  state: FreshnessState
+}
+
+/** One list per bank connection, in the order the banks first appear. */
+function byBank(reads: Read[]): Read[][] {
+  const banks = new Map<string, Read[]>()
+  for (const r of reads) banks.set(r.account.connection_id, [...(banks.get(r.account.connection_id) ?? []), r])
+  return [...banks.values()]
+}
+
+/**
+ * One bank in the summary. One account is named; several are counted, with each state they are in once, worst first, and
+ * the oldest last success. An account the bank no longer reports keeps its old state: it speaks for the bank only when
+ * no reported account is in the entry.
+ */
+function BankEntry({ entries, first, why }: { entries: Read[]; first: boolean; why: OffReason }) {
+  const one = entries.length === 1 ? entries[0]!.account : undefined
+  const reported = entries.filter((r) => !r.account.no_longer_reported)
+  const speaking = reported.length > 0 ? reported : entries
+  const gone = entries.length - reported.length
+  const rank = (s: FreshnessState) => SEVERITY.indexOf(fetchOf(s))
+  const states = [...new Set(speaking.map((r) => r.state))].sort((a, b) => rank(a) - rank(b)).filter((s, _, all) => s !== 'fresh' || all.length === 1)
+  const times = speaking.map((r) => r.account.freshness.last_success_at)
+  const fetched = times.filter((t): t is string => !!t).sort((a, b) => Date.parse(a) - Date.parse(b))
+  const never = times.length - fetched.length
+  const institution = entries[0]!.account.institution.name
+  return (
+    <li className="inline">
+      {!first && '; '}
+      <span className="font-semibold">{one ? `${accountTitle(one)} (${institution})` : `${institution}, ${entries.length} accounts`}</span>{' '}
+      {states.map((s) => (
+        <Fragment key={s}>
+          <FreshnessBadge state={s} why={why} />{' '}
+        </Fragment>
+      ))}
+      {gone > 0 && (
+        <>
+          <StatusBadge status="stale" label={(one || gone === entries.length ? '' : gone + ' ') + 'No longer reported by the bank'} />{' '}
+        </>
+      )}
+      <span className="text-muted-foreground">
+        {fetched.length === 0 ? (
+          '· last success never'
+        ) : (
+          <>
+            · {never > 0 && `${never} never fetched · `}
+            {never > 0 || new Set(fetched).size > 1 ? 'oldest last success ' : 'last success '}
+            <InstantText value={fetched[0]!} wrap />
+          </>
+        )}
+      </span>
+    </li>
+  )
+}
+
 /**
  * Accounts in scope that are not fresh, named on one line, so a stale list is never mistaken for a current one. What it
  * means is behind "Details", so the banner stays one line on a laptop and two on a phone.
@@ -62,27 +122,18 @@ function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccount
   const why = useId()
   const bank = useApplicationOff()
   const inScope = scope ? accounts.filter((a) => a.id === scope) : accounts
-  const notFresh = inScope.filter((a) => a.freshness.state !== 'fresh' || a.no_longer_reported)
+  const read = inScope.map((account) => ({
+    account,
+    state: shownFreshness(account.freshness, account.freshness.last_error?.kind, bank.of(account.connection_id)),
+  }))
+  const notFresh = read.filter((r) => r.state !== 'fresh' || r.account.no_longer_reported)
   if (inScope.length === 0 || notFresh.length === 0) return null
   return (
     <div role="region" aria-label="Data freshness" data-testid="freshness-summary" className="rounded-xl border border-status-stale/40 bg-status-stale-bg px-3 py-1 text-small">
       {/* Inline flow: the accounts, then Details, wrap as one sentence (one line on a laptop, two on a phone). */}
       <ul className="inline">
-        {notFresh.map((a, i) => (
-          <li key={a.id} className="inline">
-            {i > 0 && '; '}
-            <span className="font-semibold">
-              {accountTitle(a)} ({a.institution.name})
-            </span>{' '}
-            <FreshnessBadge state={a.freshness.state} error={a.freshness.last_error} why={bank.reason(a.connection_id)} />
-            {a.no_longer_reported && (
-              <>
-                {' '}
-                <StatusBadge status="stale" label="No longer reported by the bank" />
-              </>
-            )}{' '}
-            <span className="text-muted-foreground">· last success {a.freshness.last_success_at ? <InstantText value={a.freshness.last_success_at} wrap /> : 'never'}</span>
-          </li>
+        {byBank(notFresh).map((entries, i) => (
+          <BankEntry key={entries[0]!.account.connection_id} entries={entries} first={i === 0} why={bank.reason(entries[0]!.account.connection_id)} />
         ))}
       </ul>{' '}
       <button

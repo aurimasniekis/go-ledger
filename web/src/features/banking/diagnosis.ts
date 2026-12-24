@@ -1,7 +1,7 @@
 import { accountBankDate } from '@/components/shell/freshness-pill'
 import { BANK_DATE_LAG_DAYS, bankDateLagDays } from '@/lib/freshness'
 import { onlyApplicationOff } from './application-off'
-import type { BankAccount, BankConnection, BankError } from './types'
+import type { BankAccount, BankConnection, BankError, FreshnessState } from './types'
 
 /**
  * What a connection needs from the user, decided from what the server says and nothing else. The two
@@ -66,13 +66,50 @@ export type AccountState = 'fresh' | 'stale' | 'never' | 'reconnect' | 'temporar
  * account that is no longer reported (and keeps its old error) is judged by its own last attempt.
  */
 export function reconnectSuperseded(a: BankAccount, c: BankConnection): boolean {
-  const f = a.freshness
+  return superseded(a.freshness, a.freshness.last_error?.kind, c)
+}
+
+/** What any reading of an account says about its freshness: the bank account's, the outlook's or a transaction's. */
+interface Clocks {
+  state: FreshnessState
+  last_success_at: string | null
+  last_attempt_at: string | null
+}
+
+function superseded(f: Clocks, errorKind: string | null | undefined, c: BankConnection): boolean {
   if (c.status !== 'active' || !c.consent_granted_at || !f.last_attempt_at) return false
-  if (f.state !== 'reconnect_required' && f.last_error?.kind !== 'reconnect_required') return false
+  if (f.state !== 'reconnect_required' && errorKind !== 'reconnect_required') return false
   // The account is being fetched right now on an active connection: the consent is good, and the old error stays only
   // until the refresh ends (the attempt is stamped before the old error is cleared).
   if (c.refresh_running) return true
   return Date.parse(f.last_attempt_at) < Date.parse(c.consent_granted_at)
+}
+
+/** Whether the bank's access has ended or was withdrawn, so only approving it again helps: no end date applies to it. */
+export function accessEnded(c: BankConnection): boolean {
+  const d = diagnose(c)
+  if (d.kind === 'reconnected') return false
+  return c.needs_reconnect || d.kind === 'reconnect' || c.freshness === 'reconnect_required' || (c.freshness === 'failed' && c.last_error?.kind === 'reconnect_required')
+}
+
+/**
+ * The freshness every screen shows for an account: the server's state, read with the bank's access as Bank connections
+ * reads it. A refresh refused for want of access is "reconnect needed", never only "failed"; after a renewal that old
+ * refusal no longer applies, and until a refresh succeeds the data is stale. `c` is undefined while the connection is
+ * not known (loading, or no connections:read): then only the account's own facts speak.
+ */
+export function shownFreshness(f: Clocks, errorKind: string | null | undefined, c: BankConnection | undefined): FreshnessState {
+  if (f.state === 'disconnected') return f.state
+  if (c && superseded(f, errorKind, c)) return f.last_success_at ? 'stale' : 'never_refreshed'
+  if (c && accessEnded(c)) return 'reconnect_required'
+  return f.state === 'failed' && errorKind === 'reconnect_required' ? 'reconnect_required' : f.state
+}
+
+/** The same reading for a whole bank, for the top bar and the Banks card on Accounts. */
+export function connectionFreshness(c: BankConnection): FreshnessState {
+  if (accessEnded(c)) return 'reconnect_required'
+  if (diagnose(c).kind === 'reconnected') return lastRefreshedAt(c) ? 'stale' : 'never_refreshed'
+  return c.freshness
 }
 
 export function accountState(a: BankAccount, superseded = false): AccountState {

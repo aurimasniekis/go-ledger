@@ -9,6 +9,7 @@ import { Caveat } from '@/components/caveat'
 import { Money } from '@/components/money'
 import { SameScaleBars } from '@/components/charts'
 import { CorrectionChip, FreshnessLine } from '@/components/chips'
+import { shownFreshness } from '@/features/banking/diagnosis'
 import { StatusBadge } from '@/components/status-badge'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { DateText } from '@/components/formatted'
@@ -54,11 +55,14 @@ const NOT_FRESH_WORD: Record<NotFresh, string> = {
  * The states of the counted accounts that hold a balance in one of the currencies and whose data is not fresh, one
  * entry per balance. It mirrors the server's count (stale_account_count, stale_balance_account_count).
  */
-function notFreshStates(accounts: OutlookAccount[], currencies: string[]): NotFresh[] {
+function notFreshStates(accounts: OutlookAccount[], currencies: string[], bank: BankOff): NotFresh[] {
   const out: NotFresh[] = []
   for (const a of accounts) {
     if (!a.counted || !a.freshness.stale || a.freshness.state === 'fresh') continue
-    for (const b of a.balances) if (currencies.includes(b.amount.currency)) out.push(a.freshness.state)
+    // Only a need to reconnect is taken from the connection: "stale" here means older than the threshold.
+    const shown = shownFreshness(a.freshness, a.freshness.last_error_kind, bank.of?.(a.connection_id))
+    const state = shown === 'reconnect_required' ? shown : a.freshness.state
+    for (const b of a.balances) if (currencies.includes(b.amount.currency)) out.push(state)
   }
   return out
 }
@@ -445,7 +449,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
   const through = data.window.through
   const shown = data.balances.shown
   const counted = data.accounts.filter((a) => a.counted && a.currency === l.currency)
-  const note = l.balance && l.stale_account_count > 0 ? staleNote(notFreshLabel(l.stale_account_count, l.account_count, data.balances.stale_after_seconds, notFreshStates(data.accounts, [l.currency]))) : null
+  const note = l.balance && l.stale_account_count > 0 ? staleNote(notFreshLabel(l.stale_account_count, l.account_count, data.balances.stale_after_seconds, notFreshStates(data.accounts, [l.currency], bank))) : null
   const after = l.payments_after_balance && l.payments_after_balance.count > 0 ? l.payments_after_balance : null
   const overdue = !isZeroAmount(l.overdue.amount)
   return (
@@ -646,6 +650,7 @@ function Approx({ m }: { m: MoneyT }) {
 }
 
 function Converted({ c, accounts, hasLine, balancesShown, staleAfter, canSeeRates }: { c: OutlookConverted; accounts: OutlookAccount[]; hasLine: boolean; balancesShown: boolean; staleAfter: number | null; canSeeRates: boolean }) {
+  const bank = useApplicationOff()
   const title = 'Converted to ' + c.currency + ' (secondary)'
   // Nothing besides the reporting currency converts: the figures would only repeat that currency's card, and beside
   // the list of what is left out they could be read as a total across currencies. Show the explanation alone.
@@ -707,7 +712,7 @@ function Converted({ c, accounts, hasLine, balancesShown, staleAfter, canSeeRate
       )}
       {balancesShown && c.stale_balance_account_count > 0 && (
         <div role="note" className="flex flex-wrap items-center gap-2">
-          <StatusBadge status="stale" label={notFreshLabel(c.stale_balance_account_count, c.balance_account_count, staleAfter, notFreshStates(accounts, c.included.map((u) => u.currency)))} />
+          <StatusBadge status="stale" label={notFreshLabel(c.stale_balance_account_count, c.balance_account_count, staleAfter, notFreshStates(accounts, c.included.map((u) => u.currency), bank))} />
           <span>The bank balances below include data that is not fresh.</span>
         </div>
       )}
