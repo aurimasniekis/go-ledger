@@ -79,7 +79,7 @@ export const DATA_STATES = {
   stale: { label: 'Stale', Icon: History, tier: 'default', color: 'stale' },
   error: { label: 'Error', Icon: OctagonX, tier: 'strong', color: 'error' },
   // A change sent to the server and not yet confirmed: it is not saved.
-  pending: { label: 'Not saved yet', Icon: LoaderCircle, tier: 'default', color: 'stale' },
+  pending: { label: 'Not confirmed yet', Icon: LoaderCircle, tier: 'default', color: 'stale' },
   // The server or a provider cannot be reached: what is shown is the last data that loaded.
   disconnected: { label: 'Disconnected', Icon: Unplug, tier: 'default', color: 'stale' },
   // A bank whose application is switched off: nothing new is fetched, and nothing is wrong with the bank.

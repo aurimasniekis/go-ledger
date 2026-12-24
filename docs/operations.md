@@ -22,9 +22,9 @@ Everything Ledger shows comes from its own SQLite database. Bank data, exchange 
 | Pulse event outbox (optional) | Events are `pending`, `published` or `failed`. With publishing off nothing is recorded. A bad credential, unreachable server or missing grant leaves events pending and retried for up to 24 hours, then `failed` | `ledger_events_pending`, `ledger_events_published_total`, `ledger_events_failed_total`, `ledger_events_retries_total`, `ledger_events_duplicate_total`, `ledger_pulse_connected`; logs with `job=outbox-publisher` and `job=outbox-retention`; the `pulse` settings group reports why publishing did not start | Fix the URL or credentials (applied live through the `pulse` settings group), or leave publishing off. Details in events.md |
 | Alerts | Detectors run on `alerts.interval` (default `1h`) and after a bank refresh that stored something | `GET /api/v1/alerts`; in-app only unless `alerts.channels` lists `pulse` | Dismiss, or fix the cause (reconnect, a missing payment) |
 
-### Pending-save, failed-save and "Not saved yet"
+### Pending-save, failed-save and "Not confirmed yet"
 
-When the UI saves a change to a payment match, a manual payment, a deferral plan or a decision suggestion, the card shows a **"Not saved yet"** badge while the request is out. The screen does not pretend the change happened: a failure says nothing was saved and keeps what you typed (code: `web/src/components/status-badge.tsx` and the match, deferral and suggestion cards). A concurrent edit of the same object is refused with `version_conflict` naming the current version rather than overwritten. **Unverified:** whether every form in the UI uses this badge; only the screens named above were checked.
+When the UI saves a change to a payment match, a manual payment, a deferral plan or a decision suggestion, the card shows a **"Not confirmed yet"** badge while the request is out. The screen does not pretend the change happened: a refusal says nothing was saved and keeps what you typed. After a lost answer or a server error (5xx) the screen says **"Not confirmed"**: the change was sent, so it may be saved (code: `web/src/components/status-badge.tsx` and the match, deferral and suggestion cards). A concurrent edit of the same object is refused with `version_conflict` naming the current version rather than overwritten. **Unverified:** whether every form in the UI uses this badge; only the screens named above were checked.
 
 The shared UI states (loading, empty, failed, disconnected, stale) are listed in [design-system.md](design-system.md) and are shown with a text label and icon, never colour alone.
 
@@ -286,7 +286,7 @@ configuration, and start `ledger serve` again.
 ## Known limitations
 
 - The UI build uses pnpm 12.21.0 (`web/package.json`, `packageManager`).
-- **Unverified in this page:** total worst-case shutdown time; whether every UI form shows "Not saved yet"; real Enable Banking, Frankfurter and decision-provider behaviour (all tested with fixtures and doubles only, never against live services); behaviour under a large clock jump (the scheduler's budget check still limits it, ADR-0028).
+- **Unverified in this page:** total worst-case shutdown time; whether every UI form shows "Not confirmed yet"; real Enable Banking, Frankfurter and decision-provider behaviour (all tested with fixtures and doubles only, never against live services); behaviour under a large clock jump (the scheduler's budget check still limits it, ADR-0028).
 - Several defaults are proposals still awaiting the operator, among them the decision-task monthly cap (`500`), rate-manual-refresh limit (one a minute) and `rates:read` being administrator-only (ADR-0048, ADR-0060). The list of open decisions is kept in [plan.md](plan.md).
 - The last-run status of the rates job, the matching-assist queue and in-memory rate limits (MCP, manual rate refresh) are lost on restart; stored data and bank refresh history are not.
 - An exact `Retry-After` longer than the derived wait is held in memory only; after a restart the conservative derived time applies (ADR-0028).

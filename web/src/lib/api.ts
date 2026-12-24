@@ -1,5 +1,5 @@
 import { adoptPerson, anotherPersonSignedIn, heldPerson, markedPerson, stillThisPersons } from '@/lib/page-person'
-import { noteRefusal, sessionEnd } from '@/lib/session-end'
+import { noteRefusal, noteSave, sessionEnd, type Submitted } from '@/lib/session-end'
 import type { CurrentSession } from '@/lib/types'
 
 // Minimal API client. Server state is read through TanStack Query hooks built on
@@ -72,6 +72,9 @@ export function setCsrfToken(token: string | null) {
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+// Posts that save nothing: a lost answer to one of them leaves nothing to check.
+const NOT_A_SAVE = /\/(sign-in(\/second-factor)?|sign-out|reauthenticate|evaluate)$/
+
 // When the server asks for a recent password check (403 reauthentication_required) the
 // handler prompts the user; true means the check passed and the request is retried once.
 // leaveTold says that the request's own page accounts for leaving to the identity provider with its edits unsaved.
@@ -102,6 +105,8 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
   reauthed?: boolean
   /** Set by apiFetch itself: the request was sent again with a newer CSRF token. */
   resent?: boolean
+  /** Set by the retry after a password check: what the first try was sent from (lib/session-end). */
+  sentFrom?: Submitted
 }
 
 const SESSION = '/api/v1/auth/session'
@@ -143,7 +148,7 @@ function sessionLost(err: ApiError) {
 /** Fetches `path` (which must start with /api/) and returns the parsed JSON body. */
 export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> {
   if (!path.startsWith('/api/')) throw new Error(`API paths start with /api/: ${path}`)
-  const { json, noReauth, leaveTold, reauthed, resent, ...rest } = init
+  const { json, noReauth, leaveTold, reauthed, resent, sentFrom, ...rest } = init
   // A page kept after its session ended sends nothing and loads nothing: the request never settles, so the page does not
   // change under the person either (ADR-0036).
   if (sessionEnd().over) return new Promise<T>(() => {})
@@ -161,9 +166,11 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     body = JSON.stringify(json)
     headers['Content-Type'] = method === 'PATCH' ? 'application/merge-patch+json' : 'application/json'
   }
+  const saving = SAFE_METHODS.has(method) || NOT_A_SAVE.test(path) ? undefined : noteSave(method + ' ' + path.split('?')[0], sentFrom)
   let res: Response
   try {
     res = await fetch(path, { ...rest, method, headers, body })
+    saving?.(res.ok ? 'saved' : res.status < 500 ? 'refused' : 'lost')
   } catch (e) {
     // fetch rejects with a TypeError when the request could not be made; an abort is not a connection problem.
     if (e instanceof TypeError) throw new NetworkError(e)
@@ -186,7 +193,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
       return new Promise<T>(() => {})
     }
     if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && !reauthed && (await reauthHandler(leaveTold === true))) {
-      return apiFetch<T>(path, { ...init, reauthed: true })
+      return apiFetch<T>(path, { ...init, reauthed: true, sentFrom: saving?.from })
     }
     // The same person signed in again from another tab, so the page holds the token of the earlier session (ADR-0117,
     // point 9). The server refuses that before anything is read or changed, so the request can be sent once more.
@@ -204,7 +211,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
       // The same token: the refusal is about something else, such as the request's origin, and stands as it is.
       if (current.csrf_token !== token && current.user_id === person && heldPerson() === person) {
         // The new session may ask for the password again, also after this one already did.
-        return apiFetch<T>(path, { ...init, reauthed: false, resent: true })
+        return apiFetch<T>(path, { ...init, reauthed: false, resent: true, sentFrom: saving?.from })
       }
     }
     // The session request is left out: its own 401 is its answer, and asking again for it would never end.

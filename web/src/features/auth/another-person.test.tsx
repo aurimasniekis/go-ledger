@@ -93,6 +93,26 @@ describe('the server refuses a request made for another person', () => {
   })
 })
 
+describe('the retry after a password check', () => {
+  it('names the person again, and replaces the page when it is refused as somebody else’s', async () => {
+    let n = 0
+    const { calls } = server({
+      'POST /api/v1/things': () => (n++ === 0 ? fail(403, 'reauthentication_required', 'Confirm your password.') : fail(409, 'signed_in_user_changed', 'another user is signed in')),
+      'POST /api/v1/auth/reauthenticate': ok(session()),
+    })
+    const { user } = await open()
+    const settled = vi.fn()
+    act(() => void save().then(settled, settled))
+    const prompt = await screen.findByRole('dialog', { name: /Confirm/ })
+    await user.type(await within(prompt).findByLabelText('Password'), 'a long password')
+    await user.click(within(prompt).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    await settle()
+    expect(settled).not.toHaveBeenCalled()
+    expect(calls.filter((c) => c.path === '/api/v1/things').map((c) => c.headers['X-Ledger-User'])).toEqual([session().user_id, session().user_id])
+  })
+})
+
 describe('another person signs in from another tab', () => {
   it('replaces an idle page at once, and nothing of it is sent any more', async () => {
     const { calls, state } = server()

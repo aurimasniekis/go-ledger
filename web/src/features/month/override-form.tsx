@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { Amount, DateText } from '@/components/formatted'
-import { mayBeSaved, useSave } from '@/lib/saves'
+import { MAY_BE_SAVED, mayBeSaved, useSave } from '@/lib/saves'
 import { setStatusOverride } from './api'
 import type { MonthItem } from './types'
 
@@ -76,7 +76,7 @@ export function OverrideForm({ item, offline, onClose, onSaved }: { item: MonthI
         </SheetCancel>
         {pending && (
           <span role="status">
-            <StatusBadge status="pending" label="Not saved yet" />
+            <StatusBadge status="pending" label="Not confirmed yet" />
           </span>
         )}
       </div>
@@ -85,7 +85,7 @@ export function OverrideForm({ item, offline, onClose, onSaved }: { item: MonthI
           <StatusBadge status="save_failed" label={mayBeSaved(save.error) ? 'Not confirmed' : 'Not marked paid'} />
           <p>{save.error.message}</p>
           <p className="text-muted-foreground">
-            {mayBeSaved(save.error) ? 'It was sent, so it may be marked paid. Check the status before you try again. Your reason is still here.' : 'Nothing changed. Your reason is still here; try again or cancel.'}
+            {mayBeSaved(save.error) ? MAY_BE_SAVED + ' Your reason is still here.' : 'Nothing changed. Your reason is still here; try again or cancel.'}
           </p>
         </div>
       )}

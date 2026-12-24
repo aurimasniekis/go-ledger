@@ -178,7 +178,7 @@ export function UserSheet({
           )}
           {mut.isPending && (
             <p role="status" className="text-small text-muted-foreground">
-              Not saved yet
+              Not confirmed yet
             </p>
           )}
         </div>

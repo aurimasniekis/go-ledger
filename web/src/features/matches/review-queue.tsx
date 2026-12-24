@@ -13,6 +13,7 @@ import { RelativeTime } from '@/components/relative-time'
 import { StatusBadge } from '@/components/status-badge'
 import { STICKY, UndoRefused, useToast } from '@/components/toast'
 import { ApiError } from '@/lib/api'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { holds, useMe, useSession } from '@/lib/auth'
 import { formatAmount } from '@/lib/format'
 import { isVersionConflict } from '@/lib/optimistic-save'
@@ -310,11 +311,11 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={run.isPending || busy || undefined}>{run.isPending ? 'Saving…' : label + ' now'}</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => { if (!run.isPending) close() }}>Cancel</Button>
-            {run.isPending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {run.isPending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
           </div>
           {failed && (
             <p role="alert" className="text-small">
-              <StatusBadge status="save_failed" label="Not saved" /> {failed.message} Nothing was saved: {n === 1 ? 'it was not rejected' : 'none was rejected'}.
+              <StatusBadge status="save_failed" label={mayBeSaved(failed) ? 'Not confirmed' : 'Not saved'} /> {mayBeSaved(failed) ? maybeSavedText(failed.message) : `${failed.message} Nothing was saved: ${n === 1 ? 'it was not rejected' : 'none was rejected'}.`}
             </p>
           )}
         </form>
@@ -375,8 +376,8 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
       })
     },
     // A conflict means the occurrence moved on (perhaps a record already exists): the lock lifts when it reloads, and
-    // the card says nothing was recorded (no "Recorded…" line: that follows a success only). Any other failure recorded
-    // nothing, so Keep comes back at once.
+    // the card says nothing was recorded (no "Recorded…" line: that follows a success only). Any other failure brings
+    // Keep back at once: the server refuses a second record on a version that has one.
     onError: (e) => {
       if (!isVersionConflict(e)) setPressedOn(null)
     },
@@ -425,7 +426,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
                 {keep.isPending ? 'Saving…' : 'Keep, it was paid'}
               </Button>
             )}
-            {keep.isPending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {keep.isPending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
             {canKeep && keep.isSuccess && !settled && <span role="status" {...SAVE_PENDING} className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
           </div>
           {write && manual && !paid && !m.counts_as_evidence && occ.data && !occ.data.cancelled_at && (
@@ -436,7 +437,9 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
           )}
           {keep.isError && (
             <p role="alert" className="text-small">
-              <StatusBadge status="save_failed" label="Not saved" /> {isVersionConflict(keep.error) ? 'The occurrence changed since it loaded (a payment may already be recorded).' : keep.error.message} Nothing was recorded.
+              <StatusBadge status="save_failed" label={mayBeSaved(keep.error) ? 'Not confirmed' : 'Not saved'} /> {mayBeSaved(keep.error)
+                ? maybeSavedText(keep.error.message, 'The payment may be recorded: check the occurrence before you try again.')
+                : `${isVersionConflict(keep.error) ? 'The occurrence changed since it loaded (a payment may already be recorded).' : keep.error.message} Nothing was recorded.`}
             </p>
           )}
         </div>

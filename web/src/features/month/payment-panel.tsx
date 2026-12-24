@@ -39,7 +39,7 @@ export interface PaymentPanelProps {
 /**
  * The form of the screen's primary action: record a manual payment (C3). The
  * payment counts only once the server has answered: while the request is out
- * the panel says "Not saved yet", and a failure says it was not saved and
+ * the panel says "Not confirmed yet", and a failure says it was not saved and
  * keeps what was typed. Nothing is changed optimistically.
  */
 export function PaymentPanel(p: PaymentPanelProps) {
@@ -66,7 +66,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const Heading = p.chooser ? 'h2' : 'h3'
   useEffect(() => (sheet ? amountInput.current?.focus() : heading.current?.focus()), [sheet])
 
-  // Not optimistic: no `apply`, so nothing is shown as recorded until the server has confirmed it (phase "pending" = "Not saved yet").
+  // Not optimistic: no `apply`, so nothing is shown as recorded until the server has confirmed it (phase "pending" = "Not confirmed yet").
   const save = useOptimisticSave<{ amount: string; paid_on: string }, ManualPayment>({
     queryKey: monthKey(p.month),
     alsoInvalidate: p.invalidate,
@@ -212,7 +212,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
         </SheetCancel>
         {pending && (
           <span role="status">
-            <StatusBadge status="pending" label="Not saved yet" />
+            <StatusBadge status="pending" label="Not confirmed yet" />
           </span>
         )}
       </div>

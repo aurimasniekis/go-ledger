@@ -441,8 +441,8 @@ an exception: some values pinned, not applied, restart needed, the last rate ref
   Captured at first start. A pinned value is text and names the variable, flag or key that sets it; the person changes it there and restarts.
   Without the write grant every value is text and the page says which grant is missing.
 - A changed value is marked "Unsaved · was … · Undo", and a bar counts the unsaved changes with **Discard** and **Save changes**. A save
-  sends only the changed members as a merge patch with the version it read. While it is sent the bar says **Not saved yet**; a refusal or lost
-  connection says **Not saved**, keeps the edit, shows the server's field errors and moves focus to the first of them; Undo, Discard and Reset
+  sends only the changed members as a merge patch with the version it read. While it is sent the bar says **Not confirmed yet**. A refusal says **Not saved**, keeps the edit, shows the server's field errors and moves
+  focus to the first of them; after a lost answer or a server error the bar says **Not confirmed**, since the change may be stored; Undo, Discard and Reset
   wait until a running save has been answered; a version conflict loads the latest values, keeps the edit
   and asks for a new save.
 - Leaving a group page with unsaved changes asks "Leave without saving?"; reloading or closing the tab uses the browser's own prompt.

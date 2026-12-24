@@ -483,7 +483,7 @@ test('a running save cannot be undone, stays in the bar and is guarded; the next
   const bar = page.getByRole('region', { name: 'Unsaved changes' })
   await ttl.fill('48h')
   await bar.getByRole('button', { name: 'Save changes' }).click()
-  await expect(bar).toContainText('Not saved yet')
+  await expect(bar).toContainText('Not confirmed yet')
   await expect(page.getByRole('button', { name: 'Undo the change to Consent lifetime' })).toBeDisabled()
   await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Purposes' }).click()
   await page.getByRole('alertdialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Stay' }).click()
@@ -611,7 +611,7 @@ for (const width of [1440, 390]) {
     const before = (await save.boundingBox())!
     expect(await count()).toBe(1)
     await save.click()
-    await expect(status).toContainText('Not saved yet')
+    await expect(status).toContainText('Not confirmed yet')
     await expect(save).toHaveAccessibleName('Saving…')
     const after = (await save.boundingBox())!
     expect(after.width).toBeCloseTo(before.width, 0)
@@ -704,7 +704,7 @@ const SCREENS: Screen[] = [
     await hold(p, 'banking')
     await editBanking(p)
     await p.getByRole('button', { name: 'Save changes' }).click()
-    await expect(p.getByText('Not saved yet')).toBeVisible()
+    await expect(p.getByText('Not confirmed yet')).toBeVisible()
   } },
   { name: 'group-banking-refused', path: '/admin/settings/banking', ready: member, act: async (p) => {
     await refuse(p, 'banking', 400, { code: 'validation_failed', message: 'invalid', errors: [{ field: 'banking.redirect_url', message: 'must be an https address' }] })
