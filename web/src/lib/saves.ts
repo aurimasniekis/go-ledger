@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient, type Mutation, type QueryClient, type UseMutationOptions, type UseMutationResult } from '@tanstack/react-query'
 import type { ToastInput } from '@/components/toast'
 import { ApiError } from '@/lib/api'
+import type { Unsaved } from '@/lib/session-end'
 
 // What became of a form's save, for the question before its Sheet closes (ADR-0116): a save that has not left the browser
 // can be dropped, one that has cannot be taken back.
@@ -151,9 +152,16 @@ const UNTIL_READ = 2 ** 31 - 1
 const notConfirmed = (what: string): ToastInput => ({
   tone: 'error',
   title: what + ' is not confirmed as saved',
-  description: 'It was sent, so it may be saved. Check before you send it again.',
+  description: MAY_BE_SAVED,
   duration: UNTIL_READ,
 })
+
+/** For the notice about a session that ended (lib/session-end): whether what a form reports was sent, waits, or both. */
+export function kindOfUnsaved(saves: readonly TrackedSave[]): Unsaved {
+  const all = saves.map((s) => s.now())
+  const sent = all.some((s) => s === 'sent' || s === 'unanswered' || s === 'retrying')
+  return !sent ? 'typed' : all.some((s) => s === 'waiting' || s === 'retrying') ? 'both' : 'sent'
+}
 
 /** What a Sheet's saves add up to. 'mixed': one may be saved and another waits, so both have to be said. */
 export type SheetState = SaveState | 'mixed'

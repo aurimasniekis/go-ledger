@@ -6,7 +6,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
 import { formatInstantUtc } from '@/lib/format'
 import { SheetCancel, useSheetClose, useSheetUnsaved } from '@/components/sheet-guard'
-import { mayBeSaved, useSave } from '@/lib/saves'
+import { kindOfUnsaved, MAY_BE_SAVED, mayBeSaved, useSave, type TrackedSave } from '@/lib/saves'
 import { useReportUnsaved } from '@/lib/session-end'
 import { monthLabel } from '@/features/month/month'
 import type { MonthItem } from '@/features/month/types'
@@ -81,7 +81,7 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
         Plan for {name}
       </h3>
 
-      <Fees plan={plan} offline={offline} busy={busy} run={(label, run, cb) => act.mutate({ label, run }, { onSuccess: cb?.onDone, onError: cb?.onFailed })} />
+      <Fees plan={plan} offline={offline} busy={busy} save={act.tracked} run={(label, run, cb) => act.mutate({ label, run }, { onSuccess: cb?.onDone, onError: cb?.onFailed })} />
 
       {act.isPending && (
         <p role="status">
@@ -92,7 +92,7 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
         <div role="alert" className="space-y-1">
           <StatusBadge status="save_failed" label={mayBeSaved(act.error) ? 'Not confirmed' : 'Not saved'} />
           <p>{planFailure(act.error)}</p>
-          <p className="text-sm text-muted-foreground">{mayBeSaved(act.error) ? 'It was sent, so it may be saved. Check the plan before you try again.' : 'Nothing was changed.'}</p>
+          <p className="text-sm text-muted-foreground">{mayBeSaved(act.error) ? MAY_BE_SAVED : 'Nothing was changed.'}</p>
         </div>
       )}
 
@@ -134,7 +134,7 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
   )
 }
 
-function Fees({ plan, offline, busy, run }: { plan: DeferralPlan; offline?: boolean; busy: boolean; run: (label: string, fn: () => Promise<DeferralPlan>, cb?: { onDone?: () => void; onFailed?: () => void }) => void }) {
+function Fees({ plan, offline, busy, save, run }: { plan: DeferralPlan; offline?: boolean; busy: boolean; save: TrackedSave; run: (label: string, fn: () => Promise<DeferralPlan>, cb?: { onDone?: () => void; onFailed?: () => void }) => void }) {
   const uid = useId()
   const [adding, setAdding] = useState(false)
   // Counts failed saves of the fee form, so it can move focus back to its input.
@@ -162,6 +162,7 @@ function Fees({ plan, offline, busy, run }: { plan: DeferralPlan; offline?: bool
       )}
       {adding ? (
         <FeeForm
+          save={save}
           idPrefix={uid}
           currency={plan.original_amount.currency}
           busy={busy}
@@ -232,7 +233,7 @@ function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: Def
   )
 }
 
-function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPrefix: string; currency: string; busy: boolean; failures: number; onAdd: (v: { kind: AdjustmentKind; amount: string; note: string | null }) => void; onCancel: () => void }) {
+function FeeForm({ save, idPrefix, currency, busy, failures, onAdd, onCancel }: { save: TrackedSave; idPrefix: string; currency: string; busy: boolean; failures: number; onAdd: (v: { kind: AdjustmentKind; amount: string; note: string | null }) => void; onCancel: () => void }) {
   const [kind, setKind] = useState<AdjustmentKind>('fee')
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
@@ -240,7 +241,7 @@ function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPr
   const amountInput = useRef<HTMLInputElement>(null)
   // Not a <form>, so it says itself what a session that ends must not take (lib/session-end).
   const unsaved = amount.trim() !== '' || note.trim() !== ''
-  useReportUnsaved(unsaved)
+  useReportUnsaved(unsaved, () => kindOfUnsaved([save]))
   useSheetUnsaved(unsaved || kind !== 'fee')
   useEffect(() => {
     if (failures > 0) amountInput.current?.focus()
@@ -303,8 +304,6 @@ function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPr
 
 function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralPlan; item: MonthItem; offline?: boolean; onCancel: () => void; onUndone: (p: DeferralPlan) => void }) {
   const [reason, setReason] = useState('')
-  // Not a <form>, as in FeeForm.
-  useReportUnsaved(reason.trim() !== '')
   const refresh = useRefreshAfterPlanChange()
   const m = useSave({
     what: 'Undoing the plan',
@@ -317,6 +316,8 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
     },
     onError: () => void refresh(plan.id),
   })
+  // Not a <form>, as in FeeForm.
+  useReportUnsaved(reason.trim() !== '', () => kindOfUnsaved([m.tracked]))
   useSheetUnsaved(reason.trim() !== '', m.tracked)
   return (
     <div className="space-y-2 rounded-md border border-border p-2" role="group" aria-label="Undo this plan">
@@ -352,7 +353,7 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
         <div role="alert" className="space-y-1">
           <StatusBadge status="save_failed" label={mayBeSaved(m.error) ? 'Undo not confirmed' : 'Undo failed'} />
           <p>{planFailure(m.error)}</p>
-          <p className="text-sm text-muted-foreground">{mayBeSaved(m.error) ? 'It was sent, so the plan may be undone. Check it before you try again.' : 'The plan is still in place.'}</p>
+          <p className="text-sm text-muted-foreground">{mayBeSaved(m.error) ? 'The plan may be undone: check before you try again.' : 'The plan is still in place.'}</p>
         </div>
       )}
     </div>

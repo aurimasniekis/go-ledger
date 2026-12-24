@@ -1156,6 +1156,19 @@ describe('closing the secret Sheet while its save waits or runs (C-S10-UI-10)', 
     await waitFor(() => expect(sentAs()).toEqual(['"1"', '"1"']))
   })
 
+  it.each([
+    ['no answer', () => new Promise<never>((_, rej) => rej(new TypeError('the connection was reset'))), 'Cannot reach the server. It may be saved: check before you try again.'],
+    ['a 5xx', () => fail(503, 'unavailable', 'try later'), 'try later. It may be saved: check before you try again.'],
+    ['a refusal', () => fail(422, 'validation_failed', 'not now'), 'not now'],
+  ])('the secret’s Sheet after %s says what that leaves open', async (_, reply, words) => {
+    const user = userEvent.setup()
+    const { open } = await replace(user, { 'GET /api/v1/settings/merchant_enrichment': ok(merchants()), [PATCH]: reply })
+    const sheet = await open()
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(words)
+    if (words === 'not now') expect(within(sheet).queryByText(/may be saved/)).toBeNull()
+  })
+
   it('two versions on is not explained by the one secret write', async () => {
     const { user, server, savePage } = await secretOut()
     await user.type(screen.getByLabelText('Country'), 'LT')

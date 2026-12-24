@@ -7,6 +7,7 @@ import { holds, useMe } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { mayBeSaved, useSave, maybeSavedText } from '@/lib/saves'
+import { sentFrom } from '@/lib/session-end'
 import { ChangedElsewhere, takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { cn } from '@/lib/utils'
 import { useAnnounce } from '@/components/announcer'
@@ -323,7 +324,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const changed = def.members.filter((m) => m.name in patch || m.name in errors)
   // A running save still counts: its values are in the cache already, but the server's answer is not confirmed on screen.
   const count = Math.max(changed.length, pending ? Object.keys(save.vars?.patch ?? {}).length : 0)
-  const leaveDialog = useLeaveGuard(count > 0 || offered)
+  const leaveDialog = useLeaveGuard(count > 0 || offered, () => (offered && sentFrom(document.getElementById(formId)) === 'sent' ? 'both' : sentFrom(document.getElementById(formId))))
   const known = def.members.flatMap((m) => [m.name, def.prefix + m.name])
   const server = splitErrors(save.phase === 'failed' ? save.error : undefined, known)
   const fieldError = (m: MemberDef) => local[m.name] ?? (edited.includes(m.name) ? undefined : (server.fields[m.name] ?? server.fields[def.prefix + m.name]))
@@ -897,7 +898,9 @@ function SecretSheet({ def, m, g, behind, onWritten, onRefused, onClose }: { def
   const { fields, form } = splitErrors(mut.error, [m.name, def.prefix + m.name])
   const [openedOn] = useState(() => written(g, m))
   const message = !isVersionConflict(mut.error)
-    ? form
+    ? form && mayBeSaved(mut.error)
+      ? maybeSavedText(form)
+      : form
     : written(g, m) === openedOn
       ? 'These settings were changed elsewhere. The latest values have been loaded; try again.'
       : `Not saved: the ${lower(m.label)} was written again or cleared elsewhere. Saving now replaces that with what you typed.`

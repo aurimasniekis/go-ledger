@@ -3,8 +3,8 @@ import { useBlocker } from '@tanstack/react-router'
 import { leavingAsTold } from '@/lib/oidc'
 import { pageGone } from '@/lib/page-person'
 import { guardSpot } from '@/lib/press-guard'
-import { saveStateOf, type SheetState, type TrackedSave } from '@/lib/saves'
-import { sessionEnd, useReportUnsaved, useSessionEnd } from '@/lib/session-end'
+import { kindOfUnsaved, saveStateOf, type SheetState, type TrackedSave } from '@/lib/saves'
+import { sessionEnd, useReportUnsaved, useSessionEnd, type Unsaved } from '@/lib/session-end'
 import { useToast } from '@/components/toast'
 import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
@@ -16,7 +16,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components
  * The browser's prompt also stays away for the one departure to the identity provider that the page has just explained
  * (goToAsTold); a link followed after that asks as usual.
  */
-export function useLeaveGuard(unsaved: boolean) {
+export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved) {
   const shouldBlockFn = useCallback(
     ({ current, next }: { current: { pathname: string }; next: { pathname: string } }) =>
       unsaved && !sessionEnd().over && next.pathname !== current.pathname && next.pathname !== '/sign-in',
@@ -25,7 +25,7 @@ export function useLeaveGuard(unsaved: boolean) {
   const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold() && !pageGone(), [unsaved])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const leaving = useRef(false)
-  useReportUnsaved(unsaved)
+  useReportUnsaved(unsaved, kind)
   // Once the session is over there is nothing to ask: a question already open goes, so it does not lie over the notice.
   const { over } = useSessionEnd()
   const { status, reset } = blocker
@@ -145,7 +145,7 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
     setAsking(false)
     reset?.()
   }
-  useReportUnsaved(unsaved || closing === 'waiting' || closing === 'retrying' || closing === 'mixed')
+  useReportUnsaved(unsaved || closing === 'waiting' || closing === 'retrying' || closing === 'mixed', () => kindOfUnsaved(saves))
   const { over } = useSessionEnd()
   // Nothing left to ask: the session is over, or the save finished in a Sheet that stays open.
   const settled = over || closing === null

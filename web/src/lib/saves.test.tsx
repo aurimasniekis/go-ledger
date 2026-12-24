@@ -244,7 +244,7 @@ describe.each([
     await press(user, 'Close anyway')
     await closed()
     expect((await screen.findAllByText('The payment is not confirmed as saved'))[0]).toBeInTheDocument()
-    expect(screen.getAllByText('It was sent, so it may be saved. Check before you send it again.')[0]).toBeInTheDocument()
+    expect(screen.getAllByText('It may be saved: check before you try again.')[0]).toBeInTheDocument()
     await online()
     await settle()
     expect(api.request).toHaveBeenCalledOnce()

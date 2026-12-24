@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { useOptimisticSave } from '@/lib/optimistic-save'
-import { mayBeSaved } from '@/lib/saves'
+import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
@@ -170,7 +170,7 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
           <StatusBadge status="save_failed" label={mayBeSaved(save.error) ? 'Plan not confirmed' : 'Plan not saved'} />
           <p>{planFailure(save.error)}</p>
           <p className="text-sm text-muted-foreground">
-            {mayBeSaved(save.error) ? 'The plan was sent, so it may be saved. Check it before you save again. What you typed is still here.' : 'Nothing was changed. What you typed is still here; fix it or try again.'}
+            {mayBeSaved(save.error) ? MAY_BE_SAVED + ' What you typed is still here.' : 'Nothing was changed. What you typed is still here; fix it or try again.'}
           </p>
         </div>
       )}

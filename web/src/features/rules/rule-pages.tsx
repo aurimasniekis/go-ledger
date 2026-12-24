@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useReportUnsaved } from '@/lib/session-end'
+import { sentFrom, useReportUnsaved } from '@/lib/session-end'
 import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
@@ -234,7 +234,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   const dirty = JSON.stringify(draft) !== JSON.stringify(toDraft(base))
   const busy = save.isPending || archive.isPending
   // For a session that ends under the page (lib/session-end): kept while the draft differs from what was saved.
-  useReportUnsaved(!readOnly && dirty)
+  useReportUnsaved(!readOnly && dirty, () => sentFrom(document.getElementById(formId)))
 
   return (
     <div>

@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { addNoticePlace, signInFromHeldPage, useSessionEnd, type Removed } from '@/lib/session-end'
+import { addNoticePlace, signInFromHeldPage, useSessionEnd, type Removed, type Unsaved } from '@/lib/session-end'
 import { cn } from '@/lib/utils'
 
 /** What the server has stored for each at the moment it is taken off the screen decides what the person has to do. */
@@ -11,6 +11,12 @@ const REMOVED: Record<Removed, string> = {
   'recovery-codes': 'The new recovery codes were taken off the screen and cannot be shown again. Older codes no longer work. After you sign in, generate new ones.',
   // A key that was not confirmed changes nothing, and starting again replaces it.
   'setup-key': 'The setup key was taken off the screen. Two-factor sign-in has not changed. After you sign in, start the setup again.',
+}
+
+const UNSAVED: Record<Unsaved, string> = {
+  typed: 'Your changes on this page were not saved.',
+  sent: 'Your changes on this page are not confirmed as saved.',
+  both: 'Some changes on this page were not saved, others are not confirmed as saved.',
 }
 
 /**
@@ -87,7 +93,7 @@ export function SessionEndedNotice({ className }: { className?: string }) {
           <TriangleAlert aria-hidden className="mr-2 inline size-4 align-[-0.125rem]" />
           Your session ended
         </p>
-        {end.unsaved && <p>Your changes on this page are not confirmed as saved. Copy what you need before you sign in again.</p>}
+        {end.unsaved && <p>{UNSAVED[end.unsaved]} Copy what you need before you sign in again.</p>}
         {end.cleared && <p>Passwords and codes you typed were cleared.</p>}
         {end.removed && <p>{REMOVED[end.removed]}</p>}
       </div>

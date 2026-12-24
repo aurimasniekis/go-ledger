@@ -7,6 +7,7 @@ import {
 import type { QueryClient } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
 import { AppShell } from '@/components/app-shell'
+import { forgetSaves } from '@/lib/session-end'
 import { MonthPage } from '@/features/month/month-page'
 import { HomePage } from '@/features/home/home-page'
 import { MatchesPage } from '@/features/matches/matches-page'
@@ -306,7 +307,9 @@ const routeTree = rootRoute.addChildren([
 ])
 
 export function makeRouter(context: RouterContext, history?: Parameters<typeof createRouter>[0]['history']) {
-  return createRouter({ routeTree, context, history, defaultPreload: 'intent' })
+  const router = createRouter({ routeTree, context, history, defaultPreload: 'intent' })
+  router.subscribe('onBeforeNavigate', (e) => e.pathChanged && forgetSaves())
+  return router
 }
 
 declare module '@tanstack/react-router' {

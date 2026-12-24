@@ -207,7 +207,7 @@ describe('a session that ends under typed text', () => {
     expect(n).toHaveAttribute('role', 'alert')
     await waitFor(() => expect(n).toHaveFocus())
     expect(history.location.pathname).toBe('/admin/settings/banking')
-    expect(n).toHaveTextContent('Your changes on this page are not confirmed as saved. Copy what you need before you sign in again.')
+    expect(n).toHaveTextContent('Your changes on this page were not saved. Copy what you need before you sign in again.')
     expect(n).not.toHaveTextContent('cleared')
     // The notice says why; the server's words for the refusal would read as a second problem.
     expect(screen.queryByText('invalid credentials')).not.toBeInTheDocument()
@@ -314,7 +314,7 @@ describe('a session that ends under typed text', () => {
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
     const n = await held()
     expect(n).toHaveTextContent('The new token was taken off the screen and cannot be shown again. After you sign in, revoke it and create a new one.')
-    expect(n).not.toHaveTextContent('are not confirmed as saved')
+    expect(n).not.toHaveTextContent(/not saved|not confirmed/)
     expect(document.body.innerHTML).not.toContain(secret)
   })
 
@@ -328,7 +328,7 @@ describe('a session that ends under typed text', () => {
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
     const n = await held()
     expect(n).toHaveTextContent('The setup key was taken off the screen. Two-factor sign-in has not changed.')
-    expect(n).not.toHaveTextContent('are not confirmed as saved')
+    expect(n).not.toHaveTextContent(/not saved|not confirmed/)
     expect(n).not.toHaveTextContent('cleared')
     expect(document.body.innerHTML).not.toContain('JBSWY3DPEHPK3PXP')
   })
@@ -447,7 +447,7 @@ describe.each([
     await user.type(name, ' two')
     api.end()
     await sessionCheck(client)
-    expect(await held()).toHaveTextContent('are not confirmed as saved')
+    expect(await held()).toHaveTextContent('Your changes on this page were not saved.')
   })
 
   it('is not kept for what was just saved', async () => {
@@ -459,6 +459,94 @@ describe.each([
     api.end()
     await sessionCheck(client)
     expect(await signInPage()).toBeInTheDocument()
+  })
+})
+
+const TYPED = 'Your changes on this page were not saved. Copy what you need before you sign in again.'
+const SENT = 'Your changes on this page are not confirmed as saved. Copy what you need before you sign in again.'
+const BOTH = 'Some changes on this page were not saved, others are not confirmed as saved. Copy what you need before you sign in again.'
+
+describe('what the notice says about a save', () => {
+  const lost = () => {
+    throw new TypeError('connection lost')
+  }
+  const answers: [string, Handler, string][] = [
+    ['got no answer', lost, SENT],
+    ['got a 5xx', fail(503, 'unavailable', 'try later'), SENT],
+    ['is still out', () => new Promise<never>(() => {}), SENT],
+    ['was refused', fail(422, 'validation_failed', 'no'), TYPED],
+  ]
+  const forms = [
+    { form: 'a commitment', path: '/commitments/c-rent', write: 'PATCH /api/v1/commitments/c-rent', field: 'Name', typed: ' two', routes: { 'GET /api/v1/commitments/c-rent': ok(commitment()), 'GET /api/v1/commitments': ok({ items: [], next_cursor: null }) } },
+    { form: 'a settings group', path: '/admin/settings/banking', write: 'PATCH /api/v1/settings/banking', field: 'Consent lifetime', typed: '0m', routes: banking },
+  ]
+  const save = async (f: (typeof forms)[number], reply: Handler) => {
+    const api = server({ ...signedIn(), ...f.routes, [f.write]: reply })
+    const opened = open(f.path)
+    const field = await screen.findByLabelText(f.field)
+    await waitFor(() => expect(field).toBeEnabled())
+    await opened.user.type(field, f.typed)
+    await opened.user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'PATCH')).toBe(true))
+    await settle()
+    const end = async () => {
+      api.end()
+      await act(() => opened.client.invalidateQueries({ queryKey: ['session'] }))
+      return held()
+    }
+    return { ...opened, field, end }
+  }
+
+  describe.each(forms)('on $form', (f) => {
+    it.each(answers)('that %s', async (_, reply, words) => {
+      const { end } = await save(f, reply)
+      expect(await end()).toHaveTextContent(words)
+    })
+
+    it.each([
+      ['got no answer', lost],
+      ['got a 5xx', fail(503, 'unavailable', 'try later')],
+    ])('says both after one that %s and more typing', async (_, reply) => {
+      const { end, field, user } = await save(f, reply)
+      await user.type(field, '1')
+      expect(await end()).toHaveTextContent(BOTH)
+    })
+  })
+
+  it('forgets an unconfirmed save once the same one succeeds', async () => {
+    let n = 0
+    const rent = commitment()
+    const { end, field, user } = await save(forms[0]!, (req) => (n++ === 0 ? lost() : ok({ ...rent, ...(req.body as object), version: rent.version + 1 })))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findAllByText('Changes saved.')
+    await user.type(field, ' three')
+    expect(await end()).toHaveTextContent(TYPED)
+  })
+
+  it('does not carry an unconfirmed save to the next page', async () => {
+    const { end, user, history } = await save(forms[1]!, lost)
+    await user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Settings' }))
+    await user.click(await screen.findByRole('button', { name: 'Leave without saving' }))
+    await waitFor(() => expect(history.location.pathname).toBe('/admin/settings'))
+    await act(async () => history.push('/admin/settings/banking'))
+    await user.type(await screen.findByLabelText('Consent lifetime'), '0m')
+    expect(await end()).toHaveTextContent(TYPED)
+  })
+
+  it('says a token that was sent from a Sheet is not confirmed', async () => {
+    const api = server({ ...tokens, 'POST /api/v1/auth/tokens': lost })
+    const { client, user } = open('/account/tokens')
+    await screen.findByRole('table')
+    await user.click(screen.getByRole('button', { name: 'Create token' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Create a token' })
+    await user.type(await within(sheet).findByLabelText('Name'), 'ci')
+    await user.click(within(sheet).getByRole('checkbox', { name: 'Read Commitments' }))
+    await user.click(within(sheet).getByRole('button', { name: 'Create token' }))
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'POST')).toBe(true))
+    await settle()
+    api.end()
+    await act(() => client.invalidateQueries({ queryKey: ['session'] }))
+    expect(await held()).toHaveTextContent(SENT)
   })
 })
 
@@ -477,7 +565,7 @@ describe('a commitment changed elsewhere', () => {
     await waitFor(() => expect(amount).toHaveValue('900.00'))
     api.end()
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
-    expect(await held()).toHaveTextContent('are not confirmed as saved')
+    expect(await held()).toHaveTextContent('Your changes on this page were not saved.')
   })
 })
 

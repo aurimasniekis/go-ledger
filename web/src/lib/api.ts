@@ -1,5 +1,5 @@
 import { stillThisPersons } from '@/lib/page-person'
-import { noteRefusal, sessionEnd } from '@/lib/session-end'
+import { noteRefusal, noteSave, sessionEnd } from '@/lib/session-end'
 
 // Minimal API client. Server state is read through TanStack Query hooks built on
 // apiFetch; nothing here caches or copies it.
@@ -67,6 +67,9 @@ export function setCsrfToken(token: string | null) {
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+// Posts that save nothing: a lost answer to one of them leaves nothing to check.
+const NOT_A_SAVE = /\/(sign-in(\/second-factor)?|sign-out|reauthenticate|evaluate)$/
+
 // When the server asks for a recent password check (403 reauthentication_required) the
 // handler prompts the user; true means the check passed and the request is retried once.
 // leaveTold says that the request's own page accounts for leaving to the identity provider with its edits unsaved.
@@ -112,9 +115,11 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     body = JSON.stringify(json)
     headers['Content-Type'] = method === 'PATCH' ? 'application/merge-patch+json' : 'application/json'
   }
+  const saving = SAFE_METHODS.has(method) || NOT_A_SAVE.test(path) ? undefined : noteSave(method + ' ' + path.split('?')[0])
   let res: Response
   try {
     res = await fetch(path, { ...rest, method, headers, body })
+    saving?.(res.ok ? 'saved' : res.status < 500 ? 'refused' : 'lost')
   } catch (e) {
     // fetch rejects with a TypeError when the request could not be made; an abort is not a connection problem.
     if (e instanceof TypeError) throw new NetworkError(e)
