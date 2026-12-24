@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectChipOutlines, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectNoSideways, expectPopoverInReach, expectRowMenuInReach, expectRowsInside, inPopoverView, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectChipOutlines, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectMoreBelowFollows, expectNoSideways, expectPageStays, expectPopoverInReach, endInPopoverView, expectRowMenuInReach, expectRowsInside, inPopoverView, reflowSetUp, reflowThemes } from './reflow'
 
 // The Monthly view (spec v2 6.4, slice S3) against the real embedded UI with the API stubbed in the browser, using the data
 // of the v2 render (month-1440-*, month-390-*): two overdue rows (one carried in from October with a plan, one with a
@@ -330,6 +330,13 @@ test.describe('row menu', () => {
     const entries = ['Record payment', 'Plan a later date', 'Mark paid…', 'View matches', 'Organise', 'Details']
     await expectRowMenuInReach(page, row(page, 'Car loan').getByRole('button', { name: /^Actions for/ }), entries, 'Month')
   })
+
+  test('the "more below" sign follows a resize and a change of entries while the menu is open', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await stub(page)
+    await open(page)
+    await expectMoreBelowFollows(page, row(page, 'Car loan').getByRole('button', { name: /^Actions for/ }))
+  })
 })
 
 test.describe('"Planned this month" popover', () => {
@@ -353,11 +360,13 @@ test.describe('"Planned this month" popover', () => {
       await expect(popover, at).toBeFocused()
       await expectPopoverInReach(page, popover, first, last, at)
       await expect(popover, at).toBeFocused()
+      await expectPageStays(page, popover, at)
+      await expect(popover, at).toBeFocused()
       // Pressed again until there: a key that lands while the last scroll still glides is lost.
-      for (const [key, part] of [['End', last], ['Home', first]] as const) {
+      for (const [key, part, inView] of [['End', last, endInPopoverView], ['Home', first, inPopoverView]] as const) {
         await expect(async () => {
           await page.keyboard.press(key)
-          await expect.poll(() => inPopoverView(part), { timeout: 1000 }).toBe(true)
+          await expect.poll(() => inView(part), { timeout: 1000 }).toBe(true)
         }, at + ': by keyboard, ' + key).toPass()
       }
       await page.keyboard.press('Escape')
