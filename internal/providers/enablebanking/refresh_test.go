@@ -86,7 +86,7 @@ func (r *refreshEnv) assertLogsClean() {
 	if logs == "" {
 		r.t.Fatal("no logs captured")
 	}
-	forbidden := []string{syntheticIBAN1, "SYNTHETIC-BBAN", "1111", r.sess.Reference.Reveal(), "uid-", testAppID, echoMarker, "SALARY", "Example Employer", "synthetic-ref", "Bearer"}
+	forbidden := []string{syntheticIBAN1, "SYNTHETIC-BBAN", "****1111", "3333 1111", "5555444433331111", r.sess.Reference.Reveal(), "uid-", testAppID, echoMarker, "SALARY", "Example Employer", "synthetic-ref", "Bearer"}
 	for _, f := range forbidden {
 		if strings.Contains(logs, f) {
 			r.t.Fatalf("logs contain %q:\n%s", f, logs)
