@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { leavingAsTold } from '@/lib/oidc'
+import { pageGone } from '@/lib/page-person'
 import { guardSpot } from '@/lib/press-guard'
 import { saveStateOf, type SheetState, type TrackedSave } from '@/lib/saves'
 import { sessionEnd, useReportUnsaved, useSessionEnd } from '@/lib/session-end'
@@ -21,7 +22,7 @@ export function useLeaveGuard(unsaved: boolean) {
       unsaved && !sessionEnd().over && next.pathname !== current.pathname && next.pathname !== '/sign-in',
     [unsaved],
   )
-  const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold(), [unsaved])
+  const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold() && !pageGone(), [unsaved])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const leaving = useRef(false)
   useReportUnsaved(unsaved)
@@ -131,7 +132,7 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
   }, [saves, unsaved])
   const closing = useSyncExternalStore(subscribe, live)
   const shouldBlockFn = useCallback(({ current, next }: { current: Place; next: Place }) => live() !== null && !sessionEnd().over && !samePlace(current, next) && next.pathname !== '/sign-in', [live])
-  const enableBeforeUnload = useCallback(() => live() !== null && !leavingAsTold(), [live])
+  const enableBeforeUnload = useCallback(() => live() !== null && !leavingAsTold() && !pageGone(), [live])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const { status, reset, proceed } = blocker
   // A save that finishes under the question closes the Sheet: the navigation it held back must not stay half done.

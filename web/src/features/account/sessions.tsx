@@ -10,6 +10,7 @@ import { describeAgent } from '@/lib/user-agent'
 import { Card, IconBox } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { SignOutDialog } from '@/components/sign-out-dialog'
+import { releasePerson } from '@/lib/page-person'
 import { keepLateSaves, useSignOutRequest } from '@/lib/sign-out'
 import { InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
@@ -173,6 +174,7 @@ export function SessionsPage() {
           }
           if (unsaved) {
             setCsrfToken(null)
+            releasePerson()
             keepLateSaves({ count: unsaved() })
             qc.clear()
             await navigate({ to: '/sign-in', search: { notice: 'signed_out' } })
