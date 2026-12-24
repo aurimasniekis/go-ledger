@@ -4,6 +4,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
 import { useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { typeAndAtOnce } from '@/test/close-question'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { GuardedSheet, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { ToastProvider } from '@/components/toast'
@@ -120,6 +121,15 @@ describe.each([
     ['Cancel', (user) => press(user, 'Cancel')],
     ['a link', (_user, go) => go()],
   ] as [string, (user: ReturnType<typeof userEvent.setup>, go: () => void) => unknown][]
+
+  it('asks on an Escape in the same task as the typing', async () => {
+    const { user } = await start(Form, answered().request)
+    const field = screen.getByLabelText('Value')
+    await user.clear(field)
+    typeAndAtOnce(field, 'mine', () => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(await question()).toHaveTextContent('Close without saving?')
+    expect(field).toHaveValue('mine')
+  })
 
   it.each(ways)('while the save waits: %s asks, keeping it sends it once, closing drops it for good', async (_way, leave) => {
     const api = answered()

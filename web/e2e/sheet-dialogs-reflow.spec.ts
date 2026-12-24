@@ -332,6 +332,29 @@ test('a payment Sheet with a typed amount asks on Escape, a click outside and Ba
   await expect(page.getByRole('button', { name: 'Record a payment' })).toBeFocused()
 })
 
+// A key or a press can follow the last letter before React has run anything it left for later. Typing and acting in one
+// task of the page is that case every time; with two protocol calls it happens only now and then.
+for (const how of ['Escape', 'the close button'] as const) {
+  test(`a payment Sheet asks on ${how} that comes at once after the typing`, async ({ page }) => {
+    await stub(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/month?month=2026-11')
+    await page.getByRole('button', { name: 'Record a payment' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Record a payment' })
+    const amount = sheet.getByLabel(/Amount paid/)
+    await expect(amount).toBeFocused()
+    await amount.evaluate((field: HTMLInputElement, how) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '1.00')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      if (how === 'Escape') field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      else field.closest('[role="dialog"]')!.querySelector<HTMLElement>('[aria-label="Close"]')!.click()
+    }, how)
+    await expect(page.getByRole('alertdialog', { name: 'Close without saving?' })).toBeVisible()
+    // By label alone: the open question hides the Sheet behind it from queries by role.
+    await expect(page.getByLabel(/Amount paid/)).toHaveValue('1.00')
+  })
+}
+
 for (const theme of reflowThemes) {
   test(`the close question over a payment Sheet at 320 px and 200% text, ${theme}`, async ({ page }) => {
     await stub(page)

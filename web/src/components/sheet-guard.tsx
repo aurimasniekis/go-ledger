@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useCloseGuard } from '@/components/leave-guard'
 import { Sheet } from '@/components/sheet'
 import { Button } from '@/components/ui/button'
@@ -22,11 +22,14 @@ const Guarded = createContext<Api | null>(null)
 /**
  * For a form inside a GuardedSheet: says that closing would lose what was entered (`unsaved`), and names the form's
  * `save` (useSave), so that the question can say what becomes of it. Outside a GuardedSheet it does nothing.
+ *
+ * It says so from a layout effect, so that the guard knows before the next key or press: an update from there is rendered
+ * at once, one from useEffect only in a later task, and an Escape right after typing closed the Sheet unasked.
  */
 export function useSheetUnsaved(unsaved: boolean, save?: TrackedSave) {
   const report = useContext(Guarded)?.report
   const id = useId()
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!report || !(unsaved || save)) return
     report(id, { unsaved, save })
     return () => report(id, null)
