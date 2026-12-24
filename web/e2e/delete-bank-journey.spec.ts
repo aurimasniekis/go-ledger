@@ -233,3 +233,92 @@ for (const theme of ['light', 'dark'] as const)
       await expect(page.getByTestId('occurrence-row').filter({ hasText: 'Rent' })).toContainText('Paid')
     })
   })
+
+// A first request that the server has not finished, or whose answer the page never saw, while the person goes on.
+test('a deletion whose answer is not known is never called "not deleted"', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/connections')
+  await page.getByLabel('Username').fill(JOURNEY_USER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('button', { name: 'Account menu' }).first()).toBeVisible()
+  const openDelete = async () => {
+    await page.getByRole('button', { name: 'Actions for ' + BANK }).click()
+    await page.getByRole('menuitem', { name: 'Delete bank and data…' }).click()
+  }
+  const sheet = page.getByRole('dialog').last()
+  const gone = page.getByRole('dialog', { name: 'No longer in Ledger' })
+
+  await test.step('lost, the list cannot be read, closed and opened again: not "somewhere else"', async () => {
+    await connect(page)
+    await disconnect(page)
+    await openDelete()
+    await page.route('**/purge', async (r) => {
+      const response = await r.fetch()
+      // The password question comes first, and is answered as usual.
+      if (!response.ok()) return r.fulfill({ response })
+      // From here on the page reaches nothing.
+      await page.route('**/api/v1/bank-connections**', (x) => x.abort('connectionreset'))
+      await r.abort('connectionreset')
+    })
+    await confirm(page)
+    await expect(sheet.getByRole('heading', { name: `It is not known whether ${BANK} was deleted` })).toBeVisible()
+    await sheet.getByRole('button', { name: 'Close' }).last().click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.unroute('**/api/v1/bank-connections**')
+    await page.unroute('**/purge')
+    await openDelete()
+    await expect(gone.getByRole('heading', { name: BANK + ' is deleted' })).toBeVisible()
+    await expect(gone).not.toContainText(/somewhere else|from here|Nothing was deleted/)
+    await gone.getByRole('button', { name: 'Close' }).last().click()
+  })
+
+  await test.step('the first request is still on its way: a cancelled check speaks of the new one only', async () => {
+    await connect(page)
+    await disconnect(page)
+    await openDelete()
+    // The first request is held back, and the page's connection breaks.
+    let held = ''
+    await page.route(
+      '**/purge',
+      async (r) => {
+        held = r.request().postData()!
+        await r.abort('connectionreset')
+      },
+      { times: 1 },
+    )
+    await field(page).fill(BANK)
+    await page.getByRole('button', { name: 'Delete bank and data' }).click()
+    await sheet.getByRole('button', { name: 'Check now' }).click()
+    await expect(sheet.getByText(/^Still in Ledger, checked/)).toBeVisible()
+    await checkExpired(page)
+    await field(page).fill(BANK)
+    await page.getByRole('button', { name: 'Delete bank and data' }).click()
+    await prompt(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(sheet.getByText(/^Your new request was not carried out: the password check was cancelled\./)).toContainText('it may still finish')
+    await expect(page.getByText(/Not deleted|[Nn]othing was deleted/)).toHaveCount(0)
+    // Now the first one reaches the server.
+    const [still] = await connections(page)
+    await post(page, '/auth/reauthenticate', { password: JOURNEY_PASSWORD })
+    await post(page, `/bank-connections/${still!.id}/purge`, JSON.parse(held))
+    await sheet.getByRole('button', { name: 'Check again' }).click()
+    await expect(gone.getByRole('heading', { name: BANK + ' is deleted' })).toBeVisible()
+  })
+
+  await test.step('a 404 with nothing unknown before it: only "no longer in Ledger"', async () => {
+    await gone.getByRole('button', { name: 'Close' }).last().click()
+    await connect(page)
+    await disconnect(page)
+    await openDelete()
+    await expect(field(page)).toBeVisible()
+    await page.route('**/purge', async (r) => {
+      const response = await r.fetch()
+      if (!response.ok()) return r.fulfill({ response })
+      await r.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'not_found', message: 'no such bank connection', request_id: 'req_e2e' }) })
+    })
+    await confirm(page)
+    await expect(gone.getByRole('heading', { name: BANK + ' is no longer in Ledger' })).toBeVisible()
+    await expect(gone).not.toContainText(/somewhere else|from here/)
+  })
+})

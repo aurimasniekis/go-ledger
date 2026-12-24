@@ -1,9 +1,13 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { createMemoryHistory } from '@tanstack/react-router'
+import { App } from '@/App'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Reply } from '@/test/fake-api'
-import { setCsrfToken } from '@/lib/api'
+import { ALL_GRANTS, fail, installApi, ok, signedIn, type Handler, type Reply } from '@/test/fake-api'
+import { apiFetch, setCsrfToken } from '@/lib/api'
+import { resetSessionEnd } from '@/lib/session-end'
 import { makeQueryClient } from '@/lib/query'
+import { QueryObserver } from '@tanstack/react-query'
 import { bankDataKey } from '@/features/bank-data/api'
 import { account, connection } from './fixtures'
 import type { PurgePreview } from './purge'
@@ -41,14 +45,16 @@ const inTurn = (...replies: Handler[]): Handler => {
 afterEach(() => {
   vi.unstubAllGlobals()
   setCsrfToken(null)
+  resetSessionEnd()
 })
 
 const setup = (routes: Record<string, Handler>, { banks = [bank()], grants = ALL_GRANTS } = {}) => {
   const list = { items: banks }
   const calls = installApi({ ...signedIn(undefined, grants), 'GET /api/v1/bank-connections': () => ok({ items: list.items, next_cursor: null }), [PREVIEW]: ok(preview()), ...routes })
   const client = makeQueryClient()
-  renderApp('/connections', client)
-  return { calls, client, list, user: userEvent.setup(), sent: () => calls.filter((c) => c.method + ' ' + c.path === PURGE), reads: () => calls.filter((c) => c.method + ' ' + c.path === PREVIEW) }
+  const history = createMemoryHistory({ initialEntries: ['/connections'] })
+  render(<App history={history} client={client} />)
+  return { history, calls, client, list, user: userEvent.setup(), sent: () => calls.filter((c) => c.method + ' ' + c.path === PURGE), reads: () => calls.filter((c) => c.method + ' ' + c.path === PREVIEW) }
 }
 type Env = ReturnType<typeof setup>
 const sheet = () => screen.getByRole('dialog')
@@ -151,13 +157,13 @@ describe('the preview', () => {
 
   it.each([
     ['connection_not_disconnected', 'This bank is not disconnected', false],
-    ['refresh_in_progress', 'A refresh of this bank is still running', true],
+    ['refresh_in_progress', 'Ledger is busy with this bank', true],
     ['something_new', 'This bank cannot be deleted now', true],
   ])('that would be refused (%s) shows only why', async (code, title, again) => {
     const env = setup({ [PREVIEW]: inTurn(refusedPreview(code), ok(preview())) })
     const s = await open(env)
     expect(await within(s).findByText(title)).toBeInTheDocument()
-    expect(s).toHaveTextContent('Nothing was deleted.')
+    if (code !== 'refresh_in_progress') expect(s).toHaveTextContent('Nothing was deleted.')
     expect(within(s).queryByRole('button', { name: /Delete/ })).toBeNull()
     expect(within(s).queryByText('transactions')).toBeNull()
     if (!again) return expect(within(s).queryByRole('button', { name: 'Check again' })).toBeNull()
@@ -170,7 +176,8 @@ describe('the preview', () => {
     await within(await open(env)).findByText('This cannot be undone in Ledger')
     await act(async () => {
       window.dispatchEvent(new Event('focus'))
-      document.dispatchEvent(new Event('visibilitychange'))
+      // The library listens on the window, where the document's event arrives only if it bubbles.
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
     })
     expect(env.reads()).toHaveLength(1)
   })
@@ -212,7 +219,7 @@ describe('the answer to a deletion', () => {
     })
     await env.user.keyboard('{Enter}{Enter}')
     const running = await screen.findByRole('dialog', { name: 'Deleting ' + BANK })
-    expect(within(running).queryByRole('button', { name: 'Close' })).toBeNull()
+        expect(within(running).queryByRole('button', { name: 'Close' })).toBeNull()
     await env.user.keyboard('{Escape}{Enter}')
     expect(running).toBeInTheDocument()
     expect(env.sent()).toHaveLength(1)
@@ -249,7 +256,7 @@ describe('the answer to a deletion', () => {
   })
 
   it.each([
-    ['refresh_in_progress', 'A refresh of this bank is still running'],
+    ['refresh_in_progress', 'Ledger is busy with this bank'],
     ['connection_not_disconnected', 'This bank is not disconnected'],
   ])('409 %s: nothing was deleted and nothing can be confirmed', async (code, title) => {
     await start({ [PURGE]: fail(409, code, 'no') })
@@ -270,9 +277,15 @@ describe('the answer to a deletion', () => {
     expect(within(s).getByText(`ledger purge connection --confirm ${ID} ${ID}`)).toBeInTheDocument()
   })
 
-  it('404: gone before the confirmation, and not from here', async () => {
-    await start({ [PURGE]: fail(404, 'not_found', 'no such bank connection') })
-    expect(await screen.findByRole('dialog', { name: 'No longer in Ledger' })).toHaveTextContent('It was deleted somewhere else before you confirmed. Nothing was deleted from here.')
+  it('404: says only that it is no longer in Ledger, and drops what was read', async () => {
+    const env = setup({ [PURGE]: fail(404, 'not_found', 'no such bank connection') })
+    env.client.setQueryData([...bankDataKey, 'accounts'], ['old'])
+    await open(env)
+    await confirm(env)
+    const s = await screen.findByRole('dialog', { name: 'No longer in Ledger' })
+    expect(within(s).getByRole('heading', { name: BANK + ' is no longer in Ledger' })).toHaveFocus()
+    expect(s).not.toHaveTextContent(/somewhere else|from here/)
+    expect(env.client.getQueryData([...bankDataKey, 'accounts'])).toBeUndefined()
   })
 
   it.each([
@@ -404,7 +417,265 @@ it('leaving while it runs asks, and the result comes as a notice', async () => {
   await env.user.click(within(ask).getByRole('button', { name: 'Close anyway' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   await act(async () => answer(done))
-  expect(await screen.findByText(BANK + ' was deleted')).toBeInTheDocument()
-  expect(screen.getByText(new RegExp(FILE))).toBeInTheDocument()
+  // Inside the notice on the screen: the toast has a second copy of its words for screen readers.
+  const notice = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>('[data-toast]')
+    expect(el).not.toBeNull()
+    return el!
+  })
+  expect(notice).toHaveTextContent(BANK + ' was deleted')
+  expect(notice).toHaveTextContent(FILE)
   expect(env.sent()).toHaveLength(1)
+})
+
+/** Longer than it takes for the sheet to say that the deletion runs. */
+const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 400)))
+const notice = async () => {
+  await waitFor(() => expect(document.querySelector('[data-toast]')).not.toBeNull())
+  return document.querySelector<HTMLElement>('[data-toast]')!
+}
+const goTo = (path: string) => act(() => void document.querySelector<HTMLAnchorElement>(`[data-shell="rail"] a[href="${path}"]`)!.click())
+const reauth = () => fail(403, 'reauthentication_required', 'recent')
+/** The answer is lost, then Ledger is asked and still has the bank. */
+const lostThenStill = async (...after: Handler[]) => {
+  const env = await start({ [PURGE]: inTurn(lost, ...after) })
+  await env.user.click(await screen.findByRole('button', { name: 'Check now' }))
+  await within(sheet()).findByText(/^Still in Ledger, checked/)
+  return env
+}
+const cancelPrompt = async (env: Env) => env.user.click(within(await screen.findByRole('dialog', { name: 'Confirm your password' })).getByRole('button', { name: 'Cancel' }))
+
+describe('a deletion from this page whose answer is not known', () => {
+  const EARLIER = 'It is still not known what became of your earlier request: it may still finish.'
+
+  it('is remembered when the sheet is closed and opened again, and a bank that is gone then may have been deleted by it', async () => {
+    let gone = false
+    const env = await start({ [PURGE]: lost, [PREVIEW]: () => (gone ? fail(404, 'not_found', 'x') : ok(preview())) })
+    const lostSheet = await screen.findByRole('dialog', { name: 'Not confirmed' })
+    await env.user.click(within(lostSheet).getAllByRole('button', { name: 'Close' })[0]!)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    gone = true
+    await env.user.click(await screen.findByRole('button', { name: 'Actions for ' + BANK }))
+    await env.user.click(await screen.findByRole('menuitem', { name: /^Delete / }))
+    const s = await screen.findByRole('dialog', { name: 'No longer in Ledger' })
+    expect(s).toHaveTextContent('did not reach this page')
+    expect(s).not.toHaveTextContent(/somewhere else|from here|Nothing was deleted/)
+  })
+
+  it('opened again with the bank still there says that the earlier request may finish', async () => {
+    const env = await start({ [PURGE]: lost })
+    await env.user.click(within(await screen.findByRole('dialog', { name: 'Not confirmed' })).getAllByRole('button', { name: 'Close' })[0]!)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const s = await open(env)
+    expect(await within(s).findByText(/^Still in Ledger, checked/)).toBeInTheDocument()
+    expect(s).toHaveTextContent('If your earlier request is still running, it can still finish.')
+    expect(within(sheet()).getByRole('textbox')).toHaveValue('')
+    expect(env.sent()).toHaveLength(1)
+  })
+
+  it('is remembered over a sheet closed while it still ran', async () => {
+    let answer: (r: Reply) => void = () => {}
+    const env = await start({ [PURGE]: () => new Promise<Reply>((r) => (answer = r)) })
+    await screen.findByRole('dialog', { name: 'Deleting ' + BANK })
+    goTo('/transactions')
+    await env.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close anyway' }))
+    act(() => env.history.back())
+    const s = await open(env)
+    expect(await within(s).findByText(/^Still in Ledger, checked/)).toBeInTheDocument()
+    await act(async () => answer(done))
+  })
+
+  it('409 refresh_in_progress to a new request: Ledger is busy, and nothing about "not deleted"', async () => {
+    const env = await lostThenStill(fail(409, 'refresh_in_progress', 'x'))
+    await confirm(env)
+    const s = sheet()
+    expect(await within(s).findByText('Ledger is busy with this bank')).toBeInTheDocument()
+    expect(sheet()).toHaveTextContent('A refresh or a deletion of it is running. ' + EARLIER)
+    expect(sheet()).not.toHaveTextContent(/Nothing was deleted|Not deleted/)
+    // Checked again and still there: the question of the first one is not answered by that.
+    await env.user.click(button('Check again'))
+    expect(await within(sheet()).findByText(/^Still in Ledger, checked/)).toBeInTheDocument()
+  })
+
+  it.each<[string, Handler, string]>([
+    ['a cancelled password check', reauth(), 'Your new request was not carried out: the password check was cancelled.'],
+    ['403', fail(403, 'forbidden', 'you do not hold the connections:write grant'), 'Your new request was refused: you do not hold the connections:write grant.'],
+    ['429', fail(429, 'rate_limited', 'too many requests.'), 'Your new request was refused: too many requests.'],
+    ['401', fail(401, 'invalid_token', 'the token is not valid'), 'Your new request was refused: the token is not valid.'],
+  ])('%s speaks only of the new request', async (name, reply, text) => {
+    const env = await lostThenStill(reply)
+    await confirm(env)
+    if (name.startsWith('a cancelled')) await cancelPrompt(env)
+    expect(await within(sheet()).findByText(new RegExp('^' + text.replace(/\./g, '\\.')))).toHaveTextContent(EARLIER)
+    expect(sheet()).not.toHaveTextContent(/Not deleted|[Nn]othing was deleted|nothing changed/)
+    expect(within(sheet()).getByRole('button', { name: 'Check again' })).toBeInTheDocument()
+  })
+
+  it.each<[number, string, string | RegExp]>([
+    [409, 'purge_preview_changed', 'Not deleted: something changed since you looked'],
+    [503, 'purge_backup_failed', /^Not deleted: the backup before the deletion/],
+    [503, 'dependency_unavailable', 'This has to be done on the host'],
+  ])('%i %s is answered after the earlier one has ended', async (status, code, text) => {
+    const env = await lostThenStill(fail(status, code, 'x'))
+    await confirm(env)
+    expect(await within(sheet()).findByText(text)).toBeInTheDocument()
+    expect(sheet()).not.toHaveTextContent('earlier request')
+  })
+
+  it('that only a refresh stood in the way of is not remembered when there was none before it', async () => {
+    const env = await start({ [PURGE]: fail(403, 'forbidden', 'no') })
+    await within(sheet()).findByRole('alert')
+    await env.user.click(button('Cancel'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const s = await open(env)
+    await within(s).findByText('This cannot be undone in Ledger')
+  })
+
+  it('that was answered after the sheet was opened again gives its result, not "gone"', async () => {
+    let answer: (r: Reply) => void = () => {}
+    let gone = false
+    const env = await start({ [PURGE]: inTurn(() => new Promise<Reply>((r) => (answer = r))), [PREVIEW]: () => (gone ? fail(404, 'not_found', 'x') : ok(preview())) })
+    await screen.findByRole('dialog', { name: 'Deleting ' + BANK })
+    goTo('/transactions')
+    await env.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close anyway' }))
+    act(() => env.history.back())
+    await within(await open(env)).findByText(/^Still in Ledger/)
+    await act(async () => answer(done))
+    gone = true
+    await env.user.click(button('Check again'))
+    expect(await screen.findByRole('dialog', { name: 'Bank deleted' })).toHaveTextContent(FILE)
+  })
+
+  it('and a new one refused after the sheet was closed: the notice does not say "not deleted"', async () => {
+    let answer: (r: Reply) => void = () => {}
+    const env = await lostThenStill(() => new Promise<Reply>((r) => (answer = r)))
+    await confirm(env)
+    await screen.findByRole('dialog', { name: 'Deleting ' + BANK })
+    goTo('/transactions')
+    await env.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close anyway' }))
+    await act(async () => answer(fail(409, 'refresh_in_progress', 'x') as Reply))
+    const t = await notice()
+    expect(t).toHaveTextContent(`It is not known whether ${BANK} was deleted`)
+    expect(t).not.toHaveTextContent('was not deleted')
+  })
+
+  it('a 200 that is not Ledger’s is not a deletion', async () => {
+    await start({ [PURGE]: { status: 200, json: {} } })
+    expect(await screen.findByRole('dialog', { name: 'Not confirmed' })).toHaveTextContent('Ledger answered with an error that does not say whether the bank was deleted.')
+  })
+})
+
+describe('what is dropped and what is not', () => {
+  const OLD = [[...bankDataKey, 'accounts'], ['outlook', 'x']]
+  it('after a lost answer, everything read before; what the settings page wrote stays', async () => {
+    const env = setup({ [PURGE]: lost })
+    for (const k of OLD) env.client.setQueryData(k, ['old'])
+    env.client.setQueryData(['own-secret-writes', 'x'], ['mine'])
+    await open(env)
+    await confirm(env)
+    await screen.findByRole('dialog', { name: 'Not confirmed' })
+    for (const k of OLD) expect(env.client.getQueryData(k)).toBeUndefined()
+    expect(env.client.getQueryData(['own-secret-writes', 'x'])).toEqual(['mine'])
+  })
+
+  it('a query on the screen is emptied while it loads again, and the bank leaves the list before the list is read', async () => {
+    let answered = false
+    const env = setup({ [PURGE]: () => ((answered = true), done), 'GET /api/v1/bank-connections': () => (answered ? new Promise<Reply>(() => {}) : ok({ items: [bank()], next_cursor: null })) })
+    let n = 0
+    const stop = new QueryObserver(env.client, { queryKey: ['outlook', 'mounted'], queryFn: () => (n++ === 0 ? Promise.resolve('old') : new Promise<string>(() => {})), staleTime: Infinity }).subscribe(() => {})
+    await open(env)
+    await confirm(env)
+    await screen.findByRole('dialog', { name: 'Bank deleted' })
+    expect(env.client.getQueryData(['outlook', 'mounted'])).toBeUndefined()
+    await env.user.click(button('Done'))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Actions for ' + BANK })).toBeNull())
+    stop()
+  })
+})
+
+describe('the password question', () => {
+  it('has its general words again for the next request', async () => {
+    const env = await start({ [PURGE]: reauth(), 'POST /api/v1/other': reauth() })
+    await cancelPrompt(env)
+    await within(sheet()).findByText('Not deleted. The password check was cancelled.')
+    void apiFetch('/api/v1/other', { method: 'POST' }).catch(() => {})
+    const prompt = await screen.findByRole('dialog', { name: 'Confirm your password' })
+    expect(prompt).toHaveAccessibleDescription(/^This action needs a recent password check/)
+    expect(within(prompt).getByRole('button', { name: 'Confirm' })).toBeInTheDocument()
+  })
+
+  it('shows no running deletion while it is asked, and shows it once it is answered', async () => {
+    let answer: (r: Reply) => void = () => {}
+    const env = await start({ [PURGE]: inTurn(reauth(), () => new Promise<Reply>((r) => (answer = r))), 'POST /api/v1/auth/reauthenticate': ok({}) })
+    const prompt = await screen.findByRole('dialog', { name: 'Confirm your password' })
+    await settle()
+    expect(screen.queryByText('Backup first, then the deletion')).toBeNull()
+    await env.user.type(within(prompt).getByLabelText('Password'), 'right{Enter}')
+    expect(await screen.findByRole('dialog', { name: 'Deleting ' + BANK })).toBeInTheDocument()
+    await act(async () => answer(done))
+  })
+
+  it('is given up when the person leaves the page: nothing is deleted behind them', async () => {
+    const env = await start({ [PURGE]: inTurn(reauth(), done) })
+    await screen.findByRole('dialog', { name: 'Confirm your password' })
+    goTo('/transactions')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(env.sent()).toHaveLength(1)
+    // The request was given up and refused, so nothing about it is left unknown.
+    act(() => env.history.back())
+    const s = await open(env)
+    expect(await within(s).findByText('This cannot be undone in Ledger')).toBeInTheDocument()
+    expect(s).not.toHaveTextContent('earlier request')
+  })
+
+  it('does not open for a sheet closed before the server asked for it', async () => {
+    let answer: (r: Reply) => void = () => {}
+    const env = await start({ [PURGE]: () => new Promise<Reply>((r) => (answer = r)) })
+    await screen.findByRole('dialog', { name: 'Deleting ' + BANK })
+    goTo('/transactions')
+    await env.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close anyway' }))
+    await act(async () => answer(reauth() as Reply))
+    expect(await notice()).toHaveTextContent(BANK + ' was not deleted')
+    expect(screen.queryByRole('dialog', { name: 'Confirm your password' })).toBeNull()
+    expect(env.sent()).toHaveLength(1)
+  })
+})
+
+describe('after a refusal for a refresh', () => {
+  it('asks the name again over marked figures, and confirms only the new preview', async () => {
+    const later = preview({ confirmation: 'print-2', deleted: { ...counts.deleted, derived_matches: 7 } })
+    let release: (r: Reply) => void = () => {}
+    const env = await start({ [PREVIEW]: inTurn(ok(preview()), () => new Promise<Reply>((r) => (release = r))), [PURGE]: inTurn(fail(409, 'refresh_in_progress', 'x'), done) })
+    await env.user.click(await within(sheet()).findByRole('button', { name: 'Check again' }))
+    // The old preview is still on the screen: nothing on it can be confirmed.
+    expect(within(sheet()).queryByRole('button', { name: /Delete/ })).toBeNull()
+    await act(async () => release(ok(later) as Reply))
+    expect(await within(sheet()).findByText('New figures since you confirmed')).toBeInTheDocument()
+    expect(sheet().querySelector('details')).toHaveTextContent('was 6')
+    expect(within(sheet()).getByRole('textbox')).toHaveValue('')
+    expect(button('Delete bank and data')).toBeDisabled()
+    expect(env.sent()).toHaveLength(1)
+  })
+
+  it('a preview that is being checked cannot be confirmed', async () => {
+    const env = await start({ [PURGE]: lost, [PREVIEW]: inTurn(ok(preview()), ok(preview()), () => new Promise<Reply>(() => {})) })
+    await env.user.click(await screen.findByRole('button', { name: 'Check now' }))
+    await env.user.click(await within(sheet()).findByRole('button', { name: 'Check again' }))
+    await env.user.type(within(sheet()).getByRole('textbox'), BANK + '{Enter}')
+    expect(button('Delete bank and data')).toBeDisabled()
+    expect(env.sent()).toHaveLength(1)
+  })
+})
+
+it('a session that ends while the deletion is out keeps the page and says so', async () => {
+  let live = true
+  const env = await start({
+    [PURGE]: () => new Promise<Reply>(() => {}),
+    'GET /api/v1/auth/session': () => (live ? (signedIn()['GET /api/v1/auth/session'] as Reply) : (fail(401, 'unauthenticated', 'x') as Reply)),
+  })
+  await screen.findByRole('dialog', { name: 'Deleting ' + BANK })
+  live = false
+  await act(() => env.client.invalidateQueries({ queryKey: ['session'] }))
+  await waitFor(() => expect(document.querySelector('[data-session-ended]')).toHaveTextContent(`The deletion of ${BANK} was sent, and its result was not known when your session ended.`))
 })

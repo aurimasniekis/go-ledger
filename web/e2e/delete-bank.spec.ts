@@ -110,7 +110,7 @@ const SCREENS: Screen[] = [
   sheet('ask-offline', {}, /^This browser reports no network/, async (p) => p.context().setOffline(true)),
   sheet('entry', { preview: [(r) => reply(r, preview(ZERO))] }, 'This entry never connected', undefined, 'Placeholder Bank'),
   sheet('connected', { preview: [(r) => reply(r, refused('connection_not_disconnected'))] }, 'This bank is not disconnected'),
-  sheet('refreshing', { preview: [(r) => reply(r, refused('refresh_in_progress'))] }, 'A refresh of this bank is still running'),
+  sheet('refreshing', { preview: [(r) => reply(r, refused('refresh_in_progress'))] }, 'Ledger is busy with this bank'),
   sheet('running', {}, 'Backup first, then the deletion', confirm),
   sheet('changed', { preview: [LOADED, (r) => reply(r, preview(LATER))], purge: [(r) => error(r, 409, 'purge_preview_changed')] }, 'was 14, now 15', confirm),
   sheet('cancelled', { purge: [(r) => error(r, 403, 'reauthentication_required')] }, 'Not deleted. The password check was cancelled.', async (p) => {
@@ -125,7 +125,30 @@ const SCREENS: Screen[] = [
   sheet('lost-again', { purge: [lost], preview: [LOADED, lost] }, /so it is still not known/, check),
   sheet('still-there', { purge: [lost] }, /^Still in Ledger, checked/, check),
   sheet('gone-checked', { purge: [lost], preview: [LOADED, GONE] }, /^Checked 2026-12-21 18:10 UTC/, check),
-  sheet('gone', { purge: [GONE] }, 'It was deleted somewhere else before you confirmed. Nothing was deleted from here.', confirm),
+  sheet('gone', { purge: [GONE] }, 'Sample Savings Bank is no longer in Ledger', confirm),
+  sheet('new-figures', { preview: [LOADED, (r) => reply(r, preview(LATER))], purge: [(r) => error(r, 409, 'refresh_in_progress')] }, 'New figures since you confirmed', async (p) => {
+    await confirm(p)
+    await p.getByRole('button', { name: 'Check again' }).click()
+  }),
+  // A new request refused while the first one is unknown speaks only of itself.
+  sheet('still-cancelled', { purge: [lost, (r) => error(r, 403, 'reauthentication_required')] }, /^Your new request was not carried out/, async (p) => {
+    await check(p)
+    await confirm(p)
+    await p.getByRole('dialog', { name: 'Confirm your password' }).getByRole('button', { name: 'Cancel' }).click()
+    await expect(p.getByRole('dialog')).toHaveCount(1)
+  }),
+  sheet('still-busy', { purge: [lost, (r) => error(r, 409, 'refresh_in_progress')] }, /It is still not known what became of your earlier request/, async (p) => {
+    await check(p)
+    await confirm(p)
+    await expect(p.getByText('Ledger is busy with this bank')).toBeVisible()
+  }),
+  sheet('session-ended', {}, /^The deletion of Sample Savings Bank was sent/, async (p) => {
+    await confirm(p)
+    await expect(p.getByRole('heading', { name: 'Backup first, then the deletion' })).toBeVisible()
+    await p.route('**/api/v1/auth/session', (r) => error(r, 401, 'unauthenticated', 'Sign in.'))
+    await p.clock.setFixedTime(new Date(Date.parse(now) + 3_600_000))
+    await p.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  }),
   sheet('done', { purge: [(r) => reply(r, purged())] }, 'The backup file still holds this data', confirm),
   sheet('done-entry', { preview: [(r) => reply(r, preview(ZERO))], purge: [(r) => reply(r, purged(ZERO))] }, 'Ledger wrote a backup file', async (p) => p.getByRole('button', { name: 'Delete entry' }).click(), 'Placeholder Bank'),
 ]
@@ -169,6 +192,8 @@ for (const theme of reflowThemes)
       await expectWholeWords(page, name, root)
       await expectWordsInside(page, name, root)
       await shot(page, [name, '320-200', theme].join('-'))
+      // After a refusal the dialog is taller: it has moved down to the buttons by itself.
+      if (wrong) for (const button of ['Confirm and delete', 'Cancel']) await expect(dialog.getByRole('button', { name: button })).toBeInViewport({ ratio: 0.99 })
       // Without scrolling, at least the edge of the first button shows that there is more.
       const [box, cancel] = [await dialog.boundingBox(), await dialog.getByRole('button', { name: 'Cancel' }).boundingBox()]
       expect(cancel!.y + 12, 'the first button is cut visibly').toBeLessThan(box!.y + box!.height)

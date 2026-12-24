@@ -7,6 +7,7 @@ import { formatCount, formatInstantUtc, SEP } from '@/lib/format'
 import { methodsQuery } from '@/lib/oidc'
 import { useReportingZone } from '@/lib/reporting-zone'
 import { useSave, type TrackedSave } from '@/lib/saves'
+import { noteSentOut } from '@/lib/session-end'
 import { cn } from '@/lib/utils'
 import { calendarDateIn } from '@/lib/zone'
 import { Band } from '@/components/band'
@@ -23,7 +24,7 @@ import { Input } from '@/components/ui/input'
 import { connectionsKey } from './api'
 import { countryName } from './countries'
 import type { Bank } from './diagnosis'
-import { deleteBank, forgetBankData, previewKey, readPreview, type PurgeAnswer, type PurgeCounts, type Purged, type PurgePreview } from './purge'
+import { deleteNoted, forgetBankData, previewKey, purgedHere, readPreview, unanswered, type PurgeAnswer, type PurgeCounts, type Purged, type PurgePreview, type Unanswered } from './purge'
 
 // Deleting a disconnected bank with its data (ADR-0111): the preview, the confirmation and every answer of the server.
 // A lost answer or an error Ledger does not explain is never called "deleted" and never "not deleted".
@@ -164,7 +165,7 @@ const List = ({ title, icon: Icon, items }: { title: string; icon: LucideIcon; i
     </section>
   )
 
-function changes(f: Figures): Item[] {
+function changes(f: Figures, done?: boolean): Item[] {
   const { paid_evidence: paid, transactions, suggestions_superseded: suggestions, alerts_resolved: alerts } = f.c
   const closed = [suggestions > 0 && many(suggestions, 'open suggestion'), alerts > 0 && many(alerts, 'open alert')].filter(Boolean)
   const out: Item[] = []
@@ -177,7 +178,7 @@ function changes(f: Figures): Item[] {
       (paid === 1 ? 'It' : 'They') + ' can no longer be corrected or undone.',
     ])
   else if (moved(f, 'paid_evidence')) out.push([<>No payment is locked<Was k="paid_evidence" f={f} /></>])
-  if (transactions > 0) out.push(['Cash flow of past months', 'It is worked out from stored transactions, so its figures change.'])
+  if (transactions > 0) out.push(['Cash flow, this month included', `It is worked out from stored transactions, so its figures ${done ? 'changed' : 'change'}.`])
   if (closed.length > 0 || moved(f, 'suggestions_superseded') || moved(f, 'alerts_resolved'))
     out.push([
       <>
@@ -321,8 +322,8 @@ type Note = 'cancelled' | 'backup' | 'changed' | 'refused'
 type Step =
   /** `blocked` and `note` are the answer to a confirmation; `from` is the preview it was about. */
   | { at: 'ask'; note?: Note; said?: string; was?: PurgePreview; blocked?: Blocked; from?: number }
-  /** The answer was lost: `answered` when an error came that does not say what happened. */
-  | { at: 'lost'; answered: boolean; from: number }
+  /** It is not known what became of a deletion sent from here; `from` is -1 when the sheet was opened on that. */
+  | { at: 'lost'; how: Unanswered; from: number }
   | { at: 'host' }
   | { at: 'done'; answer: Purged }
   | { at: 'gone'; checked: number }
@@ -331,6 +332,13 @@ type Step =
 const MARKED = <span className="whitespace-nowrap">.pre-purge-</span>
 /** How long an answer may take before the sheet says that the deletion runs: a refusal comes sooner. */
 const SHOW_RUNNING_MS = 300
+/** What is true of an earlier request that had no answer, after a new one was refused. */
+const EARLIER = 'It is still not known what became of your earlier request: it may still finish.'
+const LOST_WORDS: Record<Unanswered, string> = {
+  sent: 'Your earlier request to delete it has had no answer yet. The deletion may have finished, may still be running, or may not have happened.',
+  broke: 'The connection to Ledger broke before its answer came. The deletion may have finished, may still be running, or may not have happened.',
+  error: 'Ledger answered with an error that does not say whether the bank was deleted.',
+}
 const same = (a: string, b: string) => a.normalize().trim().toLowerCase() === b.normalize().trim().toLowerCase()
 
 export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose: () => void; focusInstead: () => boolean }) {
@@ -340,16 +348,27 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
   const zone = useReportingZone()
   const online = useOnline()
   const byProvider = useQuery(methodsQuery).data?.password.enabled === false
-  const [step, setStep] = useState<Step>({ at: 'ask' })
+  const [step, setStep] = useState<Step>(() => {
+    const how = unanswered(qc, c.id)
+    return how ? { at: 'lost', how, from: -1 } : { at: 'ask' }
+  })
   /** Each time the preview is read. `keep` leaves the last one on the screen meanwhile. */
   const [read, setRead] = useState({ n: 0, keep: false })
-  /** An answer to a deletion from here was lost: a bank that is gone later may have been deleted by it. */
-  const [unsure, setUnsure] = useState(false)
+  /** A deletion sent from this page had no answer: until a check says what happened, nothing here says that it did not delete. */
+  const [unsure, setUnsure] = useState(() => !!unanswered(qc, c.id))
   const [typed, setTyped] = useState('')
   const [wrong, setWrong] = useState(false)
   const [asking, setAsking] = useState(false)
   const [round, setRound] = useState(0)
   const sending = useRef(false)
+  /** Aborted when the sheet goes: a password question for a deletion nobody waits for is given up. */
+  const gone = useRef<AbortController>(null)
+  useEffect(() => {
+    const leaving = new AbortController()
+    gone.current = leaving
+    return () => leaving.abort()
+  }, [])
+  const notKnown = `The deletion of ${name} was sent, and its result was not known when your session ended. After you sign in, look at Bank connections to see whether the bank is still there.`
 
   const q = useQuery<PurgePreview>({
     queryKey: [...previewKey, c.id, read.n],
@@ -381,13 +400,21 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
     // Never held back for later: a deletion that starts by itself when the network returns is not what was confirmed.
     networkMode: 'always',
     mutationFn: async (shown) => {
+      // Said by the notice if the session ends while the request is out, also after the sheet is closed. While the
+      // password is asked for, nothing is out.
+      let back: (() => void) | undefined = noteSentOut(notKnown)
       try {
-        const answer = await deleteBank(shown, {
+        const answer = await deleteNoted(qc, shown, {
           text: `Deleting ${name} needs your password again. The deletion starts when you confirm.`,
           confirm: 'Confirm and delete',
           destructive: true,
           provider: 'Deleting a bank needs a recent sign-in. Nothing has been deleted yet. You go to your provider and come back to Bank connections; then open Delete again and confirm it there.',
-          onAsk: setAsking,
+          gone: gone.current?.signal,
+          onAsk: (open) => {
+            back?.()
+            back = open ? undefined : noteSentOut(notKnown)
+            setAsking(open)
+          },
         })
         if ('deleted' in answer || answer.refused.code === 'not_found') forgetBankData(qc, c.id)
         return answer
@@ -395,10 +422,13 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
         // It may be deleted, so what was read before is not shown again without asking.
         forgetBankData(qc)
         throw e
+      } finally {
+        back?.()
       }
     },
     onSuccess: (answer, shown) => {
       setRound((n) => n + 1)
+      setUnsure(!!unanswered(qc, c.id))
       if ('deleted' in answer) return setStep({ at: 'done', answer: answer.deleted })
       const e = answer.refused
       switch (e.code) {
@@ -409,7 +439,9 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
           return readAgain(false)
         case 'refresh_in_progress':
         case 'connection_not_disconnected':
-          return setStep({ at: 'ask', blocked: BLOCKS[e.code], from: read.n })
+          // A refresh may have added data: the name is asked again, over figures that are marked where they differ.
+          setTyped('')
+          return setStep({ at: 'ask', blocked: BLOCKS[e.code], from: read.n, was: shown })
         case 'purge_backup_failed':
           return setStep({ at: 'ask', note: 'backup' })
         case 'dependency_unavailable':
@@ -426,12 +458,21 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       setRound((n) => n + 1)
       setTyped('')
       setUnsure(true)
-      setStep({ at: 'lost', answered: e instanceof ApiError, from: read.n })
+      setStep({ at: 'lost', how: e instanceof ApiError ? 'error' : 'broke', from: read.n })
     },
     onSettled: () => {
       sending.current = false
     },
-    late: (a) => ('deleted' in a ? deletedText(a.deleted) : { tone: 'error', title: name + ' was not deleted', description: a.refused.message, duration: STICKY }),
+    late: (a) => {
+      if ('deleted' in a) return deletedText(a.deleted)
+      const { code, message } = a.refused
+      const about = (title: string, description?: string): ToastInput => ({ tone: 'error', title, description, duration: STICKY })
+      if (code === 'not_found') return about(name + ' is no longer in Ledger')
+      if (unanswered(qc, c.id)) return about(`It is not known whether ${name} was deleted`, 'Your new request was not carried out. Open Bank connections in a few minutes to see whether the bank is still listed.')
+      if (code === 'refresh_in_progress') return about('Ledger is busy with ' + name, 'A refresh or a deletion of it is running. Open Bank connections in a few minutes.')
+      if (code === 'reauthentication_required') return about(name + ' was not deleted', `Deleting it needs a recent ${byProvider ? 'sign-in' : 'password check'}, and you left before it. Open Delete again.`)
+      return about(name + ' was not deleted', message)
+    },
     asks: {
       sent: 'The deletion was sent and cannot be stopped from here. Closing does not take it back. Ledger will tell you the result while this page stays open in your browser.',
       unanswered: `It is not known whether ${name} was deleted.`,
@@ -440,6 +481,9 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
   })
 
   const busy = save.isPending && !asking
+  // The same after the answer was lost, for as long as this sheet says that it does not know.
+  const open = unsure && step.at !== 'gone' && step.at !== 'done'
+  useEffect(() => (open ? noteSentOut(notKnown) : undefined), [open, notKnown])
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     if (!busy) return
@@ -459,7 +503,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
 
   const shown = q.data
   const checking = q.isPending || q.isPlaceholderData
-  const figures: Figures | undefined = shown && { c: flat(shown), was: step.at === 'ask' && step.note === 'changed' && step.was ? flat(step.was) : undefined }
+  const figures: Figures | undefined = shown && { c: flat(shown), was: step.at === 'ask' && step.was ? flat(step.was) : undefined }
   // An entry that never connected has nothing to lose, so its name is not asked for.
   const entry = !c.consent_granted_at && !!figures && Object.values(figures.c).every((n) => n === 0)
   const ready = !!shown?.confirmation && !q.isPlaceholderData && online && (entry || same(typed, name))
@@ -502,7 +546,8 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
     const handlers = { onSubmit: submit, 'data-own-unsaved': '' }
     return (
       <Sheet open onOpenChange={(o) => !o && close()}>
-        {save.isPending && <RunGuard save={save.tracked} onClose={onClose} />}
+        {/* While the password is asked for, the server has refused the request and nothing runs: leaving is not asked. */}
+        {save.isPending && !asking && <RunGuard save={save.tracked} onClose={onClose} />}
         <SheetContent
           title={title}
           description={description}
@@ -544,8 +589,11 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       ),
     })
 
-  if (step.at === 'done') {
-    const { answer } = step
+  const missing = q.error instanceof ApiError && q.error.code === 'not_found'
+  // A request this sheet did not send may have been answered since it was opened: its result is better than "gone".
+  const result = step.at === 'done' ? step.answer : step.at === 'gone' || missing ? purgedHere(qc, c.id) : undefined
+  if (result) {
+    const answer = result
     const f = { c: flat(answer) }
     const nothing = Object.values(f.c).every((n) => n === 0)
     return sheet({
@@ -572,7 +620,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
           {!nothing && (
             <>
               <Deleted f={f} title="Deleted" />
-              <List title="Changed" icon={RefreshCw} items={changes(f)} />
+              <List title="Changed" icon={RefreshCw} items={changes(f, true)} />
               <List title="Kept" icon={CircleCheck} items={stays(f)} />
             </>
           )}
@@ -617,7 +665,6 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       ),
     })
 
-  const missing = q.error instanceof ApiError && q.error.code === 'not_found'
   if (step.at === 'gone' || missing) {
     const checked = formatInstantUtc(step.at === 'gone' ? step.checked : q.errorUpdatedAt)
     return sheet({
@@ -633,8 +680,9 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
           <p>Checked {checked}: the bank is no longer in Ledger. The counts and the name of the backup file did not reach this page.</p>
         </Result>
       ) : (
-        <Result icon={SearchX} tone="off" title={name + ' is already gone'}>
-          <p>It was deleted somewhere else before you confirmed. Nothing was deleted from here.</p>
+        // The page may have been loaded again since a deletion it sent: it cannot know who deleted the bank.
+        <Result icon={SearchX} tone="off" title={name + ' is no longer in Ledger'}>
+          <p>Checked {checked}.</p>
         </Result>
       ),
       children: (
@@ -667,7 +715,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       ),
       top: (
         <Result icon={CircleHelp} tone="stale" title={`It is not known whether ${name} was deleted`}>
-          <p>{step.answered ? 'Ledger answered with an error that does not say whether the bank was deleted.' : 'The connection to Ledger broke before its answer came. The deletion may have finished, may still be running, or may not have happened.'}</p>
+          <p>{LOST_WORDS[step.how]}</p>
         </Result>
       ),
       children: (
@@ -747,20 +795,29 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       top:
         blocked === 'connected' ? (
           <Band tone="stale" icon={TriangleAlert} title="This bank is not disconnected">
-            Nothing was deleted. Only a disconnected bank can be deleted. Close this and choose Disconnect in the bank’s menu.
+            {unsure ? EARLIER : 'Nothing was deleted.'} Only a disconnected bank can be deleted. Close this and choose Disconnect in the bank’s menu.
           </Band>
         ) : blocked === 'refreshing' ? (
-          <Band tone="stale" icon={LoaderCircle} title="A refresh of this bank is still running" action={again(() => readAgain(true))}>
-            Nothing was deleted. The bank can be deleted once the refresh has ended.
+          // The server gives this answer too while an earlier deletion runs, so it says no more than that.
+          <Band tone="stale" icon={LoaderCircle} title="Ledger is busy with this bank" action={again(() => readAgain(true))}>
+            A refresh or a deletion of it is running. {unsure ? EARLIER : 'Check again once it has ended.'}
           </Band>
         ) : (
           <Band tone="stale" icon={TriangleAlert} title="This bank cannot be deleted now" action={again(() => readAgain(true))}>
-            Nothing was deleted. Ledger’s reason: {shown!.refusals.join(', ') || 'none given'}.
+            {unsure ? EARLIER : 'Nothing was deleted.'} Ledger’s reason: {shown!.refusals.join(', ') || 'none given'}.
           </Band>
         ),
     })
 
-  const answered = still ? 'still' : note
+  // While an earlier request is unknown, what a new one was answered is said under that, never instead of it.
+  const answered = unsure ? 'still' : note
+  const refusedNew =
+    note === 'cancelled'
+      ? `Your new request was not carried out: the ${byProvider ? 'sign-in' : 'password'} check was cancelled.`
+      : note === 'refused' && step.at === 'ask'
+        ? `Your new request was refused: ${step.said!.replace(/\.+$/, '')}.`
+        : undefined
+  const differ = !!figures.was && SHOWN.some((k) => moved(figures, k))
   const band =
     answered === 'still' ? (
       <Band
@@ -772,11 +829,13 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
           readAgain(true)
         })}
       >
-        This bank has not been deleted so far. If your earlier request is still running, it can still finish. Check again before you confirm once more.
+        {refusedNew
+          ? `${refusedNew} ${EARLIER} Check again before you confirm once more.`
+          : 'This bank has not been deleted so far. If your earlier request is still running, it can still finish. Check again before you confirm once more.'}
       </Band>
     ) : answered === 'changed' ? (
       changedBand(
-        SHOWN.some((k) => moved(figures, k))
+        differ
           ? 'The figures below are new, and the ones that differ are marked. Read them and type the name again.'
           : 'The counts are the same, but something behind them is not, such as a payment you confirmed or corrected. Check it and type the name again.',
       )
@@ -786,6 +845,10 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       <FormError message="Not deleted: the backup before the deletion could not be written, so nothing was deleted. The server log says why." />
     ) : answered === 'refused' ? (
       <FormError message={'Not deleted, and nothing changed: ' + (step.at === 'ask' ? step.said : '')} />
+    ) : differ ? (
+      <Band tone="stale" icon={RefreshCw} title="New figures since you confirmed">
+        The ones that differ are marked. Read them and type the name again.
+      </Band>
     ) : undefined
   const warning = 'This cannot be undone in Ledger'
 

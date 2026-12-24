@@ -89,6 +89,8 @@ export interface ReauthWords {
   destructive?: boolean
   /** Called when the prompt opens for this request, and again when it has been answered. */
   onAsk?: (open: boolean) => void
+  /** Aborted when the page that asked is left: the prompt gives this request up, and does not open for it any more. */
+  gone?: AbortSignal
 }
 let reauthHandler: ReauthHandler | null = null
 export function setReauthHandler(h: ReauthHandler | null) {

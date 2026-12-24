@@ -39,24 +39,6 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
     w.forEach((r) => r(ok))
   }, [])
 
-  useEffect(() => {
-    setReauthHandler(
-      (leaveTold, own) =>
-        new Promise<boolean>((resolve) => {
-          // Several requests may need it at once: one prompt serves them all.
-          told.current &&= leaveTold
-          setWords(waiters.current.length === 0 ? own : undefined)
-          own?.onAsk?.(true)
-          waiters.current.push((ok) => {
-            own?.onAsk?.(false)
-            resolve(ok)
-          })
-          setOpen(true)
-        }),
-    )
-    return () => setReauthHandler(null)
-  }, [])
-
   // A session that ends has nothing left to confirm: the prompt closes and whatever waits on it gives up.
   const { over } = useSessionEnd()
   useEffect(() => {
@@ -86,6 +68,44 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
       settle(true)
     },
   })
+  const { reset: resetCheck } = check
+  // A refusal makes the dialog taller: on a small screen with large text the buttons would leave it without showing that
+  // they are there.
+  const buttons = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (check.error) buttons.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [check.error])
+  useEffect(() => {
+    setReauthHandler(
+      (leaveTold, own) =>
+        new Promise<boolean>((resolve) => {
+          if (own?.gone?.aborted) return resolve(false)
+          // Several requests may need it at once: one prompt serves them all.
+          told.current &&= leaveTold
+          setWords(waiters.current.length === 0 ? own : undefined)
+          own?.onAsk?.(true)
+          const waiter = (ok: boolean) => {
+            own?.onAsk?.(false)
+            resolve(ok)
+          }
+          waiters.current.push(waiter)
+          own?.gone?.addEventListener('abort', () => {
+            const i = waiters.current.indexOf(waiter)
+            if (i < 0) return
+            waiters.current.splice(i, 1)
+            waiter(false)
+            // Nothing else waits on the prompt: it closes, over whatever page the person went to.
+            if (waiters.current.length === 0) {
+              resetCheck()
+              settle(false)
+            }
+          })
+          setOpen(true)
+        }),
+    )
+    return () => setReauthHandler(null)
+  }, [settle, resetCheck])
+
   const provider = useMutation({
     meta: { readOnly: true },
     mutationFn: async () => {
@@ -116,7 +136,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
       >
         <DialogContent
           // Closer together on a 320 px phone at 200 % text, so that the buttons below the field show their upper edge.
-          className="space-y-[min(1rem,3vw)]"
+          className="space-y-[min(1rem,5vw)]"
           title={passwordOff ? 'Confirm with your identity provider' : 'Confirm your password'}
           description={
             words
@@ -153,7 +173,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
             </div>
           ) : (
           <form
-            className="space-y-[min(1rem,3vw)]"
+            className="space-y-[min(1rem,5vw)]"
             onSubmit={(e) => {
               e.preventDefault()
               check.mutate()
@@ -172,7 +192,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
                 />
               )}
             </Field>
-            <div className="flex flex-wrap justify-end gap-2">
+            <div ref={buttons} className="flex flex-wrap justify-end gap-2">
               <Button
                 type="button"
                 variant="outline"

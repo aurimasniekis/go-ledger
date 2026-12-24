@@ -37,6 +37,53 @@ export const readPreview = (id: string, signal?: AbortSignal) => apiFetch<PurgeP
 
 export type PurgeAnswer = { deleted: Purged } | { refused: ApiError }
 
+/** A deletion sent from this page: no answer yet, an answer that broke off, or an error that does not say what happened. */
+export type Unanswered = 'sent' | 'broke' | 'error'
+/** What this page has sent for one bank and what came of it. It lives as long as the page, not as long as a sheet. */
+interface Attempts {
+  unknown: Map<object, Unanswered>
+  /** The answer of the one that deleted it, for a sheet that was not there when it came. */
+  purged?: Purged
+}
+const attempts = new WeakMap<QueryClient, Map<string, Attempts>>()
+function of(qc: QueryClient, id: string): Attempts {
+  const all = attempts.get(qc) ?? new Map<string, Attempts>()
+  attempts.set(qc, all)
+  const one = all.get(id) ?? { unknown: new Map() }
+  all.set(id, one)
+  return one
+}
+/** Whether it is not known what became of a deletion sent from this page, and how it was left. */
+export const unanswered = (qc: QueryClient, id: string): Unanswered | undefined => [...of(qc, id).unknown.values()].at(-1)
+export const purgedHere = (qc: QueryClient, id: string) => of(qc, id).purged
+
+/**
+ * The refusals that the server gives while it holds the lock a deletion holds (ADR-0111): an earlier request for this
+ * bank has ended, and it did not delete it. Every other refusal is about the new request only.
+ */
+const EARLIER_ENDED = ['purge_preview_changed', 'version_conflict', 'connection_not_disconnected', 'purge_backup_failed', 'dependency_unavailable']
+
+/** `deleteBank`, with what it leaves unknown noted for this page. */
+export async function deleteNoted(qc: QueryClient, shown: PurgePreview, reauth: ReauthWords): Promise<PurgeAnswer> {
+  const one = of(qc, shown.connection_id)
+  const mine = {}
+  const earlier = one.unknown.size > 0
+  one.unknown.set(mine, 'sent')
+  try {
+    const answer = await deleteBank(shown, reauth)
+    if ('deleted' in answer) {
+      one.purged = answer.deleted
+      one.unknown.clear()
+    } else if (EARLIER_ENDED.includes(answer.refused.code)) one.unknown.clear()
+    // A bank that is gone leaves the question of the earlier request open: it may be the one that deleted it.
+    else if (!(earlier && answer.refused.code === 'not_found')) one.unknown.delete(mine)
+    return answer
+  } catch (e) {
+    one.unknown.set(mine, e instanceof ApiError ? 'error' : 'broke')
+    throw e
+  }
+}
+
 /**
  * The 5xx of this route that say that nothing was deleted: the backup could not be written, or backup and deletion ran out
  * of time, which is the only thing dependency_unavailable means here.
@@ -46,18 +93,22 @@ const NOT_DONE = ['purge_backup_failed', 'dependency_unavailable']
 const refusal = (e: unknown): e is ApiError => e instanceof ApiError && e.code !== 'unknown' && (e.status < 500 || (e.status === 503 && NOT_DONE.includes(e.code)))
 
 /** Deletes what `shown` says, or nothing. It throws when it is not known whether the bank was deleted. */
-export async function deleteBank(shown: PurgePreview, reauth: ReauthWords): Promise<PurgeAnswer> {
+async function deleteBank(shown: PurgePreview, reauth: ReauthWords): Promise<PurgeAnswer> {
   try {
     const json = { confirmation: shown.confirmation, version: shown.version }
     // leaveTold: the words for the identity provider say that the person comes back and starts again.
-    return { deleted: await apiFetch<Purged>(connectionPath(shown.connection_id) + '/purge', { method: 'POST', json, reauth, leaveTold: true }) }
+    const deleted = await apiFetch<Purged>(connectionPath(shown.connection_id) + '/purge', { method: 'POST', json, reauth, leaveTold: true })
+    // An answer that is not Ledger's does not say that anything was deleted.
+    if (!deleted?.connection_id || !deleted.backup_file) throw new ApiError(200, {})
+    return { deleted }
   } catch (e) {
     if (refusal(e)) return { refused: e }
     throw e
   }
 }
 
-const KEPT: unknown[] = ['session', 'me', methodsQuery.queryKey[0], previewKey[0]]
+// 'own-secret-writes' was not read from the server: it is what the settings page wrote (features/settings/own-writes).
+const KEPT: unknown[] = ['session', 'me', methodsQuery.queryKey[0], previewKey[0], 'own-secret-writes']
 
 /**
  * Drops everything read before a deletion, so no page shows the bank's data from the cache, not even while it loads
