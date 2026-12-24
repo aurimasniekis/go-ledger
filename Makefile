@@ -7,7 +7,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -X main.version=$(VERSION)
 GORELEASER_VERSION ?= v2.20.3
 
-.PHONY: help docs-install docs-build docs-screenshots web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test demo-test release-check release-dry-run check clean
+.PHONY: help docs-install docs-build docs-screenshots web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test demo-test ci-split-check release-check release-dry-run check clean
 
 help: ## list the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -26,13 +26,17 @@ lint: ## golangci-lint with .golangci.yml
 
 # cmd/ledger opens hundreds of databases; under -race on a loaded machine it ran
 # near go test's default 10m timeout before the migrated-database seed
-# (cmd/ledger/testmain_test.go). A full -race run on the hosted runner takes about
-# 14 minutes (see the go test (race) job in .github/workflows/ci.yml), so the limit
-# is 25m, and the job's timeout-minutes (30) must stay above it.
+# (cmd/ledger/testmain_test.go). internal/store took about 17 minutes of a full
+# -race run on the hosted runner, so the limit for one package is 25m. CI runs the
+# set in parts with its own, lower limit (.github/workflows/ci.yml).
 TEST_TIMEOUT ?= 25m
+# CI narrows these two to run one part (scripts/ci/go-test-part.sh). Left alone,
+# make test runs every test.
+TEST_PKGS ?= ./...
+TEST_FLAGS ?=
 
 test: ## offline unit tests with the race detector
-	$(GO) test -race -timeout $(TEST_TIMEOUT) ./...
+	$(GO) test -race -timeout $(TEST_TIMEOUT) $(TEST_FLAGS) $(TEST_PKGS)
 
 test-nocgo: ## run the store tests with CGO_ENABLED=0 (pure-Go SQLite driver, ADR-0003)
 	CGO_ENABLED=0 $(GO) test -count=1 ./internal/store/...
@@ -54,6 +58,9 @@ licences-test: ## offline tests of the licence generator helpers, plus drift of 
 workflow-policy: ## workflow permission policy: the negative fixtures must be rejected, then .github/workflows must pass
 	sh scripts/check-workflow-permissions.sh --self-test
 	sh scripts/check-workflow-permissions.sh .github/workflows
+
+ci-split-check: ## the parts CI splits the tests into run every test once, and the part counts agree (runs no test)
+	sh scripts/ci/go-test-part.sh --self-test
 
 release-check: ## validate .goreleaser.yaml with the version the release workflow pins
 	$(GO) run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) check
@@ -93,9 +100,9 @@ demo-test: build ## tests of the demo data scripts in demo/ against the built bi
 	LEDGER_BIN="$(abspath $(BINARY))" node --test demo/*.test.mjs
 
 e2e: build-full ## Playwright against the built binary (needs: pnpm exec playwright install chromium)
-	cd web && E2E_LEDGER_BIN=../$(BINARY) pnpm test:e2e
+	cd web && E2E_LEDGER_BIN=../$(BINARY) pnpm test:e2e $(E2E_ARGS)
 
-check: fmt-check vet lint test test-nocgo licences-test web-check build demo-test workflow-policy ## everything the checks need, in order
+check: fmt-check vet lint test test-nocgo licences-test web-check build demo-test workflow-policy ci-split-check ## everything the checks need, in order
 
 clean: ## remove build output
 	rm -rf $(BIN_DIR)
