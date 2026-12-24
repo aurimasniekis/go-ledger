@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { splitErrors, ApiError } from '@/lib/api'
+import { useSave } from '@/lib/saves'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import { Button } from '@/components/ui/button'
@@ -89,7 +90,8 @@ export function ApplicationSheet({
 }) {
   const qc = useQueryClient()
   const [local, setLocal] = useState<Record<string, string>>({})
-  const mut = useMutation({
+  const mut = useSave({
+    what: 'The bank application',
     gcTime: 0,
     mutationFn: async (): Promise<ManagedApplication> => {
       if (!app) {
@@ -119,6 +121,7 @@ export function ApplicationSheet({
     locked: (m, a) => a !== undefined && RECORDED.includes(m) && countOf(a.name) > 0,
     error: mut.error,
     pending: mut.isPending,
+    save: mut.tracked,
     onClose,
   })
   const app = f.s
@@ -164,7 +167,7 @@ export function ApplicationSheet({
         }}
         footer={
           <>
-            <Button type="button" variant="outline" disabled={mut.isPending} onClick={onClose}>
+            <Button type="button" variant="outline" onClick={f.cancel}>
               Cancel
             </Button>
             <Button type="submit" disabled={mut.isPending || (app !== undefined && Object.keys(patch).length === 0)}>

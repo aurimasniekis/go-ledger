@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
 import { apiFetch, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { sentence } from '@/lib/format'
+import { useSave } from '@/lib/saves'
 import { useSheetForm } from '@/lib/sheet-form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,7 +13,8 @@ import { Sheet, SheetContent } from '@/components/sheet'
 /** Changes the person's own password, or sets the first one. It lives in this sheet's state only. */
 export function OwnPasswordSheet({ first, onClose, onDone }: { first: boolean; onClose: () => void; onDone: (sessionsEnded: number) => void }) {
   const [mismatch, setMismatch] = useState<string>()
-  const mut = useMutation({
+  const mut = useSave({
+    what: 'The password',
     gcTime: 0,
     mutationFn: (): Promise<{ sessions_ended: number }> => apiFetch(api('/auth/password'), { method: 'PUT', json: { password: f.v.password }, leaveTold: true }),
     onSuccess: (r) => onDone(r.sessions_ended),
@@ -24,6 +25,7 @@ export function OwnPasswordSheet({ first, onClose, onDone }: { first: boolean; o
     members: { password: { label: 'New password', written: () => undefined }, again: { label: 'Repeat the new password', written: () => undefined } },
     error: mut.error,
     pending: mut.isPending,
+    save: mut.tracked,
     onClose,
   })
   const { password, again } = f.v
@@ -50,7 +52,7 @@ export function OwnPasswordSheet({ first, onClose, onDone }: { first: boolean; o
         }}
         footer={
           <>
-            <Button type="button" variant="outline" disabled={mut.isPending} onClick={onClose}>
+            <Button type="button" variant="outline" onClick={f.cancel}>
               Cancel
             </Button>
             <Button type="submit" disabled={mut.isPending}>

@@ -98,6 +98,9 @@ describe('takeOver', () => {
   })
 })
 
+/** The saves have their own tests, in saves.test.tsx. */
+const NO_SAVE: never[] = []
+
 interface Thing {
   version: number
   model: string
@@ -122,6 +125,7 @@ function ThingForm({ latest, error, pending, onClose }: Props & { onClose: () =>
     locked: (k, s) => k === 'key' && s?.keyLocked === true,
     error,
     pending,
+    save: NO_SAVE,
     onClose,
   })
   return (
@@ -207,22 +211,6 @@ describe('the close guard', () => {
     expect(router.state.location.pathname).toBe('/')
     act(() => window.history.back())
     expect(await screen.findByRole('heading', { name: 'Another page' })).toBeInTheDocument()
-  })
-
-  it('ignores a close while a save runs, with changes and without', async () => {
-    const { user, give, closed } = await open()
-    give({ pending: true })
-    await user.keyboard('{Escape}')
-    give({ pending: false })
-    await type(user, 'Model', 'mine')
-    give({ pending: true })
-    await user.keyboard('{Escape}')
-    await user.click(screen.getByRole('button', { name: 'Close' }))
-    expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(closed).not.toHaveBeenCalled()
-    give({ pending: false })
-    await user.keyboard('{Escape}')
-    expect(await screen.findByRole('alertdialog', question)).toBeInTheDocument()
   })
 
   it('counts a value of theirs that waits beside the form as unsaved', async () => {

@@ -72,7 +72,7 @@ const MEMBERS: FormMembers<object, Draft> = {
 /** Records one consent. It enables nothing by itself: a task still has to be turned on. */
 export function ConsentSheet({ onClose }: { onClose: () => void }) {
   const grant = useGrantConsent()
-  const f = useSheetForm<object, Draft>({ latest: undefined, draftOf: () => EMPTY, members: MEMBERS, error: grant.error, pending: grant.isPending, onClose })
+  const f = useSheetForm<object, Draft>({ latest: undefined, draftOf: () => EMPTY, members: MEMBERS, error: grant.error, pending: grant.isPending, save: grant.tracked, onClose })
   const { provider, purpose, fields, att, agree } = f.v
   const statementId = useId()
   const attestations = provider === 'openrouter' ? att : []
@@ -98,7 +98,7 @@ export function ConsentSheet({ onClose }: { onClose: () => void }) {
         }}
         footer={
           <>
-            <Button type="button" variant="outline" disabled={grant.isPending} onClick={onClose}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={f.cancel}>Cancel</Button>
             <Button type="submit" disabled={grant.isPending || fields.length === 0 || !agree}>{grant.isPending ? 'Recording…' : 'Record consent'}</Button>
           </>
         }

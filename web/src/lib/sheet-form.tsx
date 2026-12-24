@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FocusEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import { useAnnounce } from '@/components/announcer'
 import { focusFirstInvalid } from '@/components/form-parts'
 import { useCloseGuard } from '@/components/leave-guard'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
+import type { TrackedSave } from '@/lib/saves'
 
 /** One member of a form: its name there, and how its values are compared and said. */
 export interface FormMember<S, V> {
@@ -208,8 +209,8 @@ export function ChangedElsewhere<D>({
  * undoes a change they have not seen. Their value stays there through a further refusal, until they use it. A refusal about a field focuses that field (`refused` does it for a problem the
  * form itself found).
  *
- * Closing with unsaved changes asks first (useCloseGuard). Put `closeQuestion` in the Sheet, `onOpenChange` on it, and
- * `form` on SheetContent's form. The save itself passes `leaveTold` to the API client. A form that creates something has no
+ * Closing with unsaved changes asks first (useCloseGuard). Put `closeQuestion` in the Sheet, `onOpenChange` on it,
+ * `cancel` on Cancel, and `form` on SheetContent's form. The save is a useSave, given as `save`. The save itself passes `leaveTold` to the API client. A form that creates something has no
  * `latest`: `draftOf(undefined)` is then what it starts with.
  */
 export function useSheetForm<S extends object, D extends object>({
@@ -219,6 +220,7 @@ export function useSheetForm<S extends object, D extends object>({
   locked = () => false,
   error,
   pending,
+  save,
   losing,
   onClose,
 }: {
@@ -230,6 +232,8 @@ export function useSheetForm<S extends object, D extends object>({
   locked?: (k: keyof D, s: S | undefined) => boolean
   error: unknown
   pending: boolean
+  /** The form's save (useSave), or its saves: closing while one is under way asks what is true of it. */
+  save: TrackedSave | readonly TrackedSave[]
   /** What closing without saving loses, when it is not only what the person changed. */
   losing?: string
   onClose: () => void
@@ -274,10 +278,11 @@ export function useSheetForm<S extends object, D extends object>({
   const dirty = keys.some(changed)
   const using = (c: Change<D>) => c.mine !== undefined && same(spec(members, c.member), v[c.member], c.mine.value)
   const set = (e: Partial<D>) => setEdits((x) => ({ ...x, ...e }))
+  const saves = useMemo(() => [save].flat() as TrackedSave[], [save])
   const guard = useCloseGuard({
     // A value of theirs that is still beside the form is not saved either.
     unsaved: dirty || changes.some((c) => c.mine && !using(c)),
-    pending,
+    saves,
     losing,
     onClose,
     onKeep: () => (lastField.current?.isConnected ? lastField.current : formRef.current?.querySelector<HTMLElement>('input, select, textarea'))?.focus(),
@@ -319,6 +324,8 @@ export function useSheetForm<S extends object, D extends object>({
       if (!o) guard.request()
     },
     closeQuestion: guard.question,
+    /** For the Cancel button: it stays usable while a save is under way, and asks then. */
+    cancel: () => guard.cancel(),
     refused: () => setProblems((n) => n + 1),
     saved: (message: string, close: () => void = onClose) => {
       announce(message)

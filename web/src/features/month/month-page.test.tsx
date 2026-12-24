@@ -1,5 +1,6 @@
-import { QueryClient } from '@tanstack/react-query'
-import { screen, waitFor, within } from '@testing-library/react'
+import { onlineManager, QueryClient } from '@tanstack/react-query'
+import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -413,5 +414,194 @@ describe('Month page review round 2 (PR 293)', () => {
     open()
     expect(await screen.findByRole('button', { name: 'Record a payment' })).toBeEnabled()
     expect(screen.getByRole('button', { name: /^Record payment for Rent a/ })).toBeEnabled()
+  })
+})
+
+describe('Month page: the question before a Sheet drops what was entered (C-S10-UI-8)', () => {
+  const record = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
+    return sheet()
+  }
+  const rows = () => json(200, summary([item('a'), item('b')]))
+
+  it('Record a payment: asks for a typed amount or date and another occurrence, not for an untouched form', async () => {
+    const user = userEvent.setup()
+    responder = rows
+    open()
+    await closesAtOnce(user, await record())
+
+    let dialog = await record()
+    const amount = within(dialog).getByLabelText(/Amount paid/)
+    await user.clear(amount)
+    await user.type(amount, '4.00')
+    await asksAndKeeps(user, dialog, amount)
+    expect(amount).toHaveValue('4.00')
+    await discards(user, dialog)
+
+    dialog = await record()
+    await user.type(within(dialog).getByLabelText('Paid on (YYYY-MM-DD)'), '{Backspace}0')
+    await discards(user, dialog)
+
+    dialog = await record()
+    const choice = within(dialog).getByLabelText('Occurrence')
+    await user.selectOptions(choice, 'b')
+    await asksAndKeeps(user, dialog, choice)
+    // Back to what the form opened with: nothing to lose.
+    await user.selectOptions(choice, 'a')
+    await closesAtOnce(user, dialog)
+  })
+
+  it('Record a payment: Cancel and a confirmed save close without asking', async () => {
+    const user = userEvent.setup()
+    responder = (c) => (c.method === 'POST' ? saved() : rows())
+    open(makeQueryClient())
+    let dialog = await record()
+    await user.type(within(dialog).getByLabelText(/Amount paid/), '1')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await closedUnasked(dialog)
+
+    dialog = await record()
+    const amount = within(dialog).getByLabelText(/Amount paid/)
+    await user.clear(amount)
+    await user.type(amount, '10.00{Backspace}1')
+    await user.click(within(dialog).getByRole('button', { name: 'Save payment' }))
+    await closedUnasked(dialog)
+  })
+
+  it('Mark paid: asks for a typed reason, and not after the save', async () => {
+    const user = userEvent.setup()
+    const evidenced = summary([item('a', { version: 4, payment: payment({ status: 'partially_paid', manual_evidence_count: 1, evidence_count: 1 }) })])
+    responder = (c) => (c.method === 'PUT' ? json(200, { id: 'a', version: 5 }) : json(200, evidenced))
+    open()
+    const openSheet = async () => {
+      await user.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Mark paid…' }))
+      return sheet('Mark Rent a paid')
+    }
+    await closesAtOnce(user, await openSheet())
+
+    let dialog = await openSheet()
+    const reason = within(dialog).getByLabelText(/Reason/)
+    await user.type(reason, 'cash')
+    await asksAndKeeps(user, dialog, reason)
+    await discards(user, dialog)
+
+    dialog = await openSheet()
+    expect(within(dialog).getByLabelText(/Reason/)).toHaveValue('')
+    await user.type(within(dialog).getByLabelText(/Reason/), 'cash')
+    await user.click(within(dialog).getByRole('button', { name: 'Mark paid' }))
+    await closedUnasked(dialog)
+  })
+})
+
+describe('Month page: what the payment Sheet counts as entered', () => {
+  const record = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
+    return sheet()
+  }
+
+  it('a reload that brings the next day or another amount owed is not something the person entered', async () => {
+    const user = userEvent.setup()
+    const client = makeQueryClient()
+    responder = () => json(200, summary([item('a'), item('b')]))
+    open(client)
+    const dialog = await record()
+    responder = () => json(200, summary([item('a', { payment: payment({ outstanding_amount: { amount: '6.00', currency: 'EUR' } }) }), item('b')], { as_of: '2026-11-22' }))
+    await act(() => client.invalidateQueries({ queryKey: ['occurrences'] }))
+    const choice = within(dialog).getByLabelText('Occurrence')
+    await user.selectOptions(choice, 'b')
+    await user.selectOptions(choice, 'a')
+    expect(within(dialog).getByLabelText(/Amount paid/)).toHaveValue('6.00')
+    expect(within(dialog).getByLabelText('Paid on (YYYY-MM-DD)')).toHaveValue('2026-11-21')
+    await closesAtOnce(user, dialog)
+  })
+})
+
+describe('Month page: closing the payment Sheet while the save waits or runs (C-S10-UI-10)', () => {
+  afterEach(() => act(() => onlineManager.setOnline(true)))
+  const posts = () => calls.filter((c) => c.method === 'POST')
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 50)))
+  const typed = async (user: ReturnType<typeof userEvent.setup>, value: string) => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
+    const dialog = await sheet()
+    const amount = within(dialog).getByLabelText(/Amount paid/)
+    await user.clear(amount)
+    await user.type(amount, value)
+    return dialog
+  }
+  const rows = () => json(200, summary([item('a'), item('b')]))
+
+  it('a payment dropped while it waited for the network is never sent', async () => {
+    const user = userEvent.setup()
+    responder = (c) => (c.method === 'POST' ? saved(3, '1.00') : rows())
+    const client = makeQueryClient()
+    open(client)
+    const dialog = await typed(user, '1.00')
+    act(() => onlineManager.setOnline(false))
+    await user.click(within(dialog).getByRole('button', { name: 'Save payment' }))
+    await within(dialog).findByText('Not saved yet')
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await user.click(await screen.findByRole('button', { name: 'Keep waiting' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('alertdialog', { name: 'Close without saving?' })).toHaveTextContent('it is dropped and never sent')
+    await user.click(screen.getByRole('button', { name: 'Close without saving' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await act(async () => onlineManager.setOnline(true))
+    await settle()
+    expect(posts()).toEqual([])
+    expect(client.getMutationCache().getAll()).toEqual([])
+  })
+
+  it('a payment that is out is never called lost; closed over, it is said with its Undo and leaves the next Sheet alone', async () => {
+    const user = userEvent.setup()
+    let answer: (r: Reply) => void = () => {}
+    responder = (c) => (c.method === 'POST' ? new Promise<Reply>((r) => (answer = r)) : rows())
+    open(makeQueryClient())
+    const dialog = await typed(user, '1.00')
+    await user.click(within(dialog).getByRole('button', { name: 'Save payment' }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    await user.keyboard('{Escape}')
+    const asked = await screen.findByRole('alertdialog', { name: 'Close this form?' })
+    expect(asked).toHaveTextContent('was sent and may be saved')
+    expect(asked).not.toHaveTextContent(/lost|without saving/i)
+    await user.click(within(asked).getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+
+    const next = await typed(user, '2.00')
+    await act(async () => answer(saved(3, '1.00')))
+    expect(await toast('Payment recorded for Rent a')).toBeInTheDocument()
+    expect(next).toBeInTheDocument()
+    expect(within(next).getByLabelText(/Amount paid/)).toHaveValue('2.00')
+  })
+
+  it('after a lost answer the form says that the payment may be recorded, and so does the notice once it is closed', async () => {
+    const user = userEvent.setup()
+    responder = (c) => (c.method === 'POST' ? json(502, { code: 'bad_gateway', message: 'no answer' }) : rows())
+    open()
+    const dialog = await typed(user, '1.00')
+    await user.click(within(dialog).getByRole('button', { name: 'Save payment' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Payment not confirmed')
+    expect(within(dialog).getByRole('alert')).not.toHaveTextContent('Nothing was recorded')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    expect(await toast('The payment for Rent a due 2026-11-25 is not confirmed as saved')).toBeInTheDocument()
+  })
+
+  it('a status set by hand that is refused after closing is said', async () => {
+    const user = userEvent.setup()
+    let answer: (r: Reply) => void = () => {}
+    const evidenced = summary([item('a', { version: 4, payment: payment({ status: 'partially_paid', manual_evidence_count: 1, evidence_count: 1 }) })])
+    responder = (c) => (c.method === 'PUT' ? new Promise<Reply>((r) => (answer = r)) : json(200, evidenced))
+    open()
+    await user.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Mark paid…' }))
+    const dialog = await sheet('Mark Rent a paid')
+    await user.type(within(dialog).getByLabelText(/Reason/), 'cash')
+    await user.click(within(dialog).getByRole('button', { name: 'Mark paid' }))
+    await user.click(await within(dialog).findByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    await act(async () => answer(json(409, { code: 'payment_evidence_required', message: 'no payment counts' })))
+    expect(await toast('The status was not saved')).toBeInTheDocument()
+    expect(await toast('no payment counts')).toBeInTheDocument()
   })
 })
