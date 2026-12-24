@@ -1178,7 +1178,7 @@ describe('closing the secret Sheet while its save waits or runs (C-S10-UI-10)', 
     await waitFor(() => expect(bar).toHaveTextContent(badge))
     if (status >= 500) {
       expect(bar).not.toHaveTextContent('Not saved')
-      expect(screen.getByRole('alert')).toHaveTextContent('It was sent, so it may be saved. Check before you try again.')
+      expect(screen.getByRole('alert')).toHaveTextContent('It may be saved: check before you try again.')
     }
   })
 

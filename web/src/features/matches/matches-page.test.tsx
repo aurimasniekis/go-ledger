@@ -203,7 +203,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
     await userEvent.click(within(card).getByRole('button', { name: 'Confirm' }))
     const alert = await within(card).findByRole('alert')
     expect(alert).toHaveTextContent('Not confirmed')
-    expect(alert).toHaveTextContent('It was sent, so it may be saved. Check before you try again.')
+    expect(alert).toHaveTextContent('It may be saved: check before you try again.')
     expect(alert).not.toHaveTextContent(/not saved|nothing was saved|is unchanged/i)
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(screen.queryByText('Saved')).not.toBeInTheDocument()
@@ -355,7 +355,7 @@ describe('run matching without an answer', () => {
     start()
     await userEvent.click(await screen.findByRole('button', { name: 'Run matching' }))
     expect(await screen.findByText('Matching not confirmed')).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('matching may have run')
+    expect(screen.getByRole('alert')).toHaveTextContent('Matching may have run')
     expect(screen.getByRole('alert')).not.toHaveTextContent('Nothing was saved')
   })
 })
@@ -813,7 +813,7 @@ describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
 
     it.each([
       [400, 'Nothing was saved: none was rejected.'],
-      [500, 'It was sent, so it may be saved.'],
+      [500, 'It may be saved'],
     ])('a %i keeps the form and says what is known', async (status, words) => {
       extra['POST /api/v1/payment-matches/reject-group'] = () => fail(status, 'internal', 'boom')
       start()
@@ -1492,7 +1492,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     await submit(card)
     const alert = await within(card).findByRole('alert')
     expect(alert).toHaveTextContent('Not confirmed')
-    expect(alert).toHaveTextContent('it may be saved')
+    expect(alert).toHaveTextContent('It may be saved')
     expect(alert).not.toHaveTextContent(/Not saved|Nothing was saved/)
     await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Undo: bring my record back' }))
@@ -2124,7 +2124,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     await userEvent.click(await within(card).findByRole('button', { name: 'Keep, it was paid' }))
     const alert = await within(card).findByRole('alert')
     expect(alert).toHaveTextContent('Not confirmed')
-    expect(alert).toHaveTextContent('the payment may be recorded')
+    expect(alert).toHaveTextContent('The payment may be recorded')
     expect(alert).not.toHaveTextContent(/Nothing was recorded|Not saved/)
   })
 

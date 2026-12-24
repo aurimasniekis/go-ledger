@@ -20,7 +20,10 @@ export class NotSent extends Error {}
 export const mayBeSaved = (e: unknown) => (e instanceof ApiError ? e.status >= 500 : !(e instanceof NotSent))
 
 /** What is said after such a failure, beside "Not confirmed": never that nothing was saved. */
-export const MAY_BE_SAVED = 'It was sent, so it may be saved. Check before you try again.'
+export const MAY_BE_SAVED = 'It may be saved: check before you try again.'
+
+/** What the server or the browser said, as a sentence of its own, with what that leaves open behind it. */
+export const maybeSavedText = (said = 'The request failed.', open = MAY_BE_SAVED) => said.replace(/[.\s]+$/, '') + '. ' + open
 
 type Run = Mutation<unknown, Error, unknown, unknown>
 /** The runs whose request was handed to the network. The library's own "paused" is not used: it can lag behind a reconnect. */

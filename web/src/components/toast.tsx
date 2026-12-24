@@ -318,7 +318,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
                   refocus.current = true
                 }
                 // With no answer the undo may be done. Either way this toast says so, keeps its Undo, and is no longer evicted or timed out.
-                else if (mayBeSaved(err)) update(item.id, { failed: { title: 'Undo not confirmed.', description: 'It was sent, so the change may be undone. Check before you try again.' } })
+                else if (mayBeSaved(err)) update(item.id, { failed: { title: 'Undo not confirmed.', description: 'The change may be undone: check before you try again.' } })
                 else update(item.id, { failed: { title: 'Could not undo.', description: 'The change still stands. Try Undo again.' } })
               } finally {
                 setBusy(false)

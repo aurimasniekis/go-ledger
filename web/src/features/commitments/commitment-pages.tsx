@@ -28,7 +28,7 @@ import { AfterTitle } from '@/components/shell/header-slots'
 import { PageHeader } from '@/components/page-header'
 import { Section } from '@/components/card'
 import { cn } from '@/lib/utils'
-import { MAY_BE_SAVED, mayBeSaved, NotSent } from '@/lib/saves'
+import { mayBeSaved, NotSent, maybeSavedText } from '@/lib/saves'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
@@ -410,7 +410,7 @@ function EndForm({ commitment: latest, onCancel, onEnd }: { commitment: Commitme
         } catch (err) {
           if (h.refused(err)) setError(undefined)
           else if (err instanceof ApiError && err.errors.some((x) => x.field === 'end_date')) setFieldError(err.errors.find((x) => x.field === 'end_date')!.message)
-          else if (mayBeSaved(err)) setError(`${err instanceof Error ? err.message : 'The request failed.'} ${MAY_BE_SAVED}`)
+          else if (mayBeSaved(err)) setError(`${maybeSavedText(err instanceof Error ? err.message : 'The request failed.')}`)
           else setError(err instanceof Error ? err.message : 'The end date was not saved.')
           setPending(false)
         } finally {
@@ -527,7 +527,7 @@ function EndedNotice({ ended, commitment, blocked, onRefused, onUndone, onDismis
       )}
       {error && (
         <p role="alert">
-          <StatusBadge status="error" label={unconfirmed ? 'Undo not confirmed' : 'Undo failed'} /> {unconfirmed ? `${error} It was sent, so the end date may be restored. Check before you try again.` : `The end date is still set. ${error}`}
+          <StatusBadge status="error" label={unconfirmed ? 'Undo not confirmed' : 'Undo failed'} /> {unconfirmed ? maybeSavedText(error, 'The end date may be restored: check before you try again.') : `The end date is still set. ${error}`}
         </p>
       )}
     </div>

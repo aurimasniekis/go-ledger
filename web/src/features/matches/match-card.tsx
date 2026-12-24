@@ -9,7 +9,7 @@ import { Amount, DateText } from '@/components/formatted'
 import { ApiError } from '@/lib/api'
 import { spokenAmount } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
-import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useFocusRestore } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 import { ProvenanceMarker } from '@/features/month/provenance'
@@ -560,7 +560,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
             ) : invalid ? (
               <p>{amountInvalid ? 'Nothing was saved. Fix the amount above and save again.' : `${save.error?.message} Nothing was saved.`}</p>
             ) : (
-              <p>{overpaid ? 'This would pay more than the amount due.' : save.error?.message} {unconfirmed ? MAY_BE_SAVED : 'Nothing was saved; the match is unchanged.'}</p>
+              <p>{unconfirmed ? maybeSavedText(save.error?.message) : `${overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.`}</p>
             )}
             <div className="flex flex-wrap gap-2">
               {conflict && rebased && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Save again on the latest version</Button>}
@@ -788,7 +788,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           ) : invalid ? (
             <p>{amountInvalid ? 'Nothing was saved. Fix the amount above and save again.' : `${save.error?.message} Nothing was saved.`}</p>
           ) : (
-            <p>{overpaid ? 'This would pay more than the amount due.' : save.error?.message} {unconfirmed ? MAY_BE_SAVED : 'Nothing was saved; the match is unchanged.'}</p>
+            <p>{unconfirmed ? maybeSavedText(save.error?.message) : `${overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.`}</p>
           )}
           <div className="flex flex-wrap gap-2">
             {conflict && rebased && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Save again on the latest version</Button>}

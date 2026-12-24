@@ -6,7 +6,7 @@ import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
-import { MAY_BE_SAVED, mayBeSaved, useSave } from '@/lib/saves'
+import { mayBeSaved, useSave, maybeSavedText } from '@/lib/saves'
 import { ChangedElsewhere, takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { cn } from '@/lib/utils'
 import { useAnnounce } from '@/components/announcer'
@@ -265,7 +265,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     messages: {
       saved: (s) => (s.apply_state.state === 'failed' ? `${def.title} settings saved, but not applied (${s.apply_state.code ?? 'apply_failed'}).` : ''),
       failed: (e) =>
-        e instanceof ApiError && e.code === 'reclassification_required' ? '' : mayBeSaved(e) ? `Not confirmed: ${e.message} ${MAY_BE_SAVED}` : `Not saved: ${e.message}`,
+        e instanceof ApiError && e.code === 'reclassification_required' ? '' : mayBeSaved(e) ? `Not confirmed: ${maybeSavedText(e.message)}` : `Not saved: ${e.message}`,
     },
   })
 
@@ -358,7 +358,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     : ask
       ? undefined
       : unconfirmed && server.form
-        ? `${server.form} ${MAY_BE_SAVED}`
+        ? `${maybeSavedText(server.form)}`
         : server.form
 
   // As the page's own check does, a refusal moves focus to the first field it names: that field can be off screen. Someone

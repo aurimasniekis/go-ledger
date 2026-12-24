@@ -13,7 +13,7 @@ import { RelativeTime } from '@/components/relative-time'
 import { StatusBadge } from '@/components/status-badge'
 import { STICKY, UndoRefused, useToast } from '@/components/toast'
 import { ApiError } from '@/lib/api'
-import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { holds, useMe, useSession } from '@/lib/auth'
 import { formatAmount } from '@/lib/format'
 import { isVersionConflict } from '@/lib/optimistic-save'
@@ -315,8 +315,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
           </div>
           {failed && (
             <p role="alert" className="text-small">
-              <StatusBadge status="save_failed" label={mayBeSaved(failed) ? 'Not confirmed' : 'Not saved'} /> {failed.message}{' '}
-              {mayBeSaved(failed) ? MAY_BE_SAVED : `Nothing was saved: ${n === 1 ? 'it was not rejected' : 'none was rejected'}.`}
+              <StatusBadge status="save_failed" label={mayBeSaved(failed) ? 'Not confirmed' : 'Not saved'} /> {mayBeSaved(failed) ? maybeSavedText(failed.message) : `${failed.message} Nothing was saved: ${n === 1 ? 'it was not rejected' : 'none was rejected'}.`}
             </p>
           )}
         </form>
@@ -438,8 +437,9 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
           )}
           {keep.isError && (
             <p role="alert" className="text-small">
-              <StatusBadge status="save_failed" label={mayBeSaved(keep.error) ? 'Not confirmed' : 'Not saved'} /> {isVersionConflict(keep.error) ? 'The occurrence changed since it loaded (a payment may already be recorded).' : keep.error.message}{' '}
-              {mayBeSaved(keep.error) ? 'It was sent, so the payment may be recorded. Check the occurrence before you try again.' : 'Nothing was recorded.'}
+              <StatusBadge status="save_failed" label={mayBeSaved(keep.error) ? 'Not confirmed' : 'Not saved'} /> {mayBeSaved(keep.error)
+                ? maybeSavedText(keep.error.message, 'The payment may be recorded: check the occurrence before you try again.')
+                : `${isVersionConflict(keep.error) ? 'The occurrence changed since it loaded (a payment may already be recorded).' : keep.error.message} Nothing was recorded.`}
             </p>
           )}
         </div>

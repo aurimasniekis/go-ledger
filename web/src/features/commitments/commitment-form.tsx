@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
 import { useReportUnsaved } from '@/lib/session-end'
-import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { carryOver, chosen, givenUp, holds, loadedFor, MEMBERS, same, toDraft, type Draft } from './conflict'
 import { KINDS, PRIORITIES, type Commitment } from './types'
 
@@ -154,7 +154,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
         setUnconfirmed(lost)
         setFormError(
           lost
-            ? `${x.form ?? 'The server failed.'} ${MAY_BE_SAVED} What you entered is still here.`
+            ? `${maybeSavedText(x.form)} What you entered is still here.`
             : (x.form ?? (Object.keys(x.fields).length ? 'The server did not accept the commitment. Nothing was saved; fix the marked fields and save again.' : undefined)),
         )
       }

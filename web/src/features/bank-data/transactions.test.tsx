@@ -353,7 +353,7 @@ describe('transfer mark', () => {
     await user.click(await within(panel).findByRole('button', { name: 'Remove mark' }))
     const alert = await within(panel).findByRole('alert')
     expect(alert).toHaveTextContent('Transfer mark not confirmed')
-    expect(alert).toHaveTextContent('it may be saved')
+    expect(alert).toHaveTextContent('It may be saved')
   })
 
   it('a mark offers one way back: Remove mark, and its Undo puts the mark back as it was (PUT, no version: there is none)', async () => {

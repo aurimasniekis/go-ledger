@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useAnnounce } from '@/components/announcer'
 import { ApiError } from '@/lib/api'
-import { MAY_BE_SAVED, mayBeSaved, useSave } from '@/lib/saves'
+import { mayBeSaved, useSave, maybeSavedText } from '@/lib/saves'
 
 /**
  * Where a save stands. "pending" means sent and not confirmed: the UI must call it "Not confirmed yet"
@@ -90,7 +90,7 @@ export function useOptimisticSave<TVars, TServer = unknown, TCache = unknown>(o:
       // Whatever went wrong, what is cached may no longer be what the server holds: fetch it again.
       void qc.invalidateQueries({ queryKey })
       for (const k of alsoInvalidate ?? []) void qc.invalidateQueries({ queryKey: k })
-      const text = messages?.failed?.(error) ?? (isVersionConflict(error) ? 'Not saved: this changed elsewhere. The latest version has been loaded; review it and save again.' : mayBeSaved(error) ? `Not confirmed: ${error.message} ${MAY_BE_SAVED}` : `Not saved: ${error.message}`)
+      const text = messages?.failed?.(error) ?? (isVersionConflict(error) ? 'Not saved: this changed elsewhere. The latest version has been loaded; review it and save again.' : mayBeSaved(error) ? `Not confirmed: ${maybeSavedText(error.message)}` : `Not saved: ${error.message}`)
       // A session that ended says so itself (lib/session-end); the server's words would read as a second problem.
       if (text && !(error instanceof ApiError && error.code === 'unauthenticated')) announce(text, 'assertive')
     },

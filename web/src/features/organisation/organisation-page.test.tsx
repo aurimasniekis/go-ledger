@@ -74,7 +74,7 @@ describe('organisation page', () => {
 
   it('never says nothing was changed after no answer or a 5xx', () => {
     for (const e of [new NetworkError(), new ApiError(500, { message: 'boom' })]) {
-      expect(problemText(e)).toMatch(/^Not confirmed: .*it may be saved/)
+      expect(problemText(e)).toMatch(/^Not confirmed: .*It may be saved/)
       expect(problemText(e)).not.toMatch(/Nothing was changed|Not saved/)
     }
   })

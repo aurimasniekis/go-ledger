@@ -16,7 +16,7 @@ import { formatDate } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
-import { mayBeSaved } from '@/lib/saves'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useOrgFilters } from '@/features/organisation/org-filters'
 import { matchAction, matchesKey, refreshMatches, runMatching, useLatestRun, useMatchCounts, type PaymentMatchCounts } from './api'
 import { ReplacedNotice } from './replace-manual'
@@ -305,8 +305,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
             {runResult && <RulesIncompleteNote run={runResult} />}
             {runFailure && state !== 'closed' && (
               <p role="alert" className="text-small">
-                <StatusBadge status="save_failed" label={mayBeSaved(runFailure.error) ? 'Matching not confirmed' : 'Matching did not run'} /> {runFailure.error.message}{' '}
-                {mayBeSaved(runFailure.error) ? 'It was sent, so matching may have run. Check the lists before you try again.' : 'Nothing was saved from this request.'}{' '}
+                <StatusBadge status="save_failed" label={mayBeSaved(runFailure.error) ? 'Matching not confirmed' : 'Matching did not run'} /> {mayBeSaved(runFailure.error) ? maybeSavedText(runFailure.error.message, 'Matching may have run: check the lists before you try again.') : `${runFailure.error.message} Nothing was saved from this request.`}{' '}
                 <Button size="sm" variant="ghost" onClick={runFailure.retry}>Try again</Button>
               </p>
             )}

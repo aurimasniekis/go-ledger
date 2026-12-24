@@ -7,7 +7,7 @@ import { ApiError, NetworkError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
-import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
+import { MAY_BE_SAVED, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -41,7 +41,7 @@ import { KIND_NAME, KINDS, type BucketMember, type Definition, type Kind, type L
 /** Why a change was not saved, or is not confirmed, in words: nothing is shown as saved until the server accepted it. */
 export function problemText(e: unknown): string {
   if (e instanceof NetworkError) return `Not confirmed: there is no connection to the server. ${MAY_BE_SAVED}`
-  if (e instanceof ApiError && mayBeSaved(e)) return `Not confirmed: ${e.message} ${MAY_BE_SAVED}`
+  if (e instanceof ApiError && mayBeSaved(e)) return `Not confirmed: ${maybeSavedText(e.message)}`
   if (e instanceof ApiError && e.code === 'merchant_archived') return 'This merchant is archived or merged, so nothing new can be put on it. Unarchive it first (a merged merchant stays merged). Nothing was changed.'
   if (e instanceof ApiError && e.code === 'version_conflict') return 'This was changed elsewhere. The list is reloaded: check it and try again. Nothing was changed.'
   return e instanceof Error ? e.message : 'Something went wrong. Nothing was changed.'

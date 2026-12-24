@@ -8,7 +8,7 @@ import { Amount, DateText } from '@/components/formatted'
 import { ApiError } from '@/lib/api'
 import { useFocusRestore } from '@/lib/focus'
 import { useOptimisticSave } from '@/lib/optimistic-save'
-import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { ProvenanceMarker, ReplacedMarker } from '@/features/month/provenance'
 import { useManualPayments } from '@/features/month/api'
 import type { ManualPayment } from '@/features/month/types'
@@ -176,7 +176,7 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
             <div role="alert" className="space-y-2">
               <StatusBadge status="save_failed" label={mayBeSaved(save.error) ? 'Not confirmed' : 'Not saved'} />
               <p>
-                {replaceRefusal(err?.code) ?? save.error?.message} {mayBeSaved(save.error) ? MAY_BE_SAVED : 'Nothing was saved: the match and your records are unchanged.'}
+                {mayBeSaved(save.error) ? maybeSavedText(save.error?.message) : `${replaceRefusal(err?.code) ?? save.error?.message} Nothing was saved: the match and your records are unchanged.`}
               </p>
               <div className="flex flex-wrap gap-2">
                 {!overpaid && !final && err?.code !== 'version_conflict' && <Button size="sm" className="h-auto min-h-8 py-1" onClick={() => save.retry()}>Try again</Button>}
@@ -252,7 +252,7 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
         <p role="alert">
           {mayBeSaved(undo.error) ? (
             <>
-              <StatusBadge status="save_failed" label="Undo not confirmed" /> {undo.error.message} It was sent, so the match may be a suggestion again and your record may count again. Check before you try again.
+              <StatusBadge status="save_failed" label="Undo not confirmed" /> {maybeSavedText(undo.error.message, 'The match may be a suggestion again and your record may count again: check before you try again.')}
             </>
           ) : (
             <>
