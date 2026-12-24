@@ -4,7 +4,9 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { fail, installApi, none, ok, renderApp, signedIn, type Req } from '@/test/fake-api'
+import { sentOf, toDraft } from './conflict'
 import { commitment } from './fixtures'
+import { toValues } from './form-model'
 import type { Commitment } from './types'
 
 afterEach(() => {
@@ -18,6 +20,8 @@ async function open(start: Partial<Commitment> = {}) {
   const stale = () => fail(409, 'version_conflict', 'changed', { reconciliation: { current_version: held.version } })
   /** An older version that reads answer with for a while. */
   let lag: number | undefined
+  /** The next write's answer is lost: 'stored' after it was saved, 'dropped' before it arrived. */
+  let losing: 'stored' | 'dropped' | undefined
   /** Holds the answer to the next PATCH back until released. */
   let gate: Promise<void> | undefined
   const calls = installApi({
@@ -27,8 +31,16 @@ async function open(start: Partial<Commitment> = {}) {
     'PATCH /api/v1/commitments/c-rent': async (req: Req) => {
       await gate
       const { version, ...body } = req.body as Record<string, unknown>
-      if (version !== held.version) return stale()
+      const how = losing
+      losing = undefined
+      // A refusal's answer can be lost too.
+      if (version !== held.version) {
+        if (how) throw new TypeError('Failed to fetch')
+        return stale()
+      }
+      if (how === 'dropped') throw new TypeError('Failed to fetch')
       held = { ...held, ...(body as Partial<Commitment>), version: held.version + 1 }
+      if (how) throw new TypeError('Failed to fetch')
       return ok(held)
     },
     'DELETE /api/v1/commitments/c-rent': (req: Req) => (req.headers['If-Match'] === `"${held.version}"` ? none() : stale()),
@@ -40,6 +52,7 @@ async function open(start: Partial<Commitment> = {}) {
   const user = userEvent.setup()
   return {
     user,
+    lose: (how: 'stored' | 'dropped') => (losing = how),
     answerWith: (version: number | undefined) => (lag = version),
     hold: () => {
       let release!: () => void
@@ -898,5 +911,172 @@ describe('Delete, changed elsewhere', () => {
     expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete commitment' })).toHaveClass('text-status-error')
     await press(s.user, 'Delete commitment', dialog)
     await waitFor(() => expect(s.deletes()).toEqual(['"3"', '"4"']))
+  })
+})
+
+describe('a write after one whose answer was lost', () => {
+  const noted = () => waitFor(() => expect(document.querySelector('[data-stored-note]')).not.toBeNull()).then(() => document.querySelector('[data-stored-note]')!)
+  const lostEdit = async (how: 'stored' | 'dropped') => {
+    const s = await open()
+    await type(s.user, field('Amount per due date'), '810.5')
+    s.lose(how)
+    await press(s.user, 'Save changes')
+    expect(await screen.findByText(/It may be saved: check before you try again/)).toBeInTheDocument()
+    return s
+  }
+
+  it('says that the edit was stored, amounts by value', async () => {
+    const s = await lostEdit('stored')
+    s.change({ amount: { amount: '810.50', currency: 'EUR' } })
+    await press(s.user, 'Save changes')
+    expect(await noted()).toHaveTextContent('Your earlier save was stored. There is nothing left to save.')
+    expect(field('Amount per due date')).toHaveValue('810.50')
+    expect(screen.getByRole('main')).not.toHaveTextContent(/changed elsewhere|Not saved|Not confirmed/i)
+    expect(s.writes()).toHaveLength(2)
+  })
+
+  it('keeps what was typed since and lists only what somebody else changed', async () => {
+    const s = await lostEdit('stored')
+    await type(s.user, field('Name'), 'Flat')
+    s.change({ notes: 'theirs' })
+    await press(s.user, 'Save changes')
+    expect(await noted()).toHaveTextContent('Your earlier save was stored. Something else was changed elsewhere: see below. What you changed after it is not saved yet: save again.')
+    expect(within(await list()).getAllByRole('listitem')).toHaveLength(1)
+    expect(await list()).toHaveTextContent('Notes. Now theirs (was empty).')
+    expect(field('Name')).toHaveValue('Flat')
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[2]).toEqual({ name: 'Flat', version: 5 }))
+  })
+
+  it.each([
+    ['stored', 5],
+    ['dropped', 3],
+  ] as const)('sends a name put back to what it was after a lost answer (the save was %s)', async (how, version) => {
+    const s = await open()
+    const was = (field('Name') as HTMLInputElement).value
+    await type(s.user, field('Name'), 'Flat')
+    s.lose(how)
+    await press(s.user, 'Save changes')
+    await screen.findByText(/It may be saved/)
+    await type(s.user, field('Name'), was)
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()).toHaveLength(2))
+    expect(screen.queryByText(/nothing to save/)).toBeNull()
+    if (how === 'stored') {
+      expect(await noted()).toHaveTextContent('What you changed after it is not saved yet: save again.')
+      await press(s.user, 'Save changes')
+    }
+    expect((await screen.findAllByText('Changes saved.')).length).toBeGreaterThan(0)
+    expect(s.writes().at(-1)).toEqual({ name: was, version: version - (how === 'stored' ? 1 : 0) })
+  })
+
+  it.each([
+    ['two', ['Flat']],
+    ['three', ['Flat', 'House']],
+  ])('can still save after %s lost answers in a row, the name put back to what it was', async (_how, names) => {
+    const s = await open()
+    const was = (field('Name') as HTMLInputElement).value
+    for (const [i, name] of [...names, was].entries()) {
+      await type(s.user, field('Name'), name)
+      s.lose('stored')
+      await press(s.user, 'Save changes')
+      await waitFor(() => expect(s.writes()).toHaveLength(i + 1))
+      await screen.findByText(/It may be saved/)
+    }
+    await press(s.user, 'Save changes')
+    expect(await noted()).toHaveTextContent('Your earlier save was stored.')
+    expect(screen.queryByText(/nothing to save/)).toBeNull()
+  })
+
+  it('records as sent a member put back to what it was', () => {
+    const held = commitment()
+    const opened = toDraft(toValues(held))
+    expect(sentOf(held, toValues(held), [{ ...opened, name: 'Flat' }])).toHaveProperty('name', held.name)
+    expect(sentOf(held, toValues(held))).not.toHaveProperty('name')
+  })
+
+  it('does not take a lost tolerance for stored when the commitment holds another', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Match tolerance (optional)'), '2.00')
+    s.lose('dropped')
+    await press(s.user, 'Save changes')
+    await screen.findByText(/It may be saved/)
+    s.change({ notes: 'theirs' })
+    await press(s.user, 'Save changes')
+    expect(await list()).toHaveTextContent('Notes. Now theirs (was empty).')
+    expect(document.querySelector('[data-stored-note]')).toBeNull()
+  })
+
+  it('compares the tolerance sent along with a new currency, though its number is the same', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Currency'), 'SEK')
+    await type(s.user, field('Match tolerance (optional)'), '1.00')
+    s.lose('dropped')
+    await press(s.user, 'Save changes')
+    await screen.findByText(/It may be saved/)
+    s.change({ amount: { amount: '800.00', currency: 'SEK' }, match_tolerance: { amount: '5.00', currency: 'SEK' } })
+    await press(s.user, 'Save changes')
+    expect(await list()).toBeInTheDocument()
+    expect(document.querySelector('[data-stored-note]')).toBeNull()
+  })
+
+  it('refuses and lists another amount or currency', async () => {
+    const s = await lostEdit('dropped')
+    s.change({ amount: { amount: '810.50', currency: 'USD' } })
+    await press(s.user, 'Save changes')
+    expect(await list()).toHaveTextContent('Amount. Now 810.50 USD (was 800.00 EUR). You had: 810.5 EUR.')
+    expect(document.querySelector('[data-stored-note]')).toBeNull()
+  })
+
+  it('drops the date the terms applied from with the save it went along with', async () => {
+    const s = await open()
+    await type(s.user, field('Amount per due date'), '810.50')
+    await type(s.user, field(/Apply changed terms from/), '2099-01-01')
+    s.lose('stored')
+    await press(s.user, 'Save changes')
+    await screen.findByText(/It may be saved/)
+    await press(s.user, 'Save changes')
+    expect(await noted()).toHaveTextContent('There is nothing left to save.')
+    expect(field(/Apply changed terms from/)).toHaveValue('')
+  })
+
+  const end = async (s: Awaited<ReturnType<typeof open>>, on: string) => {
+    const dialog = await screen.findByRole('dialog', { name: /^End / })
+    await type(s.user, within(dialog).getByLabelText('End date'), on)
+    await press(s.user, 'End commitment', dialog)
+    return dialog
+  }
+  const lostEnd = async () => {
+    const s = await open()
+    await press(s.user, 'End commitment')
+    s.lose('stored')
+    const dialog = await end(s, '2099-01-31')
+    await within(dialog).findByText(/It may be saved/)
+    return { ...s, dialog }
+  }
+
+  it('finishes an End that was stored', async () => {
+    const s = await lostEnd()
+    await press(s.user, 'End commitment', s.dialog)
+    expect(await screen.findByText(/now ends on/)).toBeInTheDocument()
+    expect(screen.queryByText(/changed elsewhere/)).toBeNull()
+    // Its Undo too.
+    s.lose('stored')
+    await press(s.user, /^Undo/)
+    await screen.findByText('Undo not confirmed')
+    await press(s.user, /^Undo/)
+    expect(await screen.findByText('End date restored.')).toBeInTheDocument()
+    expect(screen.queryByText(/changed elsewhere/)).toBeNull()
+  })
+
+  it('says that an End was stored when another date is sent after it, and lists what else changed', async () => {
+    const s = await lostEnd()
+    s.change({ notes: 'theirs' })
+    await end(s, '2099-02-28')
+    expect(await noted()).toHaveTextContent('Your earlier save was stored. Something else was changed elsewhere: see below. What you changed after it is not saved yet: save again.')
+    expect(within(await list()).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(s.dialog).getByLabelText('End date')).toHaveValue('2099-02-28')
+    await press(s.user, 'End commitment', s.dialog)
+    await waitFor(() => expect(s.writes().at(-1)).toEqual({ end_date: '2099-02-28', version: 5 }))
   })
 })

@@ -9,7 +9,7 @@ import { Sheet, SheetContent } from '@/components/sheet'
 import { GuardedSheet, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { ToastProvider } from '@/components/toast'
 import { ApiError, NetworkError } from '@/lib/api'
-import { useSave } from './saves'
+import { Unanswered, useSave } from './saves'
 import { useSheetForm } from './sheet-form'
 
 // Closing a form while its save waits or runs (C-S10-UI-10, ADR-0116), for both kinds of form Sheet.
@@ -322,5 +322,42 @@ describe.each([
     await act(async () => ready())
     await settle()
     expect(api.request).not.toHaveBeenCalled()
+  })
+})
+
+describe('saves that got no answer', () => {
+  const sent = { version: 1, values: { name: 'mine' } }
+  const holds = (v: { name: string }) => v.name === 'mine'
+
+  it('are taken for stored only on the version they were sent on', () => {
+    const u = new Unanswered<{ name: string }>()
+    u.add(sent)
+    expect(u.stored(1, holds)).toEqual({ name: 'mine' })
+    expect(u.stored(2, holds)).toBeUndefined()
+  })
+
+  it('count a value as changed by each of them on the version, until a save on it is accepted', async () => {
+    const u = new Unanswered<{ name: string }>()
+    const base = { name: 'opened' }
+    u.add(sent)
+    u.add({ version: 1, values: base })
+    u.add({ version: 2, values: { name: 'other' } })
+    expect(u.lefts(1, base)).toEqual([{ name: 'mine' }, base])
+    await u.send({ version: 1, values: base }, () => Promise.resolve())
+    expect(u.lefts(1, base)).toEqual([])
+    // What was sent is still known: it may arrive late.
+    expect(u.stored(1, holds)).toEqual({ name: 'mine' })
+  })
+
+  it.each([
+    ['the next one', 2, 'done'],
+    ['a later one, which somebody else had a part in', 3, 'refused'],
+  ])('finish a refused save when the loaded version is %s', async (_what, version, outcome) => {
+    const u = new Unanswered<{ name: string }>()
+    u.add(sent)
+    const stale = new ApiError(409, { code: 'version_conflict', message: 'stale' })
+    const got = u.save(sent, () => Promise.reject(stale), () => Promise.resolve({ version, name: 'mine' }))
+    if (outcome === 'done') await expect(got).resolves.toEqual({ version, name: 'mine' })
+    else await expect(got).rejects.toBe(stale)
   })
 })

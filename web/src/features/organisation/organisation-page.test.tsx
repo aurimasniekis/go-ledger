@@ -226,6 +226,93 @@ describe('organisation page', () => {
     expect(patch.body).toEqual({ name: 'Taxes' })
   })
 
+  it('knows a rename again whose answer was lost, and refuses one that is not there', async () => {
+    const user = userEvent.setup()
+    let current = TAX
+    let store = true
+    const calls = installApi(
+      routes({
+        ['GET /api/v1/labels/' + TAX.id]: () => ok(current),
+        ['PATCH /api/v1/labels/' + TAX.id]: (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale')
+          if (store) current = { ...TAX, name: (r.body as { name: string }).name, version: current.version + 1 }
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/organisation?kind=label')
+    const rename = async (to: string) => {
+      await choose(user, 'Tax', 'Rename')
+      const dlg = await screen.findByRole('dialog', { name: 'Rename Tax' })
+      const press = () => user.click(within(dlg).getByRole('button', { name: 'Save changes' }))
+      const type = async (name: string) => {
+        await user.clear(within(dlg).getByLabelText('Name'))
+        await user.type(within(dlg).getByLabelText('Name'), name)
+      }
+      await type(to)
+      await press()
+      await within(dlg).findByText('Cannot reach the server.')
+      return { dlg, press, type }
+    }
+    const first = await rename('Taxes')
+    // Another name than the stored one is not saved by itself, and goes out on the stored version.
+    await first.type('Levies')
+    await first.press()
+    expect(await within(first.dlg).findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    await first.press()
+    await within(first.dlg).findByText('Cannot reach the server.')
+    expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ body: { name: 'Levies' }, headers: { 'If-Match': '"2"' } })
+    await first.press()
+    expect(await screen.findByText('Levies was saved.')).toBeInTheDocument()
+
+    current = TAX
+    store = false
+    const second = await rename('Taxes')
+    current = { ...TAX, name: 'Theirs', version: 2 }
+    await second.press()
+    expect(await within(second.dlg).findByText(/changed elsewhere.*Nothing was changed/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['label', TAX, 'Tax'],
+    ['category', GROC, 'Groceries'],
+  ] as const)('sends the old %s name typed back after a rename whose answer was lost, and never says the other one was saved', async (kind, old, name) => {
+    const user = userEvent.setup()
+    let current: typeof old = old
+    const path = (kind === 'label' ? '/api/v1/labels/' : '/api/v1/categories/') + old.id
+    const calls = installApi(
+      routes({
+        ['GET ' + path]: () => ok(current),
+        ['PATCH ' + path]: (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale')
+          current = { ...current, ...(r.body as object), version: current.version + 1 }
+          if (current.version === 2) throw new TypeError('Failed to fetch')
+          return ok(current)
+        },
+      }),
+    )
+    renderApp('/organisation?kind=' + kind)
+    await choose(user, name, kind === 'category' ? 'Rename or move' : 'Rename')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Rename ' + name }))
+    const type = async (to: string) => {
+      await user.clear(dlg.getByLabelText('Name'))
+      await user.type(dlg.getByLabelText('Name'), to)
+    }
+    const press = () => user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    // A category changes its parent too, and only the name is typed back.
+    if (kind === 'category') await user.selectOptions(dlg.getByLabelText('Parent category'), HOME.id)
+    await type('Other')
+    await press()
+    await dlg.findByText('Cannot reach the server.')
+    await type(name)
+    await press()
+    expect(await dlg.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    expect(screen.queryByText(/was saved\./)).toBeNull()
+    await press()
+    expect(await screen.findByText(name + ' was saved.')).toBeInTheDocument()
+    expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { name } })
+  })
+
   it('archives without a confirmation, offers Undo, and shows nothing as done when the server refuses', async () => {
     const user = userEvent.setup()
     let archived = false
