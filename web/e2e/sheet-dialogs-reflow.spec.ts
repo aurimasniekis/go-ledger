@@ -9,7 +9,8 @@ import { fee, plan } from '../src/features/deferrals/fixtures'
 // edge without the page scrolling, and expectNoSideways alone cannot see it.
 // Covered: the Record payment sheet (a row's and the header's chooser), the Plan and Mark paid sheets of a row, the
 // Filters sheet of the transactions list (the phone's), the commitment edit page and its Delete confirm dialog, and every
-// form of the Manage the plan sheet (also at 1440x900, where the sheet is 440 px wide on a wide screen).
+// form of the Manage the plan sheet (also at 1440x900, where the sheet is 440 px wide on a wide screen), and the plan's
+// figures: a seven-digit amount stays whole inside its border, and a removed fee never starts a line with a semicolon.
 const now = '2026-11-18T15:00:00Z'
 const eur = (amount: string) => ({ amount, currency: 'EUR' })
 const pay = (amount: ReturnType<typeof eur>) => ({
@@ -375,12 +376,13 @@ for (const theme of reflowThemes) {
 // One unbroken word, as a pasted reference number is: it must wrap inside its box.
 const LONG_WORD = 'REF-2026-11-0000000000000000000000000000000000000000-ABCDEFGHIJ'
 
-async function stubPlanned(page: Page, feePaidAt: string | null) {
+async function stubPlanned(page: Page, feePaidAt: string | null, opts: { outstanding?: string; removedFee?: boolean } = {}) {
   await stub(page)
   const data = month()
   const planned = plan({
     occurrence_id: 'elec', commitment_id: 'c-elec', original_due_date: '2026-11-22', planned_date: '2026-12-05', planned_month: '2026-12', reason: LONG_WORD,
-    original_amount: eur('64.30'), outstanding_amount: eur('64.30'), adjustment_total: eur('5.00'), unpaid_adjustment_total: eur(feePaidAt ? '0.00' : '5.00'), adjustments: [fee({ note: LONG_WORD, paid_at: feePaidAt })],
+    original_amount: eur('64.30'), outstanding_amount: eur(opts.outstanding ?? '64.30'), adjustment_total: eur('5.00'), unpaid_adjustment_total: eur(feePaidAt ? '0.00' : '5.00'),
+    adjustments: [fee({ note: LONG_WORD, paid_at: feePaidAt }), ...(opts.removedFee ? [fee({ id: 'f2', amount: eur('1234567.89'), removed_at: '2026-11-13T08:00:00Z' })] : [])],
   })
   const json = { ...data, items: data.items.map((i) => (i.id === 'elec' ? { ...i, deferral: planned } : i)) }
   await page.route('**/api/v1/occurrences/summary*', (r) => r.fulfill({ json }))
@@ -414,6 +416,56 @@ async function expectSheetForm(page: Page, label: string) {
     return out
   })
   expect(wrong, label + ': overlapping or cut').toEqual([])
+}
+
+// Every amount under root is drawn inside root's border and its figure stays on one line (a seven-digit amount is not split).
+async function expectAmountsInside(root: Locator, label: string) {
+  const wrong = await root.evaluate((r) => {
+    const box = r.getBoundingClientRect()
+    const out: string[] = []
+    const amounts = r.querySelectorAll('[data-amount="visual"]')
+    if (amounts.length === 0) out.push('no amount found')
+    for (const a of amounts) {
+      const x = a.getBoundingClientRect()
+      const past = Math.max(box.left - x.left, x.right - box.right)
+      if (past > 0.5) out.push((a.textContent ?? '').trim() + ' runs ' + Math.round(past) + ' px past the border')
+      const figure = ((a.firstElementChild ?? a).firstChild) as Text
+      const range = document.createRange()
+      const tops: number[] = []
+      for (let i = 0; i < figure.length; i++) {
+        range.setStart(figure, i)
+        range.setEnd(figure, i + 1)
+        for (const rc of range.getClientRects()) if (rc.width > 0) tops.push(rc.top)
+      }
+      if (tops.length && Math.max(...tops) - Math.min(...tops) > 2) out.push((a.textContent ?? '').trim() + ': the figure is split over lines')
+    }
+    return out
+  })
+  expect(wrong, label + ': amounts').toEqual([])
+}
+
+// No line of text under root starts with a semicolon (a stray one left on its own line after an element, as in a removed fee).
+async function expectNoLineStartsWithSemicolon(root: Locator, label: string) {
+  const starts = await root.evaluate((r) => {
+    const out: string[] = []
+    const walker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    let prevTop: number | null = null
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = n as Text
+      if (t.parentElement?.closest('.sr-only')) continue
+      for (let i = 0; i < t.length; i++) {
+        range.setStart(t, i)
+        range.setEnd(t, i + 1)
+        const rc = range.getClientRects()[0]
+        if (!rc || rc.width === 0) continue
+        if (t.data[i] === ';' && prevTop !== null && rc.top > prevTop + 2) out.push(t.data.slice(Math.max(0, i - 20), i + 20))
+        prevTop = rc.top
+      }
+    }
+    return out
+  })
+  expect(starts, label + ': a line starts with a semicolon').toEqual([])
 }
 
 // Opens a row's plan entry in the sheet: 'Manage plan' for Electricity, which has a plan, and 'Plan a later date' for one that has none.
@@ -480,6 +532,21 @@ for (const theme of reflowThemes) {
         const form = page.getByRole('form', { name: 'Plan a later payment date' })
         await expectSheetForm(page, 'the new plan form, ' + at)
         await expectDateError(page, form, 'Save plan', 'the new plan form with its error, ' + at)
+      })
+
+      test('a seven-digit amount stays whole inside its border, and a removed fee never starts a line with a semicolon', async ({ page }) => {
+        await stubPlanned(page, null, { outstanding: '1234567.89', removedFee: true })
+        await openPlanSheet(page, 'Electricity', 'Manage plan')
+        const sheet = page.getByRole('dialog', { name: 'Manage the plan' })
+        const summary = sheet.getByTestId('plan-summary')
+        await expect(summary).toContainText(/Still owed in November 2026 \(1.234.567\.89.EUR/)
+        await expectAmountsInside(summary, 'the plan summary, ' + at)
+        const removed = sheet.getByTestId('fee-removed')
+        await expect(removed).toContainText('kept as history, not counted')
+        await expectNoLineStartsWithSemicolon(removed, 'the removed fee, ' + at)
+        await expectAmountsInside(removed, 'the removed fee, ' + at)
+        await expectSheetForm(page, 'the plan with a removed fee, ' + at)
+        if (process.env.PLAN_SHOTS_DIR) await sheet.screenshot({ path: process.env.PLAN_SHOTS_DIR + '/plan-sheet-' + width + '-' + text + '-' + theme + '.png' })
       })
     })
   }

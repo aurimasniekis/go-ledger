@@ -157,7 +157,7 @@ function Fees({ plan, offline, busy, save, run }: { plan: DeferralPlan; offline?
       )}
       {!isZero(plan.unpaid_adjustment_total.amount) && (
         <p className="text-sm">
-          Still planned: <Amount amount={plan.unpaid_adjustment_total.amount} currency={plan.unpaid_adjustment_total.currency} />
+          Still planned: <Amount amount={plan.unpaid_adjustment_total.amount} currency={plan.unpaid_adjustment_total.currency} wrapCode />
         </p>
       )}
       {adding ? (
@@ -190,9 +190,9 @@ const isZero = (a: string) => /^0+(\.0*)?$/.test(a)
 function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: DeferralPlan; offline?: boolean; busy: boolean; run: (label: string, fn: () => Promise<DeferralPlan>) => void }) {
   const state = a.removed_at ? 'removed' : a.paid_at ? 'paid' : 'planned'
   return (
-    <li data-testid={'fee-' + state} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border p-2 text-sm">
+    <li data-testid={'fee-' + state} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border px-1.5 py-2 text-sm">
       <span className={'min-w-0 wrap-anywhere' + (state === 'removed' ? ' line-through' : '')}>
-        {ADJUSTMENT_KIND_LABEL[a.kind]} <Amount amount={a.amount.amount} currency={a.amount.currency} />
+        {ADJUSTMENT_KIND_LABEL[a.kind]} <Amount amount={a.amount.amount} currency={a.amount.currency} wrapCode />
         {a.note ? <span>, {a.note}</span> : null}
       </span>
       {state === 'planned' && (
@@ -210,7 +210,10 @@ function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: Def
       {state === 'removed' && a.removed_at && (
         <span className="inline-flex flex-wrap items-center gap-1 font-medium">
           <Trash2 aria-hidden className="size-4" />
-          Removed <time dateTime={a.removed_at}>{formatInstantUtc(a.removed_at)}</time>; kept as history, not counted
+          {/* One text run with the time, so the semicolon stays with it and can never start a line of its own. */}
+          <span>
+            Removed <time dateTime={a.removed_at}>{formatInstantUtc(a.removed_at)}</time>; kept as history, not counted
+          </span>
         </span>
       )}
       {state !== 'removed' && (
