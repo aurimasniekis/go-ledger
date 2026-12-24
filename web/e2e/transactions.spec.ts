@@ -1,7 +1,7 @@
 import type { Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
-import { expectPopoverInReach, inPopoverView, reflowSetUp } from './reflow'
+import { expectPageStays, expectPopoverInReach, inPopoverView, reflowSetUp } from './reflow'
 
 // Accounts and Transactions (spec v2 6.3, slice S5) against the real embedded UI with the API stubbed in the browser,
 // using the invented data of the v2 renders (transactions-*): two banks, a day-to-day account in GBP, savings, a card, a
@@ -750,6 +750,43 @@ test.describe('the Dates popover', () => {
     await expect(popover).toHaveCount(0)
     await expect(trigger).toBeFocused()
   })
+
+  // One test per window height, so that each stays well under the 30 s limit: one test with all four heights took about
+  // 18 s in CI and timed out twice on a busy machine (PR 409 review).
+  for (const height of [600, 500, 400, 320]) {
+    test('the focused field is in view on opening, and scrolling past an end leaves the page, ' + height + ' px high', async ({ page }) => {
+      await reflowSetUp(page, 'light')
+      await page.setViewportSize({ width: 1024, height: 600 })
+      await stub(page)
+      await page.goto('/transactions?from=2026-11-01&to=2026-11-10')
+      const trigger = page.getByRole('button', { name: /^Dates/ })
+      const popover = page.getByRole('dialog', { name: 'Dates' })
+      const from = popover.getByRole('textbox', { name: 'From date' })
+      for (const block of ['start', 'center', 'end'] as const) {
+        const at = height + ' px high, button at the ' + block
+        await page.setViewportSize({ width: 1024, height })
+        await page.waitForTimeout(200)
+        await trigger.evaluate((el, b) => el.scrollIntoView({ block: b }), block)
+        await trigger.focus()
+        await page.keyboard.press('Enter')
+        await expect(from, at).toBeFocused()
+        await expect.poll(() => inPopoverView(from), { message: at + ': the focused field is in view' }).toBe(true)
+        if (block === 'center') {
+          // From the field itself, where the arrows, Home and End move the caret.
+          const before = await page.evaluate(() => window.scrollY)
+          for (let i = 0; i < 4; i++) {
+            await page.keyboard.press('PageDown')
+            await page.waitForTimeout(250)
+          }
+          expect(await page.evaluate(() => window.scrollY), at + ': PageDown in the field').toBe(before)
+          await popover.focus()
+          await expectPageStays(page, popover, at)
+        }
+        await page.keyboard.press('Escape')
+        await expect(popover).toHaveCount(0)
+      }
+    })
+  }
 })
 
 test.describe('transactions at 320 (chip)', () => {

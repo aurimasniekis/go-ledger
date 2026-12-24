@@ -271,9 +271,9 @@ function RemainderRow({ r }: { r: OverdueRemainder }) {
           <span className="block text-label text-muted-foreground">Open in Monthly view</span>
         </span>
         {r.amounts.length > 0 && (
-          <span className="ml-auto flex shrink-0 flex-col items-end">
+          <span className="ml-auto flex min-w-0 max-w-full flex-col items-end">
             {r.amounts.map((m) => (
-              <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" className="text-small" />
+              <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode className="text-small" />
             ))}
           </span>
         )}
@@ -342,8 +342,11 @@ function Row({
     ) : (
       <span key="d" className="whitespace-nowrap">Due {shortDay(item.due_date)}</span>
     ),
+    // "planned <date>" and "suggestion waiting" each stay on one line where the row is wide enough for them (a card of
+    // 8 rem or more, the same break as the status chip). Narrower than that they may wrap between their words (320 px at
+    // 200 % text), never inside the date (DateText).
     carried && item.deferral ? (
-      <span key="p" className="whitespace-nowrap">
+      <span key="p" className="@[8rem]:whitespace-nowrap">
         planned <DateText value={item.deferral.planned_date} />
       </span>
     ) : null,
@@ -353,7 +356,7 @@ function Row({
         <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} /> paid
       </span>
     ) : null,
-    waiting ? <span key="w" className="whitespace-nowrap">suggestion waiting</span> : null,
+    waiting ? <span key="w" className="@[8rem]:whitespace-nowrap">suggestion waiting</span> : null,
   ].filter(Boolean)
   const menuId = 'row-menu-' + item.id
   return (
