@@ -1,5 +1,6 @@
-import { anotherPersonSignedIn, heldPerson, stillThisPersons } from '@/lib/page-person'
+import { adoptPerson, anotherPersonSignedIn, heldPerson, markedPerson, stillThisPersons } from '@/lib/page-person'
 import { noteRefusal, sessionEnd } from '@/lib/session-end'
+import type { CurrentSession } from '@/lib/types'
 
 // Minimal API client. Server state is read through TanStack Query hooks built on
 // apiFetch; nothing here caches or copies it.
@@ -61,8 +62,12 @@ export class ApiError extends Error {
 // The CSRF token of the signed-in session (ADR-0026 §6). It comes from sign-in and
 // GET /auth/session, lives only in memory and is sent with every state-changing request.
 let csrfToken: string | null = null
+// The session read that writes refused for their token are waiting on: one for all of them.
+let refreshing: Promise<CurrentSession> | null = null
 export function setCsrfToken(token: string | null) {
   csrfToken = token
+  // A sign-in or sign-out on this page: a read still waiting for its answer is about an earlier session.
+  refreshing = null
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
@@ -93,12 +98,52 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
    * browser to the identity provider without its leave prompt. Leave it out for every other request.
    */
   leaveTold?: boolean
+  /** Set by apiFetch itself: the request was sent again after a password check. */
+  reauthed?: boolean
+  /** Set by apiFetch itself: the request was sent again with a newer CSRF token. */
+  resent?: boolean
+}
+
+const SESSION = '/api/v1/auth/session'
+
+/**
+ * Reads this browser's own session and takes its CSRF token. Somebody else's is not taken and the answer goes nowhere,
+ * as the page is being replaced (ADR-0117).
+ */
+export async function readSession(): Promise<CurrentSession> {
+  const marked = markedPerson()
+  const s = await apiFetch<CurrentSession>(SESSION)
+  if (!adoptPerson(s.user_id, marked)) return new Promise<CurrentSession>(() => {})
+  setCsrfToken(s.csrf_token)
+  return s
+}
+
+// The words for a write refused because the page's token is from an earlier sign-in, when resending did not settle it.
+const STALE_SIGN_IN = 'This page’s sign-in was out of date, so nothing was changed. Try again.'
+
+function refreshSession(): Promise<CurrentSession> {
+  // Not kept: a page whose session ended reads nothing, and this would never settle.
+  if (sessionEnd().over) return new Promise<CurrentSession>(() => {})
+  if (refreshing) return refreshing
+  const read = readSession()
+  refreshing = read
+  const done = () => {
+    if (refreshing === read) refreshing = null
+  }
+  read.then(done, done)
+  return read
+}
+
+function sessionLost(err: ApiError) {
+  if (err.status !== 401 || err.code !== 'unauthenticated' || !sessionLostHandler) return
+  noteRefusal(err.message)
+  sessionLostHandler()
 }
 
 /** Fetches `path` (which must start with /api/) and returns the parsed JSON body. */
 export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> {
   if (!path.startsWith('/api/')) throw new Error(`API paths start with /api/: ${path}`)
-  const { json, noReauth, leaveTold, ...rest } = init
+  const { json, noReauth, leaveTold, reauthed, resent, ...rest } = init
   // A page kept after its session ended sends nothing and loads nothing: the request never settles, so the page does not
   // change under the person either (ADR-0036).
   if (sessionEnd().over) return new Promise<T>(() => {})
@@ -106,7 +151,8 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
   if (!stillThisPersons()) return new Promise<T>(() => {})
   const method = (rest.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json', ...(rest.headers as Record<string, string>) }
-  if (!SAFE_METHODS.has(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken
+  const token = SAFE_METHODS.has(method) ? null : csrfToken
+  if (token) headers['X-CSRF-Token'] = token
   // The server refuses the request if somebody else's session cookie goes out with it (ADR-0117).
   const person = heldPerson()
   if (person !== null) headers['X-Ledger-User'] = person
@@ -139,14 +185,30 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
       anotherPersonSignedIn()
       return new Promise<T>(() => {})
     }
-    if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && (await reauthHandler(leaveTold === true))) {
-      return apiFetch<T>(path, { ...init, noReauth: true })
+    if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && !reauthed && (await reauthHandler(leaveTold === true))) {
+      return apiFetch<T>(path, { ...init, reauthed: true })
+    }
+    // The same person signed in again from another tab, so the page holds the token of the earlier session (ADR-0117,
+    // point 9). The server refuses that before anything is read or changed, so the request can be sent once more.
+    if (err.code === 'csrf_failed' && !SAFE_METHODS.has(method) && person !== null) {
+      const stale = () => new ApiError(err.status, { ...errBody, message: STALE_SIGN_IN })
+      if (resent) throw stale()
+      let current: CurrentSession
+      try {
+        current = await refreshSession()
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 401)) throw stale()
+        sessionLost(e)
+        throw e
+      }
+      // The same token: the refusal is about something else, such as the request's origin, and stands as it is.
+      if (current.csrf_token !== token && current.user_id === person && heldPerson() === person) {
+        // The new session may ask for the password again, also after this one already did.
+        return apiFetch<T>(path, { ...init, reauthed: false, resent: true })
+      }
     }
     // The session request is left out: its own 401 is its answer, and asking again for it would never end.
-    if (err.status === 401 && err.code === 'unauthenticated' && path !== '/api/v1/auth/session' && sessionLostHandler) {
-      noteRefusal(err.message)
-      sessionLostHandler()
-    }
+    if (path !== SESSION) sessionLost(err)
     throw err
   }
   if (res.status === 204) return undefined as T
