@@ -26,6 +26,7 @@ import { connectionsKey, disconnect, refreshKey, useApplications, useConnections
 import { ConnectSheet } from './connect-sheet'
 import { ConnectionCard, NOT_CONNECTED, NotConnected } from './connection-card'
 import { DisconnectDialog } from './connection-sheets'
+import { DeleteBankSheet } from './delete-sheet'
 import { byNeed, readBank, type Bank } from './diagnosis'
 
 const WELL = {
@@ -119,6 +120,7 @@ export function ConnectionsPage() {
   const [connecting, setConnecting] = useState(false)
   // The question is the page's, not the card's: once it is answered the bank leaves its card.
   const [ask, setAsk] = useState<{ b: Bank; trigger: HTMLElement | null; open: boolean; done?: boolean }>()
+  const [deleting, setDeleting] = useState<{ b: Bank; trigger: HTMLElement | null }>()
 
   const appsOn = apps.data?.map((a) => a.name)
   const banks = list.data?.map((c) => readBank(c, { appsOn, zone, refreshing: refreshing.includes(c.id) })).sort(byNeed)
@@ -164,7 +166,7 @@ export function ConnectionsPage() {
                 </Button>
               </div>
             )}
-            <NotConnected banks={banks.filter((b) => b.need === 'off')} canWrite={canWrite} />
+            <NotConnected banks={banks.filter((b) => b.need === 'off')} canWrite={canWrite} onDelete={(b, trigger) => setDeleting({ b, trigger })} />
             <AboutThis>
               <p>
                 Balances and transactions come from your bank as of the dates shown. Ledger cannot show anything newer, and a failed refresh never replaces data with zeros. You approve access at your bank: Ledger never asks for
@@ -203,6 +205,21 @@ export function ConnectionsPage() {
       {me.data && canRead && !canWrite && <ReadOnlyBand grant="connections:write" what="bank connections" />}
       {body}
       {connecting && <ConnectSheet onClose={() => setConnecting(false)} />}
+      {deleting && (
+        <DeleteBankSheet
+          key={deleting.b.c.id}
+          b={deleting.b}
+          onClose={() => setDeleting(undefined)}
+          focusInstead={() => {
+            // The row and its ⋯ button go with the bank: the focus goes to the list it was in, or to the page when that is gone too.
+            if (backTo(deleting.trigger)()) return true
+            const target = document.getElementById(NOT_CONNECTED) ?? document.querySelector<HTMLElement>('main h1')
+            if (target?.tagName === 'H1') target.tabIndex = -1
+            target?.focus()
+            return !!target
+          }}
+        />
+      )}
       {ask && (
         <DisconnectDialog
           b={ask.b}

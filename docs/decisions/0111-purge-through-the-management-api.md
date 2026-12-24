@@ -42,3 +42,16 @@ ADR-0082 kept the purge on the host for two reasons: the instance lock keeps eve
 - Known limit: while another process (a SQLite shell, say) holds the database's write lock, the purge waits for the database's busy timeout, not for the deadline of point 7. With a short `http.write_timeout` the connection can then close before the answer, and the log shows a 500 instead of the 503. Nothing is deleted.
 - A server killed during a purge can leave the backup behind, possibly partial and with a `-journal` file. Ledger does not remove these files ([backup-restore.md](../backup-restore.md)).
 - No migration, no outbox event.
+
+## Amendment (2026-12-24): the page
+
+The web UI offers the deletion under Bank connections, in the ⋯ menu of a bank that is not connected. The server side above did not change.
+
+1. **What was read is what is confirmed.** The page sends the `confirmation` and version of the preview on the screen, and reads a preview again only when the person asks or a refusal needs it. After 409 `purge_preview_changed` or `version_conflict` it shows the new preview, marks the counts that differ, empties the name and waits. It never confirms again by itself.
+2. **The name on top.** The person types the bank's name; capital letters and spaces around it do not matter. An entry that never connected (no consent was ever granted and every count is zero) has nothing to lose, so it is deleted without the name and without the red warning.
+3. **Three kinds of answer.** *Deleted* is a 200. *Not deleted* is a 4xx with a Ledger error code, and the two 503 of this route, `purge_backup_failed` and `dependency_unavailable`. On this route the second only comes from the deadline of point 7, before any commit, so the page can say that nothing was deleted and show the host command; a new cause for that code on this route would have to get another code. *Not known* is everything else: no answer, any other 5xx, and any answer without a Ledger code, such as one from a proxy. The page then says neither and offers a check that reads the preview: 404 means that the bank is gone. A bank that is still there may still be deleted by the first request, and the page says so.
+4. **Sent once.** A second press does nothing, the sheet cannot be closed while the request runs, leaving the page asks first, and a deletion is never kept for when the network returns.
+5. **Nothing old stays.** After a deletion, and after an answer that was lost, the page drops what it had read about banks, balances, transactions, months and matches.
+6. **The password question names the bank** and that the deletion starts on confirming. With single sign-on only, the person comes back from the provider and starts again.
+
+Known limits: a bank whose application is turned off, or was removed from the configuration, still counts as connected, and the web UI offers no Disconnect for it. Its menu entry says to turn the application on first, which also lets Ledger end the access at the bank. If the application is gone for good, `ledger bank disconnect` or the API disconnects the bank without telling the bank, and then it can be deleted in the web UI. After a lost answer the page cannot name the backup file or give the counts; the server log and the audit entry have them.

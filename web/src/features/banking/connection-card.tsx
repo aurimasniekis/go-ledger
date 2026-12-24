@@ -41,7 +41,7 @@ const CLEAR_OF_TABS = 'scroll-mb-24 lg:scroll-mb-4'
 /** Pills whose words may wrap: at 200 % text one is wider than a phone's column. */
 const WRAPS = '[&_[data-chip]]:h-auto [&_[data-chip]]:min-h-6 [&_[data-chip]]:whitespace-normal'
 
-/** Asks to disconnect (or remove) a bank. The page owns the question, because the bank leaves its card when it is done. */
+/** Asks to disconnect, remove or delete a bank. The page owns the question, because the bank leaves its card or row when it is done. */
 export type Ask = (b: Bank, trigger: HTMLElement | null) => void
 
 function useDay() {
@@ -558,7 +558,7 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
 /** Below 34rem of card the action takes the row beside the menu, and below 14rem a row of its own (a phone at 200 % text). */
 const ROW_ACTION = 'max-w-full @max-[34rem]:min-h-11 @max-[34rem]:flex-1 @max-[14rem]:basis-full @max-[14rem]:px-2'
 
-function OffRow({ b, canWrite }: { b: Bank; canWrite: boolean }) {
+function OffRow({ b, canWrite, onDelete }: { b: Bank; canWrite: boolean; onDelete: Ask }) {
   const { c } = b
   const online = useOnline()
   const day = useDay()
@@ -621,7 +621,22 @@ function OffRow({ b, canWrite }: { b: Bank; canWrite: boolean }) {
               </Button>
             )
           )}
-          <ActionsMenu id={'bank-' + c.id} name={c.institution.name} className="ml-auto lg:size-9" actions={[{ key: 'details', label: 'Connection details', onSelect: (t) => setTrigger(t) }]} />
+          <ActionsMenu id={'bank-' + c.id} name={c.institution.name} className="ml-auto lg:size-9" actions={[
+              { key: 'details', label: 'Connection details', onSelect: (t) => setTrigger(t) },
+              ...(canWrite
+                ? [
+                    {
+                      key: 'delete',
+                      label: never ? 'Delete entry…' : 'Delete bank and data…',
+                      destructive: true,
+                      apart: true,
+                      // Its stored status is still active, so the server would refuse.
+                      why: b.onlyAppOff ? 'Only a disconnected bank can be deleted. Turn its application on, then disconnect it.' : undefined,
+                      onSelect: (t: HTMLElement | null) => onDelete(b, t),
+                    },
+                  ]
+                : []),
+            ]} />
         </div>
       </div>
       <FormError message={reconnectError(doReconnect.error)} className={CLEAR_OF_TABS} />
@@ -634,7 +649,7 @@ function OffRow({ b, canWrite }: { b: Bank; canWrite: boolean }) {
 export const NOT_CONNECTED = 'not-connected'
 
 /** Banks that fetch nothing by choice, after the ones that do: one card, one row each, never in the error colour. */
-export function NotConnected({ banks, canWrite }: { banks: Bank[]; canWrite: boolean }) {
+export function NotConnected({ banks, canWrite, onDelete }: { banks: Bank[]; canWrite: boolean; onDelete: Ask }) {
   if (banks.length === 0) return null
   return (
     <Card role="region" aria-labelledby={NOT_CONNECTED} className="overflow-clip">
@@ -644,12 +659,12 @@ export function NotConnected({ banks, canWrite }: { banks: Bank[]; canWrite: boo
           <h2 id={NOT_CONNECTED} tabIndex={-1} className="rounded-sm text-heading font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             Not connected <span className="ml-1 font-medium text-muted-foreground">{banks.length}</span>
           </h2>
-          <p className="text-xs text-muted-foreground">Nothing new is fetched. What was stored stays, with its dates.</p>
+          <p className="text-xs text-muted-foreground">Nothing new is fetched. What was stored stays, with its dates{canWrite && ', until you delete it'}.</p>
         </div>
       </div>
       <ul className="divide-y divide-border border-t border-border">
         {banks.map((b) => (
-          <OffRow key={b.c.id} b={b} canWrite={canWrite} />
+          <OffRow key={b.c.id} b={b} canWrite={canWrite} onDelete={onDelete} />
         ))}
       </ul>
     </Card>

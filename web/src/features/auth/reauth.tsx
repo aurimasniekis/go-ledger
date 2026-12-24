@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch, setReauthHandler, splitErrors } from '@/lib/api'
+import { apiFetch, setReauthHandler, splitErrors, type ReauthWords } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { goToAsTold, methodsQuery, navigation } from '@/lib/oidc'
 import { useSessionEnd } from '@/lib/session-end'
@@ -22,6 +22,8 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
   const waiters = useRef<((ok: boolean) => void)[]>([])
   /** Set while every request waiting on the prompt is a page's own save (ApiInit.leaveTold). */
   const told = useRef(true)
+  /** The words of the one request that asks; several at once get the general ones. */
+  const [words, setWords] = useState<ReauthWords>()
   const [password, setPassword] = useState('')
   // With passwords off the prompt re-authenticates at the identity provider instead. An unreadable
   // answer keeps the password prompt.
@@ -39,11 +41,16 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setReauthHandler(
-      (leaveTold) =>
+      (leaveTold, own) =>
         new Promise<boolean>((resolve) => {
           // Several requests may need it at once: one prompt serves them all.
           told.current &&= leaveTold
-          waiters.current.push(resolve)
+          setWords(waiters.current.length === 0 ? own : undefined)
+          own?.onAsk?.(true)
+          waiters.current.push((ok) => {
+            own?.onAsk?.(false)
+            resolve(ok)
+          })
           setOpen(true)
         }),
     )
@@ -108,11 +115,17 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
         }}
       >
         <DialogContent
+          // Closer together on a 320 px phone at 200 % text, so that the buttons below the field show their upper edge.
+          className="space-y-[min(1rem,3vw)]"
           title={passwordOff ? 'Confirm with your identity provider' : 'Confirm your password'}
           description={
-            passwordOff
-              ? 'This action needs a recent sign-in at your identity provider. Your change has not been made yet; you will be sent there and back, then can repeat it.'
-              : 'This action needs a recent password check. Your change has not been made yet; it runs as soon as you confirm.'
+            words
+              ? passwordOff
+                ? words.provider
+                : words.text
+              : passwordOff
+                ? 'This action needs a recent sign-in at your identity provider. Your change has not been made yet; you will be sent there and back, then can repeat it.'
+                : 'This action needs a recent password check. Your change has not been made yet; it runs as soon as you confirm.'
           }
         >
           {methods.isPending ? (
@@ -140,7 +153,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
             </div>
           ) : (
           <form
-            className="space-y-4"
+            className="space-y-[min(1rem,3vw)]"
             onSubmit={(e) => {
               e.preventDefault()
               check.mutate()
@@ -171,8 +184,8 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={check.isPending || password === ''}>
-                {check.isPending ? 'Checking…' : 'Confirm'}
+              <Button type="submit" variant={words?.destructive ? 'destructive' : 'default'} disabled={check.isPending || password === ''}>
+                {check.isPending ? 'Checking…' : (words?.confirm ?? 'Confirm')}
               </Button>
             </div>
           </form>
