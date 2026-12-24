@@ -80,7 +80,7 @@ describe('useOptimisticSave', () => {
     expect(items()).toEqual(['a'])
     expect(screen.getByTestId('err')).toHaveTextContent('server said no')
     expect(screen.getByTestId('vars')).toHaveTextContent('b')
-    await waitFor(() => expect(document.querySelector('[data-announcer="assertive"]')).toHaveTextContent('Not saved: server said no'))
+    await waitFor(() => expect(document.querySelector('[data-announcer="assertive"]')).toHaveTextContent('Not confirmed: server said no It was sent, so it may be saved.'))
     server.fail = false
     await userEvent.click(screen.getByRole('button', { name: 'retry' }))
     await waitFor(() => expect(screen.getByTestId('phase')).toHaveTextContent('saved'))

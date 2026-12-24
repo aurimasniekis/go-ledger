@@ -341,6 +341,21 @@ describe('transfer mark', () => {
     expect(del.headers['If-Match']).toBe('"3"')
   })
 
+  it('a mark removal with no answer is not said to be unsaved', async () => {
+    const user = userEvent.setup()
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': ok(marked('own_transfer', 3)),
+      'DELETE /api/v1/transactions/t1/transfer-mark': fail(500, 'internal', 'boom'),
+    })
+    const panel = await screen.findByTestId('transaction-panel')
+    await user.click(await within(panel).findByRole('button', { name: 'Remove mark' }))
+    const alert = await within(panel).findByRole('alert')
+    expect(alert).toHaveTextContent('Transfer mark not confirmed')
+    expect(alert).toHaveTextContent('it may be saved')
+  })
+
   it('a mark offers one way back: Remove mark, and its Undo puts the mark back as it was (PUT, no version: there is none)', async () => {
     const user = userEvent.setup()
     let current: ReturnType<typeof marked> | null = marked('not_own_transfer', 3)

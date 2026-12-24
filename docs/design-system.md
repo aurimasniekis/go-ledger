@@ -206,7 +206,7 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 | Data state | Error | octagon X | strong |
 | Data state | Not confirmed yet (pending save) | spinner | default |
 | Data state | Disconnected | unplug | default |
-| Data state | Not saved (save failed) | save off | strong |
+| Data state | Not saved (save refused). After no answer or a 5xx the label is "Not confirmed": it may be saved | save off | strong |
 | Data state | Reconnect needed (bank consent ended; retrying cannot help) | link off | strong |
 | Data state | Temporary problem (bank unreachable; retry can help) | cloud off | default |
 | Data state | Waiting for the bank (consent started, not completed) | key | default |

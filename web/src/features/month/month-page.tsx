@@ -14,6 +14,7 @@ import { Money } from '@/components/money'
 import { SEP } from '@/lib/format'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
+import { mayBeSaved } from '@/lib/saves'
 import { PAYMENT_KEYS } from '@/features/home/api'
 import { useSuggestionsByOccurrence } from '@/features/matches/api'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
@@ -213,7 +214,12 @@ export function MonthPage({ month }: { month: string }) {
       })
     } catch (e) {
       await refetchChanged()
-      toast({ tone: 'error', title: 'Override not undone', description: (e instanceof Error ? e.message : 'The request failed.') + ' The status is as it was.' })
+      const why = e instanceof Error ? e.message : 'The request failed.'
+      toast(
+        mayBeSaved(e)
+          ? { tone: 'error', title: 'Override undo not confirmed', description: why + ' It was sent, so the override may be undone. Check the status before you try again.' }
+          : { tone: 'error', title: 'Override not undone', description: why + ' The status is as it was.' },
+      )
     }
   }
 

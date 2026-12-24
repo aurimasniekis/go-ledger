@@ -6,7 +6,7 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { QueryState } from '@/components/query-state'
 import { useSheetUnsaved } from '@/components/sheet-guard'
-import { mayBeSaved, useSave } from '@/lib/saves'
+import { useSave } from '@/lib/saves'
 import { holds, useMe } from '@/lib/auth'
 import { DateText } from '@/components/formatted'
 import {
@@ -144,7 +144,7 @@ function Assignments({ a, objectType, objectId, subject, canWrite, onChanged }: 
 
   return (
     <>
-      <FormError message={!change.isError ? undefined : mayBeSaved(change.error) ? 'Not confirmed: the change was sent, so it may be saved. Check before you try again.' : problemText(change.error)} />
+      <FormError message={!change.isError ? undefined : problemText(change.error)} />
       <p ref={status} tabIndex={-1} role="status" className="text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {busy ? 'Saving…' : saved}
       </p>

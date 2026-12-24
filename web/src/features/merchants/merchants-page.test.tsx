@@ -337,7 +337,7 @@ describe('merchant record', () => {
     const undoButton = await screen.findByRole('button', { name: 'Undo' })
     await waitClickable(undoButton)
     await user.click(undoButton)
-    const saving = await screen.findByText(/Saving… this change is not saved until the server confirms it/)
+    const saving = await screen.findByText(/Saving… this change is not confirmed until the server answers/)
     await waitFor(() => expect(document.activeElement).toBe(saving))
     release()
     const notice = (await screen.findByText('Lidl is active again.')).closest('[role="status"]')!

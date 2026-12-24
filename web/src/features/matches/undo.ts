@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { STICKY, UndoRefused, useToast, type ToastInput } from '@/components/toast'
+import { mayBeSaved } from '@/lib/saves'
 import { ApiError } from '@/lib/api'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { MATCH_DECISION, endsUndo, occurrenceChange } from '@/lib/undo-window'
@@ -131,7 +132,9 @@ export function useTakeBack() {
         endsUndo(occurrenceChange(m.occurrence_id))(undefined)
       }
       // It stays until dismissed and says which match: the card or row may be far away by the time it is read.
-      toast({ title: 'Not undone' + (where ? ': ' + where : ''), tone: 'error', duration: STICKY, description: e instanceof Error ? e.message : 'The request failed.' })
+      const unconfirmed = !(e instanceof UndoRefused) && mayBeSaved(e)
+      const why = e instanceof Error ? e.message : 'The request failed.'
+      toast({ title: (unconfirmed ? 'Undo not confirmed' : 'Not undone') + (where ? ': ' + where : ''), tone: 'error', duration: STICKY, description: unconfirmed ? why + ' It was sent, so the change may be undone. Check before you try again.' : why })
     } finally {
       await refreshMatches(qc)
       running.current = false

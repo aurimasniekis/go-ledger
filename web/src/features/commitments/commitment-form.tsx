@@ -6,13 +6,14 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { useAnnounce } from '@/components/announcer'
 import { StatusBadge } from '@/components/status-badge'
-import { ApiError, NetworkError } from '@/lib/api'
+import { ApiError } from '@/lib/api'
 import { ChangedElsewhere, type Change } from '@/lib/sheet-form'
 import { MONTH_NAMES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
 import { useReportUnsaved } from '@/lib/session-end'
+import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
 import { carryOver, chosen, givenUp, holds, loadedFor, MEMBERS, same, toDraft, type Draft } from './conflict'
 import { KINDS, PRIORITIES, type Commitment } from './types'
 
@@ -76,6 +77,8 @@ export interface CommitmentFormProps {
 export function CommitmentForm(p: CommitmentFormProps) {
   const [serverErrors, setServerErrors] = useState<Partial<Record<keyof FormValues, string>>>({})
   const [formError, setFormError] = useState<string>()
+  /** The last save got no answer, or a 5xx: it may be saved. */
+  const [unconfirmed, setUnconfirmed] = useState(false)
   /** The version conflict the last save was refused with, until the latest commitment has been taken over. */
   const [refusal, setRefusal] = useState<ApiError>()
   /** The server's version conflict message is about the last save, also once the latest is here. */
@@ -125,6 +128,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
     onSubmit: async ({ value }) => {
       setServerErrors({})
       setFormError(undefined)
+      setUnconfirmed(false)
       setRefusal(undefined)
       setConflict(false)
       try {
@@ -146,9 +150,11 @@ export function CommitmentForm(p: CommitmentFormProps) {
         }
         const x = explain(e)
         setServerErrors(x.fields)
+        const lost = mayBeSaved(e)
+        setUnconfirmed(lost)
         setFormError(
-          e instanceof NetworkError
-            ? 'Cannot reach the server. Nothing was saved; what you entered is still here, so you can try again.'
+          lost
+            ? `${x.form ?? 'The server failed.'} ${MAY_BE_SAVED} What you entered is still here.`
             : (x.form ?? (Object.keys(x.fields).length ? 'The server did not accept the commitment. Nothing was saved; fix the marked fields and save again.' : undefined)),
         )
       }
@@ -354,7 +360,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
             {invalid === 1 ? '1 field needs attention' : `${invalid} fields need attention`}. Nothing was sent; the first one is focused.
           </div>
         )}
-        {(formError || conflictMessage) && <StatusBadge status="save_failed" />}
+        {(formError || conflictMessage) && <StatusBadge status="save_failed" label={unconfirmed && !conflictMessage ? 'Not confirmed' : undefined} />}
         <FormError message={conflictMessage ?? formError} />
         {refusal && p.onReload && (
           <Button type="button" variant="outline" onClick={p.onReload}>

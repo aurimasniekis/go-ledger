@@ -8,6 +8,7 @@ import { Amount, DateText } from '@/components/formatted'
 import { ApiError } from '@/lib/api'
 import { useFocusRestore } from '@/lib/focus'
 import { useOptimisticSave } from '@/lib/optimistic-save'
+import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
 import { ProvenanceMarker, ReplacedMarker } from '@/features/month/provenance'
 import { useManualPayments } from '@/features/month/api'
 import type { ManualPayment } from '@/features/month/types'
@@ -72,7 +73,7 @@ export interface ReplaceManualProps {
 
 /**
  * "This is the payment I recorded" (D45): a button and its form, rendered inside the card's action row. The save is not
- * optimistic: until the server answers the card says "Not confirmed yet", and a failure says nothing changed.
+ * optimistic: until the server answers the card says "Not confirmed yet", and a refusal says nothing changed (a lost answer or a 5xx, that it may be saved).
  */
 export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered }: ReplaceManualProps) {
   const [open, setOpen] = useState(false)
@@ -170,12 +171,12 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
             <Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 py-1" aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
             {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
           </div>
-          {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: the match is still a suggestion and your record still counts.</p>}
+          {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Not confirmed yet: the card still shows a suggestion and your record as counted.</p>}
           {failed && (
             <div role="alert" className="space-y-2">
-              <StatusBadge status="save_failed" label="Not saved" />
+              <StatusBadge status="save_failed" label={mayBeSaved(save.error) ? 'Not confirmed' : 'Not saved'} />
               <p>
-                {replaceRefusal(err?.code) ?? save.error?.message} Nothing was saved: the match and your records are unchanged.
+                {replaceRefusal(err?.code) ?? save.error?.message} {mayBeSaved(save.error) ? MAY_BE_SAVED : 'Nothing was saved: the match and your records are unchanged.'}
               </p>
               <div className="flex flex-wrap gap-2">
                 {!overpaid && !final && err?.code !== 'version_conflict' && <Button size="sm" className="h-auto min-h-8 py-1" onClick={() => save.retry()}>Try again</Button>}
@@ -249,7 +250,15 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
       )}
       {undo.isError && (
         <p role="alert">
-          <StatusBadge status="save_failed" label="Undo not saved" /> The match stays confirmed and your record stays replaced. {undoFinal ? 'Undo is not available any more.' : undo.error.message} Unmatch on the Confirmed list brings your record back too, but it closes this pair for good.
+          {mayBeSaved(undo.error) ? (
+            <>
+              <StatusBadge status="save_failed" label="Undo not confirmed" /> {undo.error.message} It was sent, so the match may be a suggestion again and your record may count again. Check before you try again.
+            </>
+          ) : (
+            <>
+              <StatusBadge status="save_failed" label="Undo not saved" /> The match stays confirmed and your record stays replaced. {undoFinal ? 'Undo is not available any more.' : undo.error.message} Unmatch on the Confirmed list brings your record back too, but it closes this pair for good.
+            </>
+          )}
         </p>
       )}
     </div>

@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { ApiError, setCsrfToken } from '@/lib/api'
+import { ApiError, NetworkError, setCsrfToken } from '@/lib/api'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn, type Reply } from '@/test/fake-api'
 import { def } from './fixtures'
@@ -70,6 +70,13 @@ describe('organisation page', () => {
     await user.click(within(alert).getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('table', { name: /^Categories/ })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('never says nothing was changed after no answer or a 5xx', () => {
+    for (const e of [new NetworkError(), new ApiError(500, { message: 'boom' })]) {
+      expect(problemText(e)).toMatch(/^Not confirmed: .*it may be saved/)
+      expect(problemText(e)).not.toMatch(/Nothing was changed|Not saved/)
+    }
   })
 
   it('words a refused merchant assignment (409 merchant_archived)', () => {

@@ -28,6 +28,7 @@ import { AfterTitle } from '@/components/shell/header-slots'
 import { PageHeader } from '@/components/page-header'
 import { Section } from '@/components/card'
 import { cn } from '@/lib/utils'
+import { MAY_BE_SAVED, mayBeSaved, NotSent } from '@/lib/saves'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
@@ -272,7 +273,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         after={stopCard}
         onSave={async (v, on) => {
           const body = patchBody(on!, v)
-          if (Object.keys(body).length === 0) throw new Error('Nothing has changed, so there is nothing to save.')
+          if (Object.keys(body).length === 0) throw new NotSent('Nothing has changed, so there is nothing to save.')
           let updated: Commitment
           try {
             updated = await patchCommitment(id, on!.version, body)
@@ -409,6 +410,7 @@ function EndForm({ commitment: latest, onCancel, onEnd }: { commitment: Commitme
         } catch (err) {
           if (h.refused(err)) setError(undefined)
           else if (err instanceof ApiError && err.errors.some((x) => x.field === 'end_date')) setFieldError(err.errors.find((x) => x.field === 'end_date')!.message)
+          else if (mayBeSaved(err)) setError(`${err instanceof Error ? err.message : 'The request failed.'} ${MAY_BE_SAVED}`)
           else setError(err instanceof Error ? err.message : 'The end date was not saved.')
           setPending(false)
         } finally {
@@ -455,6 +457,8 @@ function EndForm({ commitment: latest, onCancel, onEnd }: { commitment: Commitme
 function EndedNotice({ ended, commitment, blocked, onRefused, onUndone, onDismiss }: { ended: { previous: string | null; on: string; after: Commitment }; commitment: Commitment; blocked: boolean; onRefused: (e: unknown) => never; onUndone: (c: Commitment) => Promise<void>; onDismiss: () => void }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
+  /** The undo got no answer, or a 5xx: it may be done. */
+  const [unconfirmed, setUnconfirmed] = useState(false)
   /** The person chose to put the earlier end date back over one set elsewhere since. */
   const [mine, setMine] = useState(false)
   // The Undo is of the End as the server confirmed it: a later change to the commitment is shown before anything is put back.
@@ -493,7 +497,10 @@ function EndedNotice({ ended, commitment, blocked, onRefused, onUndone, onDismis
               // From today, as the server does by default: removed occurrences from today on come back from the current terms; earlier ones do not.
               await onUndone(await patchCommitment(commitment.id, h.held.version, { end_date: ended.previous }).catch(onRefused))
             } catch (e) {
-              if (!h.refused(e)) setError(e instanceof Error ? e.message : 'The undo failed.')
+              if (!h.refused(e)) {
+                setUnconfirmed(mayBeSaved(e))
+                setError(e instanceof Error ? e.message : 'The undo failed.')
+              }
               setPending(false)
             }
           }}
@@ -520,7 +527,7 @@ function EndedNotice({ ended, commitment, blocked, onRefused, onUndone, onDismis
       )}
       {error && (
         <p role="alert">
-          <StatusBadge status="error" label="Undo failed" /> The end date is still set. {error}
+          <StatusBadge status="error" label={unconfirmed ? 'Undo not confirmed' : 'Undo failed'} /> {unconfirmed ? `${error} It was sent, so the end date may be restored. Check before you try again.` : `The end date is still set. ${error}`}
         </p>
       )}
     </div>

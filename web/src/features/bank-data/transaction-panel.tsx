@@ -17,6 +17,7 @@ import { ApiError } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
+import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
 import { cn } from '@/lib/utils'
 import { cashFlowPrefix } from '@/features/cash-flow/api'
 import { matchAction, matchQuery, refreshMatches, useCommitmentName, useOccurrence } from '@/features/matches/api'
@@ -88,7 +89,7 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
     mutationFn: async (v) => (v.next ? putTransferMark(t.id, v.next, v.version) : (await deleteTransferMark(t.id, v.version!), null)),
     messages: {
       saved: (m) => (m ? MARK_WORDS[m.mark].done + '.' : 'Transfer mark removed.'),
-      failed: (e) => (isVersionConflict(e) ? MARK_CONFLICT : `Transfer mark not saved: ${e.message}`),
+      failed: (e) => (isVersionConflict(e) ? MARK_CONFLICT : mayBeSaved(e) ? `Transfer mark not confirmed: ${e.message} ${MAY_BE_SAVED}` : `Transfer mark not saved: ${e.message}`),
     },
     onSaved: (m, v) => {
       const undo = async () => {
@@ -184,7 +185,7 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
       )}
       {save.phase === 'failed' && !save.conflict && (
         <p role="alert" className="text-small text-status-error">
-          Transfer mark not saved: {save.error?.message}
+          {mayBeSaved(save.error) ? `Transfer mark not confirmed: ${save.error?.message} ${MAY_BE_SAVED}` : `Transfer mark not saved: ${save.error?.message}`}
         </p>
       )}
     </div>
@@ -314,7 +315,13 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
           : undefined,
       })
     } catch (e) {
-      setError(e instanceof ApiError && e.code === 'version_conflict' ? 'This match changed elsewhere; showing the latest.' : (e as Error).message)
+      setError(
+        e instanceof ApiError && e.code === 'version_conflict'
+          ? 'Not saved: this match changed elsewhere; showing the latest.'
+          : mayBeSaved(e)
+            ? `Not confirmed: ${(e as Error).message} ${MAY_BE_SAVED}`
+            : `Not saved: ${(e as Error).message}`,
+      )
       await refresh()
     } finally {
       setBusy(null)
@@ -360,7 +367,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
       )}
       {error && (
         <p role="alert" className="text-small text-status-error">
-          Not saved: {error}
+          {error}
         </p>
       )}
       <p className="flex flex-wrap gap-x-4 text-small">

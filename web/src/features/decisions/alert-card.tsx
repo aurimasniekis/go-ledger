@@ -41,7 +41,7 @@ export function AlertCard({ alert: a, grants, offline, onSaved, onFailed }: { al
     mutationFn: () => dismissAlert(a.id),
     onSuccess: () => onSaved(`Dismissed: "${KIND[a.kind]}". It stays in the closed list.`),
     // The page says why: a closed alert leaves the open list on the reload below, and this card with it.
-    onError: (e) => onFailed(e instanceof ApiError ? (ACTION_ERRORS[e.code] ?? e.message) : 'Could not reach the server. Nothing was saved.'),
+    onError: (e) => onFailed(e instanceof ApiError ? (ACTION_ERRORS[e.code] ?? e.message) : 'Could not reach the server, so this is not confirmed. It may be dismissed: check before you try again.'),
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionsKey }),
   })
   const facts = Object.entries(a.facts)

@@ -20,9 +20,10 @@ beforeAll(() => {
 afterEach(() => act(() => onlineManager.setOnline(true)))
 
 const lost = () => Promise.reject(new NetworkError(new TypeError('gone')))
+const out = () => new Promise<never>(() => {})
 
-function Form({ name, unanswered }: { name: string; unanswered?: string }) {
-  const save = useSave({ what: 'The ' + name, gcTime: 0, asks: unanswered ? { sent: 'Out.', unanswered } : undefined, mutationFn: lost })
+function Form({ name, unanswered, request = lost }: { name: string; unanswered?: string; request?: () => Promise<never> }) {
+  const save = useSave({ what: 'The ' + name, gcTime: 0, asks: unanswered ? { sent: 'Out.', unanswered } : undefined, mutationFn: request })
   useSheetUnsaved(false, save.tracked)
   return (
     <>
@@ -41,6 +42,7 @@ async function start(unanswered?: string) {
         <SheetContent title="Two forms">
           <Form name="payment" unanswered={unanswered} />
           <Form name="plan" />
+          <Form name="fee" request={out} />
         </SheetContent>
       </GuardedSheet>
     ),
@@ -75,6 +77,27 @@ describe('a save waiting behind one that may be saved', () => {
     await waitFor(() => expect(hasUnsaved()).toBe(true))
     expect(await ask()).toHaveTextContent('Close this form?Another change is not sent: closing drops it. ' + earlier)
     expect(screen.getByRole('button', { name: 'Keep waiting' })).toBeInTheDocument()
+  })
+
+  it('is named beside a second try of the first one', async () => {
+    const { press, ask } = await start()
+    await press('Save payment')
+    await screen.findByText('payment failed')
+    act(() => onlineManager.setOnline(false))
+    await press('Save payment')
+    await press('Save plan')
+    await waitFor(() => expect(hasUnsaved()).toBe(true))
+    expect(await ask()).toHaveTextContent('Another change is not sent: closing drops it. Ledger did not confirm an earlier one, so it may be saved: check it.')
+  })
+
+  it('gives way to one that is out, which cannot be taken back', async () => {
+    const { press, ask } = await start()
+    await press('Save payment')
+    await screen.findByText('payment failed')
+    await press('Save fee')
+    act(() => onlineManager.setOnline(false))
+    await press('Save plan')
+    expect(await ask()).toHaveTextContent('Your change was sent and may be saved. Closing does not take it back.')
   })
 
   it('counts as unsaved when it is a second try of the same one', async () => {

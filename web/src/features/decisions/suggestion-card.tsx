@@ -167,7 +167,7 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswer
               : `Corrected: your own answer was assigned instead. The suggestion (${s.provenance}) is recorded as rejected.`
       setResult({ text, refused: false, closed: true })
     },
-    onError: (e) => setResult({ text: e instanceof ApiError ? (ACTION_ERRORS[e.code] ?? e.message) : 'Could not reach the server. Nothing was saved.', refused: true, closed: e instanceof ApiError && e.code === 'suggestion_not_pending' }),
+    onError: (e) => setResult({ text: e instanceof ApiError ? (ACTION_ERRORS[e.code] ?? e.message) : 'Could not reach the server, so this is not confirmed. It may be saved: check before you try again.', refused: true, closed: e instanceof ApiError && e.code === 'suggestion_not_pending' }),
     // Whatever the outcome, the server's list is the truth: reload it.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: decisionsKey })

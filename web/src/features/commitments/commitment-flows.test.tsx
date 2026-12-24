@@ -94,7 +94,9 @@ describe('create a commitment', () => {
     // Cut the network after sign-in data loaded.
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
     await user.click(screen.getByRole('button', { name: 'Create commitment' }))
-    expect(await screen.findByText(/Cannot reach the server. Nothing was saved/)).toBeInTheDocument()
+    expect(await screen.findByText(/Cannot reach the server. It was sent, so it may be saved/)).toBeInTheDocument()
+    expect(screen.getByText('Not confirmed')).toBeInTheDocument()
+    expect(screen.queryByText(/Nothing was saved|Not saved/)).not.toBeInTheDocument()
     expect(screen.getByLabelText('Name')).toHaveValue('Hosting')
     expect(screen.getByRole('button', { name: 'Create commitment' })).toBeEnabled()
   })

@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { guardSpot } from '@/lib/press-guard'
 import { onSessionLeft } from '@/lib/session-end'
 import { onUndoEnded } from '@/lib/undo-window'
+import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
 
 export interface ToastInput {
   /** What happened, in a few words ("Marked Rent as paid"); text, or text with a nowrap date. */
@@ -280,10 +281,10 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
               try {
                 await item.retry?.()
                 leave()
-              } catch {
+              } catch (err) {
                 pressedAt.current = null
                 // The failed-save toast stays with its Retry and now says the retry failed too: never swallowed.
-                update(item.id, { failed: { title: 'Retry failed.', description: 'Still not saved. Try again, or dismiss to leave it.' } })
+                update(item.id, { failed: mayBeSaved(err) ? { title: 'Retry not confirmed.', description: MAY_BE_SAVED } : { title: 'Retry failed.', description: 'Still not saved. Try again, or dismiss to leave it.' } })
               } finally {
                 setBusy(false)
               }
@@ -316,7 +317,8 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
                   update(item.id, { undo: undefined, failed: { title: 'Not undone.', description: err.message } })
                   refocus.current = true
                 }
-                // The change still stands: this toast says so and keeps its Undo, and is no longer evicted or timed out.
+                // With no answer the undo may be done. Either way this toast says so, keeps its Undo, and is no longer evicted or timed out.
+                else if (mayBeSaved(err)) update(item.id, { failed: { title: 'Undo not confirmed.', description: 'It was sent, so the change may be undone. Check before you try again.' } })
                 else update(item.id, { failed: { title: 'Could not undo.', description: 'The change still stands. Try Undo again.' } })
               } finally {
                 setBusy(false)

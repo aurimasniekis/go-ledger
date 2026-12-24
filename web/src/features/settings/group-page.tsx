@@ -6,7 +6,7 @@ import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
-import { mayBeSaved, useSave } from '@/lib/saves'
+import { MAY_BE_SAVED, mayBeSaved, useSave } from '@/lib/saves'
 import { ChangedElsewhere, takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { cn } from '@/lib/utils'
 import { useAnnounce } from '@/components/announcer'
@@ -264,7 +264,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     },
     messages: {
       saved: (s) => (s.apply_state.state === 'failed' ? `${def.title} settings saved, but not applied (${s.apply_state.code ?? 'apply_failed'}).` : ''),
-      failed: (e) => (e instanceof ApiError && e.code === 'reclassification_required' ? '' : `Not saved: ${e.message}`),
+      failed: (e) =>
+        e instanceof ApiError && e.code === 'reclassification_required' ? '' : mayBeSaved(e) ? `Not confirmed: ${e.message} ${MAY_BE_SAVED}` : `Not saved: ${e.message}`,
     },
   })
 
@@ -336,11 +337,18 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     isVersionConflict(err) && changes.length === 0
       ? ownWrites.find((w) => w.version === save.vars?.version && err.reconciliation?.current_version === w.version + 1)
       : undefined
-  const racedName = raced && lower(def.members.find((m) => m.name === raced.member)!.label)
+  const racedMember = raced && def.members.find((m) => m.name === raced.member)!
+  const racedName = racedMember && lower(racedMember.label)
+  // Without its answer, only the loaded group can show that the secret was stored.
+  const stored = raced && (raced.state === 'saved' || (latest.version > raced.version && written(latest, racedMember!) !== raced.before))
+  // No answer to the save, or a 5xx: it may be saved, so nothing says that it was not.
+  const unconfirmed = save.phase === 'failed' && mayBeSaved(save.error)
   const formMessage = raced
     ? raced.state === 'out'
       ? `Not saved: your new ${racedName} was on its way too. Save again once it is saved.`
-      : `Not saved: your new ${racedName} was stored first. Save again.`
+      : stored
+        ? `Not saved: your new ${racedName} was stored first. Save again.`
+        : `Not saved: these settings changed before this save arrived. Your new ${racedName} was sent too and got no answer, so it may be stored. ${refusals.includes(err as ApiError) ? 'The latest values have not loaded yet; what you typed is kept.' : 'Check the values, then save again.'}`
     : conflict
     ? err === outdated
       ? undefined
@@ -349,7 +357,9 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
       : `Not saved: these settings were changed elsewhere. The latest values have been loaded${count > 0 ? '; review them and save again' : changes.length > 0 ? '; see what changed below' : ''}.`
     : ask
       ? undefined
-      : server.form
+      : unconfirmed && server.form
+        ? `${server.form} ${MAY_BE_SAVED}`
+        : server.form
 
   // As the page's own check does, a refusal moves focus to the first field it names: that field can be off screen. Someone
   // who went on typing while the save ran is not interrupted.
@@ -598,7 +608,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         </aside>
       </div>
       {canWrite && count > 0 && (
-        <UnsavedBar count={count} invalid={invalid.length} phase={pending ? 'pending' : save.phase === 'failed' && !ask && err !== outdated ? 'failed' : 'editing'} form={formId} onDiscard={discard} className="xl:mr-[19rem]" />
+        <UnsavedBar count={count} invalid={invalid.length} phase={pending ? 'pending' : save.phase === 'failed' && !ask && err !== outdated ? (unconfirmed ? 'unconfirmed' : 'failed') : 'editing'} form={formId} onDiscard={discard} className="xl:mr-[19rem]" />
       )}
       {leaveDialog}
 
@@ -858,19 +868,19 @@ function SecretSheet({ def, m, g, behind, onWritten, onRefused, onClose }: { def
     // The confirmation says that the secret is entered again after the provider. It says nothing about the page's own
     // changes, so with some of those the browser still asks.
     mutationFn: async (v: string) => {
-      const answered = noteOwnWrite(qc, def.name, g.version, m.name)
+      const answered = noteOwnWrite(qc, def.name, g.version, m.name, written(g, m))
       let s: SettingsGroup
       try {
         s = await patchGroup(def.name, { version: g.version, patch: { [m.name]: v } }, { leaveTold: !behind })
       } catch (e) {
-        answered(mayBeSaved(e))
+        answered(mayBeSaved(e) ? 'lost' : 'refused')
         throw e
       }
       // Here and not in onSuccess, which does not run once the Sheet was closed over the save (ADR-0116): the page's next
       // save has to name this version. Not over a newer one, nor into a cache that signing out has emptied.
       const cached = qc.getQueryData<SettingsGroup>(groupKey(def.name))
       if (cached && cached.version <= s.version) onWritten(s)
-      answered(true)
+      answered('saved')
       return s
     },
     onSuccess: async () => {

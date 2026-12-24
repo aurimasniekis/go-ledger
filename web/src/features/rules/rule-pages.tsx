@@ -406,7 +406,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
               )}
               {busy && (
                 <p role="status" className="text-xs text-muted-foreground">
-                  Saving… this change is not saved until the server confirms it.
+                  Saving… this change is not confirmed until the server answers.
                 </p>
               )}
             </div>

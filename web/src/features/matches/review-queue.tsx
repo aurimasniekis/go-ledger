@@ -13,6 +13,7 @@ import { RelativeTime } from '@/components/relative-time'
 import { StatusBadge } from '@/components/status-badge'
 import { STICKY, UndoRefused, useToast } from '@/components/toast'
 import { ApiError } from '@/lib/api'
+import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
 import { holds, useMe, useSession } from '@/lib/auth'
 import { formatAmount } from '@/lib/format'
 import { isVersionConflict } from '@/lib/optimistic-save'
@@ -314,7 +315,8 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
           </div>
           {failed && (
             <p role="alert" className="text-small">
-              <StatusBadge status="save_failed" label="Not saved" /> {failed.message} Nothing was saved: {n === 1 ? 'it was not rejected' : 'none was rejected'}.
+              <StatusBadge status="save_failed" label={mayBeSaved(failed) ? 'Not confirmed' : 'Not saved'} /> {failed.message}{' '}
+              {mayBeSaved(failed) ? MAY_BE_SAVED : `Nothing was saved: ${n === 1 ? 'it was not rejected' : 'none was rejected'}.`}
             </p>
           )}
         </form>
@@ -375,8 +377,8 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
       })
     },
     // A conflict means the occurrence moved on (perhaps a record already exists): the lock lifts when it reloads, and
-    // the card says nothing was recorded (no "Recorded…" line: that follows a success only). Any other failure recorded
-    // nothing, so Keep comes back at once.
+    // the card says nothing was recorded (no "Recorded…" line: that follows a success only). Any other failure brings
+    // Keep back at once: the server refuses a second record on a version that has one.
     onError: (e) => {
       if (!isVersionConflict(e)) setPressedOn(null)
     },
@@ -436,7 +438,8 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
           )}
           {keep.isError && (
             <p role="alert" className="text-small">
-              <StatusBadge status="save_failed" label="Not saved" /> {isVersionConflict(keep.error) ? 'The occurrence changed since it loaded (a payment may already be recorded).' : keep.error.message} Nothing was recorded.
+              <StatusBadge status="save_failed" label={mayBeSaved(keep.error) ? 'Not confirmed' : 'Not saved'} /> {isVersionConflict(keep.error) ? 'The occurrence changed since it loaded (a payment may already be recorded).' : keep.error.message}{' '}
+              {mayBeSaved(keep.error) ? 'It was sent, so the payment may be recorded. Check the occurrence before you try again.' : 'Nothing was recorded.'}
             </p>
           )}
         </div>

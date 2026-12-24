@@ -21,6 +21,7 @@ import { CAVEAT, Caveat } from '@/components/caveat'
 import { cn } from '@/lib/utils'
 import { waitClickable } from '@/test/clickable'
 import { endsUndo } from '@/lib/undo-window'
+import { ApiError, NetworkError } from '@/lib/api'
 
 const NNBSP = String.fromCharCode(0x202f)
 
@@ -423,7 +424,7 @@ describe('Toast', () => {
   it('a failed Undo on the oldest of three toasts keeps that toast and its Undo, in place (S0 review)', async () => {
     let fail = true
     const undo = vi.fn(async () => {
-      if (fail) throw new Error('409')
+      if (fail) throw new ApiError(409, {})
     })
     function Many() {
       const toast = useToast()
@@ -500,7 +501,7 @@ describe('Toast', () => {
     vi.useFakeTimers()
     try {
       const undo = vi.fn(async () => {
-        throw new Error('409')
+        throw new ApiError(409, {})
       })
       render(
         <ToastProvider>
@@ -712,7 +713,7 @@ describe('Toast failure', () => {
     expect(ids(capToasts([{ ...mk(1), open: false }, mk(2)], mk(3)))).toEqual([2, 3])
   })
   it('a rejected Retry keeps the failed save and says the retry failed', async () => {
-    const retry = vi.fn().mockRejectedValue(new Error('offline'))
+    const retry = vi.fn().mockRejectedValue(new ApiError(400, {}))
     render(
       <ToastProvider>
         <Fail retry={retry} />
@@ -724,10 +725,31 @@ describe('Toast failure', () => {
     expect(screen.getByText('Could not save')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
   })
+  it.each([
+    ['retry', 'Retry', 'Retry not confirmed.', /Still not saved/],
+    ['undo', 'Undo', 'Undo not confirmed.', /still stands/],
+  ] as const)('a %s with no answer is not said to have changed nothing', async (kind, button, title, untrue) => {
+    const lost = () => Promise.reject(new NetworkError())
+    function U() {
+      const toast = useToast()
+      return <button onClick={() => toast(kind === 'retry' ? { title: 'Could not save', tone: 'error', retry: lost } : { title: 'Marked Rent as paid', undo: lost })}>Do it</button>
+    }
+    render(
+      <ToastProvider>
+        <U />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
+    const press = await screen.findByRole('button', { name: button })
+    await waitClickable(press)
+    await userEvent.click(press)
+    expect(await screen.findByText(title)).toBeInTheDocument()
+    expect(screen.queryByText(untrue)).not.toBeInTheDocument()
+  })
   it('a rejected Undo is reported, not swallowed', async () => {
     function U() {
       const toast = useToast()
-      return <button onClick={() => toast({ title: 'Marked Rent as paid', undo: () => Promise.reject(new Error('offline')) })}>Do it</button>
+      return <button onClick={() => toast({ title: 'Marked Rent as paid', undo: () => Promise.reject(new ApiError(403, {})) })}>Do it</button>
     }
     render(
       <ToastProvider>

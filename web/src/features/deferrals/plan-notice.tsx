@@ -8,6 +8,7 @@ import { monthLabel } from '@/features/month/month'
 import { getPlan, undoPlan, useRefreshAfterPlanChange } from './api'
 import { effectText, planFailure } from './deferral'
 import type { PlanChange } from './plan-details'
+import { mayBeSaved } from '@/lib/saves'
 
 /**
  * Confirms a saved plan change and, for a new or changed plan, offers its undo; the undo is itself confirmed by the
@@ -58,7 +59,8 @@ export function PlanNotice({ change, onDone }: { change: PlanChange; onDone: () 
       )}
       {undo.isError && (
         <p role="alert">
-          <StatusBadge status="save_failed" label="Undo failed" /> The plan is still in place. {planFailure(undo.error)}
+          <StatusBadge status="save_failed" label={mayBeSaved(undo.error) ? 'Undo not confirmed' : 'Undo failed'} />{' '}
+          {mayBeSaved(undo.error) ? 'It was sent, so the plan may be undone. Check it before you try again.' : 'The plan is still in place.'} {planFailure(undo.error)}
         </p>
       )}
     </div>

@@ -24,7 +24,7 @@ Everything Ledger shows comes from its own SQLite database. Bank data, exchange 
 
 ### Pending-save, failed-save and "Not confirmed yet"
 
-When the UI saves a change to a payment match, a manual payment, a deferral plan or a decision suggestion, the card shows a **"Not confirmed yet"** badge while the request is out. The screen does not pretend the change happened: a failure says nothing was saved and keeps what you typed (code: `web/src/components/status-badge.tsx` and the match, deferral and suggestion cards). A concurrent edit of the same object is refused with `version_conflict` naming the current version rather than overwritten. **Unverified:** whether every form in the UI uses this badge; only the screens named above were checked.
+When the UI saves a change to a payment match, a manual payment, a deferral plan or a decision suggestion, the card shows a **"Not confirmed yet"** badge while the request is out. The screen does not pretend the change happened: a refusal says nothing was saved and keeps what you typed. After a lost answer or a server error (5xx) the screen says **"Not confirmed"**: the change was sent, so it may be saved (code: `web/src/components/status-badge.tsx` and the match, deferral and suggestion cards). A concurrent edit of the same object is refused with `version_conflict` naming the current version rather than overwritten. **Unverified:** whether every form in the UI uses this badge; only the screens named above were checked.
 
 The shared UI states (loading, empty, failed, disconnected, stale) are listed in [design-system.md](design-system.md) and are shown with a text label and icon, never colour alone.
 

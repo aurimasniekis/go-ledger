@@ -19,6 +19,9 @@ export class NotSent extends Error {}
 /** Whether the server may have saved it all the same: no answer, or a 5xx. A 4xx is a refusal. */
 export const mayBeSaved = (e: unknown) => (e instanceof ApiError ? e.status >= 500 : !(e instanceof NotSent))
 
+/** What is said after such a failure, beside "Not confirmed": never that nothing was saved. */
+export const MAY_BE_SAVED = 'It was sent, so it may be saved. Check before you try again.'
+
 type Run = Mutation<unknown, Error, unknown, unknown>
 /** The runs whose request was handed to the network. The library's own "paused" is not used: it can lag behind a reconnect. */
 const sent = new WeakSet<Run>()

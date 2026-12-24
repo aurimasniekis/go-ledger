@@ -1112,6 +1112,76 @@ describe('closing the secret Sheet while its save waits or runs (C-S10-UI-10)', 
     expect(await screen.findByRole('region', { name: 'Changed elsewhere' })).toHaveTextContent('written again or cleared elsewhere')
   })
 
+  const keyUnstored = 'Not saved: these settings changed before this save arrived. Your new API key was sent too and got no answer, so it may be stored. The latest values have not loaded yet; what you typed is kept.'
+
+  it('a secret that never arrived is not said to be stored, also while the group cannot be loaded', async () => {
+    const { user, client, server, savePage } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    // Somebody else changes the timeout; the secret's request never gets there.
+    server.current = merchants({ version: 2, timeout: '9s' })
+    server.hang = true
+    await act(async () => server.lose())
+    await savePage()
+    expect(await screen.findByText(keyUnstored)).toBeInTheDocument()
+    expect(screen.queryByText(/stored first/)).toBeNull()
+    server.hang = false
+    await act(() => client.invalidateQueries({ queryKey: groupKey }))
+    expect(await screen.findByText(/these settings were changed elsewhere/)).toBeInTheDocument()
+    expect(screen.queryByText(/stored first/)).toBeNull()
+  })
+
+  it('a secret whose answer was lost is said to be stored once the loaded group shows it', async () => {
+    const { user, client, server, savePage } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    server.current = written(2)
+    server.hang = true
+    await act(async () => server.lose())
+    await savePage()
+    expect(await screen.findByText(keyUnstored)).toBeInTheDocument()
+    server.hang = false
+    await act(() => client.invalidateQueries({ queryKey: groupKey }))
+    expect(await screen.findByText('Not saved: your new API key was stored first. Save again.')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a member pinned', { pinned: ['timeout'] }],
+    ['the source of a value changed', { sources: { enabled: 'api', url: 'default', api_key: 'api' } }],
+  ])('%s beside the secret write is not taken for the page’s own: the save stays on the version it was made on', async (_what, over) => {
+    const { user, client, server, savePage, sentAs } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    server.current = written(2, over)
+    await act(async () => server.lose())
+    await act(() => client.invalidateQueries({ queryKey: groupKey }))
+    await savePage()
+    await waitFor(() => expect(sentAs()).toEqual(['"1"', '"1"']))
+  })
+
+  it('two versions on is not explained by the one secret write', async () => {
+    const { user, server, savePage } = await secretOut()
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    server.current = written(3, { timeout: '9s' })
+    server.hang = true
+    await savePage()
+    expect(await screen.findByText(/these settings were changed elsewhere/)).toBeInTheDocument()
+    expect(screen.queryByText(/your new API key/)).toBeNull()
+  })
+
+  it.each([
+    ['a refusal', 400, 'Not saved'],
+    ['a 5xx', 500, 'Not confirmed'],
+  ])('after %s the unsaved bar says what is known of the save', async (_what, status, badge) => {
+    const user = userEvent.setup()
+    await replace(user, { [PATCH]: fail(status, 'internal_error', 'internal error') })
+    await user.type(await screen.findByLabelText('Country'), 'LT')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    const bar = screen.getByRole('region', { name: 'Unsaved changes' })
+    await waitFor(() => expect(bar).toHaveTextContent(badge))
+    if (status >= 500) {
+      expect(bar).not.toHaveTextContent('Not saved')
+      expect(screen.getByRole('alert')).toHaveTextContent('It was sent, so it may be saved. Check before you try again.')
+    }
+  })
+
   it('a late answer does not go over a newer version', async () => {
     const { client, server } = await secretOut()
     server.current = written(3)

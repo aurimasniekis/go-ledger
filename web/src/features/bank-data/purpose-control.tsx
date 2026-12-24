@@ -11,6 +11,7 @@ import { useToast } from '@/components/toast'
 import { apiFetch } from '@/lib/api'
 import { useOnline } from '@/lib/connection'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
+import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
 import { cn } from '@/lib/utils'
 import { calendarDateIn } from '@/lib/zone'
 import { useReportingZone } from '@/lib/reporting-zone'
@@ -142,7 +143,7 @@ export function PurposeControl({
     queryKey: [...bankDataKey, 'account', account.id],
     alsoInvalidate: PURPOSE_KEYS,
     mutationFn: (v) => (v.reset ? resetAccountPurpose(account.id, v.version!) : setAccountPurpose(account.id, v.purpose, v.version)),
-    messages: { saved: () => '', failed: (e) => (isVersionConflict(e) ? PURPOSE_CONFLICT : `Purpose not saved: ${e.message}`) },
+    messages: { saved: () => '', failed: (e) => (isVersionConflict(e) ? PURPOSE_CONFLICT : mayBeSaved(e) ? `Purpose not confirmed: ${e.message} ${MAY_BE_SAVED}` : `Purpose not saved: ${e.message}`) },
     onSaved: (a, v) => {
       const undo = async () => {
         // Back to what it was: the previous choice (on the choice's new version), or no choice at all.
@@ -321,7 +322,7 @@ export function PurposeControl({
         )}
         {save.phase === 'failed' && !save.conflict && (
           <p role="alert" className="text-small text-status-error">
-            Purpose not saved: {save.error?.message}
+            {mayBeSaved(save.error) ? `Purpose not confirmed: ${save.error?.message} ${MAY_BE_SAVED}` : `Purpose not saved: ${save.error?.message}`}
           </p>
         )}
         {provenance}
