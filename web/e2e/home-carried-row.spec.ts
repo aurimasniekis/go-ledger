@@ -151,7 +151,7 @@ for (const theme of reflowThemes) {
   test('Home at 320 px and 200 % text: an "overdue from" row keeps a long amount inside its box, ' + theme, async ({ page }) => {
     await reflowSetUp(page, theme)
     await stub(page)
-    await stubOutlook(page, [outlookCurrency({ overdue_months: [{ month: '2026-09', count: 2, amount: eur('12345.60') }], overdue_count: 2 })], [])
+    await stubOutlook(page, [outlookCurrency({ overdue_months: [{ month: '2026-09', count: 2, amount: eur('1234567.89') }], overdue_count: 2 })], [])
     await page.goto('/')
     const label = 'Home, overdue from September, 320 px, 200% text, ' + theme
     const li = page.getByTestId('overdue-month-2026-09')
@@ -159,8 +159,19 @@ for (const theme of reflowThemes) {
     await expect(li, label).toContainText('2 overdue from September 2026')
     await expectNoSideways(page, label)
     await expectRowContained(li, label)
-    await expect(li.locator('[data-amount="visual"]'), label).toContainText(/12\D345\.60/)
+    await expect(li.locator('[data-amount="visual"]'), label).toContainText(/1\D234\D567\.89/)
     await expect(li.locator('[data-amount="visual"]'), label).toContainText('EUR')
+    // A wrapped code lines up with the amount: its right edge is the right edge of the figure's box (text-right).
+    const codeEnd = await li.evaluate((row) => {
+      const visual = row.querySelector('[data-amount="visual"]')!
+      const figure = visual.parentElement!.getBoundingClientRect()
+      const code = [...visual.querySelectorAll('span')].find((s) => s.textContent === 'EUR')!
+      return Math.abs(code.getBoundingClientRect().right - figure.right)
+    })
+    expect(codeEnd, label + ': the code ends where the amount ends').toBeLessThanOrEqual(1)
+    // The figure's digit groups share one line: it is never split (only its code may move under it).
+    const groupLines = await li.locator('[data-money-group]').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size)
+    expect(groupLines, label + ': the amount is drawn on one line').toBe(1)
   })
 
   test('Home at 320 px and 200 % text: a stale second-currency balance keeps its chip inside its box, ' + theme, async ({ page }) => {
@@ -193,5 +204,17 @@ for (const theme of reflowThemes) {
     await expect(well, label).toContainText('Stale')
     await expectNoSideways(page, label)
     await expectRowContained(well, label)
+    // The chip's icon shares its first line with "Stale": it is never alone on a line above the words.
+    const beside = await well.locator('[data-chip]').evaluate((chip) => {
+      const icon = chip.querySelector('svg')!.getBoundingClientRect()
+      const walker = document.createTreeWalker(chip, NodeFilter.SHOW_TEXT)
+      let word: Node | null = null
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent?.includes('Stale')) word = n
+      const first = document.createRange()
+      first.selectNodeContents(word!)
+      const line = first.getClientRects()[0]!
+      return icon.top < line.bottom && icon.bottom > line.top
+    })
+    expect(beside, label + ': the icon sits beside "Stale"').toBe(true)
   })
 }
