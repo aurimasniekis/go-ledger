@@ -15,12 +15,15 @@ The session cookie belongs to the browser, not to a tab. When another person sig
 5. **The page is replaced, not cleared.** It is hidden at once and Home is loaded as a new document. This drops the query cache, typed text, open dialogs, notifications, saves waiting for the network and timers together, without a list of them that could miss one. Unsaved-change guards do not ask: the text is not the second person's to keep or discard. The old address is not reopened, as it may hold search text.
 6. This takes precedence over a page kept for copying after an ended session (ADR-0036): once another person is signed in, it is dropped.
 
-7. **An address kept for after sign-in belongs to the person the browser last held.** That is the way back in the sign-in page's `redirect`, also reached by Back, and a link opened in a new tab while signed out. Somebody else who signs in lands on Home and never on that address, because the address itself can hold private words (a search).
-   - A tab remembers the id of the person it held last, in memory and in the tab's own storage (`sessionStorage`, `ledger.tab-person`: the id only). A tab that never held anybody takes the id under `ledger.person` when it shows a sign-in page with a way back.
-   - The sign-in page's history entry keeps the owner of its way back (the id, in the entry's state; never in the address or a log). It is read once when the page opens: by Back, the tab may have held somebody else since.
+7. **An address kept for after sign-in is for one person.** That is the way back in the sign-in page's `redirect`, also reached by Back, and a link opened while signed out. The address itself can hold private words (a search).
+
+   **The rule:** when such a sign-in page first shows, its address is given to the person the tab held last and the browser held last; if only one of the two is known it is that one, if neither is it is whoever signs in, and if they are different people it is nobody's. The page's history entry keeps that answer, and anybody else who signs in on that entry, also after Back or a reload, gets Home.
+
+   - A tab remembers the id of the person it held last, in memory and in the tab's own storage (`sessionStorage`, `ledger.tab-person`: the id only). The browser's is the id under `ledger.person`.
+   - The entry keeps the owner in its state, never in the address or a log. Each time the sign-in page shows it, the tab takes that owner for the person it held, over any later one, so that the new document single sign-on returns to is checked against it.
    - Somebody else who is signed in while the tab is at any address other than Home (the sign-in page, or the address single sign-on returns to) gets Home loaded instead. A sign-in page whose way back is not theirs goes to Home.
 
-   This narrows the way back of [ADR-0036](0036-auth-and-account-ui.md), and also applies when that other person signs in on this very page. **The accepted price:** somebody who opens their own link while signed out, in a browser last used by another person, lands on Home.
+   This narrows the way back of [ADR-0036](0036-auth-and-account-ui.md), and also applies when that other person signs in on this very page. **The accepted price:** somebody who opens their own link while signed out, in a tab or browser last used by another person, lands on Home, also when the browser last held them and only the tab holds somebody earlier. Preferring the browser's person there would give a first person's reloaded tab to whoever signed in since.
 
 The same person signing in again changes nothing, and returns to where they were.
 

@@ -228,6 +228,52 @@ test('Back after another signed in with single sign-on does not open the first p
   expect(asked).toEqual([])
 })
 
+test('Back to the first person’s sign-in page after another signed out, single sign-on again opens Home', async ({ context, page }) => {
+  await link(context, OTHER)
+  const tab = await linkOpenedSignedOut(context, page)
+  await signInWithProvider(tab, OTHER)
+  await expect(tab).toHaveURL(url + '/')
+  await tab.getByRole('button', { name: /account/i }).first().click()
+  await tab.getByRole('button', { name: 'Sign out' }).click()
+  await expect(tab.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  await expect(async () => {
+    await tab.goBack()
+    await expect(tab).toHaveURL(WAY_BACK, { timeout: 1000 })
+  }).toPass()
+  // Requests for data only: the provider's redirect still loads the old address as a page before Home replaces it.
+  const asked: string[] = []
+  tab.on('request', (r) => r.url().includes('therapy') && r.url().includes('/api/') && !r.url().includes('/oidc/authorize') && asked.push(r.url()))
+  await signInWithProvider(tab, OTHER)
+  await expect(tab).toHaveURL(url + '/')
+  await expect(tab.getByRole('heading', { level: 1 })).toBeVisible()
+  expect(asked).toEqual([])
+})
+
+test('a tab that was not running while another used the browser does not open its address for them', async ({ context, page }) => {
+  await page.goto(url + SEARCH)
+  await signIn(page, JOURNEY_USER)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  // Gone from the address, as a discarded tab is: nothing of it hears what follows.
+  await page.goto('about:blank')
+  const second = await context.newPage()
+  await second.goto(url + '/')
+  const signOut = async () => {
+    await second.getByRole('button', { name: /account/i }).first().click()
+    await second.getByRole('button', { name: 'Sign out' }).click()
+    await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  }
+  await signOut()
+  await signIn(second, OTHER)
+  await signOut()
+  await page.goto(url + SEARCH)
+  await expect(page).toHaveURL(WAY_BACK)
+  const asked = searches(page)
+  await signIn(page, OTHER)
+  await expect(page).toHaveURL(url + '/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  expect(asked).toEqual([])
+})
+
 for (const [who, name, ends] of [['another', OTHER, url + '/'], ['the same person', JOURNEY_USER, url + SEARCH]] as const) {
   test(`Back from Home, after ${who} signed in from a second tab, ends where it should`, async ({ context, page }) => {
     await page.goto(url + SEARCH)

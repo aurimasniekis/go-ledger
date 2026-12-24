@@ -276,6 +276,36 @@ describe('a tab that is at sign-in', () => {
     expect(load).not.toHaveBeenCalled()
   })
 
+  it('checks single sign-on against the sign-in entry’s owner, also when the tab has held another since', async () => {
+    const s = server()
+    s.state.live = false
+    // Back to alice's sign-in entry: bob has signed in on this tab and out again since.
+    sessionStorage.setItem(TAB_KEY, bob.user_id)
+    localStorage.setItem(PERSON_KEY, bob.user_id)
+    const history = createMemoryHistory()
+    history.replace(atSignIn, { wayBackOwner: alice })
+    render(<App history={history} client={makeQueryClient()} />)
+    await waitFor(() => expect(sessionStorage.getItem(TAB_KEY)).toBe(alice))
+  })
+
+  it.each([
+    ['the person the tab held before', session()],
+    ['the person the browser holds', bob],
+  ])('gives an address to nobody when the tab and the browser name different people: %s gets Home', async (_, who) => {
+    // Alice signed out in this tab; bob signed in and out in another, then opened an address of their own here.
+    sessionStorage.setItem(TAB_KEY, alice)
+    localStorage.setItem(PERSON_KEY, bob.user_id)
+    const s = server({ 'POST /api/v1/auth/sign-in': () => ((s.state.live = true), ok(who)) })
+    s.state.as = who
+    s.state.live = false
+    const { history, user } = mount(atSignIn)
+    await signInHere(user)
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    await settle()
+    expect(history.location.pathname).toBe('/sign-in')
+    expect(s.calls.filter((c) => c.path === '/api/v1/auth/tokens')).toHaveLength(0)
+  })
+
   /** Another signs in while this tab waits; it is then taken to Home by the address bar, and Back is pressed. */
   async function backAfter(who: CurrentSession, page: Awaited<ReturnType<typeof newTab>>) {
     page.state.as = who

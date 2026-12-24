@@ -15,6 +15,9 @@ export const newPage = {
 /** The id of the person this tab held last, in the tab's own storage: it outlasts a reload and a trip to the identity provider. */
 export const TAB_KEY = 'ledger.tab-person'
 
+/** The owner of an address that is nobody's. */
+const NOBODY = 'nobody'
+
 let person: string | null = null
 let tabPerson: string | null = null
 let gone = false
@@ -70,15 +73,22 @@ function hold(id: string) {
   remember(id)
 }
 
-/** Whose an address kept for after sign-in is: the person this tab held last, else the one the browser did. */
-export const wayBackOwner = () => heldByTab() ?? markedPerson()
+/**
+ * Whose an address kept for after sign-in is: the person the tab held last and the one the browser did, when they are the
+ * same or only one is known. When they differ it may be either's, so it is nobody's: no user id matches, all get Home.
+ */
+export function wayBackOwner(): string | null {
+  const tab = heldByTab()
+  const browser = markedPerson()
+  return tab !== null && browser !== null && tab !== browser ? NOBODY : (tab ?? browser)
+}
 
 /**
- * A tab that never held anybody (a link opened while signed out) takes the owner of its way back for the one it held, so
- * that the address single sign-on returns to, which is a new document, is checked too.
+ * The tab takes the owner of its way back for the one it held, also over a later one, so that the address single sign-on
+ * returns to, which is a new document, is checked against it.
  */
 export function keepForWayBack(owner: string) {
-  if (heldByTab() === null) remember(owner)
+  remember(owner)
 }
 
 function replacePage() {
