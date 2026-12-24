@@ -83,14 +83,25 @@ func TestRequestForAnotherUserIsRefused(t *testing.T) {
 		t.Error("the header's value reached the log")
 	}
 
-	// Sign-in, the session read and sign-out work with an old id.
+	// Sign-out names its person too: with an old id nobody is signed out.
+	w = e.req("POST", "/api/v1/auth/sign-out", "", b, as(other))
+	refused("sign-out", w.Code, w.Body.String())
+	if w := e.req("GET", "/api/v1/users", "", b, nil); w.Code != http.StatusOK {
+		t.Errorf("read after a refused sign-out: %d %s", w.Code, w.Body.String())
+	}
+
+	// Sign-in and the session read work with an old id.
 	if w := e.req("POST", "/api/v1/auth/sign-in", signInBody("alice", testPassword), nil, as(other)); w.Code != http.StatusOK {
 		t.Errorf("sign-in: %d %s", w.Code, w.Body.String())
 	}
 	if w := e.req("GET", "/api/v1/auth/session", "", b, as(other)); w.Code != http.StatusOK {
 		t.Errorf("session read: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.req("POST", "/api/v1/auth/sign-out", "", b, as(other)); w.Code != http.StatusNoContent {
-		t.Errorf("sign-out: %d %s", w.Code, w.Body.String())
+	// Sign-out works with a matching header, and without one as before.
+	for name, hdr := range map[string]map[string]string{"match": as(mine), "missing": nil} {
+		b, _ := e.signIn("alice")
+		if w := e.req("POST", "/api/v1/auth/sign-out", "", b, hdr); w.Code != http.StatusNoContent {
+			t.Errorf("sign-out, %s: %d %s", name, w.Code, w.Body.String())
+		}
 	}
 }

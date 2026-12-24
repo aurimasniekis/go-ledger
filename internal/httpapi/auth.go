@@ -210,9 +210,9 @@ func (a Access) DuringEnrollment() Access {
 // required enrolment (OpenAPI x-ledger-during-enrollment).
 func (a Access) AllowedDuringEnrollment() bool { return a.enrollment }
 
-// ForAnyUser returns a with no [UserHeader] check: the session read, which is
-// how a page learns who is signed in, and sign-out work whoever the caller
-// names (ADR-0117).
+// ForAnyUser returns a with no [UserHeader] check, for the session read: it is
+// how a page learns who is signed in, so it answers whoever the caller names
+// (ADR-0117).
 func (a Access) ForAnyUser() Access {
 	a.anyUser = true
 	return a

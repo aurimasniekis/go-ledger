@@ -415,7 +415,7 @@ func registerSessions(s *Server, svc *auth.Service) {
 		current(w, r, x, tok, http.StatusOK)
 	}))
 
-	s.HandleAPI("POST "+AuthPath+"/sign-out", SessionOnly().DuringEnrollment().ForAnyUser(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.HandleAPI("POST "+AuthPath+"/sign-out", SessionOnly().DuringEnrollment(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := principal(r)
 		if err := svc.EndSession(r.Context(), p, p.SessionID); err != nil && !errors.Is(err, resource.ErrNotFound) {
 			WriteError(w, r, err)

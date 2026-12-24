@@ -65,9 +65,10 @@ info:
       Any other value than the session's user, also an empty, malformed or
       repeated one, is 409 `signed_in_user_changed` on every operation
       that needs credentials, reads included, and nothing is read or
-      changed. `GET /auth/session` and `POST /auth/sign-out` ignore it,
-      as do the public operations. The header grants nothing. Without it,
-      and with an API token, requests work as before.
+      changed. That includes `POST /auth/sign-out`: it then signs nobody
+      out. `GET /auth/session` ignores the header, as do the public
+      operations. The header grants nothing. Without it, and with an API
+      token, requests work as before.
     - **Known browsers** (ADR-0026 amendment, decision D23-1b). A complete
       password sign-in also sets the `__Host-ledger_device` cookie (same
       attributes, expiring after `auth.sign_in.device_cookie_ttl`). While

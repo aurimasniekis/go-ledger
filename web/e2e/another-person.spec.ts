@@ -72,6 +72,31 @@ test.afterAll(() => {
   idp.close()
 })
 
+// Another tab: whoever it holds signs out and `name` signs in, with the cookie set and the answer still to reach that tab's
+// app, so nothing has told the other tabs yet. `release` lets the answer through.
+async function signInUnheard(context: BrowserContext, name: string) {
+  const second = await context.newPage()
+  await second.goto(url + '/')
+  await second.getByRole('button', { name: /account/i }).first().click()
+  await second.getByRole('button', { name: 'Sign out' }).click()
+  await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let cookieSet = () => {}
+  const signedInThere = new Promise<void>((resolve) => (cookieSet = resolve))
+  await second.route('**/api/v1/auth/sign-in', async (route) => {
+    const response = await route.fetch()
+    cookieSet()
+    await held
+    await route.fulfill({ response })
+  })
+  await second.getByLabel('Username').fill(name)
+  await second.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await second.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await signedInThere
+  return { second, release }
+}
+
 async function signIn(page: Page, name: string) {
   await page.getByLabel('Username').fill(name)
   await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
@@ -306,25 +331,7 @@ for (const gap of ['read', 'write'] as const) {
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     }
 
-    const second = await context.newPage()
-    await second.goto(url + '/')
-    await second.getByRole('button', { name: /account/i }).first().click()
-    await second.getByRole('button', { name: 'Sign out' }).click()
-    await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    let cookieSet = () => {}
-    const signedInThere = new Promise<void>((resolve) => (cookieSet = resolve))
-    await second.route('**/api/v1/auth/sign-in', async (route) => {
-      const response = await route.fetch()
-      cookieSet()
-      await held
-      await route.fulfill({ response })
-    })
-    await second.getByLabel('Username').fill(OTHER)
-    await second.getByLabel('Password').fill(JOURNEY_PASSWORD)
-    await second.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await signedInThere
+    const { second, release } = await signInUnheard(context, OTHER)
 
     const refused: string[] = []
     page.on('response', (r) => r.status() === 409 && refused.push(new URL(r.url()).pathname))
@@ -347,6 +354,33 @@ for (const gap of ['read', 'write'] as const) {
       const labels = await second.evaluate(async () => JSON.stringify(await (await fetch('/api/v1/labels')).json()))
       expect(labels).not.toContain(TYPED)
     }
+  })
+}
+
+// Refused storage: nothing will ever tell the first tab, so the refusal is all that replaces its page.
+for (const storage of ['kept', 'refused']) {
+  test(`sign-out before the tab hears of another sign-in replaces the page and signs nobody out, storage ${storage}`, async ({ context, page }) => {
+    if (storage === 'refused')
+      await page.addInitScript(() => {
+        const refuse = () => {
+          throw new DOMException('refused', 'SecurityError')
+        }
+        Object.assign(Storage.prototype, { getItem: refuse, setItem: refuse, removeItem: refuse })
+      })
+    await page.goto(url + SEARCH)
+    await signIn(page, JOURNEY_USER)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const { second, release } = await signInUnheard(context, OTHER)
+
+    await page.getByRole('button', { name: 'Account menu' }).first().click()
+    const answer = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/auth/sign-out')
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    expect((await answer).status()).toBe(409)
+    await expect(page).toHaveURL(url + '/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    release()
+    await expect(second.getByRole('button', { name: 'Account menu' }).first()).toBeVisible()
+    expect(await second.evaluate(async () => (await fetch('/api/v1/auth/session')).status)).toBe(200)
   })
 }
 

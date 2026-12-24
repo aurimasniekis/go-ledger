@@ -130,6 +130,7 @@ func TestCSRFAndRecentAuthentication(t *testing.T) {
 		{"recent auth not recent", fixed(admin, nil), recentNo, Requires(write).WithRecentAuth(), "POST", nil, 403, CodeReauthRequired},
 		{"recent auth recent", fixed(admin, nil), recentYes, Requires(write).WithRecentAuth(), "POST", nil, 200, ""},
 		{"a session named as another user is refused", fixed(admin, nil), nil, Requires(write), "POST", map[string]string{UserHeader: "B"}, 409, CodeSignedInUserChanged},
+		{"another user is refused before two-factor confinement", fixed(confined, nil), nil, Authenticated(), "GET", map[string]string{UserHeader: "B"}, 409, CodeSignedInUserChanged},
 		{"a token ignores the user header", noCSRF(token), nil, Requires(write), "POST", map[string]string{UserHeader: "B"}, 200, ""},
 		{"the user header does not replace the CSRF token", fixed(admin, nil), nil, Requires(write), "POST", map[string]string{UserHeader: "A", "X-Test-CSRF": "bad"}, 403, CodeCSRF},
 		{"recent auth exempts tokens", noCSRF(token), recentNo, Requires(write).WithRecentAuth(), "POST", nil, 200, ""},
