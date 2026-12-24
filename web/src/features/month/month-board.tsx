@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
 import { ChevronRight, Ellipsis, Info, Sparkles } from 'lucide-react'
 import { MenuContent } from '@/components/menu-content'
-import { MenuRoot, PopoverRoot, POPOVER_CONTENT } from '@/components/menu-roots'
+import { MenuRoot, PopoverContent, PopoverRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
@@ -381,12 +381,7 @@ function PlannedHelp({ t }: { t: MonthTotals }) {
         <Info aria-hidden className="size-3.5" />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={6}
-          collisionPadding={12}
-          className={cn(POPOVER_CONTENT, 'w-80 space-y-2 text-small text-foreground')}
-        >
+        <PopoverContent align="end" className="w-80 space-y-2 text-small text-foreground">
           <p className="font-semibold">Planned this month, {t.currency}</p>
           <p className="text-muted-foreground">Planned this month = still due − deferred to a later month + carried in + fees still planned. A plan changes when an amount is planned, not whether it is owed.</p>
           <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1">
@@ -402,7 +397,7 @@ function PlannedHelp({ t }: { t: MonthTotals }) {
               ))}
           </dl>
           <p className="text-label text-muted-foreground">Each currency is totalled on its own; amounts in different currencies are never added together or converted. {CAVEAT}</p>
-        </Popover.Content>
+        </PopoverContent>
       </Popover.Portal>
     </PopoverRoot>
   )
