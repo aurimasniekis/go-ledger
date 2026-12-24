@@ -110,14 +110,16 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
 }
 
 const SESSION = '/api/v1/auth/session'
+// How long a refused write waits for the session read before it says that nothing was changed.
+const SESSION_READ_LIMIT_MS = 10_000
 
 /**
  * Reads this browser's own session and takes its CSRF token. Somebody else's is not taken and the answer goes nowhere,
  * as the page is being replaced (ADR-0117).
  */
-export async function readSession(): Promise<CurrentSession> {
+export async function readSession(signal?: AbortSignal): Promise<CurrentSession> {
   const marked = markedPerson()
-  const s = await apiFetch<CurrentSession>(SESSION)
+  const s = await apiFetch<CurrentSession>(SESSION, { signal })
   if (!adoptPerson(s.user_id, marked)) return new Promise<CurrentSession>(() => {})
   setCsrfToken(s.csrf_token)
   return s
@@ -130,7 +132,8 @@ function refreshSession(): Promise<CurrentSession> {
   // Not kept: a page whose session ended reads nothing, and this would never settle.
   if (sessionEnd().over) return new Promise<CurrentSession>(() => {})
   if (refreshing) return refreshing
-  const read = readSession()
+  // A read with no answer would leave every refused save waiting, and a late answer would send it long after.
+  const read = readSession(AbortSignal.timeout(SESSION_READ_LIMIT_MS))
   refreshing = read
   const done = () => {
     if (refreshing === read) refreshing = null

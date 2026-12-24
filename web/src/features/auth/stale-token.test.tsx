@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, NetworkError, apiFetch, setCsrfToken, setReauthHandler, setSessionLostHandler } from '@/lib/api'
 import { adoptPerson, newPage, resetPagePerson } from '@/lib/page-person'
-import { resetSessionEnd } from '@/lib/session-end'
+import { resetSessionEnd, sentFrom } from '@/lib/session-end'
 import { fail, installApi, ok, session, type Handler } from '@/test/fake-api'
 import type { CurrentSession } from '@/lib/types'
 
@@ -152,5 +152,56 @@ describe('a write refused for the token of an earlier sign-in', () => {
     installApi({ 'GET /api/v1/auth/session': ok(current), 'POST /api/v1/things': () => answers.shift()!() })
     await expect(save()).resolves.toEqual({ saved: true })
     expect(prompt).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks for the password once when the server keeps asking, then reports that', async () => {
+    // Bounded here too, so that a loop fails the test instead of hanging it.
+    const prompt = vi.fn(async (): Promise<boolean> => prompt.mock.calls.length < 5)
+    setReauthHandler(prompt)
+    const { writes } = server({ then: () => fail(403, 'reauthentication_required', 'confirm your password') })
+    setCsrfToken('csrf-new')
+    expect((await failure(save())).code).toBe('reauthentication_required')
+    expect(prompt).toHaveBeenCalledTimes(1)
+    expect(writes()).toHaveLength(2)
+  })
+
+  it('gives up on a session read with no answer after 10 s, and the next save reads again', async () => {
+    const limit = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(limit.signal)
+    const { writes } = server()
+    const answering = fetch
+    let silent = true
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) =>
+      silent && input === '/api/v1/auth/session'
+        ? new Promise<Response>((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal!.reason)))
+        : answering(input, init),
+    )
+    const first = failure(save())
+    await vi.waitFor(() => expect(timeout).toHaveBeenCalledWith(10_000))
+    limit.abort(new DOMException('timed out', 'TimeoutError'))
+    expect((await first).message).toBe(STALE)
+    expect(writes()).toHaveLength(1)
+    silent = false
+    await expect(save()).resolves.toEqual({ saved: true })
+  })
+
+  it('keeps a lost answer to the second try as not confirmed for the form it was sent from, not one submitted meanwhile', async () => {
+    const [mine, other] = [document.createElement('form'), document.createElement('form')]
+    document.body.append(mine, other)
+    const submit = (form: HTMLFormElement) => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    server({
+      read: () => {
+        submit(other)
+        return ok(current)
+      },
+      then: () => {
+        throw new TypeError('gone')
+      },
+    })
+    submit(mine)
+    await expect(save()).rejects.toBeInstanceOf(NetworkError)
+    expect([sentFrom(mine), sentFrom(other)]).toEqual(['sent', 'typed'])
+    mine.remove()
+    other.remove()
   })
 })

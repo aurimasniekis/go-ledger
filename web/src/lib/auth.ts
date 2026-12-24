@@ -13,7 +13,7 @@ export const api = (path: string) => `${V1}${path}`
 export function useSession() {
   return useQuery({
     queryKey: ['session'],
-    queryFn: readSession,
+    queryFn: () => readSession(),
     staleTime: 30_000,
   })
 }

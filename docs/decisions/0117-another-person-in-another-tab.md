@@ -31,7 +31,7 @@ The same person signing in again changes nothing, and returns to where they were
 
 9. **The same person's earlier CSRF token is replaced on refusal.** When the same person signs out and in again in another tab, this page still holds the token of the earlier session, and its next write is refused: 403 `csrf_failed`, before anything is read or changed. The page then reads its own session, the only place a token is taken from, and, if that names the person it holds and gives a different token, sends that one request once more. Writes refused together share one read, and each is sent again at most once. The second try names the person again (point 8), so a change of person after the read still ends in 409, and it may ask for the password as any request may. Another person's token is not taken (point 4). Server checks are unchanged.
 
-   "Nothing was changed, try again" is said only when the session could not be read or the second try was refused for its token too. A second try whose answer is lost or is a server error may have been saved, and is reported so. A read that gives the same token leaves the server's refusal as it is: it is about something else, such as the request's origin.
+   "Nothing was changed, try again" is said only when the session could not be read (no answer within 10 s counts as that, so a refused save does not wait without end or go out long after) or the second try was refused for its token too. A second try whose answer is lost or is a server error is reported like any other save whose answer was lost. A read that gives the same token leaves the server's refusal as it is: it is about something else, such as the request's origin.
 
 ## Limits
 
