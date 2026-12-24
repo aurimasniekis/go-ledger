@@ -95,7 +95,10 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await pills({ All: 3, Paid: 1, 'Not recorded': 2 })
     // A bank is connected and was just fetched: the month view must not claim otherwise.
     await expect(page.getByTestId('month-bank-line')).not.toContainText('no bank connected')
-    await expect(page.getByTestId('month-bank-line')).toContainText('bank data current')
+    // The simulated bank dates its balance in the previous month, so the line says that date and never "current", as Bank
+    // connections does above.
+    await expect(page.getByTestId('month-bank-line')).toContainText('bank date ' + d.day(1))
+    await expect(page.getByTestId('month-bank-line')).not.toContainText('current')
     await expect(occurrence('Rent')).toContainText('Paid')
     await expect(occurrence('Rent')).toContainText('Bank match')
     await expect(occurrence('Server hosting')).toContainText('Not recorded')
