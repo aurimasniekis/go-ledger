@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
 import { Copy } from 'lucide-react'
 import { ApiError, apiFetch, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { noteSecretRemoved, useSessionEnd } from '@/lib/session-end'
+import { useSave } from '@/lib/saves'
 import { useSheetForm } from '@/lib/sheet-form'
 import type { RecoveryCodes, TOTPEnrollment } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import { FormError } from '@/components/form-error'
 import { Mono } from '@/components/mono'
 import { TimeLeft } from '@/components/relative-time'
 import { Sheet, SheetContent } from '@/components/sheet'
+import { STICKY } from '@/components/toast'
 import { emptyFactor, FACTOR_FIELDS, factorBody, factorMissing, type CurrentFactor } from './current-factor'
 import { CurrentFactorField } from './second-factor'
 
@@ -57,7 +58,16 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
   const [enrol, setEnrol] = useState<TOTPEnrollment | null>(null)
   const [local, setLocal] = useState<string>()
   const [factorLocal, setFactorLocal] = useState<string>()
-  const start = useMutation({
+  // Nothing changes before a code is confirmed, so a key that is late or never comes leaves nothing to check.
+  const notFinished = () => ({ title: 'The setup was not finished', description: 'You closed the form, so nothing changed. Start again for a new key.' })
+  const start = useSave({
+    what: 'The setup key',
+    asks: {
+      sent: 'A setup key was asked for. If you close, it is not shown, and nothing changes: two-factor needs a code from it first.',
+      unanswered: 'A setup key was asked for, but it did not arrive. Nothing has changed: two-factor needs a code from it first.',
+    },
+    late: notFinished,
+    unconfirmed: notFinished,
     gcTime: 0,
     mutationFn: () => apiFetch<TOTPEnrollment>(api('/auth/two-factor/totp'), { method: 'POST' }),
     onSuccess: (e) => {
@@ -65,7 +75,17 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
       f.set({ key: true })
     },
   })
-  const confirm = useMutation({
+  const confirm = useSave({
+    what: 'The authenticator',
+    asks: {
+      sent: 'Your code was sent, so the authenticator may be in use already. If you close, its recovery codes are not shown. Ledger will tell you the result.',
+      unanswered: 'Your code was sent but not confirmed, so the authenticator may be in use already. Keep it, and check Two-factor on this page.',
+    },
+    late: () => ({
+      title: 'The authenticator is in use',
+      description: 'You closed the form, so the recovery codes were not shown. Create new ones under Two-factor.',
+      duration: STICKY,
+    }),
     gcTime: 0,
     mutationFn: (): Promise<RecoveryCodes> =>
       apiFetch(api('/auth/two-factor/totp/confirm'), { method: 'POST', json: replacing ? { code: d.code, ...factorBody(d.factor) } : { code: d.code }, leaveTold: true }),
@@ -88,6 +108,7 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
     members: { code: { label: 'Code' }, factor: { label: 'Current code', same: (a, b) => a.value === b.value }, key: { label: 'Setup key' } },
     error: confirm.error,
     pending,
+    save: [start.tracked, confirm.tracked],
     losing: 'This setup key is not shown again. To set it up later you start over with a new key.' + (replacing ? ' The authenticator you use now keeps working.' : ''),
     onClose,
   })
@@ -136,7 +157,7 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
         }}
         footer={
           <>
-            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
+            <Button type="button" variant="outline" onClick={f.cancel}>
               Cancel
             </Button>
             <Button type="submit" data-autofocus={enrol ? undefined : ''} disabled={pending}>

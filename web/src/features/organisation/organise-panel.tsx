@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { QueryState } from '@/components/query-state'
+import { useSheetUnsaved } from '@/components/sheet-guard'
+import { mayBeSaved, useSave } from '@/lib/saves'
 import { holds, useMe } from '@/lib/auth'
 import { DateText } from '@/components/formatted'
 import {
@@ -81,6 +83,11 @@ export function OrganiseDisclosure({
   )
 }
 
+/** What closing the panel's Sheet loses (useCloseGuard): each choice is saved by its own button, so the saved ones stay. */
+export const ORGANISE_LOSES = 'Choices you have not applied will be lost.'
+
+type Change = { run: () => Promise<ObjectAssignments | void>; done: string; control: string }
+
 export function OrganisePanel({
   objectType,
   objectId,
@@ -116,8 +123,10 @@ function Assignments({ a, objectType, objectId, subject, canWrite, onChanged }: 
   useEffect(() => {
     if (saved) status.current?.focus()
   }, [saved])
-  const change = useMutation({
-    mutationFn: (c: { run: () => Promise<ObjectAssignments | void>; done: string; control: string }) => c.run(),
+  const change = useSave({
+    what: 'The change to ' + subject,
+    late: (_next, c: Change) => ({ title: c.done }),
+    mutationFn: (c: Change) => c.run(),
     onMutate: () => setSaved(undefined),
     onSuccess: async (next, c) => {
       if (next) qc.setQueryData(objectKey(objectType, objectId), next)
@@ -129,12 +138,13 @@ function Assignments({ a, objectType, objectId, subject, canWrite, onChanged }: 
   })
   const run = (done: string, fn: () => Promise<ObjectAssignments | void>, control: string) => change.mutate({ run: fn, done, control })
   const busy = change.isPending
+  useSheetUnsaved(false, change.tracked)
   const pending = busy ? change.variables?.control : undefined
   const bucketable = objectType === 'commitment' || objectType === 'account'
 
   return (
     <>
-      <FormError message={change.isError ? problemText(change.error) : undefined} />
+      <FormError message={!change.isError ? undefined : mayBeSaved(change.error) ? 'Not confirmed: the change was sent, so it may be saved. Check before you try again.' : problemText(change.error)} />
       <p ref={status} tabIndex={-1} role="status" className="text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {busy ? 'Saving…' : saved}
       </p>
@@ -193,6 +203,9 @@ function CategoryPart({ a, canWrite, busy, pending, subject, run, objectType, ob
     return p ? `${p.name} › ${d.name}` : d.name
   }
   const currentValue = cur ? (cur.category ? cur.category.id : NONE) : ''
+  // A choice that "Set category" would save and nobody has pressed it for.
+  const unapplied = canWrite && choice !== '' && !(choice === currentValue && cur?.origin === 'user')
+  useSheetUnsaved(unapplied)
   return (
     <Part title="Category">
       {cur === null ? (
@@ -229,7 +242,7 @@ function CategoryPart({ a, canWrite, busy, pending, subject, run, objectType, ob
           </Field>
           <Button
             size="sm"
-            disabled={busy || choice === '' || choice === currentValue && cur?.origin === 'user'}
+            disabled={busy || !unapplied}
             onClick={() => {
               const target = choice === NONE ? null : choice
               const label = target ? (categoryOptions(cats.items).find((o) => o.id === target)?.label ?? 'the category') : 'no category'
@@ -255,6 +268,7 @@ function LabelsPart({ a, canWrite, busy, pending, subject, run, objectType, obje
   const labels = useAllDefinitions('label', 'false', canWrite)
   const [pick, setPick] = useState('')
   const free = labels.items.filter((l) => !a.labels.some((x) => x.label.id === l.id))
+  useSheetUnsaved(pick !== '')
   return (
     <Part title="Labels">
       {a.labels.length === 0 ? (
@@ -327,6 +341,7 @@ function BucketsPart({ a, canWrite, busy, pending, subject, run, objectType, obj
   const [pick, setPick] = useState('')
   const type = objectType as 'commitment' | 'account'
   const free = buckets.items.filter((b) => !a.buckets.some((x) => x.id === b.id))
+  useSheetUnsaved(pick !== '')
   return (
     <Part title="Buckets">
       {a.buckets.length === 0 ? (

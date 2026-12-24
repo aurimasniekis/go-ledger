@@ -175,7 +175,7 @@ const MEMBERS: FormMembers<DecisionProviderSettings, Draft> = {
 
 function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tasks; canWrite: boolean; onClose: () => void }) {
   const label = PROVIDER_NAME[row.name]
-  const patch = usePatchDecisionObject('decision-providers', row.name)
+  const patch = usePatchDecisionObject('decision-providers', row.name, 'The change to ' + label)
   const f = useSheetForm({
     latest: row.s,
     draftOf: (x): Draft => ({ api_key: '', allowed_upstreams: (x!.allowed_upstreams ?? []).join('\n') }),
@@ -183,6 +183,7 @@ function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tas
     locked: (m, x) => !canWrite || isPinned(x!, m) || (m === 'allowed_upstreams' && x!.allowed_upstreams === undefined),
     error: patch.error,
     pending: patch.isPending,
+    save: patch.tracked,
     onClose,
   })
   const { v, dirty } = f
@@ -217,7 +218,7 @@ function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tas
         footer={
           editable ? (
             <>
-              <Button type="button" variant="outline" disabled={patch.isPending} onClick={onClose}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={f.cancel}>Cancel</Button>
               <Button type="submit" disabled={!dirty || patch.isPending}>{patch.isPending ? 'Saving…' : 'Save changes'}</Button>
             </>
           ) : (

@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -643,5 +644,66 @@ describe('Home', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+})
+
+describe('Home: the payment Sheet asks before it drops what was entered (C-S10-UI-8)', () => {
+  it('asks with a changed amount, and not without changes or after the save', async () => {
+    calls = installApi(routes({
+      'GET /api/v1/occurrences/o-elec/manual-payments': ok({ items: [], next_cursor: null }),
+      'POST /api/v1/occurrences/o-elec/manual-payments': ok({ id: 'mp1', occurrence_id: 'o-elec', amount: { amount: '60.00', currency: 'EUR' }, paid_on: TODAY, version: 1 }, 201),
+    }))
+    const user = userEvent.setup()
+    renderApp('/', makeQueryClient())
+    const card = await screen.findByRole('region', { name: 'November commitments' })
+    const record = async () => {
+      await user.click(await within(card).findByRole('button', { name: /Actions for Electricity/ }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Record payment' }))
+      return screen.findByRole('dialog', { name: 'Record a payment' })
+    }
+    await closesAtOnce(user, await record())
+
+    let sheet = await record()
+    let amount = within(sheet).getByLabelText(/Amount paid/)
+    await user.clear(amount)
+    await user.type(amount, '60.00')
+    await asksAndKeeps(user, sheet, amount)
+    await discards(user, sheet)
+
+    sheet = await record()
+    amount = within(sheet).getByLabelText(/Amount paid/)
+    await user.clear(amount)
+    await user.type(amount, '60.00')
+    await user.click(within(sheet).getByRole('button', { name: 'Save payment' }))
+    await closedUnasked(sheet)
+  })
+
+  it('a payment answered after its Sheet was closed leaves the one that is open now alone', async () => {
+    let answer: () => void = () => {}
+    const gate = new Promise<void>((r) => (answer = r))
+    calls = installApi(routes({
+      'GET /api/v1/occurrences/o-elec/manual-payments': ok({ items: [], next_cursor: null }),
+      'POST /api/v1/occurrences/o-elec/manual-payments': async () => {
+        await gate
+        return ok({ id: 'mp1', occurrence_id: 'o-elec', amount: { amount: '60.00', currency: 'EUR' }, paid_on: TODAY, version: 1 }, 201)
+      },
+    }))
+    const user = userEvent.setup()
+    renderApp('/', makeQueryClient())
+    const card = await screen.findByRole('region', { name: 'November commitments' })
+    const record = async () => {
+      await user.click(await within(card).findByRole('button', { name: /Actions for Electricity/ }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Record payment' }))
+      return screen.findByRole('dialog', { name: 'Record a payment' })
+    }
+    const sheet = await record()
+    await user.click(within(sheet).getByRole('button', { name: 'Save payment' }))
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    const next = await record()
+    await act(async () => answer())
+    expect((await screen.findAllByText('Payment recorded for Electricity'))[0]).toBeInTheDocument()
+    expect(next).toBeInTheDocument()
   })
 })

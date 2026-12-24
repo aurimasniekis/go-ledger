@@ -1,7 +1,7 @@
 import type { Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
-import { reflowSetUp } from './reflow'
+import { expectPopoverInReach, inPopoverView, reflowSetUp } from './reflow'
 
 // Accounts and Transactions (spec v2 6.3, slice S5) against the real embedded UI with the API stubbed in the browser,
 // using the invented data of the v2 renders (transactions-*): two banks, a day-to-day account in GBP, savings, a card, a
@@ -713,6 +713,44 @@ for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 780 }, { wi
     }
   })
 }
+
+// The Dates popover belongs to the desktop filter bar (from 1024 px; a phone has the Filters sheet): large text in a
+// short window leaves it less room than it needs.
+test.describe('the Dates popover', () => {
+  test.use({ viewport: { width: 1024, height: 600 }, hasTouch: true })
+  test('everything in it can be reached in a short window with large text', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await page.setViewportSize({ width: 1024, height: 600 })
+    await stub(page)
+    await page.goto('/transactions?from=2026-11-01&to=2026-11-10')
+    const trigger = page.getByRole('button', { name: /^Dates/ })
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    const popover = page.getByRole('dialog', { name: 'Dates' })
+    const first = popover.getByText('Dates', { exact: true })
+    const last = popover.getByRole('button', { name: 'Any dates' })
+    const from = popover.getByRole('textbox', { name: 'From date' })
+    await expect(from).toBeFocused()
+    await expectPopoverInReach(page, popover, first, last, '1024x600')
+    // By keyboard: Tab brings each control into view, and from a button the arrow keys scroll back to the start.
+    await from.focus()
+    for (const control of [
+      popover.getByRole('button', { name: 'Choose the from date' }),
+      popover.getByRole('textbox', { name: 'To date' }),
+      popover.getByRole('button', { name: 'Choose the to date' }),
+      last,
+    ]) {
+      await page.keyboard.press('Tab')
+      await expect(control).toBeFocused()
+      await expect.poll(() => inPopoverView(control)).toBe(true)
+    }
+    for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowUp')
+    await expect.poll(() => inPopoverView(first), { message: 'the start by keyboard' }).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  })
+})
 
 test.describe('transactions at 320 (chip)', () => {
   test.use({ viewport: { width: 320, height: 640 } })

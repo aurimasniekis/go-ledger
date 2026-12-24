@@ -234,7 +234,7 @@ const draftOf = (s: DecisionTaskSettings): Draft => ({
 function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest: DecisionTaskSettings; canWrite: boolean; onClose: () => void }) {
   const label = TASK_NAME[task]
   const uid = useId()
-  const patch = usePatchDecisionObject('decision-tasks', task)
+  const patch = usePatchDecisionObject('decision-tasks', task, 'The change to ' + label)
   const auto = task === 'categorisation'
   const shown = (Object.keys(MEMBERS) as (keyof Draft)[]).filter((m) => auto || !m.startsWith('auto_apply'))
   const f = useSheetForm({
@@ -244,6 +244,7 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
     locked: (m, x) => !canWrite || !shown.includes(m) || isPinned(x!, m),
     error: patch.error,
     pending: patch.isPending,
+    save: patch.tracked,
     onClose,
   })
   const { v, dirty } = f
@@ -299,7 +300,7 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
         footer={
           editable ? (
             <>
-              <Button type="button" variant="outline" disabled={patch.isPending} onClick={onClose}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={f.cancel}>Cancel</Button>
               <Button type="submit" disabled={!dirty || patch.isPending}>{patch.isPending ? 'Saving…' : 'Save changes'}</Button>
             </>
           ) : (

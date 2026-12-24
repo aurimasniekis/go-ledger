@@ -196,6 +196,35 @@ describe('two-factor enrolment', () => {
     await waitFor(() => expect(screen.queryByLabelText('Setup key')).not.toBeInTheDocument())
   })
 
+  const lost = () => Promise.reject(new TypeError('gone'))
+  const unavailable = () => fail(503, 'unavailable', 'try later')
+  it.each([
+    ['a 503 and then a close', unavailable, false],
+    ['a lost answer and then a close', lost, false],
+    ['a close before the 503', unavailable, true],
+    ['a close before the answer is lost', lost, true],
+  ])('after %s, the notice about the setup key does not say that it may be saved', async (_, reply, early) => {
+    const user = userEvent.setup()
+    let answer = () => {}
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/auth/two-factor': ok(status()),
+      'POST /api/v1/auth/two-factor/totp': () => (early ? new Promise<void>((r) => (answer = r)).then(reply) : reply()),
+    })
+    renderApp('/account/security')
+    await user.click(await screen.findByRole('button', { name: 'Set up an authenticator' }))
+    const sheet = screen.getByRole('dialog')
+    await user.click(within(sheet).getByRole('button', { name: 'Start' }))
+    if (!early) await within(sheet).findByRole('alert')
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    answer()
+    expect((await screen.findAllByText('The setup was not finished'))[0]).toBeInTheDocument()
+    expect(screen.getAllByText('You closed the form, so nothing changed. Start again for a new key.')[0]).toBeInTheDocument()
+    expect(screen.queryByText(/may be saved|not confirmed/)).not.toBeInTheDocument()
+  })
+
   it('a first enrolment does not ask for a current code', async () => {
     const user = userEvent.setup()
     installApi({

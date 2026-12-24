@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, Clock } from 'lucide-react'
 import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
+import { useSave } from '@/lib/saves'
 import { ChangedElsewhere, takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { cn } from '@/lib/utils'
 import { useAnnounce } from '@/components/announcer'
@@ -21,7 +22,8 @@ import { useLeaveGuard } from '@/components/leave-guard'
 import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet, SheetCancel } from '@/components/sheet-guard'
 import { Switch } from '@/components/switch'
 import { useToast } from '@/components/toast'
 import { Mono } from '@/components/mono'
@@ -626,7 +628,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
           </div>
         </AlertDialogContent>
       </AlertDialog>
-      {secretFor && <SecretSheet def={def} m={secretFor} g={g} onWritten={adopt} onRefused={setRefusal} onClose={() => setSecretFor(null)} />}
+      {secretFor && <SecretSheet def={def} m={secretFor} g={g} behind={count > 0 || offered} onWritten={adopt} onRefused={setRefusal} onClose={() => setSecretFor(null)} />}
       <ConfirmDialog
         open={clearing !== null}
         onOpenChange={(o) => !o && setClearing(null)}
@@ -819,16 +821,25 @@ function SecretControl({ m, g, canWrite, alert, explain, onSet, onClear }: { m: 
 }
 
 /** Writes a secret. The value lives only in this sheet's state, is never rendered back and is dropped when the sheet closes. */
-function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupDef; m: MemberDef; g: SettingsGroup; onWritten: (s: SettingsGroup) => void; onRefused: (e: unknown) => void; onClose: () => void }) {
+function SecretSheet({ def, m, g, behind, onWritten, onRefused, onClose }: { def: GroupDef; m: MemberDef; g: SettingsGroup; /** The page has unsaved changes of its own. */ behind: boolean; onWritten: (s: SettingsGroup) => void; onRefused: (e: unknown) => void; onClose: () => void }) {
   const qc = useQueryClient()
   const announce = useAnnounce()
   const [value, setValue] = useState('')
   const [local, setLocal] = useState<string>()
-  const mut = useMutation({
+  const mut = useSave({
+    what: m.label,
     gcTime: 0,
-    mutationFn: (v: string) => patchGroup(def.name, { version: g.version, patch: { [m.name]: v } }),
-    onSuccess: async (s) => {
-      onWritten(s)
+    // The confirmation says that the secret is entered again after the provider. It says nothing about the page's own
+    // changes, so with some of those the browser still asks.
+    mutationFn: async (v: string) => {
+      const s = await patchGroup(def.name, { version: g.version, patch: { [m.name]: v } }, { leaveTold: !behind })
+      // Here and not in onSuccess, which does not run once the Sheet was closed over the save (ADR-0116): the page's next
+      // save has to name this version. Not over a newer one, nor into a cache that signing out has emptied.
+      const cached = qc.getQueryData<SettingsGroup>(groupKey(def.name))
+      if (cached && cached.version <= s.version) onWritten(s)
+      return s
+    },
+    onSuccess: async () => {
       void qc.invalidateQueries({ queryKey: settingsKey })
       announce(`${m.label} saved.`)
       onClose()
@@ -850,7 +861,7 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
   // What the sheet was opened for: a save makes the secret set before the sheet has closed.
   const [had] = useState(s.set)
   return (
-    <Sheet open onOpenChange={(o) => !o && !mut.isPending && onClose()}>
+    <GuardedSheet onClose={onClose} unsaved={value !== ''} save={mut.tracked}>
       <SheetContent
         title={`${had ? 'Replace' : 'Add'} ${lower(m.label)}`}
         description="The value is sealed when you save and is never shown again."
@@ -865,7 +876,7 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
         }}
         footer={
           <>
-            <Button type="button" variant="outline" onClick={onClose} disabled={mut.isPending}>Cancel</Button>
+            <SheetCancel variant="outline" onCancel={onClose} busy={mut.isPending}>Cancel</SheetCancel>
             <Button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Save'}</Button>
           </>
         }
@@ -894,6 +905,6 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
           {mut.isPending && <p role="status" className="text-small text-muted-foreground">Not saved yet</p>}
         </div>
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }

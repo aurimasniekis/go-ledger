@@ -295,3 +295,54 @@ for (const theme of reflowThemes) {
     })
   })
 }
+
+// C-S10-UI-8 on a Sheet outside Settings: the shared question, with a real browser's click outside, Back and focus.
+test('a payment Sheet with a typed amount asks on Escape, a click outside and Back, and keeps the field', async ({ page }) => {
+  await stub(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  // Month is reached inside the app, so Back stays in the same document: a full page load would be the browser's own prompt.
+  await page.goto('/commitments')
+  await page.getByRole('link', { name: 'Month', exact: true }).click()
+  await page.getByRole('button', { name: 'Record a payment' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Record a payment' })
+  const amount = sheet.getByLabel(/Amount paid/)
+  const question = page.getByRole('alertdialog', { name: 'Close without saving?' })
+  const keep = question.getByRole('button', { name: 'Keep editing' })
+  await expect(amount).toBeFocused()
+  await amount.fill('1.00')
+
+  for (const [how, ask] of [
+    ['Escape', () => page.keyboard.press('Escape')],
+    ['a click outside', () => page.mouse.click(100, 450)],
+    ['Back', () => page.evaluate(() => history.back())],
+  ] as const) {
+    await ask()
+    await expect(keep, how).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(question, how).toBeHidden()
+    await expect(amount, how).toBeFocused()
+    await expect(amount, how).toHaveValue('1.00')
+    await expect(page, how).toHaveURL(/\/month/)
+  }
+
+  await page.keyboard.press('Escape')
+  await question.getByRole('button', { name: 'Close without saving' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(question).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Record a payment' })).toBeFocused()
+})
+
+for (const theme of reflowThemes) {
+  test(`the close question over a payment Sheet at 320 px and 200% text, ${theme}`, async ({ page }) => {
+    await stub(page)
+    await reflowSetUp(page, theme)
+    await page.goto('/month?month=2026-11')
+    await page.getByRole('button', { name: 'Record a payment' }).click()
+    await page.getByRole('dialog', { name: 'Record a payment' }).getByLabel(/Amount paid/).fill('1.00')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('alertdialog', { name: 'Close without saving?' })).toBeVisible()
+    await expectDialogFits(page, 'the close question, ' + theme)
+    await expectNoSideways(page, 'the close question, ' + theme)
+    await expectStackedButtonsEqual(page, 'the close question, ' + theme)
+  })
+}

@@ -1,5 +1,6 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
+import { useSave } from '@/lib/saves'
 import { usePagedList } from '@/lib/paged'
 import type { DecisionConsent, DecisionProviderSettings, DecisionTaskSettings, GrantConsent, ObjectKind } from './types'
 
@@ -30,9 +31,10 @@ export type Loaded<K extends ObjectKind, N extends string = string> = ReturnType
  * A merge patch carrying the version the person saw. Every write is sensitive: a session without a recent
  * authentication gets the re-authentication prompt (the API client retries once), a token needs the root token.
  */
-export function usePatchDecisionObject(kind: ObjectKind, name: string) {
+export function usePatchDecisionObject(kind: ObjectKind, name: string, what = 'The change') {
   const qc = useQueryClient()
-  return useMutation({
+  return useSave({
+    what,
     // A key travels in the variables: they are dropped as soon as nothing shows the mutation.
     gcTime: 0,
     // leaveTold: the save of an open form (lib/sheet-form), whose own edits need no second question on the way to the provider.
@@ -62,7 +64,8 @@ export function useConsents() {
 
 export function useGrantConsent() {
   const qc = useQueryClient()
-  return useMutation({
+  return useSave({
+    what: 'The consent',
     mutationFn: (body: GrantConsent) => apiFetch<DecisionConsent>('/api/v1/decision-consents', { method: 'POST', json: body, leaveTold: true }),
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })

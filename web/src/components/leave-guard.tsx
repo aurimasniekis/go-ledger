@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { leavingAsTold } from '@/lib/oidc'
+import { guardSpot } from '@/lib/press-guard'
+import { saveStateOf, type SaveState, type TrackedSave } from '@/lib/saves'
 import { sessionEnd, useReportUnsaved, useSessionEnd } from '@/lib/session-end'
+import { useToast } from '@/components/toast'
 import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
 
@@ -61,18 +64,66 @@ export function useLeaveGuard(unsaved: boolean) {
 type Place = { pathname: string; search: unknown }
 const samePlace = (a: Place, b: Place) => a.pathname === b.pathname && JSON.stringify(a.search) === JSON.stringify(b.search)
 
+/** What closing the Sheet would do now: 'unsaved' loses what was typed, the others are about a save under way (lib/saves). */
+type Closing = 'unsaved' | Exclude<SaveState, 'idle'>
+/** A new try behind a first one that may be saved: closing drops only the new one. A form's own words about the first one follow RETRY. */
+const RETRY = 'Your new try is not sent: closing drops it. '
+const TEXT: Record<Closing, { title: string; text: string; keep: string; close: string }> = {
+  unsaved: { title: 'Close without saving?', text: 'What you changed in this form will be lost.', keep: 'Keep editing', close: 'Close without saving' },
+  waiting: {
+    title: 'Close without saving?',
+    text: 'Your change is not saved yet: it waits for the network. If you close, it is dropped and never sent.',
+    keep: 'Keep waiting',
+    close: 'Close without saving',
+  },
+  sent: {
+    title: 'Close this form?',
+    text: 'Your change was sent and may be saved. Closing does not take it back. Ledger will tell you the result.',
+    keep: 'Keep open',
+    close: 'Close anyway',
+  },
+  unanswered: {
+    title: 'Close this form?',
+    text: 'Ledger did not confirm your change, so it may be saved. Check before you send it again.',
+    keep: 'Keep open',
+    close: 'Close anyway',
+  },
+  retrying: {
+    title: 'Close this form?',
+    text: RETRY + 'The first one may be saved: check it.',
+    keep: 'Keep waiting',
+    close: 'Close anyway',
+  },
+}
+
 /**
  * The same question for a form in a Sheet (ADR-0109): it asks when the person closes the Sheet (its close button, Escape,
  * a click outside) or leaves the place it is open in, Back and another segment of the page included; the browser's own
- * prompt does it on reload or close. `request` closes at once when nothing is unsaved and does nothing while a save runs.
+ * prompt does it on reload or close. `request` closes at once when nothing is unsaved and no save is under way.
  * Focus starts on Keep editing, Escape means the same, and `onKeep` puts focus back where the person was typing. Cancel
- * is the explicit choice, so it calls onClose itself. The sign-in page and a departure that was explained pass, as above.
- * `losing` says what closing loses when that is not only what the person changed.
+ * is the explicit choice, so `cancel` asks only about a save under way. The sign-in page and a departure that was
+ * explained pass, as above. `losing` says what closing loses when that is not only what the person changed.
+ *
+ * The question says what is true of the save (ADR-0116): one that still waits is dropped and never sent, one that was
+ * sent goes on and a notice gives its result. When that changes under the open question, so do its words.
  */
-export function useCloseGuard({ unsaved, pending, losing = 'What you changed in this form will be lost.', onClose, onKeep }: { unsaved: boolean; pending: boolean; losing?: string; onClose: () => void; onKeep: () => void }) {
+export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { unsaved: boolean; saves: readonly TrackedSave[]; losing?: string; onClose: () => void; onKeep: () => void }) {
+  const toast = useToast()
   const [asking, setAsking] = useState(false)
-  const shouldBlockFn = useCallback(({ current, next }: { current: Place; next: Place }) => unsaved && !sessionEnd().over && !samePlace(current, next) && next.pathname !== '/sign-in', [unsaved])
-  const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold(), [unsaved])
+  const subscribe = useCallback(
+    (fn: () => void) => {
+      const stops = saves.map((s) => s.subscribe(fn))
+      return () => stops.forEach((stop) => stop())
+    },
+    [saves],
+  )
+  const live = useCallback((): Closing | null => {
+    const s = saveStateOf(saves)
+    return s !== 'idle' ? s : unsaved ? 'unsaved' : null
+  }, [saves, unsaved])
+  const closing = useSyncExternalStore(subscribe, live)
+  const shouldBlockFn = useCallback(({ current, next }: { current: Place; next: Place }) => live() !== null && !sessionEnd().over && !samePlace(current, next) && next.pathname !== '/sign-in', [live])
+  const enableBeforeUnload = useCallback(() => live() !== null && !leavingAsTold(), [live])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const { status, reset, proceed } = blocker
   // A save that finishes under the question closes the Sheet: the navigation it held back must not stay half done.
@@ -85,46 +136,82 @@ export function useCloseGuard({ unsaved, pending, losing = 'What you changed in 
     setAsking(false)
     reset?.()
   }
-  useReportUnsaved(unsaved)
+  useReportUnsaved(unsaved || closing === 'waiting' || closing === 'retrying')
   const { over } = useSessionEnd()
-  if (over && asking) setAsking(false)
+  // Nothing left to ask: the session is over, or the save finished in a Sheet that stays open.
+  const settled = over || closing === null
+  if (settled && asking) setAsking(false)
   useEffect(() => {
-    if (over && status === 'blocked') reset?.()
-  }, [over, status, reset])
+    if (settled && status === 'blocked') reset?.()
+  }, [settled, status, reset])
+  const asks = closing ?? 'unsaved'
+  const words = TEXT[asks]
+  const about = saves.find((s) => s.now() === asks)?.asks
+  const first = asks === 'retrying' && about ? RETRY + about.unanswered : undefined
+  const own = asks === 'sent' || asks === 'unanswered' ? about?.[asks] : asks === 'unsaved' ? losing : first
   return {
     request: () => {
       // A kept page stays as it is (lib/session-end).
-      if (pending || over) return
-      if (unsaved) setAsking(true)
+      if (over) return
+      if (live()) setAsking(true)
       else onClose()
     },
+    /** For Cancel: `then` runs at once, unless a save is under way. */
+    cancel: (then: () => void = onClose) => {
+      if (saveStateOf(saves) === 'idle') then()
+      else setAsking(true)
+    },
     question: (
-      <AlertDialog open={asking || status === 'blocked'} onOpenChange={(o) => !o && keep()}>
+      <AlertDialog open={!settled && (asking || status === 'blocked')} onOpenChange={(o) => !o && keep()}>
         <AlertDialogContent
-          title="Close without saving?"
-          description={losing}
+          title={words.title}
+          description={<span aria-live="polite">{own ?? words.text}</span>}
           onCloseAutoFocus={(e) => {
             // After closing for good the Sheet is gone too, and gives focus back to what opened it.
             e.preventDefault()
             onKeep()
           }}
         >
-          <div className="flex flex-wrap justify-end gap-2">
-            <AlertDialogCancel asChild>
-              <Button>Keep editing</Button>
-            </AlertDialogCancel>
-            <Button
-              variant="outline"
-              onClick={() => {
-                proceed?.()
-                onClose()
-              }}
-            >
-              Close without saving
-            </Button>
-          </div>
+          <Choices
+            asks={asks}
+            onClose={() => {
+              // The save went out, or was answered, since these words were drawn: they are drawn again before anything is decided.
+              if (live() !== asks) return
+              if (asks === 'waiting') saves.forEach((s) => s.drop())
+              else if (asks !== 'unsaved') saves.forEach((s) => s.letGo(toast))
+              proceed?.()
+              onClose()
+            }}
+          />
         </AlertDialogContent>
       </AlertDialog>
     ),
   }
+}
+
+/** The two buttons. When the words above them change, a press already on its way to "Close" was meant for the old ones: it does nothing. */
+function Choices({ asks, onClose }: { asks: Closing; onClose: () => void }) {
+  const keep = useRef<HTMLButtonElement>(null)
+  const close = useRef<HTMLButtonElement>(null)
+  const drawn = useRef<{ asks: Closing; box: DOMRect } | null>(null)
+  useLayoutEffect(() => {
+    const box = close.current?.getBoundingClientRect()
+    if (!box) return
+    if (drawn.current && drawn.current.asks !== asks) {
+      guardSpot(drawn.current.box)
+      guardSpot(box)
+      keep.current?.focus()
+    }
+    drawn.current = { asks, box }
+  })
+  return (
+    <div className="flex flex-wrap justify-end gap-2">
+      <AlertDialogCancel asChild>
+        <Button ref={keep}>{TEXT[asks].keep}</Button>
+      </AlertDialogCancel>
+      <Button ref={close} variant="outline" onClick={onClose}>
+        {TEXT[asks].close}
+      </Button>
+    </div>
+  )
 }

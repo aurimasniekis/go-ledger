@@ -6,7 +6,8 @@ import { AttentionStrip } from '@/components/attention-strip'
 import { MoneyFitRow } from '@/components/money'
 import { FailedState } from '@/components/state-panels'
 import { DateText } from '@/components/formatted'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { Button } from '@/components/ui/button'
 import { useAnnounce } from '@/components/announcer'
 import { useToast } from '@/components/toast'
@@ -100,7 +101,8 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
     await Promise.all([...PAYMENT_KEYS, manualPaymentsKey(payment.occurrence_id)].map((queryKey) => qc.invalidateQueries({ queryKey })))
   }
   const saved = (payment: ManualPayment, item: MonthItem) => {
-    setSheet(null)
+    // It can be answered after its Sheet was closed (ADR-0116): it then leaves the one that is open now alone.
+    setSheet((now) => (now === sheet ? null : now))
     toast({
       title: `Payment recorded for ${item.commitment_name || 'the commitment'}`,
       description: (
@@ -193,7 +195,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
         {canBank && canCommitments && <PurposesCard className="max-lg:order-8 lg:col-span-5 xl:col-span-10" query={outlook} reporting={reporting} />}
         {canBank && <LatestTransactions className="max-lg:order-9 lg:col-span-7 xl:col-span-14" query={latest} outlook={outlook.data} />}
       </div>
-      <Sheet open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
+      <GuardedSheet open={sheet !== null} onClose={() => setSheet(null)}>
         {sheet && (
           <SheetContent
             title="Record a payment"
@@ -221,7 +223,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
             />
           </SheetContent>
         )}
-      </Sheet>
+      </GuardedSheet>
     </div>
   )
 }
