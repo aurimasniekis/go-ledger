@@ -23,7 +23,7 @@ import {
 import { ADJUSTMENT_KIND_LABEL, HISTORY_ACTION_LABEL, PLAN_TYPE_LABEL, hasPlannedFee, planFailure } from './deferral'
 import type { AdjustmentKind, DeferralAdjustment, DeferralPlan } from './types'
 
-const CONTROL = 'h-9 rounded-md border border-border-control bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+const CONTROL = 'h-9 w-full min-w-0 rounded-md border border-border-control bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
 export type PlanChange = { kind: 'created' | 'revised' | 'undone'; plan: DeferralPlan; item: MonthItem }
 
@@ -190,9 +190,9 @@ function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: Def
   const state = a.removed_at ? 'removed' : a.paid_at ? 'paid' : 'planned'
   return (
     <li data-testid={'fee-' + state} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border p-2 text-sm">
-      <span className={state === 'removed' ? 'line-through' : undefined}>
+      <span className={'min-w-0 wrap-anywhere' + (state === 'removed' ? ' line-through' : '')}>
         {ADJUSTMENT_KIND_LABEL[a.kind]} <Amount amount={a.amount.amount} currency={a.amount.currency} />
-        {a.note ? <span className="break-words">, {a.note}</span> : null}
+        {a.note ? <span>, {a.note}</span> : null}
       </span>
       {state === 'planned' && (
         <span className="inline-flex items-center gap-1 font-medium">
@@ -201,13 +201,13 @@ function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: Def
         </span>
       )}
       {state === 'paid' && a.paid_at && (
-        <span className="inline-flex items-center gap-1 font-medium">
+        <span className="inline-flex flex-wrap items-center gap-1 font-medium">
           <CircleCheck aria-hidden className="size-4" />
           Marked paid <time dateTime={a.paid_at}>{formatInstantUtc(a.paid_at)}</time>
         </span>
       )}
       {state === 'removed' && a.removed_at && (
-        <span className="inline-flex items-center gap-1 font-medium">
+        <span className="inline-flex flex-wrap items-center gap-1 font-medium">
           <Trash2 aria-hidden className="size-4" />
           Removed <time dateTime={a.removed_at}>{formatInstantUtc(a.removed_at)}</time>; kept as history, not counted
         </span>
@@ -246,7 +246,7 @@ function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPr
     if (failures > 0) amountInput.current?.focus()
   }, [failures])
   return (
-    <div role="group" aria-label="Record a fee or interest" className="grid gap-2 rounded-md border border-border p-2 sm:grid-cols-3">
+    <div role="group" aria-label="Record a fee or interest" className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-md border border-border p-2">
       <label className="grid gap-1 text-sm">
         Kind
         <select className={CONTROL} value={kind} onChange={(e) => setKind(e.target.value as AdjustmentKind)}>
@@ -282,7 +282,7 @@ function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPr
         Note (optional)
         <input className={CONTROL} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
       </label>
-      <div className="flex flex-wrap gap-2 sm:col-span-3">
+      <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
           disabled={busy}
@@ -320,7 +320,7 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
   useSheetUnsaved(reason.trim() !== '', m.tracked)
   return (
     <div className="space-y-2 rounded-md border border-border p-2" role="group" aria-label="Undo this plan">
-      <p className="text-sm">
+      <p className="text-sm break-words">
         Undo this plan? {item.commitment_name || item.commitment_id} is planned in {monthLabel(item.month)} again, on its original due date,{' '}
         <DateText value={item.due_date} />. Nothing is marked paid and the history of the plan is kept. You can plan a later date again afterwards.
       </p>
@@ -375,9 +375,9 @@ function History({ planId }: { planId: string }) {
         {open && q.data && (
           <ol aria-label="Plan history" className="space-y-1 text-sm">
             {q.data.map((e) => (
-              <li key={e.plan_version} className="rounded-md border border-border p-2">
+              <li key={e.plan_version} className="rounded-md border border-border px-1 py-2 wrap-anywhere sm:px-2">
                 <span className="font-medium">{HISTORY_ACTION_LABEL[e.action] ?? e.action}</span>{' '}
-                <time dateTime={e.at} className="whitespace-nowrap">
+                <time dateTime={e.at}>
                   {formatInstantUtc(e.at)}
                 </time>
                 <span className="block text-muted-foreground">
