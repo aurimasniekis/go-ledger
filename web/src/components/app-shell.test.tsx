@@ -1,9 +1,10 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { App } from '@/App'
 import { setCsrfToken } from '@/lib/api'
+import { commitment } from '@/features/commitments/fixtures'
 import { ALL_GRANTS, fail, installApi, ok, renderApp, sess, session, signedIn, type Handler } from '@/test/fake-api'
 
 afterEach(() => {
@@ -166,26 +167,94 @@ describe('shell while signed in', () => {
     expect(document.activeElement).not.toBe(document.body)
   })
 
-  it('keeps focus on the heading when the loaded page replaces the one over its loading state', async () => {
-    let release: () => void = () => {}
-    const held = new Promise<void>((r) => (release = r))
-    installApi({
-      ...signedIn(),
-      'GET /api/v1/occurrences/summary': summary,
-      'GET /api/v1/merchants/m1': async () => {
-        await held
-        return fail(404, 'not_found', 'no such merchant')
-      },
+  describe('focus after a navigation to a page that has to load', () => {
+    /** Opens the month, then /merchants/m1 whose read answers when `release` is called. `focused` lists the headings that were given focus. */
+    async function go(answer: 'held' | 'at once', result = () => fail(404, 'not_found', 'no such merchant')) {
+      let release: () => void = () => {}
+      const held = new Promise<void>((r) => (release = r))
+      installApi({
+        ...signedIn(),
+        'GET /api/v1/occurrences/summary': summary,
+        'GET /api/v1/merchants/m1': async () => {
+          if (answer === 'held') await held
+          return result()
+        },
+      })
+      const history = createMemoryHistory({ initialEntries: ['/month'] })
+      render(<App history={history} />)
+      await screen.findByRole('heading', { level: 1 })
+      const focused: (string | null)[] = []
+      const note = (e: FocusEvent) => {
+        const el = e.target as HTMLElement
+        if (el.tagName === 'H1') focused.push(el.textContent)
+      }
+      document.addEventListener('focusin', note)
+      onTestFinished(() => document.removeEventListener('focusin', note))
+      act(() => history.push('/merchants/m1'))
+      return { focused, release: () => act(async () => release()) }
+    }
+
+    it('gives focus to one heading, the settled one, after a fast load', async () => {
+      const { focused } = await go('at once')
+      const h1 = await screen.findByRole('heading', { level: 1, name: 'Merchant not found' })
+      await waitFor(() => expect(h1).toHaveFocus())
+      expect(focused).toEqual(['Merchant not found'])
     })
-    const history = createMemoryHistory({ initialEntries: ['/month'] })
-    render(<App history={history} />)
-    await screen.findByRole('heading', { level: 1 })
-    act(() => history.push('/merchants/m1'))
-    const loading = await screen.findByRole('heading', { level: 1, name: 'Merchant' })
-    await waitFor(() => expect(loading).toHaveFocus())
-    release()
-    const loaded = await screen.findByRole('heading', { level: 1, name: 'Merchant not found' })
-    await waitFor(() => expect(loaded).toHaveFocus())
+
+    it('waits for a slow load before it gives focus to the heading', async () => {
+      const { focused, release } = await go('held')
+      const loading = await screen.findByRole('heading', { level: 1, name: 'Merchant' })
+      await act(() => new Promise((r) => setTimeout(r, 100)))
+      expect(loading).not.toHaveFocus()
+      await release()
+      const h1 = await screen.findByRole('heading', { level: 1, name: 'Merchant not found' })
+      await waitFor(() => expect(h1).toHaveFocus())
+      expect(focused).toEqual(['Merchant not found'])
+    })
+
+    it('gives focus to the heading of a page that could not load', async () => {
+      // 403 is not retried, so the failure is there at once.
+      const { focused, release } = await go('held', () => fail(403, 'forbidden', 'not yours'))
+      await screen.findByRole('heading', { level: 1, name: 'Merchant' })
+      await release()
+      await screen.findByRole('button', { name: 'Try again' })
+      const h1 = screen.getByRole('heading', { level: 1, name: 'Merchant' })
+      await waitFor(() => expect(h1).toHaveFocus())
+      expect(focused).toEqual(['Merchant'])
+    })
+
+    it('keeps focus on a way back that was tabbed to while a commitment loaded', async () => {
+      let release: () => void = () => {}
+      const held = new Promise<void>((r) => (release = r))
+      installApi({
+        ...signedIn(),
+        'GET /api/v1/commitments/c-rent': async () => {
+          await held
+          return ok(commitment())
+        },
+      })
+      renderApp('/commitments/c-rent')
+      await screen.findByRole('heading', { level: 1, name: 'Commitment' })
+      const back = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Commitments' })
+      act(() => back.focus())
+      await act(async () => release())
+      await screen.findByRole('heading', { level: 1, name: commitment().name })
+      expect(back).toBeInTheDocument()
+      expect(back).toHaveFocus()
+    })
+
+    it('leaves focus alone when the person has moved on during the load', async () => {
+      const { focused, release } = await go('held')
+      await screen.findByRole('heading', { level: 1, name: 'Merchant' })
+      await act(() => new Promise((r) => setTimeout(r, 100)))
+      const back = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Merchants' })
+      await userEvent.tab()
+      act(() => back.focus())
+      await release()
+      await screen.findByRole('heading', { level: 1, name: 'Merchant not found' })
+      await act(() => new Promise((r) => setTimeout(r, 100)))
+      expect(focused).toEqual([])
+    })
   })
 
   it('moves focus to the new page\'s h1 after a navigation, and sets its title', async () => {

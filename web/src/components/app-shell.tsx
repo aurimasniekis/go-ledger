@@ -141,23 +141,20 @@ function usePageTitleAndFocus(signedIn: boolean) {
     }
     const main = document.getElementById('main')
     if (!main) return
-    // The heading focus was given to. A page's heading may be replaced (the one over its loading state by the loaded
-    // page's): focus that went with it goes on to the new one.
-    let heading: HTMLElement | undefined
     let obs: MutationObserver | undefined
+    // Where focus was once the navigation was over: anywhere else later, the person has put it there.
+    let before: Element | null = null
     const tryFocus = () => {
       const h1 = main.querySelector('h1')
-      if (!h1) return
+      // The heading over a page that is still loading stands in for the one to come: wait until the page has settled
+      // (loaded, failed or not found), so that one heading is focused and announced.
+      if (!h1 || h1.hasAttribute('data-heading-pending')) return false
       const active = document.activeElement
       // Focus the page put inside itself stays; focus on the shell's own links under the title (the area's pages row,
       // the pill) does not count: they persist across pages, so the new page's h1 takes it (S2b code review).
-      const kept =
-        (active && active !== main && main.contains(active) && !active.closest('[data-shell-after-title]')) ||
-        document.querySelector('[role="dialog"], [role="alertdialog"]')
-      if (kept) {
-        if (active !== heading) obs?.disconnect()
-        return
-      }
+      if (active && active !== main && main.contains(active) && !active.closest('[data-shell-after-title]')) return true
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return true
+      if (active !== before && active !== document.body) return true
       if (!h1.hasAttribute('tabindex')) {
         h1.setAttribute('tabindex', '-1')
         h1.setAttribute('data-route-focus', '')
@@ -165,23 +162,27 @@ function usePageTitleAndFocus(signedIn: boolean) {
       // Focus without scrolling. On a real navigation the router has already taken the page to the top. On Back, the page has
       // restored its own position (the phone's feed), and the heading may be off screen: focusing it must not move that position.
       h1.focus({ preventScroll: true })
-      heading = h1
+      return true
     }
-    let stop: ReturnType<typeof setTimeout> | undefined
+    // A key, a press or a scroll while the page loads: the person has moved on, and focus is not taken from them.
+    const INPUT = ['keydown', 'pointerdown', 'wheel'] as const
+    const stop = () => {
+      obs?.disconnect()
+      for (const type of INPUT) document.removeEventListener(type, stop, true)
+    }
     // After the frame, so a closing sheet or menu has given focus back first.
     const frame = requestAnimationFrame(() => {
+      before = document.activeElement
+      if (tryFocus()) return
       obs = new MutationObserver(() => {
-        if (!heading || (!heading.isConnected && document.activeElement === document.body)) tryFocus()
+        if (tryFocus()) stop()
       })
-      obs.observe(main, { childList: true, subtree: true })
-      // A page that never shows a heading is not watched for ever.
-      stop = setTimeout(() => !heading && obs?.disconnect(), 5000)
-      tryFocus()
+      obs.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-heading-pending'] })
+      for (const type of INPUT) document.addEventListener(type, stop, true)
     })
     return () => {
       cancelAnimationFrame(frame)
-      clearTimeout(stop)
-      obs?.disconnect()
+      stop()
     }
   }, [shown])
 }

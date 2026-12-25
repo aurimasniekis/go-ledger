@@ -41,7 +41,7 @@ export function lazyPage(load: () => Promise<ComponentType>, { title, back }: { 
       return <Page />
     }
     return (
-      <PageState back={back} title={title ?? (state === 'failed' ? 'Page not loaded' : 'Loading')}>
+      <PageState back={back} title={title ?? (state === 'failed' ? 'Page not loaded' : 'Loading')} loading={state !== 'failed'}>
         {state === 'failed' ? (
           <FailedState title="This page could not be loaded" onRetry={() => setState('loading')} error={new Error('Check the connection. If Ledger was just upgraded, reload the page.')} />
         ) : (

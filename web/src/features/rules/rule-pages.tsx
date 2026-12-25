@@ -65,7 +65,7 @@ function Back() {
 /** While the permissions are read, before anything of the page is known. */
 function Checking({ title }: { title: string }) {
   return (
-    <PageState back={BACK} titleId="rule-title" title={title}>
+    <PageState back={BACK} titleId="rule-title" title={title} loading>
       <LoadingState label="your permissions" />
     </PageState>
   )
@@ -74,7 +74,7 @@ function Checking({ title }: { title: string }) {
 export function NewRulePage() {
   const me = useMe()
   if (me.isPending) return <Checking title="New matching rule" />
-  if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess />
+  if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess title="New matching rule" back={BACK} />
   return (
     <section aria-labelledby="rule-title">
       <Back />
@@ -95,7 +95,7 @@ export function EditRulePage({ id, created }: { id: string; created?: boolean })
   const me = useMe()
   const q = useRule(id)
   if (me.isPending) return <Checking title="Matching rule" />
-  if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess />
+  if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess title="Matching rule" back={BACK} />
   if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
     return (
       <section aria-labelledby="rule-title">
@@ -107,7 +107,7 @@ export function EditRulePage({ id, created }: { id: string; created?: boolean })
   return (
     <section aria-labelledby="rule-title">
       <Back />
-      <QueryState query={q} label="the rule" stamp="none" head={<PageHeader titleId="rule-title" title="Matching rule" />}>
+      <QueryState query={q} label="the rule" stamp="none" head={<PageHeader titleId="rule-title" title="Matching rule" pending={q.isPending} />}>
         {(r) => <RuleForm rule={r} created={created} canWrite={holds(me.data?.grants, 'rules:write')} stamp={<UpdatedStamp query={q} label="the rule" inline />} />}
       </QueryState>
     </section>

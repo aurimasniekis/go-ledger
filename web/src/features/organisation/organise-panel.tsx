@@ -109,7 +109,7 @@ export function OrganisePanel({
   return (
     <div className="space-y-3 rounded-md border border-border bg-muted/40 p-3 text-sm" aria-label={`Organisation of ${subject}`} role="group">
       {locked && <p className="text-xs text-muted-foreground">{locked}</p>}
-      <QueryState query={q} label={`categories, labels and buckets of ${subject}`}>
+      <QueryState bare query={q} label={`categories, labels and buckets of ${subject}`}>
         {(a) => <Assignments a={a} objectType={objectType} objectId={objectId} subject={subject} canWrite={canWrite} onChanged={onChanged} />}
       </QueryState>
     </div>

@@ -331,7 +331,7 @@ function DefinitionSection({
           )}
         </div>
         <div className="px-4 pt-3 pb-1 sm:px-5">
-          <QueryState query={list} label={names.many} stamp="none">
+          <QueryState bare query={list} label={names.many} stamp="none">
             {() =>
               items.length === 0 ? (
                 <div className="pb-4">

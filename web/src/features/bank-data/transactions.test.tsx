@@ -289,7 +289,8 @@ it('never sends a text or category filter from the address without its grant (th
   })
   it('shows a failed load as an error with a retry', async () => {
     start('/transactions', { 'GET /api/v1/transactions': fail(400, 'bad_request', 'cursor refused') })
-    expect(await screen.findByText(/Could not load transactions: cursor refused/)).toBeInTheDocument()
+    expect(await screen.findByText('Could not load transactions')).toBeInTheDocument()
+    expect(screen.getByText(/cursor refused/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 })

@@ -435,7 +435,7 @@ export function TransactionPanel({
       <div role="status" className="space-y-3">
         <span className="sr-only">Loading the transaction…</span>
         {/* On the phone's own page this is the page's heading; the side panel sits under the page's. */}
-        {level === 1 && <h1 className="text-heading font-semibold">Transaction</h1>}
+        {level === 1 && <h1 data-heading-pending="" className="text-heading font-semibold">Transaction</h1>}
         <Skeleton className="h-10 w-2/3" />
         <Skeleton className="h-8 w-1/3" />
         <Skeleton className="h-40 w-full" />

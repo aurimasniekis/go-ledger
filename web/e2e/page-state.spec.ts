@@ -14,7 +14,11 @@ interface Case {
   heading: string
   /** The back link's name, where the loaded page has one. */
   back?: string
+  /** What the person may read, where the case needs less than all of the grants below. */
+  grants?: string[]
 }
+
+const GRANTS = ['commitments:read', 'connections:read', 'merchants:read', 'rates:read', 'rules:read']
 
 const CASES: Case[] = [
   { name: 'commitment-failed', path: '/commitments/c-1', answer: 500, heading: 'Commitment', back: 'Commitments' },
@@ -26,6 +30,10 @@ const CASES: Case[] = [
   { name: 'merchant-failed', path: '/merchants/m-1', answer: 500, heading: 'Merchant', back: 'Merchants' },
   { name: 'merchant-not-found', path: '/merchants/m-1', answer: 404, heading: 'Merchant not found', back: 'Merchants' },
   { name: 'connections-failed', path: '/connections', answer: 500, heading: 'Bank connections', back: 'Accounts' },
+  { name: 'merchant-not-permitted', path: '/merchants/m-1', answer: 404, heading: 'Merchant', back: 'Merchants', grants: [] },
+  { name: 'rule-not-permitted', path: '/admin/rules/r-1', answer: 404, heading: 'Matching rule', back: 'Matching rules', grants: [] },
+  { name: 'new-rule-not-permitted', path: '/admin/rules/new', answer: 404, heading: 'New matching rule', back: 'Matching rules', grants: [] },
+  { name: 'rates-not-permitted', path: '/rates', answer: 404, heading: 'Exchange rates', back: 'Settings', grants: [] },
   { name: 'unknown-address', path: '/no-such-page', answer: 404, heading: 'Page not found' },
 ]
 
@@ -41,7 +49,7 @@ async function stub(page: Page, c: Case) {
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
   await page.route('**/api/v1/me', (r) =>
     r.fulfill(json(200, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', username: 'alice', display_name: null, reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-21' },
-      grants: ['commitments:read', 'connections:read', 'merchants:read', 'rules:read'] })))
+      grants: c.grants ?? GRANTS })))
   // The top bar's freshness pill makes it as wide as a real one.
   if (c.path !== '/connections') await page.route('**/api/v1/bank-connections*', (r) => r.fulfill(json(200, { items: [], next_cursor: null })))
 }

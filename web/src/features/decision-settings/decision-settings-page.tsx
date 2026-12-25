@@ -3,8 +3,8 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
-import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
+import { NoAccess } from '@/components/page-state'
 import { SegmentedControl } from '@/components/segmented-control'
 import { LoadingState } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
@@ -57,7 +57,7 @@ export function DecisionSettingsPage() {
       {holds(me.data?.grants, 'integrations:read') ? (
         <Content tab={tab} canWrite={holds(me.data?.grants, 'integrations:write')} />
       ) : (
-        <Notice role="alert">You are not permitted to see this page: decision provider, task and consent settings are for administrators.</Notice>
+        <NoAccess>You are not permitted to see this page: decision provider, task and consent settings are for administrators.</NoAccess>
       )}
     </section>
   )

@@ -88,7 +88,10 @@ describe('QueryState', () => {
   })
   it('shows an API failure with a retry when nothing has loaded', () => {
     render(<QueryState label="sessions" query={{ ...base, data: undefined, error: new ApiError(500, { message: 'boom' }), isError: true, isPending: false }}>{() => null}</QueryState>)
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load sessions: boom')
+    // The calm failed panel: what failed, then that nothing was changed and the server's words.
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load sessions')
+    expect(screen.getByRole('alert')).toHaveTextContent('Nothing was changed. boom.')
+    expect(screen.getByRole('alert')).not.toHaveFocus()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 })

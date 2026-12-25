@@ -133,7 +133,7 @@ export function MerchantsPage() {
               </p>
             )}
             <div className="px-4 pt-3 pb-1 sm:px-5">
-              <QueryState query={list} label="merchants" stamp="none">
+              <QueryState bare query={list} label="merchants" stamp="none">
                 {() =>
                   items.length === 0 ? (
                     <div className="pb-4">

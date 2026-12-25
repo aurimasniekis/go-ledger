@@ -157,7 +157,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
       )
     }
     return (
-      <PageState back={BACK} titleId="edit-commitment-title" title="Commitment">
+      <PageState back={BACK} titleId="edit-commitment-title" title="Commitment" loading={!q.isError}>
         {!q.isError ? (
           <LoadingState label="the commitment" />
         ) : q.error instanceof NetworkError ? (
@@ -224,13 +224,13 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
       )
   )
 
+  // The same frame as while it loads, so the way back and the heading stay mounted.
   return (
-    <section aria-labelledby="edit-commitment-title">
-      <Trail />
-      <PageHeader
-        titleId="edit-commitment-title"
-        title={<span className="[overflow-wrap:anywhere]">{c.name}</span>}
-        description={
+    <PageState
+      back={BACK}
+      titleId="edit-commitment-title"
+      title={<span className="[overflow-wrap:anywhere]">{c.name}</span>}
+      description={
           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1" data-testid="commitment-summary">
             <span>{kindLabel(c.kind)}</span>
             <span aria-hidden>·</span>
@@ -255,7 +255,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
             </span>
           </span>
         }
-      />
+    >
       <CommitmentForm
         before={
           q.isError || saved || (me.data && !canWrite) ? (
@@ -338,7 +338,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
           await nav({ to: '/commitments', ignoreBlocker: true })
         }}
       />}
-    </section>
+    </PageState>
   )
 }
 

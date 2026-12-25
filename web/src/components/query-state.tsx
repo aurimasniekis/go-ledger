@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
-import { FormError } from '@/components/form-error'
-import { DisconnectedState, LoadingState, StaleNotice } from '@/components/state-panels'
+import { DisconnectedState, FailedState, LoadingState, StaleNotice } from '@/components/state-panels'
+import { useSessionEnd } from '@/lib/session-end'
 import { formatInstantUtc } from '@/lib/format'
 import { isNetworkError } from '@/lib/connection'
 
@@ -17,6 +16,7 @@ export function QueryState<T>({
   children,
   stamp = 'line',
   head,
+  bare = false,
 }: {
   query: Pick<UseQueryResult<T>, 'data' | 'error' | 'isError' | 'isPending' | 'isFetching' | 'dataUpdatedAt' | 'refetch'>
   label: string
@@ -25,7 +25,10 @@ export function QueryState<T>({
   stamp?: 'line' | 'none'
   /** The page's heading, shown while there is nothing to show: for a page whose heading is inside `children`. */
   head?: ReactNode
+  /** Inside a card: the failed panel without a box of its own. */
+  bare?: boolean
 }) {
+  const { over, refusal } = useSessionEnd()
   if (query.data === undefined) {
     return (
       <>
@@ -35,12 +38,11 @@ export function QueryState<T>({
         ) : isNetworkError(query.error) ? (
           <DisconnectedState onRetry={() => void query.refetch()}>Could not load {label}: there is no connection to the server. Nothing is shown because nothing has loaded yet.</DisconnectedState>
         ) : (
-          <div data-state-panel className="clear-both space-y-2">
-            <FormError message={`Could not load ${label}: ${query.error?.message ?? 'unknown error'}`} />
-            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-              Try again
-            </Button>
-          </div>
+          // On a page kept after its session ended the notice says why nothing loads: the server's words for it would
+          // read as a second, different problem.
+          !(over && refusal && query.error?.message.includes(refusal)) && (
+            <FailedState bare={bare} title={`Could not load ${label}`} error={query.error} onRetry={() => void query.refetch()} />
+          )
         )}
       </>
     )
