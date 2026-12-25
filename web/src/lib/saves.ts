@@ -15,8 +15,11 @@ import type { Unsaved } from '@/lib/session-end'
  */
 export type SaveState = 'idle' | 'waiting' | 'sent' | 'unanswered' | 'retrying'
 
-/** A delete answered 404: what was to be deleted is not there any more, whoever removed it. */
-export const isGone = (e: unknown) => e instanceof ApiError && e.status === 404
+/**
+ * A delete that Ledger itself answered with 404: what was to be deleted is not there, whoever removed it. A 404 without
+ * Ledger's error body (a proxy with no route to it, say) tells nothing about that.
+ */
+export const isGone = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found'
 
 /** Said instead of the server's "no such resource". `ours`: an earlier try of this delete got no answer. */
 export const goneToast = (name: string, ours = false): ToastInput => ({ tone: 'info', title: ours ? `${name} was deleted, perhaps by your earlier try` : `${name} was already deleted` })
@@ -24,8 +27,11 @@ export const goneToast = (name: string, ours = false): ToastInput => ({ tone: 'i
 /** Thrown by a save that finds out, before it asks the server, that it cannot be made. */
 export class NotSent extends Error {}
 
-/** Whether the server may have saved it all the same: no answer, or a 5xx. A 4xx is a refusal. */
-export const mayBeSaved = (e: unknown) => (e instanceof ApiError ? e.status >= 500 : !(e instanceof NotSent))
+/**
+ * Whether the server may have saved it all the same: no answer, a 5xx, or a 404 that is not Ledger's. Another 4xx is a
+ * refusal.
+ */
+export const mayBeSaved = (e: unknown) => (e instanceof ApiError ? e.status >= 500 || (e.status === 404 && e.code === 'unknown') : !(e instanceof NotSent))
 
 /** What is said after such a failure, beside "Not confirmed": never that nothing was saved. */
 export const MAY_BE_SAVED = 'It may be saved: check before you try again.'

@@ -286,13 +286,16 @@ export function BankApplicationsPage() {
         onConfirm={async () => {
           if (!shown) throw new Error('This application is no longer listed.')
           let gone = false
-          await deleteApplication(refOf(q.data, shown), shown.version!).catch((e: unknown) => {
+          const ref = refOf(q.data, shown)
+          await deleteApplication(ref, shown.version!).catch((e: unknown) => {
             if (!isGone(e)) return stale(e)
             gone = true
           })
           removed.current = true
           refresh()
-          if (gone) toast(goneToast(shown.name))
+          // By name, a 404 cannot tell a deleted application from a renamed one.
+          if (gone && ref === shown.name) toast({ tone: 'info', title: `There is no bank application called ${shown.name} any more.`, description: 'It was deleted or renamed: check the list.' })
+          else if (gone) toast(goneToast(shown.name))
           else announce(`${shown.name} deleted.`)
         }}
       />

@@ -518,7 +518,7 @@ describe('bank applications', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Bank applications' })).toHaveFocus())
   })
 
-  it('says that the application was already deleted, and reads the list again', async () => {
+  it('does not call an application deleted that may have been renamed', async () => {
     const user = userEvent.setup()
     let items = [stored()]
     installApi(
@@ -530,7 +530,9 @@ describe('bank applications', () => {
     renderApp('/admin/bank-applications')
     await choose(user, 'personal', 'Delete')
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete application' }))
-    expect((await screen.findAllByText('personal was already deleted'))[0]).toBeInTheDocument()
+    expect((await screen.findAllByText('There is no bank application called personal any more.'))[0]).toBeInTheDocument()
+    expect(screen.getAllByText('It was deleted or renamed: check the list.')[0]).toBeInTheDocument()
+    expect(screen.queryByText(/already deleted/)).toBeNull()
     expect(await screen.findByText(/No bank application is set up/)).toBeInTheDocument()
     expect(screen.queryByText(/no such resource/)).toBeNull()
   })

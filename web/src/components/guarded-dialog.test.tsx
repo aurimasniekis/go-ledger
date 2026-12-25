@@ -369,6 +369,27 @@ describe('a delete of what somebody else deleted', () => {
     expect(screen.queryByText(/no such resource/)).toBeNull()
   })
 
+  // A proxy with no route to Ledger answers 404 too, and knows nothing about what was to be deleted.
+  const notLedgers = () => ({ status: 404, json: {} })
+
+  it('does not call a label deleted for a 404 that is not Ledger’s', async () => {
+    const s = app('/organisation?kind=label', { 'GET /api/v1/labels': () => page([TAX]), ['DELETE /api/v1/labels/' + TAX.id]: notLedgers })
+    const [d] = await form('delete a label').open(s.user)
+    await submit(s.user, d, 'Delete Tax')
+    expect(await within(d).findByText(/Not confirmed: The request failed\./)).toBeInTheDocument()
+    expect(screen.queryByText(/already deleted|was deleted/)).toBeNull()
+  })
+
+  it('does not call a merchant deleted for a 404 that is not Ledger’s', async () => {
+    const s = app('/merchants/' + LIDL.id, { ['DELETE /api/v1/merchants/' + LIDL.id]: notLedgers })
+    await choose(s.user, 'Lidl', 'Delete')
+    const d = await screen.findByRole('alertdialog')
+    await press(s.user, 'Delete Lidl', d)
+    expect(await within(d).findByText(/The request failed/)).toBeInTheDocument()
+    expect(d).not.toHaveTextContent('Nothing was changed')
+    expect(screen.queryByText(/already deleted/)).toBeNull()
+  })
+
   it.each([
     ['says that the merchant was already deleted', [gone], 'Lidl was already deleted'],
     ['says after a lost answer that the earlier try perhaps deleted the merchant', [lost, gone], 'Lidl was deleted, perhaps by your earlier try'],

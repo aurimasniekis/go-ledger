@@ -610,7 +610,7 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
       for (const [id, name] of lost) {
         const unchecked = `Not confirmed: your earlier merge of ${name} may be saved, and it could not be checked. Reload the page to check before you try again.`
         // A merged merchant cannot be deleted: one that is gone was not merged.
-        const was = await getMerchant(id).catch((e2: unknown) => (e2 instanceof ApiError && e2.status === 404 ? null : undefined))
+        const was = await getMerchant(id).catch((e2: unknown) => (isGone(e2) ? null : undefined))
         if (was === undefined) throw new Unconfirmed(unchecked)
         if (was?.merged_into !== into.id) {
           // Merging the one that remains into a third moves what it absorbed there too: that does not tell whether ours was stored.

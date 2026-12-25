@@ -167,6 +167,10 @@ let submitted: Submitted | undefined
 /** What was sent to a place that refused it: a button that sends it again submits no form. */
 const refused = new Map<string, { from: Submitted; body?: string }>()
 
+// A password, key or code is not kept once its request ended: the rest is what two bodies are compared by.
+const SECRET_MEMBER = /password|private_key|secret|token|api_key|creds|code/i
+const withoutSecrets = (body: string | undefined) => body && JSON.stringify(JSON.parse(body, (k, v: unknown) => (SECRET_MEMBER.test(k) ? undefined : v)))
+
 /** Whether `body` says all that the refused one said. It may say more, such as that the person has now confirmed it. */
 function saysTheSame(was: string | undefined, body: string | undefined) {
   if (was === undefined || body === undefined) return was === body
@@ -215,7 +219,7 @@ export function noteSave(key: string, again?: Submitted, body?: string) {
   const ended = (end: 'saved' | 'refused' | 'lost') => {
     if (end === 'refused') {
       unconfirmed.delete(mine)
-      refused.set(key, { from, body })
+      refused.set(key, { from, body: withoutSecrets(body) })
     }
     if (end === 'saved') unconfirmed.forEach((s) => s.key === key && unconfirmed.delete(s))
   }
