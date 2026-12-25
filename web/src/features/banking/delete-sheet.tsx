@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, CircleCheck, CircleHelp, Copy, FileArchive, LoaderCircle, RefreshCw, SearchX, Server, TriangleAlert, Undo2, type LucideIcon } from 'lucide-react'
-import { ApiError, withoutNoChangeClaim } from '@/lib/api'
+import { ApiError, withoutNoChangeClaim, isGone } from '@/lib/api'
 import { isNetworkError, useOnline } from '@/lib/connection'
 import { formatCount, formatInstantUtc, SEP } from '@/lib/format'
 import { methodsQuery } from '@/lib/oidc'
@@ -376,7 +376,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       try {
         return await readPreview(c.id, signal)
       } catch (e) {
-        if (e instanceof ApiError && e.code === 'not_found') forgetBankData(qc, c.id)
+        if (isGone(e)) forgetBankData(qc, c.id)
         throw e
       }
     },
@@ -416,7 +416,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
             setAsking(open)
           },
         })
-        if ('deleted' in answer || answer.refused.code === 'not_found') forgetBankData(qc, c.id)
+        if ('deleted' in answer || isGone(answer.refused)) forgetBankData(qc, c.id)
         return answer
       } catch (e) {
         // It may be deleted, so what was read before is not shown again without asking.
@@ -431,6 +431,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       setUnsure(!!unanswered(qc, c.id))
       if ('deleted' in answer) return setStep({ at: 'done', answer: answer.deleted })
       const e = answer.refused
+      if (isGone(e)) return setStep({ at: 'gone', checked: Date.now() })
       switch (e.code) {
         case 'purge_preview_changed':
         case 'version_conflict':
@@ -448,8 +449,6 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
           return setStep({ at: 'host' })
         case 'reauthentication_required':
           return setStep({ at: 'ask', note: 'cancelled' })
-        case 'not_found':
-          return setStep({ at: 'gone', checked: Date.now() })
         default:
           return setStep({ at: 'ask', note: 'refused', said: e.message })
       }
@@ -469,7 +468,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       // An earlier deletion, from before a reload, may still run: only some refusals prove that the bank is still there.
       const refused = endedEarlier(code) ? name + ' was not deleted' : `The request to delete ${name} was not carried out`
       const about = (title: string, description?: string): ToastInput => ({ tone: 'error', title, description, duration: STICKY })
-      if (code === 'not_found') return about(name + ' is no longer in Ledger')
+      if (isGone(a.refused)) return about(name + ' is no longer in Ledger')
       if (unanswered(qc, c.id)) return about(`It is not known whether ${name} was deleted`, 'Your new request was not carried out. Open Bank connections in a few minutes to see whether the bank is still listed.')
       if (code === 'refresh_in_progress') return about('Ledger is busy with ' + name, 'A refresh or a deletion of it is running. Open Bank connections in a few minutes.')
       if (code === 'reauthentication_required') return about(refused, `Deleting it needs a recent ${byProvider ? 'sign-in' : 'password check'}, and you left before it. Open Delete again.`)
@@ -593,7 +592,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       ),
     })
 
-  const missing = q.error instanceof ApiError && q.error.code === 'not_found'
+  const missing = isGone(q.error)
   // A request this sheet did not send may have been answered since it was opened: its result is better than "gone".
   const result = step.at === 'done' ? step.answer : step.at === 'gone' || missing ? purgedHere(qc, c.id) : undefined
   if (result) {

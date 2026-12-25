@@ -20,6 +20,12 @@ const choose = async (user: ReturnType<typeof userEvent.setup>, name: string, ac
 const ALICE = mkUser()
 const BOB = mkUser({ id: '01JD3Y4C8V9M2Q7W5R6T0XZBOB', username: 'bob', role: 'read-only' })
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('users', () => {
   it('lists users and creates one, field-associating server errors', async () => {
     const user = userEvent.setup()
@@ -172,6 +178,24 @@ describe('users', () => {
     renderApp('/admin/users')
     await choose(user, 'carol', 'Disable')
     expect(await screen.findByRole('alert')).toHaveTextContent('carol was not disabled. The last active administrator cannot be disabled or given another role. Make someone else an administrator first.')
+  })
+
+  it.each(foreign)('does not say that a user was not disabled after a 404 %s', async (_, reply) => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [CAROL, BOB], next_cursor: 'more' }), ['PATCH /api/v1/users/' + CAROL.id]: reply })
+    renderApp('/admin/users')
+    await choose(user, 'carol', 'Disable')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Not confirmed that carol was disabled.')
+    expect(alert).not.toHaveTextContent('was not disabled')
+  })
+
+  it('says that a user was not disabled after Ledger’s own 404', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [CAROL, BOB], next_cursor: 'more' }), ['PATCH /api/v1/users/' + CAROL.id]: fail(404, 'not_found', 'no such user') })
+    renderApp('/admin/users')
+    await choose(user, 'carol', 'Disable')
+    expect(await screen.findByRole('alert')).toHaveTextContent('carol was not disabled.')
   })
 
   it('shows the refusal of another role for the last administrator in the form', async () => {

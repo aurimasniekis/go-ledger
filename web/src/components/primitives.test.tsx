@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Landmark } from 'lucide-react'
@@ -758,6 +758,27 @@ describe('Toast failure', () => {
     await userEvent.click(press)
     expect(await screen.findByText(title)).toBeInTheDocument()
     expect(screen.queryByText(untrue)).not.toBeInTheDocument()
+  })
+  it('after an Undo with no answer, a refusal of the next press does not say the change still stands', async () => {
+    let n = 0
+    function U() {
+      const toast = useToast()
+      return <button onClick={() => toast({ title: 'Marked Rent as paid', undo: () => Promise.reject(++n === 1 ? new NetworkError() : new ApiError(429, { code: 'rate_limited' })) })}>Do it</button>
+    }
+    render(
+      <ToastProvider>
+        <U />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
+    const press = await screen.findByRole('button', { name: 'Undo' })
+    await waitClickable(press)
+    await userEvent.click(press)
+    await screen.findByText('Undo not confirmed.')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(n).toBe(2))
+    expect(screen.getByText('Undo not confirmed.')).toBeInTheDocument()
+    expect(screen.queryByText(/still stands/)).not.toBeInTheDocument()
   })
   it('a rejected Undo is reported, not swallowed', async () => {
     function U() {

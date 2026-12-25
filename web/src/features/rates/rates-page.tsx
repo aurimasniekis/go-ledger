@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { mayBeSaved } from '@/lib/saves'
 import { Link } from '@tanstack/react-router'
 import { Banknote, Building2, CircleCheck, CircleOff, Clock, History, Layers, RefreshCw } from 'lucide-react'
 import { ApiError } from '@/lib/api'
@@ -143,7 +144,7 @@ function RefreshResult({ refresh, retryAt }: { refresh: ReturnType<typeof useRef
               ? refused('A refresh is already running', 'Nothing changed; wait a moment and check the list.')
               : err.code === 'rates_refresh_unavailable'
                 ? refused('Exchange rates cannot be refreshed right now', 'The provider is off, not set up or unavailable. Nothing changed and the cached rates are still shown. You can try again later.')
-                : err.status >= 500
+                : mayBeSaved(err)
                   ? refused('The refresh is not confirmed', err.message.replace(/[.\s]+$/, '') + '. It may have run: check the list before you try again.')
                   : refused('The refresh could not be started', err.message.replace(/[.\s]+$/, '') + '. Nothing changed.')}
     </>

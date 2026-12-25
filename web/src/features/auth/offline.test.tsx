@@ -355,6 +355,9 @@ describe.each(PLACES)('signing out from $place while a change waits', (p) => {
     ['a refused change as not saved', [refused], 'What was waiting has been sent. 1 change was not saved: It was changed elsewhere. Choose Cancel to check.'],
     ['a lost answer as not confirmed', [new NetworkError()], '1 change was not confirmed as saved: Cannot reach the server. Choose Cancel to check.'],
     ['a server error as not confirmed', [new ApiError(502, {})], '1 change was not confirmed as saved: The request failed. Choose Cancel to check.'],
+    ['a 404 without Ledger’s body as not confirmed', [new ApiError(404, {})], '1 change was not confirmed as saved: The request failed. Choose Cancel to check.'],
+    ['a 404 with another code as not confirmed', [new ApiError(404, { code: 'route_not_found', message: 'no route' })], '1 change was not confirmed as saved: no route. Choose Cancel to check.'],
+    ['Ledger’s own 404 as not saved', [new ApiError(404, { code: 'not_found', message: 'no such resource' })], 'What was waiting has been sent. 1 change was not saved: no such resource. Choose Cancel to check.'],
     [
       'each kind with its own number',
       [refused, new NetworkError(), new NetworkError()],

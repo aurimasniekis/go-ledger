@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bell, BellOff, Bot, CalendarClock, CircleAlert, TrendingUp, type LucideIcon } from 'lucide-react'
 import { IconBox } from '@/components/card'
@@ -41,7 +42,14 @@ export function AlertCard({ alert: a, grants, offline, onSaved, onFailed }: { al
     mutationFn: () => dismissAlert(a.id),
     onSuccess: () => onSaved(`Dismissed: "${KIND[a.kind]}". It stays in the closed list.`),
     // The page says why: a closed alert leaves the open list on the reload below, and this card with it.
-    onError: (e) => onFailed(e instanceof ApiError ? (ACTION_ERRORS[e.code] ?? e.message) : 'Could not reach the server, so this is not confirmed. It may be dismissed: check before you try again.'),
+    onError: (e) =>
+      onFailed(
+        !(e instanceof ApiError)
+          ? 'Could not reach the server, so this is not confirmed. It may be dismissed: check before you try again.'
+          : mayBeSaved(e)
+            ? 'Not confirmed: ' + maybeSavedText(e.message, 'It may be dismissed: check before you try again.')
+            : (ACTION_ERRORS[e.code] ?? e.message),
+      ),
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionsKey }),
   })
   const facts = Object.entries(a.facts)

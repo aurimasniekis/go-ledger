@@ -167,9 +167,10 @@ let submitted: Submitted | undefined
 /** What was sent to a place that refused it: a button that sends it again submits no form. */
 const refused = new Map<string, { from: Submitted; body?: string }>()
 
-// A password, key or code is not kept once its request ended: the rest is what two bodies are compared by.
+// A password, key or code is not kept once its request ended: the rest is what two bodies are compared by. A test holds
+// this to the members the OpenAPI document marks as secret (openapi-secrets.json).
 const SECRET_MEMBER = /password|private_key|secret|token|api_key|creds|code/i
-const withoutSecrets = (body: string | undefined) => body && JSON.stringify(JSON.parse(body, (k, v: unknown) => (SECRET_MEMBER.test(k) ? undefined : v)))
+export const withoutSecrets = (body: string | undefined) => body && JSON.stringify(JSON.parse(body, (k, v: unknown) => (SECRET_MEMBER.test(k) ? undefined : v)))
 
 /** Whether `body` says all that the refused one said. It may say more, such as that the person has now confirmed it. */
 function saysTheSame(was: string | undefined, body: string | undefined) {
