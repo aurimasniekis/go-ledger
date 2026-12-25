@@ -467,17 +467,38 @@ export const isOwedPurpose = (p: AccountPurpose) => p === 'credit_card' || p ===
 export const countsInBalance = (o: Outlook | undefined) => (p: AccountPurpose) => !!o?.balances.counted_purposes?.includes(p)
 
 /**
- * "Not in Balance, bank disconnected: Main and Bills (North Bank)." Each bank is named once, after its accounts. Null
- * when none is left out.
+ * The accounts a total misses because their connected bank reported none of its accounts (C-UI-BANK-5): every account
+ * of the connection is no longer reported, the bank is not disconnected, and the account has a balance that would have
+ * counted. Only on the whole outlook: a slice may not hold all of a bank's accounts. A bank that still reports one
+ * account is left alone, as a closed account looks the same.
  */
-export function disconnectedNote(o: Outlook | undefined, lead: string, of?: (p: AccountPurpose) => boolean): string | null {
+function noAccountsReported(o: Outlook | undefined, of?: (p: AccountPurpose) => boolean): Outlook['accounts'] {
+  if (!o || o.slice) return []
+  const others = new Set(o.accounts.filter((a) => a.not_counted_reason !== 'no_longer_reported' || a.freshness.state === 'disconnected').map((a) => a.connection_id))
+  return o.accounts.filter((a) => !others.has(a.connection_id) && a.balances.length > 0 && (!of || of(a.purpose ?? 'day_to_day')))
+}
+
+/** "Main and Bills (North Bank)": each bank is named once, after its accounts. */
+function namedByBank(accounts: Outlook['accounts']): string {
   const banks = new Map<string, string[]>()
-  for (const a of disconnectedAccounts(o, of)) banks.set(a.institution, [...(banks.get(a.institution) ?? []), a.name || 'Unnamed account'])
-  if (banks.size === 0) return null
+  for (const a of accounts) banks.set(a.institution, [...(banks.get(a.institution) ?? []), a.name || 'Unnamed account'])
   const groups = [...banks].map(([bank, names]) => `${joinNames(names)} (${bank})`)
   // With several accounts at one bank the list inside a group has its own "and", so groups are then kept apart by ";".
-  const text = [...banks.values()].some((names) => names.length > 1) ? groups.join('; ') : joinNames(groups)
-  return `${lead}, bank disconnected: ${text}.`
+  return [...banks.values()].some((names) => names.length > 1) ? groups.join('; ') : joinNames(groups)
+}
+
+/**
+ * What a total leaves out, one sentence per reason: "Not in Balance, bank disconnected: Main and Bills (North Bank)."
+ * then "…, bank reported no accounts: …". The warning about owed amounts is said once. Null when nothing is left out.
+ */
+export function leftOutNote(o: Outlook | undefined, lead: string, of?: (p: AccountPurpose) => boolean): string | null {
+  const sentences = [
+    { why: 'bank disconnected', accounts: disconnectedAccounts(o, of) },
+    { why: 'bank reported no accounts', accounts: noAccountsReported(o, of) },
+  ]
+    .filter((s) => s.accounts.length > 0)
+    .map((s, i) => `${i === 0 ? lead : lead.replace(`${MAY_OWE_MORE} `, '')}, ${s.why}: ${namedByBank(s.accounts)}.`)
+  return sentences.join(' ') || null
 }
 
 /** For a card that already lists the accounts, each marked: how many of them its total leaves out. */

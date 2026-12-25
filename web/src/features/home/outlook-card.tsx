@@ -11,7 +11,7 @@ import { formatAmount } from '@/lib/format'
 import { BANK_DATE_LAG_DAYS } from '@/lib/freshness'
 import type { Money as MoneyT } from '@/features/month/types'
 import type { Outlook } from '@/features/outlook/types'
-import { balanceRowLabel, countsInBalance, daysBetween, disconnectedNote, monthName, NOT_IN_BALANCE, plural } from './home-model'
+import { balanceRowLabel, countsInBalance, daysBetween, leftOutNote, monthName, NOT_IN_BALANCE, plural } from './home-model'
 
 const MAX_COLUMNS = 2
 
@@ -61,7 +61,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
     ...(balances ? [{ label: 'Balance minus still due', pick: (c: (typeof cols)[number]) => c.balance_less_still_due }] : []),
   ]
   const notes: string[] = []
-  const gone = balances ? disconnectedNote(o, NOT_IN_BALANCE, countsInBalance(o)) : null
+  const gone = balances ? leftOutNote(o, NOT_IN_BALANCE, countsInBalance(o)) : null
   if (gone) notes.push(gone)
   for (const c of all) {
     if (!balances || !c.balance) continue
@@ -147,7 +147,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
         {notes.map((n) => (
           <p key={n} className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <History aria-hidden className="mt-0.5 size-3.5 shrink-0 text-status-stale" />
-            <span>{n}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{n}</span>
           </p>
         ))}
       </div>

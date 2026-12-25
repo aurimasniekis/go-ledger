@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
 import { PURPOSE_ICON } from './purpose-icons'
-import { disconnectedNote, isOwedPurpose, isSavings, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, type PurposeRow } from './home-model'
+import { leftOutNote, isOwedPurpose, isSavings, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, type PurposeRow } from './home-model'
 import { useApplicationOff } from '@/features/banking/application-off'
 
 const accountsLink = (
@@ -57,8 +57,8 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
   if (!query.data) return frame(<FailedState bare title="Savings not loaded" error={query.error} onRetry={() => void query.refetch()} />)
   const { saved, owed } = savingsParts(purposeRows(query.data, reporting, bank))
   const fresh = rowsFreshness(saved)
-  const savedGone = disconnectedNote(query.data, 'Not in the savings totals', isSavings)
-  const owedGone = disconnectedNote(query.data, NOT_IN_OWED, isOwedPurpose)
+  const savedGone = leftOutNote(query.data, 'Not in the savings totals', isSavings)
+  const owedGone = leftOutNote(query.data, NOT_IN_OWED, isOwedPurpose)
   const counted = saved.filter((r) => r.counts)
   // Said once (design review of S1b, item 7): with nothing counted, the meta line speaks for the whole tile, owed included.
   const inBalance =
@@ -97,12 +97,12 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
       )}
       <div className="mt-auto space-y-2 pt-4 text-xs text-muted-foreground">
         {savedGone && (
-          <p data-testid="savings-disconnected" className="text-foreground">
+          <p data-testid="savings-disconnected" className="text-foreground [overflow-wrap:anywhere]">
             {savedGone}
           </p>
         )}
         {owedGone && (
-          <p data-testid="owed-disconnected" className="text-foreground">
+          <p data-testid="owed-disconnected" className="text-foreground [overflow-wrap:anywhere]">
             {owedGone}
           </p>
         )}
