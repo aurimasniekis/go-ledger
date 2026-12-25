@@ -437,7 +437,7 @@ var Definitions = map[Action][]Field{
 	BankConnectionStarted:          {f("provider"), f("application")},
 	BankConnectionReconnectStarted: {f("provider"), f("application")},
 	BankConnectionConnected:        {f("provider"), f("application"), f("reconnect", "true", "false")},
-	BankConnectionDisconnected:     {f("provider"), f("application")},
+	BankConnectionDisconnected:     {f("provider"), f("application"), f("session_not_ended", "true")},
 	BankRefreshRequested:           {f("provider"), f("application"), f("outcome", refreshOutcomes...)},
 	BankSessionEndFailed:           {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled")},
 	BankStatusUpdateSkipped:        {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled"), f("status", "reconnect_required", "failed")},

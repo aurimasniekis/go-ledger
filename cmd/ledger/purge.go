@@ -190,7 +190,7 @@ func purgeBackup(dbPath string, busy time.Duration) func(context.Context, time.T
 func purgeRefusals(plan banking.PurgePlan) []string {
 	var out []string
 	if plan.Connection.Status != banking.ConnectionDisconnected {
-		out = append(out, fmt.Sprintf("the connection is %s: disconnect it first (ledger bank disconnect %s, with ledger serve running), which ends access at the bank, then stop serve and purge", plan.Connection.Status, plan.Connection.ID))
+		out = append(out, fmt.Sprintf("the connection is %s: disconnect it first (ledger bank disconnect %s, with ledger serve running), then stop serve and purge. Disconnecting ends access at the bank only while the bank application works; otherwise end it at your bank", plan.Connection.Status, plan.Connection.ID))
 	}
 	if plan.RefreshRunning {
 		out = append(out, fmt.Sprintf("a refresh of the connection started less than %s ago and is still running: wait for it to finish", banking.DefaultRunLease))

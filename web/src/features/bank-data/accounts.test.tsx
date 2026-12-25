@@ -140,6 +140,16 @@ describe('/accounts', () => {
     }
   })
 
+  it('names a fetched bank that reports no account any more, with when it was last asked', async () => {
+    const closed = account('a1', { no_longer_reported: true, balances: everyday.balances })
+    start('/accounts', { 'GET /api/v1/bank-connections': ok({ items: [conn({ freshness: 'never_refreshed', accounts: [closed] })], next_cursor: null }) })
+    const row = await screen.findByTestId('bank-row')
+    expect(row).toHaveTextContent('No accounts')
+    expect(row).toHaveTextContent('fetched')
+    expect(row).not.toHaveTextContent(/not fetched|bank date|Stale|Fresh\b/i)
+    expect((await screen.findAllByRole('link', { name: /No accounts/ })).length).toBeGreaterThan(0)
+  })
+
   it('shows a consent ending within 14 days in the stale tone, and a later one quietly', async () => {
     const inDays = (d: number) => new Date(Date.now() + d * 86_400_000 + 3_600_000).toISOString()
     start('/accounts', {

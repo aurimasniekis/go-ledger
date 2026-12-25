@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aurimasniekis/go-ledger/pkg/ledgerclient"
 )
@@ -191,8 +192,28 @@ func bankDisconnect(m *mgmt, _ context.Context, args []string) int {
 		if err != nil {
 			return err
 		}
-		return m.emit(b, func(w io.Writer) { bankConnectionText(w, b) })
+		return m.emit(b, func(w io.Writer) {
+			bankConnectionText(w, b)
+			if b.SessionNotEnded {
+				_, _ = fmt.Fprintln(w)
+				_, _ = fmt.Fprintln(w, sessionNotEndedText(b))
+			}
+		})
 	})
+}
+
+// sessionNotEndedText is what a disconnect says when the access at the bank
+// was left as it was. The date is that of the stored end of the consent, in UTC.
+func sessionNotEndedText(b *ledgerclient.BankConnection) string {
+	until := ""
+	if t, err := time.Parse(time.RFC3339Nano, deref(b.ConsentValidUntil)); err == nil {
+		until = t.UTC().Format(time.DateOnly)
+	}
+	open := "end it there."
+	if until != "" {
+		open = "it ends on " + until + " unless you end it there."
+	}
+	return b.Institution.Name + " is disconnected in Ledger. Ledger did not end the access at your bank. If it is still open, " + open
 }
 
 // consentStartText prints the consent page. The URL is the one thing the

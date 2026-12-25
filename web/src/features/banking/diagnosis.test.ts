@@ -178,6 +178,19 @@ describe('readBank', () => {
     expect(read({ status: 'disconnected', schedule: { ...later, state: 'no_provider', next_attempt_at: null } })).toMatchObject({ need: 'off', appOff: true, onlyAppOff: true })
     expect(read({}, { refreshing: true }).need).toBe('running')
   })
+  it('a fetched bank that reports no account reads no accounts, whatever the latest run is doing', () => {
+    const gone = [account({ no_longer_reported: true })]
+    const empty = { accounts: gone, freshness: 'never_refreshed' as const }
+    for (const outcome of ['succeeded', 'partial', 'running', 'interrupted'] as const) {
+      expect(read({ ...empty, last_refresh_run: run({ outcome }) })).toMatchObject({ need: 'no-accounts', data: 'no-accounts' })
+    }
+    // A failed refresh says so, on this page and in the reading of the bank, never "not fetched yet".
+    const failed = connection({ ...empty, last_refresh_run: run({ outcome: 'failed', error: { kind: 'retryable', code: 'X' } }), schedule: null })
+    expect(readBank(failed, { zone: 'UTC' }).need).toBe('refresh')
+    expect(connectionFreshness(failed)).toBe('failed')
+    // Nothing was ever fetched: still the first fetch.
+    expect(read({ ...empty, accounts: [], last_refresh_run: run({ outcome: 'running', finished_at: null }) }).data).toBe('behind')
+  })
   it('a bank date that is old or missing is never current', () => {
     const balance = (reference_date: string | null) => account({ balances: [{ type: 'booked', amount: { amount: '1.00', currency: 'EUR' }, reference_date, obtained_at: '2026-11-21T08:00:00Z' }] })
     expect(read({ accounts: [balance('2026-10-22')] })).toMatchObject({ need: 'old-bank-date', lagDays: 30 })

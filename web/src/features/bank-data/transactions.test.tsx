@@ -742,6 +742,19 @@ describe('phone', () => {
     await waitFor(() => expect(list().at(-1)!.query.get('direction')).toBeNull())
   })
 
+  it('does not blame the connections in the panel on the phone while the accounts are missing', async () => {
+    phone()
+    start('/transactions/t1', {
+      'GET /api/v1/transactions/t1': ok(tx('t1', { freshness: { ...tx('t1').freshness, state: 'disconnected', stale: true } })),
+      'GET /api/v1/bank-accounts': fail(500, 'internal', 'boom'),
+    })
+    await screen.findByTestId('transaction-panel')
+    // Read the panel again on every check: it may be re-rendered while the accounts settle.
+    await waitFor(() => expect(screen.getByTestId('transaction-panel')).toHaveTextContent('The accounts could not be read, so the reason is not known.'), { timeout: 15_000 })
+    expect(screen.getByTestId('transaction-panel')).toHaveTextContent('Bank state not read')
+    expect(screen.getByTestId('transaction-panel')).not.toHaveTextContent('bank connections could not be read')
+  })
+
   it('opens /transactions/:id as a page with the panel content, an h1 and the way back', async () => {
     phone()
     start('/transactions/t1?direction=out', { 'GET /api/v1/transactions/t1': ok(tx('t1')) })

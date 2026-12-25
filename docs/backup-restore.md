@@ -101,7 +101,8 @@ them.
    unless you pass `--no-backup` (not recommended); like every backup it holds the bank data you are about to delete,
    so delete it yourself once you no longer need the way back.
 2. **Disconnect** the connection while `ledger serve` runs (`ledger bank disconnect <connection-id>` or the web UI).
-   This ends access at the bank. The purge refuses a connection that is not disconnected, and one with a refresh still
+   This ends access at the bank while the bank application works. When it is turned off, removed or not working, Ledger
+   cannot end the access: the disconnect says so, and you can end it at your bank. The purge refuses a connection that is not disconnected, and one with a refresh still
    running.
 3. **Stop `ledger serve`**. The purge takes the instance lock and refuses while the server holds it.
 4. **Dry run**: `ledger purge connection <connection-id>`. It changes nothing and prints, as counts:
@@ -144,9 +145,10 @@ with the same backup file:
 
 If the panel says **Not confirmed**, the answer was lost and the bank may or may not be deleted: choose **Check now**. It
 deletes nothing. If it says that this has to be done on the host, nothing was deleted; the panel shows the commands. A bank
-whose application is turned off has to be disconnected first: turn the application on again, which also lets Ledger end the
-access at the bank. If the application is gone for good, disconnect with `ledger bank disconnect <connection-id>` (this
-cannot end the access at the bank; it ends on its own date) and then delete the bank here.
+whose application is turned off, removed or not working has to be disconnected first: choose **Disconnect** in the bank's ⋯
+menu, then delete it. **Ledger does not end the access at your bank then**, and does not try again later. If it is still open, it ends on its end date
+unless you end it at your bank. If you can turn the application on again, do that before you
+disconnect, so that Ledger can end the access.
 
 ### Through the Management API
 

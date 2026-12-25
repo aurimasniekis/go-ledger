@@ -563,7 +563,7 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
 /** Below 34rem of card the action takes the row beside the menu, and below 14rem a row of its own (a phone at 200 % text). */
 const ROW_ACTION = 'max-w-full @max-[34rem]:min-h-11 @max-[34rem]:flex-1 @max-[14rem]:basis-full @max-[14rem]:px-2'
 
-function OffRow({ b, canWrite, onDelete }: { b: Bank; canWrite: boolean; onDelete: Ask }) {
+function OffRow({ b, canWrite, onDisconnect, onDelete }: { b: Bank; canWrite: boolean; onDisconnect: Ask; onDelete: Ask }) {
   const { c } = b
   const online = useOnline()
   const day = useDay()
@@ -628,6 +628,10 @@ function OffRow({ b, canWrite, onDelete }: { b: Bank; canWrite: boolean; onDelet
           )}
           <ActionsMenu id={'bank-' + c.id} name={c.institution.name} className="ml-auto lg:size-9" actions={[
               { key: 'details', label: 'Connection details', onSelect: (t) => setTrigger(t) },
+              // Only the application is off: the bank is still connected in Ledger, and can be disconnected (C-BANK-NOAPP-1).
+              ...(canWrite && b.onlyAppOff
+                ? [{ key: 'disconnect', label: 'Disconnect', destructive: true, onSelect: (t: HTMLElement | null) => onDisconnect(b, t), why: online ? undefined : 'Not available offline.' }]
+                : []),
               ...(canWrite
                 ? [
                     {
@@ -636,7 +640,7 @@ function OffRow({ b, canWrite, onDelete }: { b: Bank; canWrite: boolean; onDelet
                       destructive: true,
                       apart: true,
                       // Its stored status is still active, so the server would refuse.
-                      why: b.onlyAppOff ? 'Only a disconnected bank can be deleted. Turn its application on, then disconnect it.' : undefined,
+                      why: b.onlyAppOff ? 'Only a disconnected bank can be deleted. Disconnect it first.' : undefined,
                       onSelect: (t: HTMLElement | null) => onDelete(b, t),
                     },
                   ]
@@ -654,7 +658,7 @@ function OffRow({ b, canWrite, onDelete }: { b: Bank; canWrite: boolean; onDelet
 export const NOT_CONNECTED = 'not-connected'
 
 /** Banks that fetch nothing by choice, after the ones that do: one card, one row each, never in the error colour. */
-export function NotConnected({ banks, canWrite, onDelete }: { banks: Bank[]; canWrite: boolean; onDelete: Ask }) {
+export function NotConnected({ banks, canWrite, onDisconnect, onDelete, notices }: { banks: Bank[]; canWrite: boolean; onDisconnect: Ask; onDelete: Ask; notices?: ReactNode }) {
   if (banks.length === 0) return null
   return (
     <Card role="region" aria-labelledby={NOT_CONNECTED} className="overflow-clip">
@@ -667,9 +671,10 @@ export function NotConnected({ banks, canWrite, onDelete }: { banks: Bank[]; can
           <p className="text-xs text-muted-foreground">Nothing new is fetched. What was stored stays, with its dates{canWrite && ', until you delete it'}.</p>
         </div>
       </div>
+      {notices}
       <ul className="divide-y divide-border border-t border-border">
         {banks.map((b) => (
-          <OffRow key={b.c.id} b={b} canWrite={canWrite} onDelete={onDelete} />
+          <OffRow key={b.c.id} b={b} canWrite={canWrite} onDisconnect={onDisconnect} onDelete={onDelete} />
         ))}
       </ul>
     </Card>

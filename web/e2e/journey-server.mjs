@@ -230,11 +230,25 @@ if (process.env.JOURNEY_SECOND_USER) {
     process.exit(1)
   }
 }
-const server = spawn(bin, ['serve'], { env, stdio: 'inherit' })
+const serve = () => {
+  const child = spawn(bin, ['serve'], { env, stdio: 'inherit' })
+  child.on('exit', (code) => process.exit(code ?? 0))
+  return child
+}
+let server = serve()
+// SIGUSR2 takes the bank application out of the configuration and restarts Ledger on the same database
+// (delete-bank-journey.spec.ts).
+process.on('SIGUSR2', () => {
+  server.removeAllListeners('exit')
+  server.on('exit', () => {
+    for (const name of Object.keys(env)) if (name.startsWith('LEDGER_BANKING_ENABLE_BANKING_APP_')) delete env[name]
+    server = serve()
+  })
+  server.kill('SIGTERM')
+})
 const stop = () => {
   server.kill('SIGTERM')
   bank.close()
 }
 process.on('SIGTERM', stop)
 process.on('SIGINT', stop)
-server.on('exit', (code) => process.exit(code ?? 0))

@@ -192,6 +192,10 @@ type bankConnectionJSON struct {
 	// PreviousSessionEndFailed is only ever set by completeBankConnection:
 	// a reconnect replaced a provider session that could not be ended.
 	PreviousSessionEndFailed bool `json:"previous_session_end_failed,omitempty"`
+	// SessionNotEnded is only ever set by disconnectBankConnection: the
+	// stored provider session was not ended, because the bank application is
+	// not in force.
+	SessionNotEnded bool `json:"session_not_ended,omitempty"`
 }
 
 func timePtr(t time.Time) *time.Time {
@@ -626,7 +630,8 @@ func registerBankConnections(s *Server, svc *bankconnect.Service) {
 			WriteError(w, r, err)
 			return
 		}
-		if _, err := svc.Disconnect(r.Context(), actor(r), id, expected); err != nil {
+		done, err := svc.Disconnect(r.Context(), actor(r), id, expected)
+		if err != nil {
 			var vc *resource.VersionConflictError
 			if errors.As(err, &vc) {
 				if cur, gerr := svc.View(r.Context(), id); gerr == nil {
@@ -642,7 +647,10 @@ func registerBankConnections(s *Server, svc *bankconnect.Service) {
 			WriteError(w, r, bankError(w, err))
 			return
 		}
-		write(w, http.StatusOK, v)
+		out := toBankConnectionJSON(v)
+		out.SessionNotEnded = done.SessionNotEnded
+		SetVersion(w, v.Connection.Version)
+		WriteJSON(w, http.StatusOK, out)
 	}))
 
 	registerBankPurge(s, svc, item, connID)

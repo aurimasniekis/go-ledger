@@ -9,7 +9,7 @@ import { resetSessionEnd } from '@/lib/session-end'
 import { makeQueryClient } from '@/lib/query'
 import { QueryObserver } from '@tanstack/react-query'
 import { bankDataKey } from '@/features/bank-data/api'
-import { account, connection } from './fixtures'
+import { application, account, connection } from './fixtures'
 import type { PurgePreview } from './purge'
 
 const ID = '01JD3Y4C8V9M2Q7W5R6T0XZC01'
@@ -86,12 +86,40 @@ describe('the entry in the menu', () => {
   it('is off with its reason, and still reachable by keyboard, while only the application is off', async () => {
     const env = setup({}, { banks: [bank({ schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 } })] })
     await env.user.click(await screen.findByRole('button', { name: 'Actions for ' + BANK }))
-    const item = await screen.findByRole('menuitem', { name: /Turn its application on, then disconnect it/ })
+    const item = await screen.findByRole('menuitem', { name: /Only a disconnected bank can be deleted. Disconnect it first./ })
     expect(item).toHaveAttribute('aria-disabled', 'true')
     await env.user.keyboard('{End}')
     expect(item).toHaveFocus()
     await env.user.keyboard('{Enter}')
     expect(env.reads()).toHaveLength(0)
+  })
+})
+
+describe('deleting while the application is off', () => {
+  const WORDS = 'Deleting does not end access at your bank.'
+  const REST = 'If it is still open, end it there. After deleting, Ledger no longer shows its end date.'
+
+  it('says that deleting ends no access there', async () => {
+    const env = setup({ 'GET /api/v1/bank-applications': ok({ items: [] }) })
+    const s = await open(env)
+    expect(await within(s).findByText(WORDS)).toBeInTheDocument()
+    expect(within(s).getByText(REST)).toBeInTheDocument()
+    // Under "cannot be undone", not above it (C-BANK-NOAPP-3).
+    expect(within(s).getByText('This cannot be undone in Ledger').compareDocumentPosition(within(s).getByText(WORDS)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('does not say it for an entry that never connected', async () => {
+    const env = setup({ 'GET /api/v1/bank-applications': ok({ items: [] }), [PREVIEW]: ok(preview(zero)) }, { banks: [bank({ consent_granted_at: null, accounts: [], last_refresh_run: null })] })
+    const s = await open(env, /^Delete entry/)
+    await within(s).findByText('This entry never connected, so no accounts or transactions are stored for it.')
+    expect(within(s).queryByText(WORDS)).toBeNull()
+  })
+
+  it('does not say it while the application is on', async () => {
+    const env = setup({ 'GET /api/v1/bank-applications': ok({ items: [application({ name: bank().application })] }) })
+    const s = await open(env)
+    await within(s).findByText('This cannot be undone in Ledger')
+    expect(within(s).queryByText(WORDS)).toBeNull()
   })
 })
 
