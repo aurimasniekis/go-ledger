@@ -3,7 +3,7 @@ import { Count, CountWord } from '@/components/count'
 import { Link, useLocation } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Plus, Store } from 'lucide-react'
-import { splitErrors } from '@/lib/api'
+import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
@@ -169,6 +169,7 @@ export function MerchantsPage() {
         <DialogContent title="Add a merchant" description="The display name becomes the merchant's first alias. Add more aliases on its page.">
           {adding && (
             <CreateForm
+              onTaken={() => void qc.invalidateQueries({ queryKey: merchantsKey })}
               onCancel={() => setAdding(false)}
               onDone={async (m) => {
                 setAdding(false)
@@ -296,14 +297,41 @@ function MerchantFeed({ items, redacted }: { items: ListedMerchantRecord[]; reda
   )
 }
 
-function CreateForm({ onDone, onCancel }: { onDone: (m: MerchantRecord) => void | Promise<void>; onCancel: () => void }) {
+/** The name is taken, after an add of it that got no answer. */
+class TakenPerhapsByUs extends Error {}
+
+function CreateForm({ onDone, onCancel, onTaken }: { onDone: (m: MerchantRecord) => void | Promise<void>; onCancel: () => void; onTaken: () => void }) {
   const [name, setName] = useState('')
   const [local, setLocal] = useState<string>()
-  const m = useSave({ what: 'The merchant', late: (r) => ({ title: `${r.display_name} was added` }), mutationFn: () => createMerchant({ display_name: name.trim() }), onSuccess: onDone })
+  const nameBox = useRef<HTMLInputElement>(null)
+  /** The names that an add sent and got no answer for. */
+  const [tried] = useState(() => new Set<string>())
+  const m = useSave({
+    what: 'The merchant',
+    late: (r) => ({ title: `${r.display_name} was added` }),
+    mutationFn: () => {
+      const named = name.trim()
+      return createMerchant({ display_name: named }).catch((e: unknown) => {
+        if (mayBeSaved(e)) tried.add(foldName(named))
+        if (!(e instanceof ApiError && e.code === 'merchant_alias_taken' && tried.has(foldName(named)))) throw e
+        throw new TakenPerhapsByUs(`A merchant named ${named} already exists, perhaps from your earlier try: check the list.`)
+      })
+    },
+    onSuccess: onDone,
+    onError: (e) => {
+      // The one that has the name is in the list behind once that is read again.
+      if (e instanceof TakenPerhapsByUs || (e instanceof ApiError && e.code === 'merchant_alias_taken')) onTaken()
+    },
+  })
   useSheetUnsaved(name.trim() !== '', m.tracked)
   const { fields } = splitErrors(m.error, ['display_name'])
   // There may be no merchant to reload yet: the list is where to look.
-  const problem = m.error && !fields.display_name ? (mayBeSaved(m.error) ? notConfirmedText(m.error, 'It may be saved: check the list before you try again.') : merchantProblem(m.error)) : undefined
+  const taken = m.error instanceof TakenPerhapsByUs ? m.error.message : undefined
+  // Said at the field, and the button that was pressed was off meanwhile: the field takes the focus.
+  useEffect(() => {
+    if (taken) nameBox.current?.focus()
+  }, [taken, m.error])
+  const problem = m.error && !fields.display_name && !taken ? (mayBeSaved(m.error) ? notConfirmedText(m.error, 'It may be saved: check the list before you try again.') : merchantProblem(m.error)) : undefined
   return (
     <form
       className="space-y-4"
@@ -316,8 +344,8 @@ function CreateForm({ onDone, onCancel }: { onDone: (m: MerchantRecord) => void 
       }}
     >
       <FormError message={problem} />
-      <Field label="Display name" name="display_name" hint="At most 200 characters. Another merchant may not already have this name as an alias." error={local ?? fields.display_name}>
-        {(p) => <Input {...p} autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
+      <Field label="Display name" name="display_name" hint="At most 200 characters. Another merchant may not already have this name as an alias." error={local ?? taken ?? fields.display_name}>
+        {(p) => <Input {...p} ref={nameBox} autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       <div className="flex flex-wrap justify-end gap-2">
         <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>Cancel</SheetCancel>

@@ -580,6 +580,52 @@ for (const theme of reflowThemes) {
   })
 }
 
+// The question that is closing must not arm the press guard over the next one, which comes up in the same spot.
+for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  test(`Leave pressed at once after staying is not ignored at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await stub(page)
+    await page.goto('/merchants')
+    await page.getByRole('link', { name: 'Lidl' }).filter({ visible: true }).first().click()
+    await page.getByRole('textbox', { name: 'Add an alias' }).fill('Lidl Kaunas')
+    await page.getByRole('button', { name: /^Rename/ }).click()
+    await page.getByLabel('Display name').fill('Lidl LT')
+    const asked = page.getByRole('alertdialog')
+    await page.goBack()
+    await asked.getByRole('button', { name: 'Stay' }).click()
+    await expect(asked).toHaveCount(0)
+    await page.goBack()
+    await asked.getByRole('button', { name: 'Leave without saving' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Merchants' })).toBeVisible()
+  })
+
+  test(`a merchant added again after a lost answer says that the earlier try may have stored it at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await stub(page)
+    let adds = 0
+    await page.route('**/api/v1/merchants', (r) => {
+      if (r.request().method() !== 'POST') return r.fallback()
+      return ++adds === 1 ? r.abort('failed') : r.fulfill(reply({ code: 'merchant_alias_taken', message: 'taken', request_id: 'req_e2e' }, 409))
+    })
+    await page.goto('/merchants')
+    await page.getByRole('button', { name: 'Add merchant' }).first().click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Display name').fill('Iki')
+    await dialog.getByRole('button', { name: 'Add merchant' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Not confirmed')
+    await dialog.getByRole('button', { name: 'Add merchant' }).click()
+    await expect(dialog.getByText('A merchant named Iki already exists, perhaps from your earlier try: check the list.')).toBeVisible()
+    await expect(dialog.getByLabel('Display name')).toBeFocused()
+    const dir = process.env.ORGANISE_SHOTS_DIR
+    if (!dir) return
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: `${dir}/add-again-${width}-${scheme}.png` })
+    }
+  })
+}
+
 // The first merge was stored and its answer lost: the second try says so, and not that somebody else changed the merchant.
 test('a merge pressed again after a lost answer says that the earlier try merged', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
@@ -596,7 +642,7 @@ test('a merge pressed again after a lost answer says that the earlier try merged
   await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('Not confirmed')
   await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
-  await expect(page.getByText('Maxima was merged into Lidl and archived. Your earlier try had saved it.')).toBeVisible()
+  await expect(page.getByText('Maxima was merged into Lidl and archived, perhaps by your earlier try. This cannot be undone in place.')).toBeVisible()
   await expect(dialog).toBeHidden()
   await expect(page.getByText(/Nothing was changed/)).toHaveCount(0)
   for (const scheme of ['light', 'dark'] as const) {

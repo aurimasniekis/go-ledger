@@ -502,7 +502,14 @@ function DefinitionSection({
                 setDeleting(null)
               }}
               onCancel={() => setDeleting(null)}
-              onConflict={refresh}
+              onConflict={() => {
+                void refresh()
+                // Pressed again, the delete names the version and the name read now.
+                void getDefinition(kind, deleting.d.id).then(
+                  (d) => setDeleting((was) => (was?.d.id === d.id ? { ...was, d } : was)),
+                  () => {},
+                )
+              }}
             />
           )}
         </DialogContent>

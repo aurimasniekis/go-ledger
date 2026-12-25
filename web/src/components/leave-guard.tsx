@@ -311,7 +311,12 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
     const held = to ? holding(to) : []
     return held.some((g) => g !== self) ? pageWords(held) : (live() ?? 'unsaved')
   }
-  const asks = useSyncExternalStore(onGuards, now)
+  const latest = useSyncExternalStore(onGuards, now)
+  const open = !settled && (asking || status === 'blocked')
+  // A question that is closing keeps its words: new ones under it would count as a change, and the press guard would
+  // then swallow a press on the next question, which comes up in the same spot.
+  const [asks, setAsks] = useState(latest)
+  if (open && asks !== latest) setAsks(latest)
   const words = TEXT[asks]
   const about = saves.find((s) => (asks === 'mixed' ? ['unanswered', 'retrying'].includes(s.now()) : s.now() === asks))?.asks
   const first = (asks === 'retrying' || asks === 'mixed') && about ? (asks === 'mixed' ? OTHER : RETRY) + about.unanswered : undefined
@@ -329,7 +334,7 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
       else setAsking(true)
     },
     question: (
-      <AlertDialog open={!settled && (asking || status === 'blocked')} onOpenChange={(o) => !o && keep()}>
+      <AlertDialog open={open} onOpenChange={(o) => !o && keep()}>
         <AlertDialogContent
           title={words.title}
           description={<span aria-live="polite">{own ?? words.text}</span>}

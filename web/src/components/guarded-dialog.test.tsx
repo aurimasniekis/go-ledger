@@ -282,7 +282,7 @@ describe('a merge pressed again after its answer was lost', () => {
     ['merchant_archived', () => fail(409, 'merchant_archived', 'archived')],
   ])('says that the earlier one merged, after a %s', async (_, refusal) => {
     const s = await twice(() => ok(ABSORBED), refusal)
-    expect(await screen.findByText('Maxima was merged into Lidl and archived. Your earlier try had saved it. This cannot be undone in place.')).toBeInTheDocument()
+    expect(await screen.findByText('Maxima was merged into Lidl and archived, perhaps by your earlier try. This cannot be undone in place.')).toBeInTheDocument()
     await waitFor(() => expect(s.d).not.toBeInTheDocument())
     expect(screen.queryByText(/Nothing was changed/)).toBeNull()
   })
@@ -296,6 +296,46 @@ describe('a merge pressed again after its answer was lost', () => {
   it('keeps the refusal when the merchant was not merged', async () => {
     const s = await twice(() => ok(MAXIMA))
     expect(await within(s.d).findByText(/changed elsewhere.*Nothing was changed/)).toBeInTheDocument()
+  })
+
+  it('keeps the refusal when the merchant is gone, so was never merged', async () => {
+    const s = await twice(() => fail(404, 'not_found', 'no such resource'))
+    expect(await within(s.d).findByText(/changed elsewhere.*Nothing was changed/)).toBeInTheDocument()
+    expect(within(s.d).queryByText(/Not confirmed/)).toBeNull()
+  })
+
+  it('stays not confirmed when the merchant that remained was merged into a third', async () => {
+    const third = { merged_into: 'third' }
+    let merged = false
+    const s = app('/merchants/' + LIDL.id, {
+      [MERGE]: inTurn(lost, () => ((merged = true), fail(409, 'merchant_archived', 'archived'))),
+      ['GET /api/v1/merchants/' + MAXIMA.id]: ok({ ...ABSORBED, ...third }),
+      ['GET /api/v1/merchants/' + LIDL.id]: () => ok(merged ? { ...LIDL, archived: true, ...third } : LIDL),
+    })
+    const [d] = await form('merge merchants').open(s.user)
+    await submit(s.user, d, 'Merge')
+    await within(d).findByText(/Not confirmed/)
+    await submit(s.user, d, 'Merge')
+    await waitFor(() => expect(s.sent(MERGE)).toHaveLength(2))
+    // The page reads the merchant again and may take the dialog's opener away; the words are what matter.
+    expect((await screen.findAllByText(/Not confirmed: your earlier merge of Maxima may be saved/))[0]).toBeInTheDocument()
+    expect(screen.queryByText(/Nothing was changed/)).toBeNull()
+  })
+
+  it('says of another merchant, after the first one turns out merged, that it was perhaps the earlier try', async () => {
+    const rimi = merchant('N00', 'Rimi')
+    const s = app('/merchants/' + LIDL.id, {
+      'GET /api/v1/merchants': page([LIDL, MAXIMA, rimi]),
+      [MERGE]: inTurn(lost, conflict),
+      ['GET /api/v1/merchants/' + MAXIMA.id]: ok(ABSORBED),
+    })
+    const [d] = await form('merge merchants').open(s.user)
+    await submit(s.user, d, 'Merge')
+    await within(d).findByText(/Not confirmed/)
+    await s.user.selectOptions(within(d).getByLabelText('Merchant to merge into this one'), rimi.id)
+    await s.user.click(within(d).getByRole('checkbox'))
+    await submit(s.user, d, 'Merge')
+    expect(await within(d).findByText('Maxima was merged into Lidl, perhaps by your earlier try. This one was not saved: check it and press Merge again.')).toBeInTheDocument()
   })
 })
 
@@ -327,6 +367,21 @@ describe('a delete pressed again after its answer was lost', () => {
     await g.answer(gone())
     expect((await screen.findAllByText('Tax was deleted'))[0]).toBeInTheDocument()
     expect(screen.queryByText(/not confirmed as saved/)).toBeNull()
+  })
+
+  it('names the version read again after a change elsewhere', async () => {
+    let now = TAX
+    const s = app('/organisation?kind=label', {
+      'GET /api/v1/labels': () => page([now]),
+      ['GET /api/v1/labels/' + TAX.id]: () => ok(now),
+      [DELETE]: inTurn(() => ((now = { ...TAX, name: 'Taxes', version: 2 }), conflict()), () => ok({ reassigned: 0 })),
+    })
+    const [d] = await form('delete a label').open(s.user)
+    await submit(s.user, d, 'Delete Tax')
+    await within(d).findByText(/changed elsewhere/)
+    await s.user.click(await within(d).findByRole('button', { name: 'Delete Taxes' }))
+    expect(await screen.findByText('Taxes was deleted.')).toBeInTheDocument()
+    expect(JSON.stringify(s.sent(DELETE)[1]!.headers)).toContain('\\"2\\"')
   })
 
   it('leaves a first 404 as a refusal', async () => {
@@ -409,8 +464,44 @@ it.each(['delete a label', 'merge merchants'])('says that %s waits for the netwo
   const [d, save] = await f.open(s.user)
   act(() => onlineManager.setOnline(false))
   await submit(s.user, d, save)
-  expect(await within(d).findByText('Waiting for the network: nothing has been sent yet.')).toBeInTheDocument()
+  expect(await within(d).findByText('Waiting for the network: this try has not been sent yet.')).toBeInTheDocument()
   expect(s.sent(f.write)).toHaveLength(0)
+})
+
+it.each(['delete a label', 'merge merchants'])('says only of the new try of %s that it was not sent, after a lost answer', async (name) => {
+  const f = form(name)
+  const s = app(f.path, { [f.write]: lost })
+  const [d, save] = await f.open(s.user)
+  await submit(s.user, d, save)
+  await within(d).findByText(/Not confirmed/)
+  act(() => onlineManager.setOnline(false))
+  await submit(s.user, d, save)
+  expect(await within(d).findByText('Waiting for the network: this try has not been sent yet.')).toBeInTheDocument()
+  expect(within(d).queryByText(/nothing has been sent/)).toBeNull()
+  expect(s.sent(f.write)).toHaveLength(1)
+})
+
+it('says of a merchant added again that the earlier try may have stored it, at the name field', async () => {
+  const taken = () => fail(409, 'merchant_alias_taken', 'taken')
+  let rows = [LIDL]
+  const s = app('/merchants', { 'GET /api/v1/merchants': () => page(rows), 'POST /api/v1/merchants': inTurn(lost, taken) })
+  const [d] = await form('add a merchant').open(s.user)
+  await submit(s.user, d, 'Add merchant')
+  await within(d).findByText(/Not confirmed/)
+  rows = [LIDL, merchant('I00', 'Iki')]
+  await submit(s.user, d, 'Add merchant')
+  expect(await within(d).findByText('A merchant named Iki already exists, perhaps from your earlier try: check the list.')).toBeInTheDocument()
+  await waitFor(() => expect(within(d).getByLabelText('Display name')).toHaveFocus())
+  expect(within(d).queryByText(/Another merchant already has|Nothing was changed/i)).toBeNull()
+  // The list behind is read again, so that there is something to check.
+  expect((await screen.findAllByRole('link', { name: 'Iki', hidden: true }))[0]).toBeInTheDocument()
+})
+
+it('keeps the refusal of a taken name when no add went unanswered', async () => {
+  const s = app('/merchants', { 'POST /api/v1/merchants': () => fail(409, 'merchant_alias_taken', 'taken') })
+  const [d] = await form('add a merchant').open(s.user)
+  await submit(s.user, d, 'Add merchant')
+  expect(await within(d).findByText(/^Another merchant already has this name or alias/)).toBeInTheDocument()
 })
 
 it('says of a merchant add with a lost answer to check the list', async () => {

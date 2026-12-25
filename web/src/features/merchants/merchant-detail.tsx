@@ -356,7 +356,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
                 if (!stillOpen()) return
                 const into = now?.display_name ?? m.display_name
                 const merged = `${fromName} was merged into ${into} and archived.`
-                if ('earlier' in r) setNotice({ text: `${merged} Your earlier try had saved it. This cannot be undone in place.` })
+                if ('earlier' in r) setNotice({ text: `${fromName} was merged into ${into} and archived, perhaps by your earlier try. This cannot be undone in place.` })
                 else {
                   const mv = r.moved
                   setNotice({
@@ -600,13 +600,20 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
         throw e
       }
       for (const [id, name] of lost) {
-        const was = await getMerchant(id).catch(() => undefined)
-        if (!was) throw new Unconfirmed(`Not confirmed: your earlier merge of ${name} may be saved, and it could not be checked. Reload the page to check before you try again.`)
-        if (was.merged_into !== into.id) continue
+        const unchecked = `Not confirmed: your earlier merge of ${name} may be saved, and it could not be checked. Reload the page to check before you try again.`
+        // A merged merchant cannot be deleted: one that is gone was not merged.
+        const was = await getMerchant(id).catch((e2: unknown) => (e2 instanceof ApiError && e2.status === 404 ? null : undefined))
+        if (was === undefined) throw new Unconfirmed(unchecked)
+        if (was?.merged_into !== into.id) {
+          // Merging the one that remains into a third moves what it absorbed there too: that does not tell whether ours was stored.
+          const kept = was?.merged_into ? await getMerchant(into.id).catch(() => undefined) : undefined
+          if (kept && kept.merged_into === was?.merged_into) throw new Unconfirmed(unchecked)
+          continue
+        }
         if (id === fromId) return { earlier: await getMerchant(into.id).catch(() => undefined) }
         lost.delete(id)
         onConflict()
-        throw new StoredBefore(`Your earlier merge of ${name} was saved. This one was not: check it and press Merge again.`)
+        throw new StoredBefore(`${name} was merged into ${into.display_name}, perhaps by your earlier try. This one was not saved: check it and press Merge again.`)
       }
       throw e
     }
@@ -657,7 +664,7 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
           </p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
-              Its {from.aliases.length} alias{from.aliases.length === 1 ? '' : 'es'} move to {into.display_name}: {from.aliases.length ? from.aliases.map((a) => a.name).join(', ') : 'none'}.
+              Its {from.aliases.length} {from.aliases.length === 1 ? 'alias moves' : 'aliases move'} to {into.display_name}: {from.aliases.length ? from.aliases.map((a) => a.name).join(', ') : 'none'}.
             </li>
             <li>Your confirmations and corrections that name it, the source answers that resolve to it, and the categories and labels you assigned to it move too. The server counts them and tells you when it is done.</li>
             <li>If both have an assignment for the same category or label, {into.display_name}&apos;s stands, unless the other one is yours and {into.display_name}&apos;s is automatic. Anything left behind is counted.</li>
