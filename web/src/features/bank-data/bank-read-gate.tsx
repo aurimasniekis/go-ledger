@@ -11,7 +11,7 @@ import { holds, useMe } from '@/lib/auth'
  */
 export function BankReadGate({ title, description, hidden, children }: { title: string; description?: string; hidden: string; children: ReactNode }) {
   const me = useMe()
-  if (!me.isPending && (!me.data || holds(me.data.grants, 'connections:read'))) return <>{children}</>
+  if (me.isFetched && (!me.data || holds(me.data.grants, 'connections:read'))) return <>{children}</>
   return (
     <div>
       <PageHeader title={title} description={description} />
