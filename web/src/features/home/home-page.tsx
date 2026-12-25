@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
@@ -20,8 +20,9 @@ import { PaymentPanel } from '@/features/month/payment-panel'
 import { useWaitingSuggestions } from '@/features/matches/api'
 import type { ManualPayment, MonthItem } from '@/features/month/types'
 import { canReadAttention, useAttention } from '@/lib/attention'
-import { PAYMENT_KEYS, refreshHome, useDueRange, useLatestTransactions } from './api'
+import { FETCHED_KEYS, PAYMENT_KEYS, refreshHome, useDueRange, useLatestTransactions } from './api'
 import { attentionChips, endOfNextMonth, flowTileProps, isNotYetDue, longDate, nextDue, overdueRows, plural, staleBanks } from './home-model'
+import { useApplicationOff } from '@/features/banking/application-off'
 import { BalanceTile } from './balance-tile'
 import { CommitmentsCard } from './commitments-card'
 import { OutlookCard } from './outlook-card'
@@ -70,6 +71,15 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
 
   // The same query (key, staleTime, grant gate) as the shell's Review count, so both read one response.
   const attention = useAttention(grants)
+  const bankConnections = useApplicationOff().all
+  // The connections are polled while a refresh runs, the figures are not: they are read again when a bank's last run changes.
+  const runs = bankConnections?.map((c) => [c.id, c.last_refresh_run?.id, c.last_refresh_run?.finished_at].join(' ')).join()
+  const seenRuns = useRef(runs)
+  useEffect(() => {
+    if (runs === undefined) return
+    if (seenRuns.current !== undefined && seenRuns.current !== runs) for (const queryKey of FETCHED_KEYS) void qc.invalidateQueries({ queryKey })
+    seenRuns.current = runs
+  }, [runs, qc])
   const outlook = useOutlook(undefined, undefined, undefined, canCommitments)
   const summary = useMonthSummary(month, {}, canCommitments)
   const range = useDueRange(today, endOfNextMonth(today), canCommitments)
@@ -119,7 +129,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
 
   const banks = new Set(outlook.data?.accounts.map((a) => a.connection_id)).size
   const description = [longDate(today), canBank && outlook.data ? (banks ? `bank data from ${plural(banks, 'bank')}` : 'no bank connected') : null].filter(Boolean).join(' · ')
-  const chips = attentionChips(attention.data, canBank ? staleBanks(outlook.data) : [])
+  const chips = attentionChips(attention.data, canBank ? staleBanks(outlook.data, bankConnections) : [])
 
   return (
     <div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answer } from './answer'
-import { accountState, byNeed, diagnose, readBank, reconnectSuperseded } from './diagnosis'
+import { accountState, byNeed, diagnose, readBank, accountSuperseded, connectionFreshness, refreshRunning, shownFreshness } from './diagnosis'
 import { account, connection, outage, reconnectRequired, run } from './fixtures'
 import type { BankConnection } from './types'
 import { isSafeBankUrl } from './redirect'
@@ -47,7 +47,7 @@ describe('diagnose', () => {
   })
 })
 
-describe('reconnectSuperseded', () => {
+describe('accountSuperseded', () => {
   const reconnected = () => {
     const stale = reconnectRequired()
     return { ...stale, status: 'active' as const, needs_reconnect: false, consent_granted_at: '2026-11-21T10:00:00Z' }
@@ -60,7 +60,7 @@ describe('reconnectSuperseded', () => {
   it('is decided per account while a refresh is running, even with no failed run', () => {
     const { c, a } = withAttempt('2026-11-21T09:30:00Z')
     const running = { ...c, refresh_running: true, last_refresh_run: run({ outcome: 'running', finished_at: null, started_at: '2026-11-21T10:05:00Z' }) }
-    expect(reconnectSuperseded(a, running)).toBe(true)
+    expect(accountSuperseded(a, running)).toBe(true)
     expect(accountState(a, true)).toBe('stale')
   })
   // A run that began after the renewal refused the account: the refusal is about the new access.
@@ -69,11 +69,11 @@ describe('reconnectSuperseded', () => {
     const at = withAttempt('2026-11-21T10:01:00Z')
     const { a } = at
     const c = refusedAnew(at.c)
-    expect(reconnectSuperseded(a, c)).toBe(false)
-    expect(reconnectSuperseded(a, { ...c, refresh_running: true })).toBe(true)
+    expect(accountSuperseded(a, c)).toBe(false)
+    expect(accountSuperseded(a, { ...c, refresh_running: true })).toBe(true)
     // Only for an active connection, and only for a reconnect error.
-    expect(reconnectSuperseded(a, { ...c, refresh_running: true, status: 'reconnect_required' })).toBe(false)
-    expect(reconnectSuperseded(withAttempt('2026-11-21T10:01:00Z', { state: 'failed', last_error: { kind: 'retryable', code: 'T' } }).a, { ...c, refresh_running: true })).toBe(false)
+    expect(accountSuperseded(a, { ...c, refresh_running: true, status: 'reconnect_required' })).toBe(false)
+    expect(accountSuperseded(withAttempt('2026-11-21T10:01:00Z', { state: 'failed', last_error: { kind: 'retryable', code: 'T' } }).a, { ...c, refresh_running: true })).toBe(false)
   })
   it('a superseded account that never succeeded reads Never refreshed, not Stale', () => {
     const { a } = withAttempt('2026-11-21T09:30:00Z', { last_success_at: null })
@@ -83,23 +83,36 @@ describe('reconnectSuperseded', () => {
   it('covers an account no longer reported that keeps its reconnect error', () => {
     const { c, a } = withAttempt('2026-11-21T09:30:00Z')
     const gone = { ...a, no_longer_reported: true }
-    expect(reconnectSuperseded(gone, c)).toBe(true)
+    expect(accountSuperseded(gone, c)).toBe(true)
   })
   it('an attempt at exactly the consent time is not superseded', () => {
     const at = withAttempt('2026-11-21T10:00:00Z')
     const { a } = at
     const c = refusedAnew(at.c)
-    expect(reconnectSuperseded(a, c)).toBe(false)
+    expect(accountSuperseded(a, c)).toBe(false)
     expect(accountState(a, false)).toBe('reconnect')
   })
   it('needs an active connection and an attempt time', () => {
     const { c, a } = withAttempt('2026-11-21T09:30:00Z')
-    expect(reconnectSuperseded(a, { ...c, status: 'reconnect_required' })).toBe(false)
-    expect(reconnectSuperseded(withAttempt(null).a, c)).toBe(false)
+    expect(accountSuperseded(a, { ...c, status: 'reconnect_required' })).toBe(false)
+    expect(accountSuperseded(withAttempt(null).a, c)).toBe(false)
   })
-  it('ignores accounts without a reconnect error', () => {
+  it('supersedes another failure only where the bank reads as renewed', () => {
     const { c } = withAttempt('2026-11-21T09:30:00Z', { state: 'failed', last_error: { kind: 'retryable', code: 'T' } })
-    expect(reconnectSuperseded(c.accounts[0]!, c)).toBe(false)
+    expect(accountSuperseded(c.accounts[0]!, c)).toBe(true)
+    // A run that began after the renewal: the failure is about the new access.
+    const anew = { ...c, last_refresh_run: run({ outcome: 'failed', started_at: '2026-11-21T10:00:30Z', error: { kind: 'retryable', code: 'T' } }) }
+    expect(accountSuperseded(c.accounts[0]!, anew)).toBe(false)
+  })
+  it('reads one run that met a temporary error, then the renewal, then a refusal as renewed, for the bank and its accounts', () => {
+    // The run keeps its first error, the temporary one.
+    const freshness = { state: 'failed' as const, stale: true, last_success_at: '2026-11-21T08:00:00Z', notice_code: null }
+    const a = account({ freshness: { ...freshness, last_attempt_at: '2026-11-21T09:59:00Z', last_error: { kind: 'retryable', code: 'T' } } })
+    const b = account({ id: 'b', freshness: { ...freshness, last_attempt_at: '2026-11-21T10:00:05Z', last_error: { kind: 'reconnect_required', code: 'EXPIRED_SESSION' } } })
+    const c = connection({ freshness: 'failed', consent_granted_at: '2026-11-21T10:00:00Z', accounts: [a, b], last_refresh_run: run({ outcome: 'failed', started_at: '2026-11-21T09:58:00Z', error: { kind: 'retryable', code: 'T' } }) })
+    expect(diagnose(c).kind).toBe('reconnected')
+    expect(connectionFreshness(c)).toBe('stale')
+    for (const x of [a, b]) expect(shownFreshness(x.freshness, x.freshness.last_error!.kind, c)).toBe('stale')
   })
 })
 
@@ -180,5 +193,38 @@ describe('answer', () => {
   })
   it('puts a bank that needs the person before everything else', () => {
     expect(say([read({ freshness: 'stale' }), readBank(reconnectRequired(), { zone: 'UTC' })])).toMatchObject({ kind: 'needs-you', title: '2 banks need you' })
+  })
+})
+
+describe('a renewed bank while it is being refreshed', () => {
+  const retry = { kind: 'retryable' as const, code: 'T' }
+  const refusal = { kind: 'reconnect_required' as const, code: 'EXPIRED_SESSION' }
+  const bank = (error: typeof retry | typeof refusal, attempt: string, started = '2026-11-21T10:05:00Z') => {
+    const a = account({ freshness: { state: 'failed', stale: true, last_success_at: '2026-11-21T08:00:00Z', last_attempt_at: attempt, last_error: error, notice_code: null } })
+    const c = connection({ freshness: 'failed', consent_granted_at: '2026-11-21T10:00:00Z', accounts: [a], refresh_running: true, as_of: '2026-11-21T10:06:00Z',
+      last_refresh_run: run({ outcome: 'running', finished_at: null, started_at: started }) })
+    return { a, c }
+  }
+  const same = ({ a, c }: ReturnType<typeof bank>) => [connectionFreshness(c), shownFreshness(a.freshness, a.freshness.last_error?.kind, c)]
+
+  it.each([
+    ['a temporary failure', retry, '2026-11-21T09:00:00Z'],
+    ['a refusal', refusal, '2026-11-21T09:00:00Z'],
+    // The account is being fetched: its attempt is new, its old error not yet cleared.
+    ['a refusal, its account being fetched', refusal, '2026-11-21T10:05:30Z'],
+    ['a temporary failure, its account being fetched', retry, '2026-11-21T10:05:30Z'],
+  ])('reads stale for the bank and its account after %s', (_, error, attempt) => {
+    expect(same(bank(error, attempt))).toEqual(['stale', 'stale'])
+  })
+  it('keeps reading renewed when the run died and no longer counts as running', () => {
+    const dead = bank(refusal, '2026-11-21T09:00:00Z', '2026-11-21T09:00:00Z')
+    expect(refreshRunning(dead.c)).toBe(false)
+    expect(readBank(dead.c, { zone: 'UTC' }).need).toBe('refresh-after-renewal')
+    expect(same(dead)).toEqual(['stale', 'stale'])
+  })
+  it('keeps "failed" while retrying a failure met with the current access', () => {
+    const { a, c } = bank(retry, '2026-11-21T10:01:00Z')
+    const fetched = { ...a, freshness: { ...a.freshness, last_success_at: '2026-11-21T10:00:30Z' } }
+    expect(diagnose({ ...c, accounts: [fetched] }).kind).toBe('ok')
   })
 })

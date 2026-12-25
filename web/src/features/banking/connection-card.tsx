@@ -29,7 +29,7 @@ import { accessLeft, plural } from './answer'
 import { connectionsKey, reconnect, refresh, refreshKey } from './api'
 import { AccountDetails, BankDetails, currencyWords, OrganiseSheet } from './connection-sheets'
 import { countryName } from './countries'
-import { accountState, BALANCE_LABEL, reconnectSuperseded, reported, type AccountState, type Bank } from './diagnosis'
+import { accountState, BALANCE_LABEL, accountSuperseded, reported, type AccountState, type Bank } from './diagnosis'
 import { goToBank } from './redirect'
 import { bankProblem, Code, MODE, outcomeText, refreshProblem } from './words'
 import type { BankAccount, BankConnection } from './types'
@@ -193,7 +193,7 @@ const STATE: Partial<Record<AccountState, ReactNode>> = {
 /** An account speaks only when it differs from its bank: one problem is never repeated on every row. */
 function ownState(a: BankAccount, b: Bank, zone: string): ReactNode {
   if (a.no_longer_reported) return <Chip>No longer reported</Chip>
-  const s = accountState(a, reconnectSuperseded(a, b.c))
+  const s = accountState(a, accountSuperseded(a, b.c))
   if (b.d.kind !== 'ok') return null
   if (s === 'stale' && b.c.freshness === 'stale' && !b.d.partial) return null
   if (s !== 'fresh') return STATE[s] ?? null

@@ -3,7 +3,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { describe, expect, it } from 'vitest'
 import { account, connection } from '@/features/banking/fixtures'
 import type { BankConnection } from '@/features/banking/types'
-import { FreshnessPillView, pillReading, type PillReading } from './freshness-pill'
+import { FreshnessPillView, oldestFetchOf, pillReading, type PillReading } from './freshness-pill'
 
 // Spec v2 3.3 and the S2b done-when: one test per state, worst first, and a fresh fetch never says "Fresh" next to an
 // old bank date. The clock is fixed; the bank dates are calendar dates compared in the reporting zone.
@@ -203,5 +203,17 @@ describe('FreshnessPill', () => {
 
   it('without any connection says so', () => {
     expect(pillReading([], opts)).toMatchObject({ state: 'none', short: 'No bank connected' })
+  })
+})
+
+describe('oldestFetchOf', () => {
+  it('is the oldest successful fetch over every account of the banks that count', () => {
+    const at = (last_success_at: string) => account({ freshness: { ...account().freshness, last_success_at } })
+    const banks = [
+      connection({ accounts: [at('2026-11-20T08:00:00Z'), at('2026-11-19T08:00:00Z')] }),
+      connection({ accounts: [at('2026-11-21T08:00:00Z')] }),
+      connection({ status: 'disconnected', accounts: [at('2026-11-01T08:00:00Z')] }),
+    ]
+    expect(oldestFetchOf(banks)).toBe('2026-11-19T08:00:00Z')
   })
 })
