@@ -749,7 +749,7 @@ describe('phone', () => {
     })
     await screen.findByTestId('transaction-panel')
     // Read the panel again on every check: it may be re-rendered while the accounts settle.
-    await waitFor(() => expect(screen.getByTestId('transaction-panel')).toHaveTextContent('The accounts could not be read, so the reason is not known.'), { timeout: 15_000 })
+    await waitFor(() => expect(screen.getByTestId('transaction-panel')).toHaveTextContent('The accounts could not be read, so the reason is not known.'))
     expect(screen.getByTestId('transaction-panel')).toHaveTextContent('Bank state not read')
     expect(screen.getByTestId('transaction-panel')).not.toHaveTextContent('bank connections could not be read')
   })
