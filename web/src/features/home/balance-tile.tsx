@@ -13,7 +13,7 @@ import { useApplicationOff } from '@/features/banking/application-off'
 import { Button } from '@/components/ui/button'
 import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
-import { balanceCaption, balanceLines, convertedNote, countedLine, countsInBalance, disconnectedNote, NOT_IN_BALANCE, plural, uncountedLine } from './home-model'
+import { balanceCaption, balanceLines, convertedNote, countedLine, countsInBalance, leftOutNote, NOT_IN_BALANCE, plural, uncountedLine } from './home-model'
 
 const accountsLink = (
   <Link to="/accounts" className={cardLinkClass}>
@@ -56,7 +56,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
   }
   const o = query.data
   const lines = balanceLines(o, reporting, bank)
-  const disconnected = disconnectedNote(o, NOT_IN_BALANCE, countsInBalance(o))
+  const disconnected = leftOutNote(o, NOT_IN_BALANCE, countsInBalance(o))
   if (lines.length === 0) {
     const none = o.accounts.length === 0
     return frame(

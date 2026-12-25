@@ -27,7 +27,7 @@ import { useAllDefinitions } from '@/features/organisation/api'
 import { STALE_AFTER_MS } from '@/features/month/month-board'
 import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from '@/features/month/month'
 import type { Money as MoneyT } from '@/features/month/types'
-import { balanceCaption, balanceLines, countsInBalance, disconnectedNote, isOwedPurpose, NOT_IN_BALANCE, NOT_IN_OWED, plural, accountsFetch, type BalanceLine } from '@/features/home/home-model'
+import { balanceCaption, balanceLines, countsInBalance, leftOutNote, isOwedPurpose, NOT_IN_BALANCE, NOT_IN_OWED, plural, accountsFetch, type BalanceLine } from '@/features/home/home-model'
 import { bankTypeText, purposeLabel } from '@/features/bank-data/purposes'
 import { sliceBucket, useOutlook } from './api'
 import type { ExchangeRate, FreshnessState, Outlook, OutlookAccount, OutlookConverted, OutlookCurrency } from './types'
@@ -318,11 +318,11 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
   )
 }
 
-/** The accounts the figures leave out because their bank is disconnected (ADR-0112), above them and when there are none. */
+/** The accounts the figures leave out because of their bank (ADR-0112), above them and when there are none. */
 function Disconnected({ data }: { data: Outlook }) {
   const notes = [
-    disconnectedNote(data, NOT_IN_BALANCE, countsInBalance(data)),
-    disconnectedNote(data, NOT_IN_OWED, isOwedPurpose),
+    leftOutNote(data, NOT_IN_BALANCE, countsInBalance(data)),
+    leftOutNote(data, NOT_IN_OWED, isOwedPurpose),
   ].filter((n): n is string => !!n)
   if (notes.length === 0) return null
   return (

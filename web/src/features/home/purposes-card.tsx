@@ -8,7 +8,7 @@ import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import type { Outlook } from '@/features/outlook/types'
 import { PURPOSE_ICON } from './purpose-icons'
-import { disconnectedNote, isOwedPurpose, NOT_IN_OWED, plural, purposeRows, type PurposeRow } from './home-model'
+import { leftOutNote, isOwedPurpose, NOT_IN_OWED, plural, purposeRows, type PurposeRow } from './home-model'
 
 // "bank gave no type" (C-UI-B8B-2) and "type not read yet" (C-UI-PURPOSE-REVIEW), for all or some of the row's accounts.
 const some = (n: number, all: number, words: string) => (n === all ? words : `${n} of them: ${words}`)
@@ -49,8 +49,8 @@ export function PurposesCard({ query, reporting, className }: { query: UseQueryR
   }
   const rows = purposeRows(query.data, reporting)
   const gone = [
-    disconnectedNote(query.data, 'Not in these totals', (p) => !isOwedPurpose(p)),
-    disconnectedNote(query.data, NOT_IN_OWED, isOwedPurpose),
+    leftOutNote(query.data, 'Not in these totals', (p) => !isOwedPurpose(p)),
+    leftOutNote(query.data, NOT_IN_OWED, isOwedPurpose),
   ].filter((n): n is string => !!n)
   return (
     <Section title="Accounts by purpose" action={action} className={className}>

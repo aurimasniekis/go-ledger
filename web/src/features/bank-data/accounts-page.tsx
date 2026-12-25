@@ -27,7 +27,7 @@ import { accountBankDate } from '@/components/shell/freshness-pill'
 import { accessLeft } from '@/features/banking/answer'
 import { accessEnded, connectionFreshness, lastRefreshedAt, noAccounts, shownFreshness } from '@/features/banking/diagnosis'
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
-import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnectedAccounts, disconnectedCount, disconnectedNote, inATotal, isOwedPurpose, isSavings, NOT_IN_BALANCE, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
+import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnectedAccounts, disconnectedCount, leftOutNote, inATotal, isOwedPurpose, isSavings, NOT_IN_BALANCE, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
 import { useOutlook } from '@/features/outlook/api'
 import type { Outlook } from '@/features/outlook/types'
 import { useBankAccounts } from './api'
@@ -168,7 +168,7 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
   const converted = convertedNote(o, lines)
   const { saved, owed } = savingsParts(purposeRows(o, reporting, bank))
   const caption = balanceCaption(o)
-  const gone = disconnectedNote(o, NOT_IN_BALANCE, countsInBalance(o))
+  const gone = leftOutNote(o, NOT_IN_BALANCE, countsInBalance(o))
   return (
     // Every tile figure in the row shares one size (MoneyFitRow): the balance tiles and the purpose tiles' figures, the
     // emergency fund under savings included, so the row reads even at 200 % text (decision C-UI-TS-2).
@@ -179,8 +179,8 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
       ) : (
         lines.map((l, i) => <BalanceTileView key={l.currency} line={l} caption={caption} converted={i === 0 ? converted : null} />)
       )}
-      <PurposeTile label="Savings and emergency fund" rows={saved} empty="No account has the Savings or Emergency fund purpose." gone={disconnectedNote(o, 'Not in this total', isSavings)} />
-      <PurposeTile label="Owed" rows={owed} empty="No card or loan account." note="As your bank reports it · never in Balance" gone={disconnectedNote(o, NOT_IN_OWED, isOwedPurpose)} />
+      <PurposeTile label="Savings and emergency fund" rows={saved} empty="No account has the Savings or Emergency fund purpose." gone={leftOutNote(o, 'Not in this total', isSavings)} />
+      <PurposeTile label="Owed" rows={owed} empty="No card or loan account." note="As your bank reports it · never in Balance" gone={leftOutNote(o, NOT_IN_OWED, isOwedPurpose)} />
       {gone && lines.length > 0 && (
         <p data-testid="accounts-disconnected" className="text-small sm:col-span-2 xl:col-span-4">
           {gone}
