@@ -78,9 +78,12 @@ export function refreshRunning(c: BankConnection): boolean {
   return !(run?.outcome === 'running' && Date.parse(c.as_of) - Date.parse(run.started_at) >= REFRESH_LEASE_MS)
 }
 
-/** The newest successful refresh across a connection's accounts, or null when none ever succeeded. */
+/**
+ * The connection's last successful fetch, or null when none ever succeeded: the server's own time, which also knows a
+ * fetch that returned no account, or else the newest success of any of its accounts.
+ */
 export function lastRefreshedAt(c: BankConnection): string | null {
-  let best: string | null = null
+  let best: string | null = c.last_success_at ?? null
   for (const a of c.accounts) {
     const t = a.freshness.last_success_at
     if (t && (best === null || Date.parse(t) > Date.parse(best))) best = t
@@ -274,14 +277,12 @@ export function readBank(c: BankConnection, { appsOn, zone, refreshing = false }
     return data === 'current' ? 'none' : (data as 'old-bank-date' | 'bank-date-unknown' | 'no-accounts')
   })()
 
-  // The run's own finish time, when its last refresh succeeded; the connection's last good refresh is the last fallback.
-  const finishedRun = c.last_refresh_run?.outcome === 'succeeded' ? (c.last_refresh_run.finished_at ?? undefined) : undefined
   return {
     c,
     d,
     need,
     data,
-    fetchedAt: oldest(live.map((a) => a.freshness.last_success_at)) ?? finishedRun ?? lastRefreshedAt(c) ?? undefined,
+    fetchedAt: oldest(live.map((a) => a.freshness.last_success_at)) ?? lastRefreshedAt(c) ?? undefined,
     bankDate: oldest(live.map(accountBankDate)),
     lagDays: Math.max(0, ...lags.map((l) => l ?? 0)),
     appOff,

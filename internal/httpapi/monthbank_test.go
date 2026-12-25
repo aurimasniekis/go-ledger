@@ -90,6 +90,10 @@ func appOff(v *bankconnect.View) {
 	v.Schedule = &bankimport.ConnectionStatus{ConnectionID: v.Connection.ID, Schedule: bankimport.ScheduleNoProvider}
 }
 
+// fetchedBefore is a successful fetch that brought no account: only the
+// connection's own time of it tells.
+func fetchedBefore(v *bankconnect.View) { v.LastSuccessAt = readingFetched.Add(-24 * time.Hour) }
+
 // bank builds a view as bankconnect.Service does: the options first, then each
 // account's freshness from the resulting status.
 func bank(id string, accounts []acct, opts ...bankOpt) bankconnect.View {
@@ -117,6 +121,12 @@ func bank(id string, accounts []acct, opts ...bankOpt) bankconnect.View {
 			av.Balances = append(av.Balances, bankconnect.Balance{Type: b.typ, Amount: money.MustParse("1.00", "EUR"), ReferenceDate: date, ObtainedAt: a.sync.LastSuccessAt})
 		}
 		v.Accounts = append(v.Accounts, av)
+		if a.sync.LastSuccessAt.After(v.LastSuccessAt) {
+			v.LastSuccessAt = a.sync.LastSuccessAt
+		}
+	}
+	if r := v.LastRun; r != nil && (r.Outcome == banking.RefreshSucceeded || r.Outcome == banking.RefreshPartial) && r.FinishedAt.After(v.LastSuccessAt) {
+		v.LastSuccessAt = r.FinishedAt
 	}
 	return v
 }
@@ -188,6 +198,8 @@ func readingCases() []readingCase {
 		{name: "no account reported any more, access withdrawn", views: []bankconnect.View{bank("x", one(closed(current())), status(banking.ConnectionReconnectRequired), refused)}, state: "reconnect_required", reading: "reconnect_required", banks: 1, affected: 1},
 		{name: "fetched, the bank has no account", views: []bankconnect.View{bank("x", nil, succeeded)}, state: "disconnected", reading: "no_accounts"},
 		{name: "first refresh failed, no account", views: []bankconnect.View{bank("x", nil, outage)}, state: "never_refreshed", reading: "never_refreshed", banks: 1, affected: 1},
+		{name: "fetched empty, then a failed refresh", views: []bankconnect.View{bank("x", nil, outage, fetchedBefore)}, state: "failed", reading: "failed", banks: 1, affected: 1},
+		{name: "fetched empty, then renewed", views: []bankconnect.View{bank("x", nil, refused, renewed, fetchedBefore)}, state: "stale", reading: "stale", banks: 1, affected: 1},
 		{name: "booked date old, available date newer", views: []bankconnect.View{bank("x", one(alsoAvailable(fetched(readingFetched, "2026-11-17"), "2026-11-20")))}, state: "stale", reading: "old_bank_date", banks: 1, affected: 1, bankDate: "2026-11-17"},
 		{name: "booked date current, available date old", views: []bankconnect.View{bank("x", one(alsoAvailable(current(), "2026-11-09")))}, state: "fresh", reading: "fresh", banks: 1},
 		{name: "never fetched, with a bank date", views: []bankconnect.View{bank("x", one(fetched(time.Time{}, "2026-11-09")))}, state: "never_refreshed", reading: "never_refreshed", banks: 1, affected: 1},

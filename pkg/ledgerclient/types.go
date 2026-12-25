@@ -733,7 +733,10 @@ type BankConnection struct {
 	LastError          *BankError                `json:"last_error"`
 	Accounts           []BankAccount             `json:"accounts"`
 	LastRefreshRun     *BankRefreshRun           `json:"last_refresh_run"`
-	RefreshRunning     bool                      `json:"refresh_running"`
+	// LastSuccessAt is the last successful fetch (an empty account list counts);
+	// nil when none ever succeeded.
+	LastSuccessAt  *string `json:"last_success_at"`
+	RefreshRunning bool    `json:"refresh_running"`
 	// RefreshAvailableAt is set while a refresh on request is refused (429
 	// refresh_cooldown) until that time; nil when allowed now.
 	RefreshAvailableAt *string       `json:"refresh_available_at"`
