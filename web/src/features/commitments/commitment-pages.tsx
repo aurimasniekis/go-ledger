@@ -154,7 +154,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
   }, [restored])
 
   if (!q.data) {
-    if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
+    if (q.isError && isGone(q.error)) {
       return (
         <PageState back={BACK} titleId="edit-commitment-title" title="Commitment not found" description="It may have been deleted.">
           <Link to="/commitments" className="underline">All commitments</Link>

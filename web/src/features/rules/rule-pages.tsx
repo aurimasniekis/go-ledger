@@ -97,7 +97,7 @@ export function EditRulePage({ id, created }: { id: string; created?: boolean })
   const q = useRule(id)
   if (me.isPending) return <Checking title="Matching rule" />
   if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess title="Matching rule" back={BACK} />
-  if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
+  if (q.isError && isGone(q.error)) {
     return (
       <section aria-labelledby="rule-title">
         <Back />

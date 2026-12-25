@@ -7,7 +7,7 @@ import { CountWord } from '@/components/count'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
-import { ApiError, splitErrors } from '@/lib/api'
+import { splitErrors } from '@/lib/api'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { holds, useMe } from '@/lib/auth'
 import { useMediaQuery } from '@/lib/media'
@@ -53,7 +53,7 @@ export function MerchantDetailPage({ id }: { id: string }) {
       </PageState>
     )
   }
-  if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
+  if (q.isError && isGone(q.error)) {
     return (
       <section aria-labelledby="merchant-title">
         <Breadcrumb>

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { STICKY, UndoRefused, useToast, type ToastInput } from '@/components/toast'
-import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { isGone, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { ApiError } from '@/lib/api'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { MATCH_DECISION, endsUndo, occurrenceChange } from '@/lib/undo-window'
@@ -80,11 +80,13 @@ export async function takeBack(m: Undoable): Promise<void> {
     else await matchAction(m.id, { action: kind, version: m.version })
   } catch (e) {
     if (!(e instanceof ApiError)) throw e
+    // Nothing is known of what became of it, whatever else the answer says: it can be tried again.
+    if (mayBeSaved(e)) throw e
     // An earlier press was saved and only its answer was lost: the suggestion is back, which is what was asked for.
     if (isVersionConflict(e) && (e.reconciliation?.current as Partial<PaymentMatch> | undefined)?.state === 'suggested') return
     const words: Partial<Record<string, string>> = WORDS[kind]
     if (e.code === 'match_group_mismatch') throw new UndoRefused('These suggestions were not rejected together as this page has them, so none was brought back. Reload the list to see their current state.')
-    if (e.status === 404) throw new UndoRefused('This match no longer exists: its commitment or occurrence was removed elsewhere. There is nothing to undo.')
+    if (isGone(e)) throw new UndoRefused('This match no longer exists: its commitment or occurrence was removed elsewhere. There is nothing to undo.')
     const why = e.code ? words[e.code] : undefined
     if (why) throw new UndoRefused(why)
     throw e

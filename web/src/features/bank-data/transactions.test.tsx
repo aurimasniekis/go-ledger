@@ -50,6 +50,12 @@ const CAT1 = '01JD3Y4C8V9M2Q7W5R6T0XZC01'
 const table = () => screen.findByRole('table', { name: /Bank transactions/ })
 const bodyRows = (t: HTMLElement) => within(t).getAllByRole('row').slice(1)
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('model', () => {
   it('counts only the refinements the list applies: the search and the category need their grants', () => {
     const s = { account: ACC1, q: 'rent', category: CAT1, direction: 'out' as const }
@@ -319,6 +325,13 @@ describe('grants', () => {
 
 describe('transfer mark', () => {
   const marked = (mark: 'own_transfer' | 'not_own_transfer', version: number) => ({ transaction_id: 't1', mark, by: { kind: 'user', user_id: 'u', via: 'session' }, decided_at: '2026-11-21T10:00:00Z', version })
+
+  it.each(foreign)('does not read a 404 %s for the transfer mark as "not marked"', async (_, reply) => {
+    start('/transactions/t1', { 'GET /api/v1/transactions': txRoute([tx('t1')]), 'GET /api/v1/transactions/t1': ok(tx('t1')), 'GET /api/v1/transactions/t1/transfer-mark': reply })
+    const panel = await screen.findByTestId('transaction-panel')
+    expect(await within(panel).findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Mark as own transfer' })).not.toBeInTheDocument()
+  })
 
   it('marks as own transfer: Saving… until the server confirms, then a Toast whose Undo removes the mark', async () => {
     const user = userEvent.setup()
@@ -682,6 +695,14 @@ describe('merchant filter', () => {
     expect(screen.queryByTestId('merchant-filter')).toBeNull()
     expect(list().at(-1)!.query.get('merchant_id')).toBeNull()
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it.each(foreign)('does not call the filtered merchant not found on a 404 %s', async (_, reply) => {
+    start('/transactions?merchant_id=' + M.id, { ['GET /api/v1/merchants/' + M.id]: reply, 'GET /api/v1/transactions': txRoute([]) })
+    const chip = await screen.findByTestId('merchant-filter')
+    await waitFor(() => expect(chip).toHaveTextContent('could not be loaded'))
+    expect(within(chip).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Merchant not found' })).not.toBeInTheDocument()
   })
 
   it('says a merchant that is gone is not found (no retry), and its empty state clears the filter', async () => {

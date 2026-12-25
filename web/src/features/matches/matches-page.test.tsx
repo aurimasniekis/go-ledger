@@ -68,6 +68,12 @@ afterEach(() => {
   setCsrfToken(null)
 })
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('the review queue', () => {
   it('lists a suggestion with the bank fact, the origin and the hint warning, and never calls a score proof', async () => {
     start()
@@ -663,6 +669,21 @@ describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
     expect(notice).not.toHaveTextContent('You can undo this')
     expect(within(notice).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
     expect(screen.queryByText(/^Undone/)).not.toBeInTheDocument()
+  })
+
+  it.each(foreign)('a 404 %s does not say that the match is gone: the undo is not confirmed, stays, and the lists are read again', async (_, reply) => {
+    rejectable()
+    extra['POST /api/v1/payment-matches/a/unreject'] = reply
+    start()
+    await reject()
+    const notice = await noticeOf()
+    const lists = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/payment-matches').length
+    const before = lists()
+    await clickWhenClickable('Undo')
+    await waitFor(() => expect(notice).toHaveTextContent('Undo not confirmed'))
+    expect(notice).not.toHaveTextContent(/no longer exists|nothing to undo|Not undone/i)
+    expect(within(notice).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    await waitFor(() => expect(lists()).toBeGreaterThan(before))
   })
 
   it('a refusal on the card is said in a notification, and the card stops offering Undo', async () => {
@@ -2172,6 +2193,35 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     expect((await screen.findAllByText(/no longer there/))[0]).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
     expect(screen.queryByText(/Try Undo again/)).not.toBeInTheDocument()
+  })
+
+  const keepThenUndo = async (remove: Handler) => {
+    store = [lostMatch()]
+    Object.assign(extra, writer())
+    extra['POST /api/v1/occurrences/occ-a/manual-payments'] = ok({ id: 'mp7', occurrence_id: 'occ-a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-24', note: null, version: 3, replaced_by_match_id: null }, 201)
+    extra['DELETE /api/v1/occurrences/occ-a/manual-payments/mp7'] = remove
+    start()
+    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ })).findAllByRole('article'))[0]!
+    await userEvent.click(await within(card).findByRole('button', { name: 'Keep, it was paid' }))
+    await clickWhenClickable('Undo')
+  }
+
+  it.each(foreign)("Keep's Undo does not say the record is gone after a 404 %s, and reads the occurrence again", async (_, reply) => {
+    await keepThenUndo(reply)
+    expect((await screen.findAllByText('Undo not confirmed.'))[0]).toBeInTheDocument()
+    expect(screen.queryByText(/no longer there|deleted elsewhere|was removed/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    const del = calls.findIndex((c) => c.method === 'DELETE')
+    await waitFor(() => expect(calls.slice(del + 1).some((c) => c.path === '/api/v1/occurrences/occ-a')).toBe(true))
+  })
+
+  it("Keep's Undo that finds the record gone after an unanswered try says it was perhaps that try", async () => {
+    let n = 0
+    await keepThenUndo(() => (++n === 1 ? { status: 404, json: {} } : fail(404, 'not_found', 'no such record')))
+    expect((await screen.findAllByText('Undo not confirmed.'))[0]).toBeInTheDocument()
+    await clickWhenClickable('Undo')
+    expect((await screen.findAllByText(/perhaps by your earlier try/))[0]).toBeInTheDocument()
+    expect(screen.queryByText(/deleted elsewhere/)).not.toBeInTheDocument()
   })
 
   // Staff review of #314, low items.

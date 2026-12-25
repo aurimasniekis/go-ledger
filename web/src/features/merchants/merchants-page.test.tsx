@@ -41,6 +41,12 @@ function routes(extra: Parameters<typeof installApi>[0] = {}, grants = ALL_GRANT
   return { ...signedIn(undefined, grants), 'GET /api/v1/merchants': page([LIDL, MAXIMA]), 'GET /api/v1/transactions': page([]), ...extra }
 }
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('merchants list', () => {
   it('lists active merchants with their other aliases, linking to the record, and asks for archived ones only on request', async () => {
     const user = userEvent.setup()
@@ -528,6 +534,13 @@ describe('merchant record', () => {
     expect(screen.getByRole('link', { name: 'another merchant' })).toHaveAttribute('href', '/merchants/' + MAXIMA.id)
     expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Remove the alias/ })).toBeNull()
+  })
+
+  it.each(foreign)('does not call a merchant not found on a 404 %s', async (_, reply) => {
+    installApi(routes({ ['GET /api/v1/merchants/' + OLD.id]: reply }))
+    renderApp('/merchants/' + OLD.id)
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Merchant not found' })).not.toBeInTheDocument()
   })
 
   it('says when there is no such merchant', async () => {

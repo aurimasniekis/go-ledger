@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ApiError, apiFetch } from '@/lib/api'
+import { apiFetch, isGone } from '@/lib/api'
 import { usePagedList } from '@/lib/paged'
 import { isULID } from '@/lib/ulid'
 import { useLoadAll } from '@/features/organisation/api'
@@ -86,7 +86,7 @@ export function useTransferMark(id: string, enabled = true) {
       try {
         return await apiFetch<TransferMark>(`/api/v1/transactions/${encodeURIComponent(id)}/transfer-mark`, { signal })
       } catch (e) {
-        if (e instanceof ApiError && e.status === 404 && e.code === 'not_found') return null
+        if (isGone(e)) return null
         throw e
       }
     },

@@ -1,10 +1,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, NetworkError, apiFetch, setCsrfToken, setReauthHandler, splitErrors } from '@/lib/api'
+import { ApiError, NetworkError, answerUnknown, apiFetch, isGone, setCsrfToken, setReauthHandler, splitErrors } from '@/lib/api'
+import { mayBeSaved } from '@/lib/saves'
 import { isNetworkError } from '@/lib/connection'
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('apiFetch', () => {
+  it.each([
+    ['Ledger’s own "not found"', new ApiError(404, { code: 'not_found' }), true, false],
+    ['a 404 without an error body', new ApiError(404, {}), false, true],
+    ['a 404 with another code', new ApiError(404, { code: 'route_not_found' }), false, true],
+    ['another status with that code', new ApiError(409, { code: 'not_found' }), false, false],
+    ['a refusal', new ApiError(422, { code: 'invalid' }), false, false],
+    ['a 5xx', new ApiError(503, {}), false, true],
+  ])('reads %s', (_, e, gone, unknown) => {
+    expect(isGone(e)).toBe(gone)
+    expect(answerUnknown(e)).toBe(unknown)
+    expect(mayBeSaved(e)).toBe(unknown)
+  })
+
   it('parses the error envelope into an ApiError', async () => {
     vi.stubGlobal(
       'fetch',

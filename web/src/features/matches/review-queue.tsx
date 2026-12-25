@@ -13,7 +13,7 @@ import { RelativeTime } from '@/components/relative-time'
 import { StatusBadge } from '@/components/status-badge'
 import { STICKY, UndoRefused, useToast } from '@/components/toast'
 import { ApiError } from '@/lib/api'
-import { kindOfUnsaved, mayBeSaved, maybeSavedText, useSave } from '@/lib/saves'
+import { isGone, kindOfUnsaved, mayBeSaved, maybeSavedText, useSave } from '@/lib/saves'
 import { useLeaveGuard } from '@/components/leave-guard'
 import { holds, useMe, useSession } from '@/lib/auth'
 import { formatAmount } from '@/lib/format'
@@ -361,6 +361,8 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
   const keep = useMutation({
     mutationFn: (version: number) => recordPayment(m.occurrence_id, { amount: m.amount.amount, currency: m.amount.currency, paid_on: when }, version),
     onSuccess: (saved) => {
+      // An Undo of it got no answer: the record may be gone by that try.
+      let unanswered = false
       toast({
         // One line in the title (C-UI-S6-3); what was recorded goes in the description.
         title: 'Payment recorded',
@@ -369,8 +371,8 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
           try {
             await deletePayment(saved)
           } catch (e) {
-            const status = e instanceof ApiError ? e.status : 0
-            if (status === 404) throw new UndoRefused('The record is no longer there: it was deleted elsewhere. Nothing else changed.')
+            if (isGone(e)) throw new UndoRefused(unanswered ? 'The record was removed, perhaps by your earlier try.' : 'The record is no longer there: it was deleted elsewhere. Nothing else changed.')
+            if (mayBeSaved(e)) unanswered = true
             if (isVersionConflict(e)) throw new UndoRefused('The record changed elsewhere since you made it, so it was not deleted. Change it from the Monthly view.')
             throw e
           } finally {
