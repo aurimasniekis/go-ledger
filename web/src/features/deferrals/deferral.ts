@@ -55,6 +55,13 @@ export function effectText(ownMonth: string, plannedDate: string): string {
 /** Refusals that say the plan is not as it was shown, so nothing more can be said about it. */
 export const changedElsewhere = (e: unknown) => e instanceof ApiError && (e.code === 'version_conflict' || e.code === 'deferral_plan_undone')
 
+/** A refused Undo of a plan: a plan that changed since the notice (or the page was read) says so; the rest is as planFailure words it. */
+export function undoFailure(e: unknown, since: 'that notice' | 'this page was read'): string {
+  return e instanceof ApiError && e.code === 'version_conflict'
+    ? `This plan has changed since ${since}. Nothing was undone; review it and try again.`
+    : planFailure(e)
+}
+
 /** The refusals people can act on, in plain words; anything else keeps the server's message. */
 export function planFailure(e: unknown): string {
   if (!(e instanceof ApiError)) return e instanceof Error ? e.message : 'The request failed.'

@@ -21,7 +21,7 @@ import {
   usePlanHistory,
   useRefreshAfterPlanChange,
 } from './api'
-import { ADJUSTMENT_KIND_LABEL, HISTORY_ACTION_LABEL, PLAN_TYPE_LABEL, changedElsewhere, hasPlannedFee, planFailure } from './deferral'
+import { ADJUSTMENT_KIND_LABEL, HISTORY_ACTION_LABEL, PLAN_TYPE_LABEL, changedElsewhere, hasPlannedFee, planFailure, undoFailure } from './deferral'
 import type { AdjustmentKind, DeferralAdjustment, DeferralPlan } from './types'
 
 const CONTROL = 'h-9 w-full min-w-0 rounded-md border border-border-control bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
@@ -380,7 +380,7 @@ function UndoForm({ plan, item, offline, onCancel, onUndone, onUnanswered, onFou
       {m.isError && (
         <div role="alert" className="space-y-1">
           <StatusBadge status="save_failed" label={mayBeSaved(m.error) ? 'Undo not confirmed' : 'Undo failed'} />
-          <p>{planFailure(m.error)}</p>
+          <p>{undoFailure(m.error, 'this page was read')}</p>
           {mayBeSaved(m.error) ? (
             <p className="text-sm text-muted-foreground">The plan may be undone: check before you try again.</p>
           ) : (

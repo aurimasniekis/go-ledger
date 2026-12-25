@@ -177,7 +177,7 @@ describe('Month page', () => {
     await userEvent.click(within(await sheet()).getByRole('button', { name: 'Save payment' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record a payment' })).toBeNull())
     await clickUndo()
-    expect(await toast(/The record changed elsewhere since you made it, so it was not deleted/)).toBeInTheDocument()
+    expect(await toast(/The record has changed since this notice, so nothing was undone/)).toBeInTheDocument()
   })
 
   it('opens the Sheet from a row for that occurrence, and returns focus to the row button when it closes', async () => {

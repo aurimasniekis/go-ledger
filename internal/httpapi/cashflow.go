@@ -312,9 +312,33 @@ func registerCashFlow(s *Server, svc *bankconnect.Service, st cashflow.Store, to
 			}
 			expected = v
 		}
-		m, err := st.SetMark(r.Context(), matchActor(r), id, *body.Mark, expected)
+		removed, err := removedVersion(r, len(r.Header.Values("If-Match")) > 0 || body.Version != nil)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		var m cashflow.TransferMark
+		if removed != 0 {
+			m, err = st.RestoreMark(r.Context(), matchActor(r), id, *body.Mark, removed)
+		} else {
+			m, err = st.SetMark(r.Context(), matchActor(r), id, *body.Mark, expected)
+		}
 		var vc *resource.VersionConflictError
+		var superseded *resource.RemovalSupersededError
 		switch {
+		case errors.As(err, &superseded):
+			const msg = "the transfer mark was set or removed again since this removal, so it was not restored"
+			if superseded.Current == 0 {
+				WriteError(w, r, removalSuperseded(msg, 0, nil))
+				return
+			}
+			cur, err := st.Mark(r.Context(), id)
+			if err != nil {
+				WriteError(w, r, transferMarkError(err))
+				return
+			}
+			WriteError(w, r, removalSuperseded(msg, cur.Version, toTransferMarkJSON(cur)))
+			return
 		case errors.As(err, &vc) && vc.Current == 0:
 			WriteError(w, r, NotFound("the transaction has no transfer mark to replace; set one without a version"))
 			return

@@ -141,7 +141,7 @@ async function stub(page: Page, o: Opts = {}) {
     const id = new URL(r.request().url()).pathname.split('/').pop()
     return id === 'counts' ? r.fallback() : json(r, state.txs.find((t) => t.id === id))
   })
-  await page.route(/\/api\/v1\/transactions\/[^/]+\/transfer-mark$/, async (r) => {
+  await page.route(/\/api\/v1\/transactions\/[^/]+\/transfer-mark(\?.*)?$/, async (r) => {
     const id = new URL(r.request().url()).pathname.split('/')[4]!
     const method = r.request().method()
     const row = state.txs.find((t) => t.id === id)!

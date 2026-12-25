@@ -75,8 +75,12 @@ export function usePurposeSettings(enabled = true) {
   return useQuery({
     queryKey: purposeSettingsKey,
     enabled,
-    queryFn: async ({ signal }) => (await apiFetch<{ items: PurposeSetting[] }>('/api/v1/bank-account-purposes', { signal })).items,
+    queryFn: ({ signal }) => readPurposeSettings(signal),
   })
+}
+
+export async function readPurposeSettings(signal?: AbortSignal): Promise<PurposeSetting[]> {
+  return (await apiFetch<{ items: PurposeSetting[] }>('/api/v1/bank-account-purposes', { signal })).items
 }
 
 /**
@@ -100,6 +104,19 @@ export function setAccountPurpose(id: string, purpose: AccountPurpose, version: 
 /** Removes the person's choice: the account goes back to the bank's default. Needs the choice's version. Returns the account. */
 export function resetAccountPurpose(id: string, version: number): Promise<BankAccountEntry> {
   return apiFetch<BankAccountEntry>(accountPath(id), { method: 'DELETE', headers: ifMatch(version) })
+}
+
+/**
+ * Undoes a reset: `removed` is the version the reset took away. The server makes the choice again only while there is none
+ * and that was the last removal, else 409 (ADR-0011). Returns the account.
+ */
+export function restoreAccountPurpose(id: string, purpose: AccountPurpose, removed: number): Promise<BankAccountEntry> {
+  return apiFetch<BankAccountEntry>(`${accountPath(id)}?removed_version=${removed}`, { method: 'PUT', json: { purpose } })
+}
+
+/** The account's purpose as it is now, and whether it is the person's choice. */
+export function readAccountPurpose(id: string): Promise<{ purpose: AccountPurpose; purpose_source: BankAccountEntry['purpose_source'] }> {
+  return apiFetch(accountPath(id))
 }
 
 /** Sets whether accounts of a purpose count toward Balance and the outlook (settings:write). Returns the setting. */

@@ -150,6 +150,15 @@ func storedActor(actor audit.Actor) (kind audit.ActorKind, user any, via audit.V
 // already has is still a change: the version moves and it is audited, so a
 // client always knows its write landed.
 func (s *Store) SetMark(ctx context.Context, actor audit.Actor, id banking.TransactionID, mark cashflow.Mark, expected int64) (cashflow.TransferMark, error) {
+	return s.setMark(ctx, actor, id, mark, expected, 0)
+}
+
+// RestoreMark implements [cashflow.Store].
+func (s *Store) RestoreMark(ctx context.Context, actor audit.Actor, id banking.TransactionID, mark cashflow.Mark, removed int64) (cashflow.TransferMark, error) {
+	return s.setMark(ctx, actor, id, mark, 0, removed)
+}
+
+func (s *Store) setMark(ctx context.Context, actor audit.Actor, id banking.TransactionID, mark cashflow.Mark, expected, removed int64) (cashflow.TransferMark, error) {
 	if !mark.Valid() {
 		return cashflow.TransferMark{}, fmt.Errorf("cashflow: unknown transfer mark %q", mark)
 	}
@@ -161,6 +170,17 @@ func (s *Store) SetMark(ctx context.Context, actor audit.Actor, id banking.Trans
 			return err
 		}
 		prev, err := markTx(ctx, tx, id)
+		if removed != 0 {
+			switch {
+			case err == nil:
+				return &resource.RemovalSupersededError{Current: prev.Version}
+			case !errors.Is(err, cashflow.ErrNoMark):
+				return err
+			}
+			if err := store.CheckLastRemoval(ctx, tx, store.RemovedTransferMark, string(id), removed); err != nil {
+				return err
+			}
+		}
 		switch {
 		case errors.Is(err, cashflow.ErrNoMark):
 			if expected != 0 {

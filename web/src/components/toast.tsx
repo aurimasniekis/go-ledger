@@ -69,7 +69,7 @@ export function capToasts<T extends { open: boolean; retry?: unknown; failed?: u
 const ToastContext = createContext<Show>(() => {})
 
 /**
- * Thrown by an undo the server refused for good (its window closed, someone else decided): the toast says why in the
+ * Thrown by an undo the server refused for good (its window closed, a decision was made since): the toast says why in the
  * error's own words and drops its Undo, since trying again cannot work. Any other error keeps the Undo for another try.
  */
 export class UndoRefused extends Error {}
