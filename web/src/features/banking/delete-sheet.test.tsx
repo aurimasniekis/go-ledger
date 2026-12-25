@@ -164,7 +164,8 @@ describe('the preview', () => {
     const env = setup({ [PREVIEW]: inTurn(refusedPreview(code), ok(preview())) })
     const s = await open(env)
     expect(await within(s).findByText(title)).toBeInTheDocument()
-    if (code !== 'refresh_in_progress') expect(s).toHaveTextContent('Nothing was deleted.')
+    if (code === 'connection_not_disconnected') expect(s).toHaveTextContent('Nothing was deleted.')
+    if (code === 'something_new') expect(s).not.toHaveTextContent(/Nothing was deleted|Not deleted/)
     expect(within(s).queryByRole('button', { name: /Delete/ })).toBeNull()
     expect(within(s).queryByText('transactions')).toBeNull()
     if (!again) return expect(within(s).queryByRole('button', { name: 'Check again' })).toBeNull()
@@ -506,6 +507,22 @@ describe('a deletion from this page whose answer is not known', () => {
     expect(await within(sheet()).findByText(/^Still in Ledger, checked/)).toBeInTheDocument()
   })
 
+  it.each([
+    ['connection_not_disconnected', 'This bank is not disconnected'],
+    ['something_new', 'This bank cannot be deleted now'],
+  ])('a refusal of the bank (%s) after an unconfirmed deletion says that it is still not known, never that nothing was deleted', async (code, title) => {
+    let refuse = false
+    const env = await start({ [PURGE]: lost, [PREVIEW]: () => (refuse ? refusedPreview(code) : ok(preview())) })
+    const lostSheet = await screen.findByRole('dialog', { name: 'Not confirmed' })
+    await env.user.click(within(lostSheet).getAllByRole('button', { name: 'Close' })[0]!)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    refuse = true
+    const s = await open(env)
+    expect(await within(s).findByText(title)).toBeInTheDocument()
+    expect(s).toHaveTextContent(EARLIER)
+    expect(s).not.toHaveTextContent(/Nothing was deleted|Not deleted/)
+  })
+
   it.each<[string, Handler, string]>([
     ['a cancelled password check', reauth(), 'Your new request was not carried out: the password check was cancelled.'],
     ['403', fail(403, 'forbidden', 'you do not hold the connections:write grant'), 'Your new request was refused: you do not hold the connections:write grant.'],
@@ -614,7 +631,7 @@ describe('a deletion from this page whose answer is not known', () => {
     await within(sheet()).findByText(/^Still in Ledger, checked/)
     await confirm(env)
     const prompt = await screen.findByRole('dialog', { name: 'Confirm with your identity provider' })
-    expect(prompt).toHaveAccessibleDescription(/^Deleting a bank needs a recent sign-in\. This request deletes nothing before that\./)
+    expect(prompt).toHaveAccessibleDescription(/^Deleting a bank needs a recent sign-in, so this request deletes nothing\. You go to your provider and come back to Bank connections; then open Delete again and confirm it there\./)
     expect(prompt).not.toHaveTextContent(NOTHING)
   })
 
@@ -650,7 +667,7 @@ describe('a deletion from this page whose answer is not known', () => {
   it('the identity provider question for a first request does not say that nothing has been deleted', async () => {
     await start({ [PURGE]: reauth(), ...provider })
     const prompt = await screen.findByRole('dialog', { name: 'Confirm with your identity provider' })
-    expect(prompt).toHaveAccessibleDescription(/^Deleting a bank needs a recent sign-in\. This request deletes nothing before that\./)
+    expect(prompt).toHaveAccessibleDescription(/^Deleting a bank needs a recent sign-in, so this request deletes nothing\. You go to your provider and come back to Bank connections; then open Delete again and confirm it there\./)
     expect(prompt).not.toHaveTextContent(NOTHING)
   })
 

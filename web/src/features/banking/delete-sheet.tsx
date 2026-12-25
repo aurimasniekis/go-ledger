@@ -408,7 +408,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
           text: `Deleting ${name} needs your password again. The deletion starts when you confirm.`,
           confirm: 'Confirm and delete',
           destructive: true,
-          provider: 'Deleting a bank needs a recent sign-in. This request deletes nothing before that. You go to your provider and come back to Bank connections; then open Delete again and confirm it there.',
+          provider: 'Deleting a bank needs a recent sign-in, so this request deletes nothing. You go to your provider and come back to Bank connections; then open Delete again and confirm it there.',
           gone: gone.current?.signal,
           onAsk: (open) => {
             back?.()
@@ -809,7 +809,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
           </Band>
         ) : (
           <Band tone="stale" icon={TriangleAlert} title="This bank cannot be deleted now" action={again(() => readAgain(true))}>
-            {unsure ? EARLIER : 'Nothing was deleted.'} Ledger’s reason: {shown!.refusals.join(', ') || 'none given'}.
+            {unsure ? EARLIER + ' ' : ''}Ledger’s reason: {shown!.refusals.join(', ') || 'none given'}.
           </Band>
         ),
     })
