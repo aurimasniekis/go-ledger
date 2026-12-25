@@ -15,6 +15,12 @@ import type { Unsaved } from '@/lib/session-end'
  */
 export type SaveState = 'idle' | 'waiting' | 'sent' | 'unanswered' | 'retrying'
 
+/** A delete answered 404: what was to be deleted is not there any more, whoever removed it. */
+export const isGone = (e: unknown) => e instanceof ApiError && e.status === 404
+
+/** Said instead of the server's "no such resource". `ours`: an earlier try of this delete got no answer. */
+export const goneToast = (name: string, ours = false): ToastInput => ({ tone: 'info', title: ours ? `${name} was deleted, perhaps by your earlier try` : `${name} was already deleted` })
+
 /** Thrown by a save that finds out, before it asks the server, that it cannot be made. */
 export class NotSent extends Error {}
 

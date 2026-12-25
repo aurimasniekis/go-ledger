@@ -248,6 +248,33 @@ describe('decision settings page', () => {
     await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH').at(-1)!.body).toEqual({ allowed_upstreams: ['mistral'], version: 2 }))
   })
 
+  it('still offers to save providers put back, when that save lost its answer too', async () => {
+    let version = 1
+    installApi(
+      routes({
+        'GET /api/v1/decision-providers/openrouter': () => ok(provider({ version, allowed_upstreams: version === 1 ? ['mistral'] : ['mistral', 'anthropic'] })),
+        'PATCH /api/v1/decision-providers/openrouter': () => {
+          // The first is stored, the second refused for the older version; neither answer arrives.
+          version = 2
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/settings/decisions')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Edit OpenRouter' }))
+    const sheet = within(await screen.findByRole('dialog', { name: 'Edit OpenRouter' }))
+    const field = () => sheet.getByLabelText('Allowed upstream providers')
+    const press = () => user.click(sheet.getByRole('button', { name: 'Save changes' }))
+    await user.type(field(), '{Enter}anthropic')
+    await press()
+    await sheet.findByRole('alert')
+    await user.clear(field())
+    await user.type(field(), 'mistral')
+    await press()
+    await waitFor(() => expect(sheet.getByRole('button', { name: 'Save changes' })).toBeEnabled())
+  })
+
   it('leaves Clear out when no key is stored here, and shows a pinned key as text', async () => {
     installApi(routes({ 'GET /api/v1/decision-providers/openai': ok(openaiKey({ api_key_source: 'environment', api_key_set_at: null, pinned: ['api_key'], sources: { api_key: 'environment' } })) }))
     renderApp('/settings/decisions')

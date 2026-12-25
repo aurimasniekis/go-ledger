@@ -21,7 +21,7 @@ import { useSuggestionsByOccurrence } from '@/features/matches/api'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { useBucketFilter } from '@/features/organisation/bucket-filter'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { PlanDetails, type PlanChange } from '@/features/deferrals/plan-details'
+import { PlanDetails, UndoneUnanswered, type PlanChange } from '@/features/deferrals/plan-details'
 import { PlanForm } from '@/features/deferrals/plan-form'
 import { PlanSummary } from '@/features/deferrals/plan-summary'
 import { getPlan, undoPlan, useRefreshAfterPlanChange } from '@/features/deferrals/api'
@@ -93,6 +93,8 @@ export function MonthPage({ month }: { month: string }) {
   }, [])
   const [filter, setFilter] = useState<Filter>('all')
   const [sheet, setSheet] = useState<SheetState | null>(null)
+  /** The occurrence whose plan undo got no answer, since its Sheet was opened. */
+  const [undoUnanswered, setUndoUnanswered] = useState<string | null>(null)
   const headerButton = useRef<HTMLButtonElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const current = me.data?.reporting?.today?.slice(0, 7) ?? monthOf(new Date())
@@ -220,6 +222,7 @@ export function MonthPage({ month }: { month: string }) {
       void undoOverride(item)
       return
     }
+    setUndoUnanswered(null)
     setSheet({ kind: action, item, trigger })
   }
 
@@ -361,10 +364,13 @@ export function MonthPage({ month }: { month: string }) {
               (item.deferral ? (
                 <div className="space-y-4">
                   <PlanSummary plan={item.deferral} ownMonth={item.month} />
-                  <PlanDetails key={item.id} item={item} plan={item.deferral} offline={!online} onClose={() => setSheet(null)} onChanged={planChanged} />
+                  <PlanDetails key={item.id} item={item} plan={item.deferral} offline={!online} onClose={() => setSheet(null)} onChanged={planChanged} onUndoUnanswered={() => setUndoUnanswered(item.id)} />
                 </div>
               ) : (
-                <PlanForm key={item.id} item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(plan, kind) => planChanged({ kind, plan, item })} />
+                <div className="space-y-4">
+                  {undoUnanswered === item.id && <UndoneUnanswered item={item} />}
+                  <PlanForm key={item.id} item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(plan, kind) => planChanged({ kind, plan, item })} />
+                </div>
               ))}
             {sheet.kind === 'mark-paid' && <OverrideForm item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(v) => overrideSaved(item, v)} />}
             {sheet.kind === 'organise' && (

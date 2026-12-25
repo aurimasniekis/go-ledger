@@ -304,13 +304,14 @@ describe('a merge pressed again after its answer was lost', () => {
     expect(within(s.d).queryByText(/Not confirmed/)).toBeNull()
   })
 
-  it('stays not confirmed when the merchant that remained was merged into a third', async () => {
+  it('says where the merchant that remained went when it was merged into a third', async () => {
     const third = { merged_into: 'third' }
     let merged = false
     const s = app('/merchants/' + LIDL.id, {
       [MERGE]: inTurn(lost, () => ((merged = true), fail(409, 'merchant_archived', 'archived'))),
       ['GET /api/v1/merchants/' + MAXIMA.id]: ok({ ...ABSORBED, ...third }),
       ['GET /api/v1/merchants/' + LIDL.id]: () => ok(merged ? { ...LIDL, archived: true, ...third } : LIDL),
+      'GET /api/v1/merchants/third': ok(merchant('N00', 'Rimi')),
     })
     const [d] = await form('merge merchants').open(s.user)
     await submit(s.user, d, 'Merge')
@@ -318,7 +319,7 @@ describe('a merge pressed again after its answer was lost', () => {
     await submit(s.user, d, 'Merge')
     await waitFor(() => expect(s.sent(MERGE)).toHaveLength(2))
     // The page reads the merchant again and may take the dialog's opener away; the words are what matter.
-    expect((await screen.findAllByText(/Not confirmed: your earlier merge of Maxima may be saved/))[0]).toBeInTheDocument()
+    expect((await screen.findAllByText('Not confirmed: your earlier merge of Maxima may be saved. Since then Lidl was itself merged into Rimi, so it cannot be checked here. Check Rimi before you try again.'))[0]).toBeInTheDocument()
     expect(screen.queryByText(/Nothing was changed/)).toBeNull()
   })
 
@@ -352,6 +353,37 @@ describe('a merge pressed again after its answer was lost', () => {
     await s.user.click(within(d).getByRole('checkbox'))
     await submit(s.user, d, 'Merge')
     expect(await within(d).findByText('Maxima was merged into Lidl, perhaps by your earlier try. This one was not saved: check it and press Merge again.')).toBeInTheDocument()
+  })
+})
+
+describe('a delete of what somebody else deleted', () => {
+  const gone = () => fail(404, 'not_found', 'no such resource')
+
+  it('says that the label was already deleted, and reads the list again', async () => {
+    let rows = [TAX]
+    const s = app('/organisation?kind=label', { 'GET /api/v1/labels': () => page(rows), ['DELETE /api/v1/labels/' + TAX.id]: () => ((rows = []), gone()) })
+    const [d] = await form('delete a label').open(s.user)
+    await submit(s.user, d, 'Delete Tax')
+    expect(await screen.findByText('Tax was already deleted.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Actions for Tax' })).toBeNull())
+    expect(screen.queryByText(/no such resource/)).toBeNull()
+  })
+
+  it.each([
+    ['says that the merchant was already deleted', [gone], 'Lidl was already deleted'],
+    ['says after a lost answer that the earlier try perhaps deleted the merchant', [lost, gone], 'Lidl was deleted, perhaps by your earlier try'],
+  ])('%s, and goes to the list', async (_, answers, words) => {
+    const s = app('/merchants/' + LIDL.id, { ['DELETE /api/v1/merchants/' + LIDL.id]: inTurn(...answers) })
+    await choose(s.user, 'Lidl', 'Delete')
+    const d = await screen.findByRole('alertdialog')
+    await press(s.user, 'Delete Lidl', d)
+    if (answers.length > 1) {
+      await within(d).findByText(/Not confirmed/)
+      await press(s.user, 'Delete Lidl', d)
+    }
+    expect((await screen.findAllByText(words))[0]).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Merchants' })).toBeInTheDocument()
+    expect(screen.queryByText(/no such resource|Nothing was changed/)).toBeNull()
   })
 })
 
@@ -398,13 +430,6 @@ describe('a delete pressed again after its answer was lost', () => {
     await s.user.click(await within(d).findByRole('button', { name: 'Delete Taxes' }))
     expect(await screen.findByText('Taxes was deleted.')).toBeInTheDocument()
     expect(JSON.stringify(s.sent(DELETE)[1]!.headers)).toContain('\\"2\\"')
-  })
-
-  it('leaves a first 404 as a refusal', async () => {
-    const s = app('/organisation?kind=label', { [DELETE]: gone })
-    const [d] = await form('delete a label').open(s.user)
-    await submit(s.user, d, 'Delete Tax')
-    expect(await within(d).findByText('no such resource')).toBeInTheDocument()
   })
 })
 

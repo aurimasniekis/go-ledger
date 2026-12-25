@@ -23,7 +23,8 @@ import { DryRun } from './dry-run'
 import { compilePosition, isConflict, isSensitive, offsetOf, ruleProblem } from './problems'
 import { NoRulesAccess, RULES_DESCRIPTION } from './rules-page'
 import { MAX_EXPRESSION, MAX_NAME, MAX_PRIORITY, type MatchingRule } from './types'
-import { maybeOwnText, storedText, Unanswered, useSave } from '@/lib/saves'
+import { goneToast, isGone, maybeOwnText, storedText, Unanswered, useSave } from '@/lib/saves'
+import { useToast } from '@/components/toast'
 import { holdsSent } from '@/lib/same-value'
 import { RuleLastRun } from './last-run'
 import { Archive, Braces, ListFilter } from 'lucide-react'
@@ -107,6 +108,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   const qc = useQueryClient()
   const navigate = useNavigate()
   const announce = useAnnounce()
+  const toast = useToast()
   const latest = rule
   // The version the draft is based on. A change made elsewhere is not adopted silently: see the conflict notice.
   const [base, setBase] = useState<MatchingRule | null>(rule)
@@ -503,16 +505,21 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
           if (deleted.current) e.preventDefault()
         }}
         onConfirm={async () => {
+          let gone = false
           try {
             await deleteRule(base!)
           } catch (e) {
-            if (isConflict(e)) void qc.invalidateQueries({ queryKey: ruleKey(base!.id) })
-            throw new Error(ruleProblem(e), { cause: e })
+            if (!isGone(e)) {
+              if (isConflict(e)) void qc.invalidateQueries({ queryKey: ruleKey(base!.id) })
+              throw new Error(ruleProblem(e), { cause: e })
+            }
+            gone = true
           }
           qc.removeQueries({ queryKey: ruleKey(base!.id) })
           await qc.invalidateQueries({ queryKey: rulesKey })
           deleted.current = true
-          announce('Rule deleted.')
+          if (gone) toast(goneToast(base!.name))
+          else announce('Rule deleted.')
           await navigate({ to: '/admin/rules', state: { focusTitle: true } as never, ignoreBlocker: true })
         }}
       />

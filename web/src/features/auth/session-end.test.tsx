@@ -7,6 +7,8 @@ import { setCsrfToken } from '@/lib/api'
 import { resetSessionEnd } from '@/lib/session-end'
 import { commitment } from '@/features/commitments/fixtures'
 import { plan } from '@/features/deferrals/fixtures'
+import { alias, merchant } from '@/features/merchants/fixtures'
+import { assignments, def } from '@/features/organisation/fixtures'
 import { item, summary } from '@/features/month/fixtures'
 import { makeQueryClient } from '@/lib/query'
 import type { CurrentSession } from '@/lib/types'
@@ -710,5 +712,58 @@ describe('the account menu', () => {
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
     await held()
     expect(avatar).toHaveAttribute('aria-expanded', 'false')
+  })
+})
+
+describe('a save still out from the Organise panel, or a refused alias beside an unconfirmed Undo', () => {
+  const lidl = merchant('L00', 'Lidl', { aliases: [alias('L01', 'Lidl Vilnius')] })
+  const tax = def('label', 'L00', 'Tax')
+  const page = (items: unknown[]) => ok({ items, next_cursor: null })
+  const OBJ = '/api/v1/organisation/merchant/' + lidl.id
+  const routes = {
+    'GET /api/v1/merchants': page([lidl]),
+    ['GET /api/v1/merchants/' + lidl.id]: ok(lidl),
+    'GET /api/v1/transactions': page([]),
+    'GET /api/v1/categories': page([]),
+    'GET /api/v1/labels': page([tax]),
+    'GET /api/v1/buckets': page([]),
+    ['GET ' + OBJ]: ok(assignments()),
+  }
+  const end = async (api: ReturnType<typeof server>, client: ReturnType<typeof makeQueryClient>) => {
+    await settle()
+    api.end()
+    await act(() => client.invalidateQueries({ queryKey: ['session'] }))
+    return held()
+  }
+
+  it('keeps the page and says that the choice is not confirmed', async () => {
+    const api = server({ ...signedIn(), ...routes, ['PUT ' + OBJ + '/labels/' + tax.id]: () => new Promise<never>(() => {}) })
+    const { client, user } = open('/merchants/' + lidl.id)
+    await user.click(await screen.findByRole('button', { name: 'Change the category and labels of Lidl' }))
+    await screen.findByRole('option', { name: 'Tax' })
+    await user.selectOptions(screen.getByLabelText('Label to add to Lidl'), tax.id)
+    await user.click(screen.getByRole('button', { name: 'Add label' }))
+    expect(await end(api, client)).toHaveTextContent(SENT)
+  })
+
+  it('says both, the alias that was refused and the Undo that is not confirmed', async () => {
+    let adds = 0
+    const api = server({
+      ...signedIn(),
+      ...routes,
+      ['POST /api/v1/merchants/' + lidl.id + '/aliases']: () => {
+        if (adds++ === 0) return fail(409, 'merchant_alias_taken', 'taken')
+        throw new TypeError('connection lost')
+      },
+      ['DELETE /api/v1/merchants/' + lidl.id + '/aliases/' + lidl.aliases[0]!.id]: ok(lidl),
+    })
+    const { client, user } = open('/merchants/' + lidl.id)
+    await user.type(await screen.findByLabelText('Add an alias'), 'Lidl Kaunas')
+    await user.click(screen.getByRole('button', { name: 'Add alias' }))
+    await screen.findByText(/already has this name or alias/)
+    await user.click(screen.getByRole('button', { name: 'Remove the alias Lidl Vilnius' }))
+    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(adds).toBe(2))
+    expect(await end(api, client)).toHaveTextContent(BOTH)
   })
 })

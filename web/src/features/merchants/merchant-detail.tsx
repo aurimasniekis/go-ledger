@@ -1,5 +1,6 @@
 import { useLeaveGuard } from '@/components/leave-guard'
-import { kindOfUnsaved, mayBeSaved, StoredBefore, Unanswered, useSave, type TrackedSave } from '@/lib/saves'
+import { goneToast, isGone, kindOfUnsaved, mayBeSaved, StoredBefore, Unanswered, useSave, type TrackedSave } from '@/lib/saves'
+import { useToast } from '@/components/toast'
 import { WaitingNote } from '@/components/waiting-note'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CountWord } from '@/components/count'
@@ -140,6 +141,9 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
   const noticeBox = useRef<HTMLDivElement>(null)
   const pendingBox = useRef<HTMLParagraphElement>(null)
   const undoing = useRef(false)
+  const toast = useToast()
+  /** The merchant a delete got no answer for. */
+  const unansweredDelete = useRef<string>(undefined)
   // Set by a dialog's onDone just before it closes: only a change that produced a notice moves focus to it.
   const producedNotice = useRef(false)
   const merged = m.merged_into !== null
@@ -403,8 +407,12 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
           try {
             await deleteMerchant(m)
           } catch (e) {
-            if (isConflict(e)) void qc.invalidateQueries({ queryKey: merchantKey(m.id) })
-            throw new Error(merchantProblem(e), { cause: e })
+            if (!isGone(e)) {
+              if (mayBeSaved(e)) unansweredDelete.current = m.id
+              if (isConflict(e)) void qc.invalidateQueries({ queryKey: merchantKey(m.id) })
+              throw new Error(merchantProblem(e), { cause: e })
+            }
+            toast(goneToast(m.display_name, unansweredDelete.current === m.id))
           }
           qc.removeQueries({ queryKey: merchantKey(m.id) })
           await qc.invalidateQueries({ queryKey: merchantsKey })
@@ -608,7 +616,12 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
           // Merging the one that remains into a third moves what it absorbed there too: that does not tell whether ours was stored.
           if (was?.merged_into) {
             const kept = await getMerchant(into.id).catch(() => undefined)
-            if (!kept || kept.merged_into === was.merged_into) throw new Unconfirmed(unchecked)
+            if (!kept) throw new Unconfirmed(unchecked)
+            if (kept.merged_into === was.merged_into) {
+              const third = (await getMerchant(kept.merged_into).catch(() => undefined))?.display_name
+              onConflict()
+              throw new Unconfirmed(`Not confirmed: your earlier merge of ${name} may be saved. Since then ${into.display_name} was itself merged into ${third ?? 'another merchant'}, so it cannot be checked here. Check ${third ?? 'that merchant'} before you try again.`)
+            }
           }
           continue
         }

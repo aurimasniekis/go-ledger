@@ -112,3 +112,20 @@ describe('what became of a save', () => {
     expect(unsaved()).toBe(kind)
   })
 })
+
+describe('a refused save and another body to the same place', () => {
+  const sent = (first: string, second: string) => {
+    resetSessionEnd()
+    document.body.innerHTML = '<form><input name="a" value="x"></form>'
+    const form = document.querySelector('form')!
+    form.dispatchEvent(new Event('submit', { bubbles: true }))
+    noteSave('POST /x', undefined, first)('refused')
+    return noteSave('POST /x', undefined, second).from
+  }
+
+  it('takes the refused one’s form only for a save that says the same, or more', () => {
+    expect(sent('{"name":"a"}', '{"name":"a"}').form).toBeDefined()
+    expect(sent('{"name":"a"}', '{"name":"a","confirm":true}').form).toBeDefined()
+    expect(sent('{"name":"a"}', '{"name":"b"}').form).toBeUndefined()
+  })
+})

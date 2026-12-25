@@ -271,6 +271,29 @@ describe('Changing and undoing a plan', () => {
     expect(screen.getByTestId('plan-summary')).toBeInTheDocument()
   })
 
+  it.each([
+    ['was stored', true],
+    ['was not stored', false],
+  ])('after an undo that got no answer and %s, says what became of the plan', async (_, stored) => {
+    withPlan(plan({ version: 3 }))
+    routes['undo'] = () => {
+      if (stored) month = summary([item('a', { due_date: '2026-11-05', payment: payment({ status: 'overdue', timing: 'overdue', outstanding_amount: eur('10.00') }) })])
+      throw new TypeError('connection lost')
+    }
+    const panel = await manage()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Undo plan' }))
+    await userEvent.click(within(panel).getByRole('group', { name: 'Undo this plan' }).querySelector('button')!)
+    if (!stored) return expect(await within(panel).findByText('The plan may be undone: check before you try again.')).toBeInTheDocument()
+    const sheet = await screen.findByRole('dialog', { name: 'Plan a later date' })
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('Plan undoneThe plan was undone, perhaps by your earlier try. Rent a is planned in November 2026 again, on its original due date 2026-11-05. Nothing was marked paid.')
+    expect(within(sheet).getByRole('form', { name: 'Plan a later payment date' })).toBeInTheDocument()
+    // It is about that undo: opened again, the Sheet is the plain form.
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    await choose('Rent a', 'Plan a later date')
+    expect(within(await screen.findByRole('dialog', { name: 'Plan a later date' })).queryByRole('alert')).toBeNull()
+  })
+
   it('uses the plan version on screen for a change and reports a version conflict in words', async () => {
     withPlan(plan({ version: 2 }))
     routes['PATCH'] = () => json(409, { code: 'version_conflict', message: 'stale', request_id: 'r', reconciliation: { current_version: 3 } })
