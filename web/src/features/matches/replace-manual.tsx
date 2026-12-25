@@ -12,7 +12,9 @@ import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { ProvenanceMarker, ReplacedMarker } from '@/features/month/provenance'
 import { useManualPayments } from '@/features/month/api'
 import type { ManualPayment } from '@/features/month/types'
-import { confirmReplacing, matchAction, matchesKey, refreshMatches } from './api'
+import { confirmReplacing, matchesKey, refreshMatches } from './api'
+import { UndoRefused } from '@/components/toast'
+import { takeBack } from './undo'
 import type { PaymentMatch } from './types'
 
 /** The manual records of the match's occurrence that this bank payment could be: not replaced already, same currency. Empty while unknown. */
@@ -33,9 +35,6 @@ export function replacedIds(m: PaymentMatch): string[] {
 
 /** Refusals that repeating cannot change: the records or the match are not what the form was built on. */
 export const FINAL_REPLACE_CODES = ['manual_payment_not_replaceable', 'manual_payment_other_occurrence', 'validation_failed']
-/** Undo refusals that repeating cannot change (the window is closed, it is not the person's decision, the match moved on). */
-export const FINAL_UNDO_CODES = ['match_undo_window_closed', 'match_undo_not_decider', 'invalid_match_state', 'version_conflict']
-
 /** Our own sentence for the refusals of confirm-replacing; undefined for any other error. */
 export function replaceRefusal(code: string | undefined): string | undefined {
   switch (code) {
@@ -198,12 +197,23 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
 export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: PaymentMatch; replaced: ManualPayment[]; where: string; onDone: () => void }) {
   const qc = useQueryClient()
   const box = useRef<HTMLDivElement>(null)
+  /** A press got no answer that says what became of it: a later refusal does not say the match stays confirmed. */
+  const [unsure, setUnsure] = useState(false)
   const undo = useMutation({
-    mutationFn: () => matchAction(saved.id, { action: 'unconfirm', version: saved.version, reason: 'Undone right after confirming as the recorded payment' }),
+    mutationFn: async () => {
+      try {
+        // An earlier try that went through is found here: the server then answers with the suggestion.
+        await takeBack({ ...saved, undo: 'unconfirm' }, 'Undone right after confirming as the recorded payment')
+      } catch (e) {
+        if (!(e instanceof UndoRefused) && mayBeSaved(e)) setUnsure(true)
+        throw e
+      }
+    },
     onSettled: () => void refreshMatches(qc),
   })
   useEffect(() => box.current?.focus(), [undo.isSuccess])
-  const undoFinal = undo.error instanceof ApiError && FINAL_UNDO_CODES.includes(undo.error.code ?? '')
+  const undoFinal = undo.error instanceof UndoRefused
+  const unconfirmed = !!undo.error && !undoFinal && (unsure || mayBeSaved(undo.error))
   const records = (
     <ul className="space-y-1">
       {replaced.map((r) => (
@@ -250,13 +260,18 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
       )}
       {undo.isError && (
         <p role="alert">
-          {mayBeSaved(undo.error) ? (
+          {unconfirmed ? (
             <>
               <StatusBadge status="save_failed" label="Undo not confirmed" /> {maybeSavedText(undo.error.message, 'The match may be a suggestion again and your record may count again: check before you try again.')}
             </>
+          ) : undoFinal ? (
+            <>
+              <StatusBadge status="save_failed" label={unsure ? 'Undo no longer offered' : 'Undo not saved'} /> {undo.error.message}
+              {!unsure && ' Unmatch on the Confirmed list brings your record back too, but it closes this pair for good.'}
+            </>
           ) : (
             <>
-              <StatusBadge status="save_failed" label="Undo not saved" /> The match stays confirmed and your record stays replaced. {undoFinal ? 'Undo is not available any more.' : undo.error.message} Unmatch on the Confirmed list brings your record back too, but it closes this pair for good.
+              <StatusBadge status="save_failed" label="Undo not saved" /> The match stays confirmed and your record stays replaced. {undo.error.message} Unmatch on the Confirmed list brings your record back too, but it closes this pair for good.
             </>
           )}
         </p>

@@ -82,15 +82,18 @@ export function useTransferMark(id: string, enabled = true) {
   return useQuery({
     queryKey: transferMarkKey(id),
     enabled,
-    queryFn: async ({ signal }) => {
-      try {
-        return await apiFetch<TransferMark>(`/api/v1/transactions/${encodeURIComponent(id)}/transfer-mark`, { signal })
-      } catch (e) {
-        if (isGone(e)) return null
-        throw e
-      }
-    },
+    queryFn: ({ signal }) => readTransferMark(id, signal),
   })
+}
+
+/** The mark as it is now, or null. */
+export async function readTransferMark(id: string, signal?: AbortSignal): Promise<TransferMark | null> {
+  try {
+    return await apiFetch<TransferMark>(`/api/v1/transactions/${encodeURIComponent(id)}/transfer-mark`, { signal })
+  } catch (e) {
+    if (isGone(e)) return null
+    throw e
+  }
 }
 
 /** Marks a transaction (PUT): a new mark needs no version, replacing one needs the version the person saw. */

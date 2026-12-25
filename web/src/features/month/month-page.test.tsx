@@ -166,7 +166,7 @@ describe('Month page', () => {
     expect(screen.queryByText(/Payment recorded for/)).toBeNull()
   })
 
-  it('a failed undo says the payment still stands, in the Toast', async () => {
+  it('an undo of a record that changed elsewhere says it was not deleted, and offers no other try', async () => {
     responder = (c) => {
       if (c.method === 'POST') return saved(1)
       if (c.method === 'DELETE') return json(409, { code: 'version_conflict', message: 'the payment changed', request_id: 'r' })
@@ -177,7 +177,7 @@ describe('Month page', () => {
     await userEvent.click(within(await sheet()).getByRole('button', { name: 'Save payment' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record a payment' })).toBeNull())
     await clickUndo()
-    expect(await toast(/Could not undo/)).toBeInTheDocument()
+    expect(await toast(/The record changed elsewhere since you made it, so it was not deleted/)).toBeInTheDocument()
   })
 
   it('opens the Sheet from a row for that occurrence, and returns focus to the row button when it closes', async () => {

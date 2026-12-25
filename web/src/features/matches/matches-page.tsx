@@ -17,7 +17,7 @@ import { formatDate } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
-import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { isGone, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useOrgFilters } from '@/features/organisation/org-filters'
 import { matchAction, matchesKey, refreshMatches, runMatching, useLatestRun, useMatchCounts, type PaymentMatchCounts } from './api'
 import { ReplacedNotice } from './replace-manual'
@@ -68,8 +68,13 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
           await matchAction(saved.id, { action: 'correct', version: saved.version, amount: before.amount.amount, currency: before.amount.currency })
         } catch (e) {
           if (e instanceof ApiError && e.code === 'invalid_match_state') throw new UndoRefused('This match is no longer confirmed, so its amount cannot be put back. Reload the list to see its current state.')
-          if (isVersionConflict(e)) throw new UndoRefused('Something else changed this match since you saved it, so the undo was not applied and is no longer offered here. The match stays as it is now; reload the list to see its current state.')
-          throw e
+          if (isGone(e)) throw new UndoRefused('This match no longer exists: its commitment or occurrence was removed elsewhere. There is nothing to undo.')
+          if (!isVersionConflict(e)) throw e
+          // The conflict carries the match as it is: an earlier try that went through shows as the old amount.
+          const now = e.reconciliation?.current as Partial<PaymentMatch> | undefined
+          const counts = now?.state === 'confirmed' ? now.amount : undefined
+          if (!counts || counts.amount !== before.amount.amount || counts.currency !== before.amount.currency)
+            throw new UndoRefused('Something else changed this match since you saved it, so this Undo was not applied and is no longer offered here. ' + (counts ? 'It counts ' + amountText(counts) + ' now.' : 'Reload the list to see its current state.'))
         } finally {
           reload()
         }

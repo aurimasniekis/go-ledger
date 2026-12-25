@@ -543,7 +543,8 @@ function EndedNotice({ ended, commitment, blocked, onUndo, ownOf, onUndone, onDi
               await onUndone(await onUndo(h.held.version))
             } catch (e) {
               if (!h.refused(e)) {
-                setUnconfirmed(mayBeSaved(e))
+                // Once a try got no answer, a later refusal does not say the end date is still set.
+                setUnconfirmed((was) => was || mayBeSaved(e))
                 setError(e instanceof Error ? e.message : 'The undo failed.')
               }
               setPending(false)

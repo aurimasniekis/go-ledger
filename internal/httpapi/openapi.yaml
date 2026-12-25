@@ -939,6 +939,7 @@ paths:
                   maxLength: 128
                 code:
                   type: string
+                  format: password
                   description: The 6-digit code from the authenticator.
                   examples: ["123456"]
                 recovery_code:
@@ -1411,6 +1412,7 @@ paths:
               properties:
                 token:
                   type: string
+                  format: password
                   maxLength: 128
       responses:
         "303":
@@ -1531,13 +1533,16 @@ paths:
               properties:
                 code:
                   type: string
+                  format: password
                   description: A code from the authenticator being enrolled.
                   examples: ["123456"]
                 current_code:
                   type: string
+                  format: password
                   description: Replacing only; a code from the enabled authenticator.
                 current_recovery_code:
                   type: string
+                  format: password
                   description: Replacing only; an unused recovery code, instead of current_code.
       responses:
         "200":
@@ -3389,6 +3394,7 @@ paths:
                   maxLength: 256
                 code:
                   type: string
+                  format: password
                   maxLength: 4096
                 error:
                   type: string
@@ -11761,9 +11767,11 @@ components:
       properties:
         current_code:
           type: string
+          format: password
           examples: ["123456"]
         current_recovery_code:
           type: string
+          format: password
           examples: ["ABCD-EFGH-JKMN-PQRS"]
     NewApiToken:
       type: object

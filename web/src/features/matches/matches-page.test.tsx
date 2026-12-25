@@ -1492,8 +1492,8 @@ describe('"This is the payment I recorded" (D45)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Undo: bring my record back' }))
     expect(await screen.findByText(/Undo not saved/)).toBeInTheDocument()
     const notice = screen.getByTestId('replaced-notice')
-    expect(notice).toHaveTextContent('stays replaced')
-    expect(notice).toHaveTextContent('Undo is not available any more')
+    expect(notice).toHaveTextContent('Undo is no longer possible')
+    expect(notice).toHaveTextContent('The match stays confirmed')
     const undo = screen.getByRole('button', { name: 'Undo: bring my record back' })
     expect(undo).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(undo)
@@ -1519,6 +1519,72 @@ describe('"This is the payment I recorded" (D45)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Undo: bring my record back' }))
     expect(await screen.findByText(/Undo not confirmed/)).toBeInTheDocument()
     expect(screen.getByTestId('replaced-notice')).not.toHaveTextContent('stays replaced')
+  })
+
+  const lostWays = [
+    ['a lost connection', () => { throw new TypeError('Failed to fetch') }],
+    ['a 502', () => ({ status: 502, json: {} })],
+    ["a proxy's 404", () => ({ status: 404, json: {} })],
+  ] as const
+  const twice = lostWays.flatMap(([how, reply]) => [true, false].map((took) => [how, took ? 'took effect' : 'did not take effect', reply, took] as const))
+
+  it.each(twice)('Undo "bring my record back" pressed twice, after %s when the first try %s', async (_, __, lost, took) => {
+    let tries = 0
+    extra['POST /api/v1/payment-matches/a/confirm-replacing'] = () => { store = [confirmedRepl()]; return ok(store[0]) }
+    extra['POST /api/v1/payment-matches/a/unconfirm'] = () => {
+      const first = ++tries === 1
+      if (!first && store[0]!.state === 'suggested') return fail(409, 'version_conflict', 'changed', { reconciliation: { current_version: 3, current: store[0] } })
+      if (!first || took) store = [match('a', { version: 3 })]
+      return first ? lost() : ok(store[0])
+    }
+    start()
+    await submit(await openForm())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo: bring my record back' }))
+    expect(await screen.findByText(/Undo not confirmed/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo: bring my record back' }))
+    await waitFor(() => expect(screen.getByTestId('replaced-notice')).toHaveTextContent('is a suggestion again'))
+    expect(screen.getByTestId('replaced-notice')).not.toHaveTextContent(/stays|Undo not/)
+  })
+
+  it('Undo "bring my record back" after an unanswered try says nothing stands when the next one is refused', async () => {
+    let tries = 0
+    extra['POST /api/v1/payment-matches/a/confirm-replacing'] = () => { store = [confirmedRepl()]; return ok(store[0]) }
+    extra['POST /api/v1/payment-matches/a/unconfirm'] = () => (++tries === 1 ? { status: 502, json: {} } : fail(429, 'rate_limited', 'Too many requests.'))
+    start()
+    await submit(await openForm())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo: bring my record back' }))
+    await screen.findByText(/Undo not confirmed/)
+    await userEvent.click(screen.getByRole('button', { name: 'Undo: bring my record back' }))
+    await waitFor(() => expect(screen.getByTestId('replaced-notice')).toHaveTextContent('Too many requests.'))
+    expect(screen.getByTestId('replaced-notice')).toHaveTextContent('Undo not confirmed')
+    expect(screen.getByTestId('replaced-notice')).not.toHaveTextContent(/stays|Undo not saved/)
+  })
+
+  it.each(twice)('Undo of a corrected amount pressed twice, after %s when the first try %s', async (_, __, lost, took) => {
+    const at = (amount: string, version: number) => match('a', { state: 'confirmed', version, counts_as_evidence: true, amount: { amount, currency: 'EUR' } })
+    let tries = 0
+    store = [at('10.00', 2)]
+    extra['POST /api/v1/payment-matches/a/correct'] = (r) => {
+      const body = r.body as { version: number; amount: { amount: string } }
+      const undo = body.amount.amount === '10.00'
+      if (body.version !== store[0]!.version) return fail(409, 'version_conflict', 'changed', { reconciliation: { current_version: store[0]!.version, current: store[0] } })
+      const first = undo && ++tries === 1
+      if (!first || took) store = [at(body.amount.amount, store[0]!.version + 1)]
+      return first ? lost() : ok(store[0])
+    }
+    start()
+    await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
+    const card = await details('Rent')
+    await userEvent.click(within(card).getByRole('button', { name: 'Correct amount' }))
+    await userEvent.clear(within(card).getByLabelText(/Allocated amount/))
+    await userEvent.type(within(card).getByLabelText(/Allocated amount/), '7.50')
+    await userEvent.click(within(card).getByRole('button', { name: 'Save correction' }))
+    await clickWhenClickable('Undo')
+    expect(await screen.findByText('Undo not confirmed.')).toBeInTheDocument()
+    await clickWhenClickable('Undo')
+    expect((await screen.findAllByText(/Undone: the amount for Rent, November 2026 is back to 10\.00 EUR/))[0]).toBeInTheDocument()
+    expect(store[0]!.amount.amount).toBe('10.00')
+    expect(document.body.textContent).not.toMatch(/still stands|was not applied/)
   })
 
   it('a version conflict offers no Try again', async () => {
