@@ -131,6 +131,19 @@ func upgradeFixture(t *testing.T, fx fixture, known []Migration) *DB {
 // fixtureChecks holds data assertions for fixtures of the real schema, by
 // fixture file name. Add one whenever a migration moves or reshapes data.
 var fixtureChecks = map[string]func(t *testing.T, db *DB){
+	// Migration 0047 indexes the references to a bank transaction: the filed
+	// transaction keeps its category.
+	"0046_removed_versions.sql": func(t *testing.T, db *DB) {
+		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			if n := queryInt(t, tx, "SELECT count(*) FROM category_assignments WHERE transaction_id IS NOT NULL"); n != 1 {
+				t.Errorf("%d transaction categories after the migration, want 1", n)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 	// Migration 0046 keeps the last version of a removed record: a mark made
 	// before it is kept, and made again after a removal it does not restart.
 	"0045_balance_latest_index.sql": func(t *testing.T, db *DB) {
