@@ -291,7 +291,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
       return { done }
     }
     qc.setQueryData(ruleKey(now.id), now)
-    return { changed: changedSince(not, 'this rule', `It is ${now.archived ? 'archived' : now.confirming ? 'confirming' : 'not confirming'} now. Close this and load the current version before you try again.`) }
+    return { version: now.version, changed: changedSince(not, 'this rule', `It is ${now.archived ? 'archived' : now.confirming ? 'confirming' : 'not confirming'} now. Close this and load the current version before you try again.`) }
   }
 
   const goTo = () => {

@@ -261,14 +261,18 @@ export function ConnectionsPage() {
             const now = await orGone(apiFetch<BankConnection>(connectionPath(ask.b.c.id)))
             const unfinished = ask.b.need === 'unfinished'
             if (now && now.status !== 'disconnected')
-              return { changed: unfinished ? changedSince('Not removed', 'this entry', 'It is still listed. Check it before you try again.') : changedSince('Not disconnected', 'this bank', 'It is still connected. Check it before you try again.') }
+            {
+              // The card behind the question shows what is said.
+              void qc.invalidateQueries({ queryKey: connectionsKey })
+              return { version: now.version, changed: unfinished ? changedSince('Not removed', 'this entry', 'It is still listed. Check it before you try again.') : changedSince('Not disconnected', 'this bank', 'It is still connected. Check it before you try again.') }
+            }
             setAsk((x) => x && { ...x, done: true })
             dropBankData()
             void qc.invalidateQueries({ queryKey: connectionsKey })
             return { done: unfinished ? 'This entry is already removed.' : 'This bank is already disconnected.' }
           }}
           onConfirm={async () => {
-            // The version on the page now: a refresh behind the dialog moves it on.
+            // The version on the page now. The dialog sends it only if it is the one it was asked about or has read and said.
             const latest = list.data?.find((c) => c.id === ask.b.c.id) ?? ask.b.c
             try {
               const answered = await disconnect(latest)

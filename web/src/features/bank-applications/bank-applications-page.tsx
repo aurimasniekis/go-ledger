@@ -92,7 +92,7 @@ export function BankApplicationsPage() {
       return { done: !now ? `There is no bank application called ${asked!.name} any more. It was deleted or renamed: check the list.` : `${asked!.name} is already disabled.` }
     }
     void qc.invalidateQueries({ queryKey: managedKey })
-    return { changed: changedSince(action === 'disable' ? 'Not disabled' : 'Not deleted', 'this application', action === 'disable' ? 'It is still enabled. Check it before you try again.' : 'It is still listed. Check it before you try again.') }
+    return { version: now.version!, changed: changedSince(action === 'disable' ? 'Not disabled' : 'Not deleted', 'this application', action === 'disable' ? 'It is still enabled. Check it before you try again.' : 'It is still listed. Check it before you try again.') }
   }
   const enable = useMutation({
     mutationFn: (a: ManagedApplication) => updateApplication(refOf(q.data, a), a.version!, { enabled: true }),

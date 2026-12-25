@@ -1,5 +1,5 @@
 import { useLeaveGuard } from '@/components/leave-guard'
-import { changedSince, goneToast, isGone, kindOfUnsaved, mayBeSaved, StoredBefore, Unanswered, useSave, type TrackedSave, lostAnswer } from '@/lib/saves'
+import { changedSince, goneToast, isGone, kindOfUnsaved, mayBeSaved, orGone, StoredBefore, Unanswered, useSave, type TrackedSave, lostAnswer } from '@/lib/saves'
 import { useToast } from '@/components/toast'
 import { WaitingNote } from '@/components/waiting-note'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -170,6 +170,15 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
   const accepted = (r: MerchantRecord) => {
     qc.setQueryData<ListedMerchantRecord>(merchantKey(r.id), (old) => (old ? { ...old, ...r } : old))
     return qc.invalidateQueries({ queryKey: merchantsKey })
+  }
+  /** After the delete, here or before: to the list. */
+  const leave = async () => {
+    qc.removeQueries({ queryKey: merchantKey(m.id) })
+    await qc.invalidateQueries({ queryKey: merchantsKey })
+    deleted.current = true
+    // The merchant's page is gone, so focus would fall to BODY: the list's heading takes it when it mounts (one-shot router state).
+    // What is typed on the page went with the merchant: nothing to ask (ADR-0118).
+    await navigate({ to: '/merchants', state: { focusTitle: true } as never, ignoreBlocker: true })
   }
   const failed = (e: unknown) => {
     setNotice(null)
@@ -401,6 +410,17 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
         confirmLabel={`Delete ${m.display_name}`}
         check="It is not known whether the merchant was deleted: check the list of merchants before you try again."
         reread={() => qc.invalidateQueries({ queryKey: merchantsKey, refetchType: 'none' })}
+        version={m.version}
+        standing={async () => {
+          const now = await orGone(getMerchant(m.id))
+          if (now) {
+            void accepted(now)
+            return { version: now.version, changed: changedSince('Not deleted', 'this merchant', 'It is still there. Check it before you try again.') }
+          }
+          const done = String(goneToast(m.display_name, unansweredDelete.current === m.id).title)
+          await leave()
+          return { done }
+        }}
         destructive
         // Once deleted, the list heading takes focus when it mounts: the closing dialog must not pull it back to the main region.
         onCloseAutoFocus={(e) => {
@@ -417,20 +437,11 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
           } catch (e) {
             if (!isGone(e)) {
               if (mayBeSaved(e)) unansweredDelete.current = m.id
-              if (isConflict(e)) {
-                void qc.invalidateQueries({ queryKey: merchantKey(m.id) })
-                throw new Error(changedSince('Not deleted', 'this merchant', 'It is still there. Check it before you try again.'), { cause: e })
-              }
               throw lostAnswer(e) ? e : new Error(merchantProblem(e), { cause: e })
             }
             toast(goneToast(m.display_name, unansweredDelete.current === m.id))
           }
-          qc.removeQueries({ queryKey: merchantKey(m.id) })
-          await qc.invalidateQueries({ queryKey: merchantsKey })
-          deleted.current = true
-          // The merchant's page is gone, so focus would fall to BODY: the list's heading takes it when it mounts (one-shot router state).
-          // What is typed on the page went with the merchant: nothing to ask (ADR-0118).
-          await navigate({ to: '/merchants', state: { focusTitle: true } as never, ignoreBlocker: true })
+          await leave()
         }}
       />
     </div>

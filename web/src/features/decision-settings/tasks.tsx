@@ -185,7 +185,7 @@ function ResetDialog({ row: { name, s }, open, onClose, onCloseAutoFocus }: { ro
   const standing = async (): Promise<Standing> => {
     const now = await apiFetch<DecisionTaskSettings>(decisionObjectPath('decision-tasks', name))
     void qc.invalidateQueries({ queryKey: decisionSettingsKey })
-    return atDefaults(now) ? { done: TASK_NAME[name] + ' is already at its defaults.' } : { changed: changedSince('Not reset', 'this task', 'It still holds values stored here. Check them before you try again.') }
+    return atDefaults(now) ? { done: TASK_NAME[name] + ' is already at its defaults.' } : { version: now.version, changed: changedSince('Not reset', 'this task', 'It still holds values stored here. Check them before you try again.') }
   }
   return (
     <ConfirmDialog

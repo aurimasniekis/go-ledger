@@ -39,8 +39,11 @@ export const lostAnswer = (e: unknown) => (e instanceof ApiError || e instanceof
 export const movedOn = (e: unknown) =>
   [e, e instanceof Error ? e.cause : undefined].some((x) => x instanceof ApiError && (x.code === 'version_conflict' || isGone(x)))
 
-/** What a confirmation finds when it reads again after such a refusal: the wanted state already stands, or what does. */
-export type Standing = { done: string } | { changed: string }
+/**
+ * What a confirmation finds when it reads again: the wanted state already stands, or what does, with the version that was
+ * read. Once that is said, the action may be pressed on that version.
+ */
+export type Standing = { done: string } | { changed: string; version: number }
 
 /** `not`: "Not disconnected". `what`: "this bank". */
 export const changedSince = (not: string, what: string, stands: string) => `${not}: ${what} changed since this page was read. ${stands}`

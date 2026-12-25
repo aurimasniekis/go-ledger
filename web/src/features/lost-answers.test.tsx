@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { onlineManager } from '@tanstack/react-query'
+import { onlineManager, QueryClient } from '@tanstack/react-query'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ALL_GRANTS,  fail, installApi, ok, renderApp, sess, signedIn, token, type Handler } from '@/test/fake-api'
@@ -8,7 +8,6 @@ import { application, connection } from '@/features/banking/fixtures'
 import { commitment } from '@/features/commitments/fixtures'
 import { consent, provider, task } from '@/features/decision-settings/fixtures'
 import { match, occurrence } from '@/features/matches/fixtures'
-
 // Every confirmation dialog, once: what it says when the answer to its action is lost. A dialog added later goes here.
 
 beforeAll(() => {
@@ -65,6 +64,8 @@ const ruleRoutes = (over = {}) => ({ 'GET /api/v1/rules/r1': ok(rule(over)), 'GE
 const RULES = [...ALL_GRANTS, 'rules:read', 'rules:write']
 const merchant = { id: 'm1', display_name: 'Lidl', archived: false, archived_at: null, merged_into: null, aliases: [], usage: { decisions: 0, assignments: 0, merged: 0, transactions: 0 }, version: 1, created_at: '2026-11-21T10:00:00Z', updated_at: '2026-11-21T10:00:00Z' }
 const confirmed = match('a', { state: 'confirmed', needs_review: true })
+const me = { id: '01JD3Y4C8V9M2Q7W5R6T0XZBNA', username: 'alice', display_name: 'Alice', role: 'administrator', disabled: false, disabled_at: null, two_factor_enabled: false, sso_linked: false, last_sign_in_at: null, password_changed_at: null, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', version: 1 }
+const other = { ...me, id: '01JD3Y4C8V9M2Q7W5R6T0XZBOB', username: 'carol' }
 
 const CASES: Case[] = [
   {
@@ -167,6 +168,10 @@ const CASES: Case[] = [
   {
     dialog: 'delete a merchant', path: '/merchants/m1', routes: { 'GET /api/v1/merchants/m1': ok(merchant), 'GET /api/v1/merchants': page([merchant]), 'GET /api/v1/transactions': page([]) }, action: 'DELETE /api/v1/merchants/m1',
     open: (u) => pick(u, /^Actions for Lidl/, /^Delete/), confirm: 'Delete Lidl', check: 'It is not known whether the merchant was deleted: check the list of merchants before you try again.',
+  },
+  {
+    dialog: 'disable your own account', path: '/admin/users', routes: { 'GET /api/v1/users': page([me, other]), ['GET /api/v1/users/' + me.id]: ok(me) }, action: 'PATCH /api/v1/users/' + me.id,
+    open: (u) => pick(u, 'Actions for alice', 'Disable'), confirm: 'Disable my account', check: 'It is not known whether your account was disabled: reload the page to check.',
   },
 ]
 
@@ -335,6 +340,90 @@ describe('a confirmation refused for a newer version', () => {
     await within(p.dialog).findByRole('alert')
     await p.confirm()
     expect(await screen.findByText('This bank is already disconnected.')).toBeInTheDocument()
+    expect(p.sent()).toHaveLength(1)
+  })
+})
+
+// A question is answered for the version it was asked about. These follow the list behind them, which can move on.
+const newer = { ...bank, version: bank.version + 1 }
+const theirs = {
+  provider: provider({ api_key_set: true, api_key_source: 'api', sources: { api_key: 'api' }, version: 2 }),
+  task: task({ sources: { timeout: 'api' }, version: 2 }),
+  app: { ...app, version: 3 },
+  match: { ...confirmed, version: confirmed.version + 1 },
+  merchant: { ...merchant, version: 2 },
+  me: { ...me, version: 2 },
+}
+const appNow = 'GET /api/v1/bank-applications/' + app.name
+/** What each read answers once somebody else has changed the object. */
+const MOVED_ON: Record<string, Record<string, Handler>> = {
+  'disconnect a bank': { 'GET /api/v1/bank-connections': page([newer]), [BANK]: ok(newer) },
+  'clear a provider key': { 'GET /api/v1/decision-providers/openai': ok(theirs.provider) },
+  'reset a provider': { 'GET /api/v1/decision-providers/openai': ok(theirs.provider) },
+  'reset a task': { 'GET /api/v1/decision-tasks/alerts': ok(theirs.task) },
+  'disable a bank application': { 'GET /api/v1/bank-applications': ok({ items: [theirs.app] }), [appNow]: ok(theirs.app) },
+  'delete a bank application': { 'GET /api/v1/bank-applications': ok({ items: [theirs.app] }), [appNow]: ok(theirs.app) },
+  unmatch: {
+    'GET /api/v1/payment-matches': (r) => page(r.query.getAll('state').includes('confirmed') && r.query.get('needs_review') !== 'false' ? [theirs.match] : []),
+    'GET /api/v1/payment-matches/a': ok(theirs.match),
+  },
+  'delete a merchant': { 'GET /api/v1/merchants/m1': ok(theirs.merchant), 'GET /api/v1/merchants': page([theirs.merchant]) },
+  'disable your own account': { 'GET /api/v1/users': page([theirs.me, other]), ['GET /api/v1/users/' + me.id]: ok(theirs.me) },
+}
+const SAID = /^Not [a-z ]+: .+ changed since this page was read\. /
+
+async function behind(name: string, action: Handler) {
+  const c = byName(name)
+  const at = { moved: false, down: false }
+  const reads = Object.fromEntries(
+    Object.entries(MOVED_ON[name]!).map(([k, v]): [string, Handler] => [k, (r) => {
+      if (at.down) return fail(500, 'internal', 'down')
+      const h = (at.moved ? v : c.routes[k]) ?? fail(404, 'not_found', k)
+      return typeof h === 'function' ? h(r) : h
+    }]),
+  )
+  const user = userEvent.setup()
+  const calls = installApi({ ...signedIn(undefined, c.grants), ...c.routes, ...reads, [c.action]: action })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  renderApp(c.path, client)
+  await c.open(user)
+  const dialog = await screen.findByRole('alertdialog')
+  return {
+    c,
+    at,
+    dialog,
+    confirm: () => user.click(within(dialog).getByRole('button', { name: c.confirm })),
+    reread: () => act(() => client.invalidateQueries()),
+    sent: () => calls.filter((x) => `${x.method} ${x.path}` === c.action),
+  }
+}
+
+describe('a confirmation never takes a newer version without saying so', () => {
+  it.each(Object.keys(MOVED_ON))('%s: refused and not read, then pressed again', async (name) => {
+    const p = await behind(name, () => {
+      p.at.moved = p.at.down = true
+      return MOVED
+    })
+    await p.confirm()
+    const alert = await within(p.dialog).findByRole('alert')
+    expect(alert).toHaveTextContent(`Not confirmed: the latest state could not be read. ${p.c.check}`)
+    p.at.down = false
+    await p.reread()
+    await p.confirm()
+    await waitFor(() => expect(within(p.dialog).getByRole('alert')).toHaveTextContent(SAID))
+    expect(p.sent()).toHaveLength(1)
+  })
+
+  it.each(Object.keys(MOVED_ON))('%s: the list behind the question is read again', async (name) => {
+    const p = await behind(name, fail(409, 'conflict', 'The server said no.'))
+    p.at.moved = true
+    await p.reread()
+    await p.confirm()
+    expect(await within(p.dialog).findByRole('alert')).toHaveTextContent(SAID)
+    expect(p.sent()).toHaveLength(0)
+    // Said once: the next press is about what was said.
+    await p.confirm()
+    await waitFor(() => expect(within(p.dialog).getByRole('alert')).toHaveTextContent('The server said no.'))
     expect(p.sent()).toHaveLength(1)
   })
 })

@@ -377,6 +377,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
       return { done: secret ? `The ${lower(secret.label)} is already cleared.` : 'These settings already hold no values stored here.' }
     }
     return {
+      version: now.version,
       changed: secret
         ? changedSince('Not cleared', 'these settings', `The ${lower(secret.label)} is still set. Check it before you try again.`)
         : changedSince('Not reset', 'these settings', 'They still hold values stored here. Check them before you try again.'),

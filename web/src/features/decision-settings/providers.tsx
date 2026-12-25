@@ -140,8 +140,8 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
     const now = await apiFetch<DecisionProviderSettings>(decisionObjectPath('decision-providers', name))
     void qc.invalidateQueries({ queryKey: decisionSettingsKey })
     if (action === 'clear')
-      return now.api_key_set && now.api_key_source === 'api' ? { changed: changedSince('Not cleared', label, 'The key is still stored. Check it before you try again.') } : { done: 'The ' + label + ' key is already cleared.' }
-    return atDefaults(now) ? { done: label + ' is already at its defaults.' } : { changed: changedSince('Not reset', label, 'It still holds values stored here. Check them before you try again.') }
+      return now.api_key_set && now.api_key_source === 'api' ? { version: now.version, changed: changedSince('Not cleared', label, 'The key is still stored. Check it before you try again.') } : { done: 'The ' + label + ' key is already cleared.' }
+    return atDefaults(now) ? { done: label + ' is already at its defaults.' } : { version: now.version, changed: changedSince('Not reset', label, 'It still holds values stored here. Check them before you try again.') }
   }
   return (
     <>

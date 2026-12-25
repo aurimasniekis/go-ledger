@@ -453,7 +453,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
           const now = await apiFetch<PaymentMatch>(matchPath(m.id))
           invalidate()
           if (wasUnmatched(now)) return { done: 'This match is already unmatched.' }
-          return { changed: changedSince('Not unmatched', 'this match', 'It is still ' + now.state + '. Check it before you try again.') }
+          return { version: now.version, changed: changedSince('Not unmatched', 'this match', 'It is still ' + now.state + '. Check it before you try again.') }
         }}
         onConfirm={async () => {
           try {
