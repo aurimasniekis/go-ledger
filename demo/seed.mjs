@@ -48,6 +48,8 @@ const REQUEST_TIMEOUT = 60_000
 
 const STATES = ['paid', 'upcoming', 'due', 'overdue', 'partially_paid', 'not_recorded', 'cancelled']
 
+const kindOf = (bill) => bill.kind ?? 'service'
+
 // commitments lists the demo commitments of bank-data.json with their dates.
 export function commitments(build) {
   return data.bills.map((bill) => {
@@ -154,21 +156,23 @@ export async function ledgerToday(get, now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 }
 
+async function listAll(get, path) {
+  const items = []
+  let cursor = null
+  do {
+    const page = await get(path + (path.includes('?') ? '&' : '?') + 'limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''))
+    items.push(...page.items)
+    cursor = page.next_cursor
+  } while (cursor)
+  return items
+}
+
 // ---- the check
 
 // verify compares what Ledger's API returns with what the demo should show. It
 // reads only. "get" takes an API path and returns the parsed answer.
 export async function verify({ get, build, today, bankToday }) {
-  const list = async (path) => {
-    const items = []
-    let cursor = null
-    do {
-      const page = await get(path + (path.includes('?') ? '&' : '?') + 'limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''))
-      items.push(...page.items)
-      cursor = page.next_cursor
-    } while (cursor)
-    return items
-  }
+  const list = (path) => listAll(get, path)
   const counts = [] // [what, expected, found]
   const differences = []
   const count = (what, want, found) => counts.push([what, want, found])
@@ -206,11 +210,16 @@ export async function verify({ get, build, today, bankToday }) {
   count('emergency fund accounts', 1, accounts.filter((a) => a.purpose === 'emergency_fund').length)
 
   const transactions = await get('/transactions/counts')
+  const imported = await list('/transactions')
+  const wrong = imported.filter((t) => (t.category?.name ?? null) !== categoryOf(t.provenance.entry_reference))
+  count('payments without the category of their payee', 0, wrong.length)
+  const commitmentList = await list('/commitments')
+  for (const kind of new Set(data.bills.map(kindOf))) count('commitments of kind ' + kind, data.bills.filter((b) => kindOf(b) === kind).length, commitmentList.filter((c) => c.kind === kind).length)
   count('pending card payments (at least one)', true, transactions.pending > 0)
   count('possible transfers between own accounts (at least one)', true, transactions.possible_own_transfer > 0)
 
   for (const [what, path, n] of [
-    ['categories', '/categories', Object.keys(CATEGORIES).length],
+    ['categories', '/categories', CATEGORY_NAMES.length],
     ['labels', '/labels', Object.keys(LABELS).length],
     ['buckets', '/buckets', Object.keys(BUCKETS).length],
     ['merchants', '/merchants', MERCHANTS.length],
@@ -226,11 +235,25 @@ export async function verify({ get, build, today, bankToday }) {
 
 const CATEGORIES = {
   'Demo housing': ['rent', 'furniture', 'overdue-3'],
-  'Demo utilities': ['electricity', 'internet', 'phone', 'overdue-start'],
-  'Demo subscriptions': ['streaming', 'server', 'domain', 'cloud', 'gym'],
-  'Demo transport': ['car', 'insurance'],
+  'Demo bills': ['electricity', 'internet', 'phone', 'overdue-start'],
+  'Demo plans': ['streaming', 'server', 'domain', 'cloud', 'gym'],
+  'Demo travel': ['car', 'insurance'],
   'Demo health': ['dentist', 'overdue-1', 'overdue-2'],
 }
+// The category of each payee: a bill's payment has its commitment's category,
+// money in and everyday spending name theirs in bank-data.json.
+const PAYEE_CATEGORY = new Map([
+  ...Object.entries(CATEGORIES).flatMap(([name, bills]) => bills.map((bill) => [bill, name])),
+  ...[...data.income, ...data.spending].map((p) => [p.id, p.category]),
+])
+const CATEGORY_NAMES = [...new Set([...Object.keys(CATEGORIES), ...PAYEE_CATEGORY.values()])]
+
+// categoryOf is the category a payment should have, by the demo bank's
+// reference for it ("account:payee:date"), or null for a transfer.
+export function categoryOf(reference) {
+  return PAYEE_CATEGORY.get(reference.split(':')[1]) ?? null
+}
+
 const LABELS = { 'Demo essential': ['rent', 'electricity', 'insurance'], 'Demo work': ['server', 'domain', 'cloud'] }
 const BUCKETS = { 'Demo household': ['rent', 'electricity', 'internet', 'cleaning'], 'Demo online': ['streaming', 'server', 'domain', 'cloud'] }
 const MERCHANTS = ['Demo Landlord', 'Demo Energy', 'Demo Market', 'Demo Mobile', 'Demo Cafe']
@@ -474,7 +497,7 @@ async function record(call, build) {
     const day = c.every === 12 ? { frequency: 'annual', month: Number(c.start.slice(5, 7)), day: c.day } : { frequency: 'monthly', interval: 1, day: c.day }
     const out = await call('POST', '/commitments', {
       name: c.name,
-      kind: c.bill.id === 'server' || c.bill.id === 'domain' ? c.bill.id : 'service',
+      kind: kindOf(c.bill),
       amount: { amount: c.amount, currency: c.currency },
       schedule: { version: 1, ...day },
       start_date: c.start,
@@ -483,9 +506,11 @@ async function record(call, build) {
     made.set(c.bill.id, { ...c, id: out.id })
   }
   const idOf = (bill) => made.get(bill).id
-  for (const [name, bills] of Object.entries(CATEGORIES)) {
+  const categories = new Map()
+  for (const name of CATEGORY_NAMES) {
     const { id } = await call('POST', '/categories', { name })
-    for (const b of bills) await call('PUT', '/organisation/commitment/' + idOf(b) + '/category', { category_id: id })
+    categories.set(name, id)
+    for (const b of CATEGORIES[name] ?? []) await call('PUT', '/organisation/commitment/' + idOf(b) + '/category', { category_id: id })
   }
   for (const [name, bills] of Object.entries(LABELS)) {
     const { id } = await call('POST', '/labels', { name })
@@ -501,7 +526,16 @@ async function record(call, build) {
     name: 'Demo phone paid late',
     expression: `occ.commitment == "${phone.name}" && tx.counterparty == "${phone.bill.payment.to}" && decimal_cmp(tx.amount, occ.amount) == 0`,
   })
-  return made
+  return { made, categories }
+}
+
+// categorise gives every imported payment to or from a regular payee its
+// category. Transfers between the demo's own accounts get none.
+async function categorise(call, categories) {
+  for (const t of await listAll((path) => call('GET', path), '/transactions')) {
+    const name = categoryOf(t.provenance.entry_reference)
+    if (name) await call('PUT', '/organisation/transaction/' + t.id + '/category', { category_id: categories.get(name) })
+  }
 }
 
 async function occurrence(call, c) {
@@ -589,7 +623,8 @@ export async function seed({ ledger, database, bankDir, bankPort = 8787, user, e
     await call('PUT', '/bank-accounts/' + account.id + '/purpose', { purpose: 'emergency_fund' })
 
     log('recording commitments')
-    const made = await record(call, build)
+    const { made, categories } = await record(call, build)
+    await categorise(call, categories)
 
     // Before the creation dates move: Ledger then raises no alert for a past
     // bill that is about to be paid.
