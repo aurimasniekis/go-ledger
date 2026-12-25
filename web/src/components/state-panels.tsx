@@ -4,6 +4,7 @@ import { useSessionEnd } from '@/lib/session-end'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
+import { Skeleton } from '@/components/skeleton'
 import { ApiError } from '@/lib/api'
 import { formatInstant } from '@/lib/format'
 
@@ -21,8 +22,8 @@ export function LoadingState({ label, className = '' }: { label: string; classNa
   return (
     <div data-state-panel role="status" aria-busy="true" className={`clear-both space-y-2 rounded-md border border-border bg-surface p-4 ${className}`}>
       <p className="text-muted-foreground">Loading {label}…</p>
-      <div aria-hidden className="h-4 w-2/3 rounded-sm bg-muted" />
-      <div aria-hidden className="h-4 w-1/2 rounded-sm bg-muted" />
+      <Skeleton className="h-4 w-2/3" />
+      <Skeleton className="h-4 w-1/2" />
     </div>
   )
 }

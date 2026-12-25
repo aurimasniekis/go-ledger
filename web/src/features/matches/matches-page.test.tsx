@@ -649,7 +649,7 @@ describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
   })
 
   it.each([
-    [409, 'match_undo_window_closed', /Another match was decided since, or this occurrence changed\. It stays rejected\./],
+    [409, 'match_undo_window_closed', /Another match was decided or corrected since, or this occurrence changed\. It stays rejected\./],
     [403, 'match_undo_not_decider', /Only the person who rejected this suggestion can undo it/],
     [409, 'invalid_match_state', /not a rejected suggestion any more/],
     [409, 'version_conflict', /This match has changed since you rejected it, so nothing was undone/],

@@ -380,7 +380,7 @@ function UndoForm({ plan, item, offline, onCancel, onUndone, onUnanswered, onFou
       {m.isError && (
         <div role="alert" className="space-y-1">
           <StatusBadge status="save_failed" label={mayBeSaved(m.error) ? 'Undo not confirmed' : 'Undo failed'} />
-          <p>{undoFailure(m.error)}</p>
+          <p>{undoFailure(m.error, 'this page was read')}</p>
           {mayBeSaved(m.error) ? (
             <p className="text-sm text-muted-foreground">The plan may be undone: check before you try again.</p>
           ) : (

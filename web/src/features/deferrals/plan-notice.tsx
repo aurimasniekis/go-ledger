@@ -61,7 +61,7 @@ export function PlanNotice({ change, onDone }: { change: PlanChange; onDone: () 
         <p role="alert">
           <StatusBadge status="save_failed" label={mayBeSaved(undo.error) ? 'Undo not confirmed' : 'Undo failed'} />{' '}
           {mayBeSaved(undo.error) ? 'The plan may be undone: check before you try again. ' : changedElsewhere(undo.error) ? '' : 'The plan is still in place. '}
-          {undoFailure(undo.error)}
+          {undoFailure(undo.error, 'that notice')}
         </p>
       )}
     </div>

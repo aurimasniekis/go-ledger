@@ -751,3 +751,55 @@ export async function expectTextInCards(root: Locator, label: string) {
   })
   expect(wrong, label + ': text outside its card or over other text').toEqual([])
 }
+
+// No text is cut by its own box ("Emergency fu…"): every box that hides what does not fit holds all of its words. `but`
+// names what may be cut: text that is not Ledger's own, such as a bank's name for a payee.
+export async function expectNothingCut(page: Page, label: string, but: string) {
+  const cut = await page.evaluate((but) =>
+    [...document.querySelectorAll('body *')]
+      .filter((e) => {
+        // Text for screen readers only is in a 1 px box.
+        if (e.clientWidth <= 2 || !(e.textContent ?? '').trim() || e.matches(but) || !e.checkVisibility()) return false
+        const s = getComputedStyle(e)
+        const hides = (o: string) => o === 'hidden' || o === 'clip'
+        return (hides(s.overflowX) && e.scrollWidth > e.clientWidth + 1) || (hides(s.overflowY) && e.scrollHeight > e.clientHeight + 1)
+      })
+      .map((e) => (e.textContent ?? '').trim().slice(0, 40) + ' ' + e.scrollWidth + '>' + e.clientWidth), but)
+  expect(cut, label + ': cut text').toEqual([])
+}
+
+// The session notice's button lies over no words: it stands on a solid strip as wide as the notice, and words that are
+// scrolled behind the strip are hidden by it altogether. Returns how many pieces of text are behind it now.
+export async function expectNoticeButtonClear(page: Page, label: string) {
+  const { behind, wrong } = await page.locator('[data-session-ended]').evaluate((notice) => {
+    const strip = notice.querySelector('[data-notice-action]')!
+    const button = strip.querySelector('button')!.getBoundingClientRect()
+    const s = strip.getBoundingClientRect()
+    const n = notice.getBoundingClientRect()
+    const wrong: string[] = []
+    let behind = 0
+    const walker = document.createTreeWalker(notice, NodeFilter.SHOW_TEXT)
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (strip.contains(t)) continue
+      const range = document.createRange()
+      range.selectNodeContents(t)
+      for (const r of range.getClientRects()) {
+        if (r.bottom <= s.top + 0.5 || r.top >= s.bottom - 0.5) {
+          if (r.bottom > button.top + 0.5 && r.top < button.bottom - 0.5) wrong.push('beside the strip: ' + t.textContent)
+          continue
+        }
+        behind++
+        const y = (Math.max(r.top, s.top) + Math.min(r.bottom, s.bottom)) / 2
+        if (y > window.innerHeight) continue
+        for (const x of [r.left + 1, (r.left + r.right) / 2, r.right - 1]) if (!strip.contains(document.elementFromPoint(x, y))) wrong.push('not hidden: ' + t.textContent)
+      }
+    }
+    // An opaque colour computes to rgb(), one with an alpha to rgba() or a slash.
+    const fill = getComputedStyle(strip).backgroundColor
+    if (behind > 0 && !/^rgb\([^/]*\)$/.test(fill)) wrong.push('the strip is not solid: ' + fill)
+    if (behind > 0 && s.width < n.width - 5) wrong.push('the strip is narrower than the notice')
+    return { behind, wrong }
+  })
+  expect(wrong, label).toEqual([])
+  return behind
+}

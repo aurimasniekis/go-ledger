@@ -21,6 +21,7 @@ const THEME_ICON = { light: Sun, dark: Moon, system: Monitor } as const
  * "Search or jump to" (spec v2 3.1). The command palette behind it is slice S12; until then the field is visibly
  * disabled (C-UI-S2B, C-UI-S2B-2): muted surface, dashed border, no shadow, dimmed text and no shortcut hint, with the
  * tooltip "Search comes later". aria-disabled rather than disabled, so it stays focusable and the reason can be read.
+ * Where the bar has no room for the words (1024 px with 200 % text) only the icon is drawn, never a cut label.
  */
 export function SearchPlaceholder({ className }: { className?: string }) {
   const hint = useId()
@@ -32,13 +33,13 @@ export function SearchPlaceholder({ className }: { className?: string }) {
       title="Search comes later"
       onClick={(e) => e.preventDefault()}
       className={cn(
-        'flex h-10 w-48 max-w-full shrink cursor-not-allowed items-center gap-2 rounded-xl border border-dashed border-border bg-muted px-3 text-small text-muted-foreground/70 xl:w-66',
+        '@container relative flex h-10 w-48 max-w-full shrink cursor-not-allowed items-center gap-2 rounded-xl border border-dashed border-border bg-muted px-3 text-small text-muted-foreground/70 xl:w-66',
         FOCUS,
         className,
       )}
     >
-      <Search aria-hidden className="size-4 shrink-0" />
-      <span className="flex-1 truncate text-left">Search or jump to</span>
+      <Search aria-hidden className="size-4 shrink-0 @max-[8.5rem]:mx-auto" />
+      <span className="flex-1 text-left whitespace-nowrap @max-[8.5rem]:sr-only">Search or jump to</span>
       <span id={hint} className="sr-only">
         Search comes later
       </span>

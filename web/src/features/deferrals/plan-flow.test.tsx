@@ -305,7 +305,7 @@ describe('Changing and undoing a plan', () => {
     withPlan(plan({ version: 3 }))
     routes['undo'] = () => json(409, { code: 'version_conflict', message: 'changed', request_id: 'r' })
     const panel = await undoPressed()
-    const alert = (await within(panel).findByText(/This plan has changed since that notice/)).closest('[role=alert]')!
+    const alert = (await within(panel).findByText(/This plan has changed since this page was read/)).closest('[role=alert]')!
     expect(alert).toHaveTextContent('Undo failed')
     expect(alert).not.toHaveTextContent('still in place')
   })

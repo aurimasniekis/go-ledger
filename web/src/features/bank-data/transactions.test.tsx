@@ -638,7 +638,7 @@ describe('payment match in the panel', () => {
     // Only here: the panel has no control left once the notification closes, so it names the other place.
     expect(notice).toHaveTextContent('You can undo this here, or in Review under Recently decided,')
     await clickWhenClickable('Undo', async () => within(notice).getByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(notice).toHaveTextContent('Not undone. Another match was decided since, or this occurrence changed'))
+    await waitFor(() => expect(notice).toHaveTextContent('Not undone. Another match was decided or corrected since, or this occurrence changed'))
     expect(calls.find((c) => c.path.endsWith('/unreject'))!.headers['If-Match']).toBe('"3"')
     expect(within(notice).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })

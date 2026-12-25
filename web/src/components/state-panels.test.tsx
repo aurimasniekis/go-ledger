@@ -15,6 +15,14 @@ describe('state panels', () => {
     expect(document.body).toHaveFocus()
   })
 
+  it('loading draws its blocks with the shared skeleton token, not its own fill', () => {
+    const { container } = render(<LoadingState label="the month" />)
+    const blocks = container.querySelectorAll('[data-skeleton]')
+    expect(blocks).toHaveLength(2)
+    for (const b of blocks) expect(b).toHaveClass('bg-skeleton')
+    expect(container.querySelectorAll('[aria-hidden].bg-muted')).toHaveLength(0)
+  })
+
   it('empty names itself and offers the next step', () => {
     render(<EmptyState id="e" level={2} title="Nothing here" action={<button>Add one</button>}>Add a thing.</EmptyState>)
     expect(screen.getByRole('heading', { level: 2, name: 'Nothing here' })).toBeInTheDocument()
