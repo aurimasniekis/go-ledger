@@ -53,6 +53,8 @@ Under **Bank connections** choose **Connect a bank**, pick the country, choose *
 
 The screen first says whether your bank data is current and whether a bank needs you. Each bank then shows when Ledger last fetched it, the bank's own date for the figures, and when your access ends.
 
+To remove a bank with everything stored from it, disconnect it, then choose **Delete bank and data…** in its ⋯ menu under **Not connected**. The panel first says what is deleted, what changes and what stays. **It cannot be undone in Ledger.** Paid commitments stay paid. Ledger writes a backup of the whole database first, and that file still holds the bank's data until someone deletes it on Ledger's host.
+
 ## What to expect from banks
 
 - **Consent expires.** The bank sets the lifetime (often up to 180 days). Ledger reports a connection that needs reconnecting and keeps the last good data, labelled with its age.

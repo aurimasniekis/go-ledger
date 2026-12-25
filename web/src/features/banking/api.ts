@@ -8,6 +8,7 @@ export const connectionsKey = ['bank-connections'] as const
 /** The mutation key of a refresh on request: the page shows a bank as refreshing while one is not answered. Its variable is the connection's id. */
 export const refreshKey = ['bank-refresh'] as const
 const base = '/api/v1/bank-connections'
+export const connectionPath = (id: string) => `${base}/${encodeURIComponent(id)}`
 
 export function useConnections(enabled = true) {
   // While a refresh is still running in the background (D40.4) the list is polled until it ends.

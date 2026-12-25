@@ -9,7 +9,8 @@ import { Amount, DateText } from '@/components/formatted'
 import { ApiError } from '@/lib/api'
 import { spokenAmount } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
-import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { kindOfUnsaved, mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { useLeaveGuard } from '@/components/leave-guard'
 import { useFocusRestore } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 import { ProvenanceMarker } from '@/features/month/provenance'
@@ -264,6 +265,10 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   const latestKnown = !!latest && typeof latest.state === 'string' && Array.isArray(latest.history)
   const m = conflict && latestKnown ? latest! : listed
   const staleUnknown = conflict && !latestKnown
+
+  // What is typed in the open form, or sent from it and not answered, is not lost by leaving without a question.
+  const typed = reason.trim() !== '' || (amount.trim() !== m.amount.amount && amount.trim() !== listed.amount.amount)
+  const leaveDialog = useLeaveGuard(form !== null && (typed || pending || (failed && mayBeSaved(save.error))), () => kindOfUnsaved([save.tracked]), save.tracked.drop)
 
   // Keep a failed card on the page even if a refetch drops it from the list, and let go once it is resolved.
   const { vars, discard, phase } = save
@@ -601,6 +606,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
             </div>
           </div>
         )}
+        {leaveDialog}
       </div>
     )
 
@@ -802,6 +808,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
       <MerchantDisclosure inline transactionId={t.id} subject={`the ${spokenAmount(t.amount.amount, t.amount.currency)} bank transaction of ${when}`} />
       <OrganiseDisclosure inline objectType="transaction" objectId={t.id} subject={`the ${spokenAmount(t.amount.amount, t.amount.currency)} bank transaction of ${when}${name.data ? ` matched to ${name.data}` : ''}`} />
       </div>
+      {leaveDialog}
     </article>
   )
 }

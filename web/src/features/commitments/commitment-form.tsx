@@ -13,7 +13,8 @@ import { MONTH_NAMES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
-import { sentFrom, useReportUnsaved } from '@/lib/session-end'
+import { sentFrom } from '@/lib/session-end'
+import { useLeaveGuard } from '@/components/leave-guard'
 import { maybeOwnText, mayBeSaved, maybeSavedText, storedText, Unanswered } from '@/lib/saves'
 import { carryOver, chosen, fromDraft, givenUp, holds, holdsEdit, loadedFor, MEMBERS, same, sentOf, toDraft, type Draft } from './conflict'
 import { KINDS, PRIORITIES, type Commitment } from './types'
@@ -70,7 +71,8 @@ export interface CommitmentFormProps {
   onReload?: () => void
   /** An earlier save whose answer was lost turned out to be stored. */
   onStored?: () => void
-  onCancel: () => void
+  /** `unasked`: Cancel is the person's explicit choice and drops what was typed, unless a save may have gone through (ADR-0109). */
+  onCancel: (unasked: boolean) => void
   /** What the page shows under the form's cards (desktop) or after the Preview (phone): Stop this commitment. */
   after?: ReactNode
   /** Notices the page shows above the cards, in the form column (Saved, read-only, could not refresh). */
@@ -255,8 +257,13 @@ export function CommitmentForm(p: CommitmentFormProps) {
   useEffect(() => {
     changesView.current?.scrollIntoView?.({ block: 'nearest' })
   }, [on.n])
-  // For a session that ends under the page (lib/session-end). The form stays after a save, so it says itself what is unsaved.
-  useReportUnsaved(!p.readOnly && (dirty || offered), () => (offered && sentFrom(formEl.current) === 'sent' ? 'both' : sentFrom(formEl.current)))
+  // A value put back after a save that got no answer differs from what may be stored, so it is unsaved too.
+  const putBack = !!held && unanswered.lefts<Partial<Draft>>(held.version, toDraft(base)).some((l) => (Object.keys(MEMBERS) as (keyof Draft)[]).some((k) => !same(k, current[k], (l as Draft)[k])))
+  // For leaving the page, and for a session that ends under it (lib/session-end). The form stays after a save, so it says itself what is unsaved.
+  const leaveDialog = useLeaveGuard(!p.readOnly && (dirty || offered || putBack), () => {
+    const sent = sentFrom(formEl.current) === 'sent' && (submitting || !held || unanswered.on(held.version))
+    return !sent ? 'typed' : offered ? 'both' : 'sent'
+  })
   const conflictMessage = !conflict
     ? undefined
     : refusal && held && unanswered.on(held.version)
@@ -270,7 +277,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
     // Once, when it turned out.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stored])
-  useEffect(() => {
+  useLayoutEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
   const ro = !!p.readOnly
@@ -567,7 +574,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
                   <Button type="submit" form={formId} disabled={saving}>
                     {saving ? 'Saving…' : p.mode === 'create' ? 'Create commitment' : 'Save changes'}
                   </Button>
-                  <Button type="button" variant="outline" disabled={saving} onClick={p.onCancel}>
+                  <Button type="button" variant="outline" disabled={saving} onClick={() => p.onCancel(sentFrom(formEl.current) !== 'sent')}>
                     Cancel
                   </Button>
                   {saving && <StatusBadge status="pending" />}
@@ -578,6 +585,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
         </div>
       </aside>
       {p.after && <div className="min-w-0 space-y-4 lg:col-start-1">{p.after}</div>}
+      {leaveDialog}
     </div>
   )
 }

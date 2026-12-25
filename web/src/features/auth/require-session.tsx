@@ -5,7 +5,7 @@ import { ApiError, setCsrfToken, setSessionLostHandler } from '@/lib/api'
 import { useSession } from '@/lib/auth'
 import { releasePerson } from '@/lib/page-person'
 import { freezePage } from '@/lib/freeze'
-import { clearSecretFields, hasUnsaved, holdPage, markSessionOver, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
+import { clearSecretFields, hasSentOut, hasUnsaved, holdPage, markSessionOver, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
 import { isSignInPath } from '@/lib/way-back'
 import { SessionEndedNotice } from '@/components/session-ended-notice'
 import { Button } from '@/components/ui/button'
@@ -147,7 +147,7 @@ export function RequireSession() {
     clearSecretFields()
     // A moment for the forms to take the emptied fields, and for a secret shown once to be taken off the screen.
     const t = setTimeout(() => {
-      if (hasUnsaved() || sessionEnd().removed) holdPage(() => leaveNow.current())
+      if (hasUnsaved() || hasSentOut() || sessionEnd().removed) holdPage(() => leaveNow.current())
       else leaveNow.current()
     }, 30)
     return () => clearTimeout(t)

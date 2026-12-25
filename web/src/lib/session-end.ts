@@ -12,6 +12,8 @@ export interface SessionEnd {
   unsaved: Unsaved | undefined
   /** A password or code that had been typed was emptied. */
   cleared: boolean
+  /** What the notice says about something sent that had no answer when the session ended. */
+  sent: string | undefined
   /** What was taken off the screen because it is shown only once. */
   removed: Removed | undefined
   /** The server's words for refusing a request without a session: a form does not repeat them on a held page. */
@@ -25,7 +27,7 @@ export type Removed = 'token' | 'recovery-codes' | 'setup-key'
 /** 'typed': not saved. 'sent': out, or its answer was lost, so it may be saved. 'both': the page has each kind. */
 export type Unsaved = 'typed' | 'sent' | 'both'
 
-const LIVE = { over: false, held: false, unsaved: undefined, cleared: false, removed: undefined, refusal: undefined }
+const LIVE = { over: false, held: false, unsaved: undefined, sent: undefined, cleared: false, removed: undefined, refusal: undefined }
 let state: SessionEnd = { ...LIVE, top: undefined }
 let signInAgain = () => {}
 const places: string[] = []
@@ -47,7 +49,18 @@ export const useSessionEnd = () => useSyncExternalStore(subscribe, sessionEnd)
 export const markSessionOver = () => set({ over: true })
 export function holdPage(leave: () => void) {
   signInAgain = leave
-  set({ held: true, unsaved: hasUnsaved() ? unsavedKind() : undefined })
+  set({ held: true, unsaved: hasUnsaved() ? unsavedKind() : undefined, sent: [...sentOut].at(-1)?.text })
+}
+
+// What must not be lost from sight with the session, such as a deletion whose result is not known: the page is kept for
+// it, and the notice says the sentence.
+const sentOut = new Set<{ text: string }>()
+export const hasSentOut = () => sentOut.size > 0
+/** Returns what takes the note back, once the result is known. */
+export function noteSentOut(text: string) {
+  const note = { text }
+  sentOut.add(note)
+  return () => void sentOut.delete(note)
 }
 export const signInFromHeldPage = () => signInAgain()
 export const noteSecretRemoved = (removed: Removed) => set({ removed })
