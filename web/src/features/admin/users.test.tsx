@@ -47,6 +47,24 @@ describe('users', () => {
     expect(calls.filter((c) => c.method === 'POST').at(-1)!.body).toEqual({ username: 'carol', role: 'administrator' })
   })
 
+  it('adds a user while the list cannot be read, and the failed panel claims nothing about it', async () => {
+    const user = userEvent.setup()
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/users': fail(400, 'list_failed', 'the list could not be read'),
+      'POST /api/v1/users': ok(mkUser({ id: 'x', username: 'carol' }), 201),
+    })
+    renderApp('/admin/users')
+    expect(await screen.findByText('Could not load users')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add user' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Add a user' })
+    await user.type(within(dlg).getByLabelText('Username'), 'carol')
+    await user.click(within(dlg).getByRole('button', { name: 'Add user' }))
+    expect(await screen.findByText(/carol was added/)).toBeInTheDocument()
+    expect(await screen.findByText('Could not load users')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('Nothing was changed')
+  })
+
   it('disables a user without a confirmation and offers Undo, which re-enables', async () => {
     const user = userEvent.setup()
     let disabled = false

@@ -39,7 +39,7 @@ describe('lazyPage', () => {
     await expect(Lazy.preload()).resolves.toBeUndefined()
     render(<Lazy />)
     expect(await screen.findByRole('heading', { level: 1, name: 'Page not loaded' })).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('Nothing was changed.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Check the connection.')
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: 'The page' })).toBeInTheDocument())
   })

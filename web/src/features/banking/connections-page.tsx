@@ -286,7 +286,7 @@ export function ConnectionsPage() {
 }
 
 const Loading = () => (
-  <div role="status" className="space-y-4">
+  <div data-state-panel role="status" className="clear-both space-y-4">
     <span className="sr-only">Loading bank connections…</span>
     <Skeleton className="h-24 w-full rounded-card" />
     <Skeleton className="h-48 w-full rounded-card" />

@@ -10,8 +10,8 @@ import { AboutThis } from '@/components/about-this'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Section } from '@/components/card'
 import { DateText, InstantText } from '@/components/formatted'
-import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
+import { NoAccess, PageState, SETTINGS_BACK } from '@/components/page-state'
 import { QueryState } from '@/components/query-state'
 import { Records, Settled, Sub } from '@/components/records'
 import { RelativeTime, useNow } from '@/components/relative-time'
@@ -252,15 +252,20 @@ const freshness = (r: CachedRate) =>
 /** The /rates screen, for administrators: the cached exchange rates with provenance, rate date, retrieval time and freshness (ADR-0048, ADR-0109, D-FX-R). */
 export function RatesPage() {
   const me = useMe()
-  if (me.isPending) return <LoadingState label="your permissions" />
-  if (!holds(me.data?.grants, 'rates:read')) {
+  if (me.isPending)
     return (
-      <section aria-labelledby="rates-title">
-        <PageHeader title="Exchange rates" titleId="rates-title" />
-        <Notice role="alert">
+      <PageState back={SETTINGS_BACK} titleId="rates-title" title="Exchange rates" loading>
+        <LoadingState label="your permissions" />
+      </PageState>
+    )
+  if (!holds(me.data?.grants, 'rates:read')) {
+    // The settings index is for people who may read settings; anyone else goes back to Home.
+    return (
+      <PageState back={holds(me.data?.grants, 'settings:read') ? SETTINGS_BACK : { to: '/', label: 'Home' }} titleId="rates-title" title="Exchange rates">
+        <NoAccess>
           You are not permitted to see this page: the cached exchange rates are for administrators. Converted totals in the outlook and month views are not affected and still show the rate each one used.
-        </Notice>
-      </section>
+        </NoAccess>
+      </PageState>
     )
   }
   return <RatesContent canRefresh={holds(me.data?.grants, 'rates:write')} canSettings={holds(me.data?.grants, 'settings:read')} />
@@ -284,68 +289,74 @@ function RatesContent({ canRefresh, canSettings }: { canRefresh: boolean; canSet
         actions={canRefresh && refresh.button}
       />
       {canRefresh && refresh.result}
-      <QueryState query={status} label="the rate provider status" stamp="none">
-        {(s) => (
-          <div>
-            <StatusBand s={s} canSettings={canSettings} told={refresh.done} />
-            <Tiles s={s} />
-          </div>
-        )}
-      </QueryState>
+      {/* Keeps a failed or loading panel apart from the card below. */}
+      <div className={status.data ? undefined : 'mb-4'}>
+        <QueryState query={status} label="the rate provider status" stamp="none">
+          {(s) => (
+            <div>
+              <StatusBand s={s} canSettings={canSettings} told={refresh.done} />
+              <Tiles s={s} />
+            </div>
+          )}
+        </QueryState>
+      </div>
       <Section title="Cached rates" flush>
-        <QueryState query={list} label="exchange rates" stamp="none">
-          {(rates) =>
-            rates.length === 0 ? (
-              <div className="px-4 pb-4 sm:px-5">
-                <EmptyState id="rates-empty" level={3} title="No exchange rates cached yet">
-                  {status.data && !status.data.enabled
-                    ? 'The rate provider is off, so nothing has been fetched. Amounts in other currencies are left out of converted totals and say why.'
-                    : 'Rates are fetched when a converted total needs one and by the daily refresh. None has been retrieved yet.'}
-                </EmptyState>
-              </div>
-            ) : (
-              <div>
-                <Records
-                  caption="Cached exchange rates, newest rate date first within each pair"
-                  rows={rates}
-                  keyOf={(r) => [r.provider, r.source, r.base, r.quote, r.date].join('|')}
-                  columns={[
-                    { head: 'Pair', width: 'w-[14%]', cell: (r) => <span className="font-medium">{pair(r)}</span> },
-                    { head: 'Rate', width: 'w-[13%]', right: true, cell: value },
-                    { head: 'Rate date', width: 'w-[15%]', cell: (r) => <DateText value={r.date} /> },
-                    { head: 'Retrieved', width: 'w-[21%]', cell: (r) => <InstantText value={r.retrieved_at} wrap /> },
-                    { head: 'Source', cell: source },
-                    { head: 'Freshness', width: 'w-[18%]', cell: freshness },
-                  ]}
-                  block={(r) => (
-                    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                      <div className="min-w-[min(9rem,100%)] flex-1">
-                        <span className="font-semibold">{pair(r)}</span>
-                        <Sub>
-                          For <DateText value={r.date} />
+        {/* The table runs to the card's edge; what is said while it loads or fails does not. */}
+        <div className={list.data ? undefined : 'px-4 pb-4 sm:px-5'}>
+          <QueryState bare query={list} label="exchange rates" stamp="none">
+            {(rates) =>
+              rates.length === 0 ? (
+                <div className="px-4 pb-4 sm:px-5">
+                  <EmptyState id="rates-empty" level={3} title="No exchange rates cached yet">
+                    {status.data && !status.data.enabled
+                      ? 'The rate provider is off, so nothing has been fetched. Amounts in other currencies are left out of converted totals and say why.'
+                      : 'Rates are fetched when a converted total needs one and by the daily refresh. None has been retrieved yet.'}
+                  </EmptyState>
+                </div>
+              ) : (
+                <div>
+                  <Records
+                    caption="Cached exchange rates, newest rate date first within each pair"
+                    rows={rates}
+                    keyOf={(r) => [r.provider, r.source, r.base, r.quote, r.date].join('|')}
+                    columns={[
+                      { head: 'Pair', width: 'w-[14%]', cell: (r) => <span className="font-medium">{pair(r)}</span> },
+                      { head: 'Rate', width: 'w-[13%]', right: true, cell: value },
+                      { head: 'Rate date', width: 'w-[15%]', cell: (r) => <DateText value={r.date} /> },
+                      { head: 'Retrieved', width: 'w-[21%]', cell: (r) => <InstantText value={r.retrieved_at} wrap /> },
+                      { head: 'Source', cell: source },
+                      { head: 'Freshness', width: 'w-[18%]', cell: freshness },
+                    ]}
+                    block={(r) => (
+                      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                        <div className="min-w-[min(9rem,100%)] flex-1">
+                          <span className="font-semibold">{pair(r)}</span>
+                          <Sub>
+                            For <DateText value={r.date} />
+                          </Sub>
+                        </div>
+                        <div className="ml-auto space-y-1 text-right">
+                          {value(r)}
+                          <div>{freshness(r)}</div>
+                        </div>
+                        <Sub className="basis-full">
+                          Retrieved <InstantText value={r.retrieved_at} wrap /> · {source(r)}
                         </Sub>
                       </div>
-                      <div className="ml-auto space-y-1 text-right">
-                        {value(r)}
-                        <div>{freshness(r)}</div>
-                      </div>
-                      <Sub className="basis-full">
-                        Retrieved <InstantText value={r.retrieved_at} wrap /> · {source(r)}
-                      </Sub>
+                    )}
+                  />
+                  {list.hasNextPage && (
+                    <div className="border-t border-border px-4 py-3 sm:px-5">
+                      <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                        {list.isFetchingNextPage ? 'Loading…' : 'Load more rates'}
+                      </Button>
                     </div>
                   )}
-                />
-                {list.hasNextPage && (
-                  <div className="border-t border-border px-4 py-3 sm:px-5">
-                    <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                      {list.isFetchingNextPage ? 'Loading…' : 'Load more rates'}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )
-          }
-        </QueryState>
+                </div>
+              )
+            }
+          </QueryState>
+        </div>
       </Section>
       <AboutThis className="mt-4" summary="When a rate is stale, and what a refresh does">
         {status.data && (

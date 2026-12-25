@@ -500,7 +500,7 @@ export function RecentlyDecided({ offline, occurrence }: { offline: boolean; occ
   return (
     <Section title="Recently decided" className="text-sm">
       {q.isError ? (
-        <p className="text-small text-muted-foreground">Could not load the latest decisions. Nothing was changed.</p>
+        <p className="text-small text-muted-foreground">Could not load the latest decisions.</p>
       ) : q.isPending ? (
         <p className="text-small text-muted-foreground">Loading…</p>
       ) : items.length === 0 ? (

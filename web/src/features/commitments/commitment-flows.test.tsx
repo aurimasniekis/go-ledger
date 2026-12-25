@@ -50,6 +50,21 @@ describe('create a commitment', () => {
     expect(screen.getByRole('link', { name: 'monthly view' })).toHaveAttribute('href', '/month?month=2026-11')
   })
 
+  it('opens the created commitment even when it cannot be read back', async () => {
+    const user = userEvent.setup()
+    installApi({
+      ...signedIn(),
+      'POST /api/v1/commitments': ok(commitment({ id: 'c-new', name: 'Hosting' }), 201),
+      'GET /api/v1/commitments/c-new': fail(400, 'read_failed', 'the commitment could not be read'),
+    })
+    renderApp('/commitments/new')
+    await fillNew(user)
+    await user.click(screen.getByRole('button', { name: 'Create commitment' }))
+    expect(await screen.findByRole('heading', { name: 'Hosting' })).toBeInTheDocument()
+    expect(screen.getAllByText('Commitment created.').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Could not load this commitment')).toBeNull()
+  })
+
   it('checks the form before sending and names every problem next to its field', async () => {
     const user = userEvent.setup()
     const calls = installApi({ ...signedIn() })

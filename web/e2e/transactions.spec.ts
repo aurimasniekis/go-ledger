@@ -400,7 +400,8 @@ test.describe('desktop', () => {
   test('a failed load and an empty list are visible states', async ({ page }) => {
     await stub(page, { txStatus: 400 })
     await page.goto('/transactions')
-    await expect(page.getByText(/Could not load transactions: database is locked/)).toBeVisible()
+    await expect(page.getByText('Could not load transactions', { exact: true })).toBeVisible()
+    await expect(page.getByText(/database is locked/)).toBeVisible()
     await axe(page, 'failed transactions')
   })
   test('an empty list says so', async ({ page }) => {

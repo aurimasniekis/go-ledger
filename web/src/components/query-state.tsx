@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
-import { FormError } from '@/components/form-error'
-import { DisconnectedState, LoadingState, StaleNotice } from '@/components/state-panels'
+import { DisconnectedState, FailedState, LoadingState, StaleNotice } from '@/components/state-panels'
+import { useSessionEnd } from '@/lib/session-end'
 import { formatInstantUtc } from '@/lib/format'
 import { isNetworkError } from '@/lib/connection'
 
@@ -16,23 +15,36 @@ export function QueryState<T>({
   label,
   children,
   stamp = 'line',
+  head,
+  bare = false,
 }: {
   query: Pick<UseQueryResult<T>, 'data' | 'error' | 'isError' | 'isPending' | 'isFetching' | 'dataUpdatedAt' | 'refetch'>
   label: string
   children: (data: T) => ReactNode
   /** 'none': the caller shows the "Updated …" stamp itself (UpdatedStamp, in a header row or a description line). A failed refresh still shows its StaleNotice here. */
   stamp?: 'line' | 'none'
+  /** The page's heading, shown while there is nothing to show: for a page whose heading is inside `children`. */
+  head?: ReactNode
+  /** Inside a card: the failed panel without a box of its own. */
+  bare?: boolean
 }) {
-  if (query.isPending) return <LoadingState label={label} />
+  const { over, refusal } = useSessionEnd()
   if (query.data === undefined) {
-    if (isNetworkError(query.error)) return <DisconnectedState onRetry={() => void query.refetch()}>Could not load {label}: there is no connection to the server. Nothing is shown because nothing has loaded yet.</DisconnectedState>
     return (
-      <div className="space-y-2">
-        <FormError message={`Could not load ${label}: ${query.error?.message ?? 'unknown error'}`} />
-        <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-          Try again
-        </Button>
-      </div>
+      <>
+        {head}
+        {query.isPending ? (
+          <LoadingState label={label} />
+        ) : isNetworkError(query.error) ? (
+          <DisconnectedState onRetry={() => void query.refetch()}>Could not load {label}: there is no connection to the server. Nothing is shown because nothing has loaded yet.</DisconnectedState>
+        ) : (
+          // On a page kept after its session ended the notice says why nothing loads: the server's words for it would
+          // read as a second, different problem.
+          !(over && refusal && query.error?.message.includes(refusal)) && (
+            <FailedState bare={bare} title={`Could not load ${label}`} error={query.error} onRetry={() => void query.refetch()} />
+          )
+        )}
+      </>
     )
   }
   return (

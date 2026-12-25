@@ -26,6 +26,7 @@ import { NotFoundPage } from '@/features/not-found'
 import { SecurityPage } from '@/features/account/security'
 import { SessionsPage } from '@/features/account/sessions'
 import { MyTokensPage } from '@/features/tokens/my-tokens'
+import { SETTINGS_BACK } from '@/components/page-state'
 import { ConnectionsPage } from '@/features/banking/connections-page'
 import { ConsentCallbackPage } from '@/features/banking/callback-page'
 import { AccountsPage } from '@/features/bank-data/accounts-page'
@@ -78,19 +79,20 @@ const designRoute = createRoute({
 
 // The settings and administration screens, each loaded when it is opened or its link is pointed at (ADR-0108), so they
 // stay out of what Home needs. The router waits for the page before it shows the route.
-const RatesPage = lazyPage(() => import('@/features/rates/rates-page').then((m) => m.RatesPage))
-const DecisionSettingsPage = lazyPage(() => import('@/features/decision-settings/decision-settings-page').then((m) => m.DecisionSettingsPage))
-const UsersPage = lazyPage(() => import('@/features/admin/users').then((m) => m.UsersPage))
-const RolesPage = lazyPage(() => import('@/features/admin/roles').then((m) => m.RolesPage))
-const AdminTokensPage = lazyPage(() => import('@/features/tokens/admin-tokens').then((m) => m.AdminTokensPage))
-const SettingsIndexPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.SettingsIndexPage))
-const DeploymentSettingsPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.DeploymentSettingsPage))
-const PurposesSettingsPage = lazyPage(() => import('@/features/settings/purposes-page').then((m) => m.PurposesSettingsPage))
-const SettingsGroupPage = lazyPage(() => import('@/features/settings/group-page').then((m) => m.SettingsGroupRoutePage))
-const BankApplicationsPage = lazyPage(() => import('@/features/bank-applications/bank-applications-page').then((m) => m.BankApplicationsPage))
-const RulesPage = lazyPage(() => import('@/features/rules/rules-page').then((m) => m.RulesPage))
-const NewRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.NewRulePage))
-const EditRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.EditRuleRoutePage))
+const RULES_BACK = { to: '/admin/rules', label: 'Matching rules' }
+const RatesPage = lazyPage(() => import('@/features/rates/rates-page').then((m) => m.RatesPage), { title: 'Exchange rates', back: SETTINGS_BACK })
+const DecisionSettingsPage = lazyPage(() => import('@/features/decision-settings/decision-settings-page').then((m) => m.DecisionSettingsPage), { title: 'Decision settings', back: SETTINGS_BACK })
+const UsersPage = lazyPage(() => import('@/features/admin/users').then((m) => m.UsersPage), { title: 'Users', back: SETTINGS_BACK })
+const RolesPage = lazyPage(() => import('@/features/admin/roles').then((m) => m.RolesPage), { title: 'Roles', back: SETTINGS_BACK })
+const AdminTokensPage = lazyPage(() => import('@/features/tokens/admin-tokens').then((m) => m.AdminTokensPage), { title: 'All API tokens', back: SETTINGS_BACK })
+const SettingsIndexPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.SettingsIndexPage), { title: 'Settings' })
+const DeploymentSettingsPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.DeploymentSettingsPage), { title: 'Deployment', back: SETTINGS_BACK })
+const PurposesSettingsPage = lazyPage(() => import('@/features/settings/purposes-page').then((m) => m.PurposesSettingsPage), { title: 'Purposes', back: SETTINGS_BACK })
+const SettingsGroupPage = lazyPage(() => import('@/features/settings/group-page').then((m) => m.SettingsGroupRoutePage), { title: 'Settings group', back: SETTINGS_BACK })
+const BankApplicationsPage = lazyPage(() => import('@/features/bank-applications/bank-applications-page').then((m) => m.BankApplicationsPage), { title: 'Bank applications', back: SETTINGS_BACK })
+const RulesPage = lazyPage(() => import('@/features/rules/rules-page').then((m) => m.RulesPage), { title: 'Matching rules' })
+const NewRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.NewRulePage), { title: 'New matching rule', back: RULES_BACK })
+const EditRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.EditRuleRoutePage), { title: 'Matching rule', back: RULES_BACK })
 
 const child = <P extends string>(path: P, component: () => React.JSX.Element) =>
   createRoute({ getParentRoute: () => appRoute, path, component })

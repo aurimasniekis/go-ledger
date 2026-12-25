@@ -252,7 +252,7 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
         {q.status === 'pending' && <LoadingState label="the outlook" />}
         {q.status === 'error' && !data &&
           (isNetworkError(q.error) ? (
-            <DisconnectedState onRetry={() => void q.refetch()}>No outlook has loaded yet, so there is nothing to show. Nothing was changed.</DisconnectedState>
+            <DisconnectedState onRetry={() => void q.refetch()}>No outlook has loaded yet, so there is nothing to show.</DisconnectedState>
           ) : (
             <FailedState title="Could not load the outlook" error={q.error} onRetry={() => void q.refetch()} />
           ))}

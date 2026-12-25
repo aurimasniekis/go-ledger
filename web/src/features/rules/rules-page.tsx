@@ -12,8 +12,8 @@ import { Card } from '@/components/card'
 import { Chip } from '@/components/chips'
 import { Field } from '@/components/field'
 import { Mono } from '@/components/mono'
-import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
+import { NoAccess, PageState, type Back } from '@/components/page-state'
 import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { SegmentedControl } from '@/components/segmented-control'
 import { EmptyState, LoadingState } from '@/components/state-panels'
@@ -27,12 +27,11 @@ import { RulesRunState } from '@/features/matches/rules-run-state'
 export const RULES_DESCRIPTION = 'A rule only suggests; it never relaxes a safeguard.'
 
 /** The page for people without rules:read. An expression can hold bank-text fragments, so nothing about rules is shown. */
-export function NoRulesAccess() {
+export function NoRulesAccess({ title = 'Matching rules', back }: { title?: string; back?: Back }) {
   return (
-    <section aria-labelledby="rules-title">
-      <PageHeader titleId="rules-title" title="Matching rules" />
-      <Notice role="alert">You are not permitted to see this page: matching rules are for administrators, because an expression can hold bank text such as a payee name.</Notice>
-    </section>
+    <PageState title={title} back={back}>
+      <NoAccess>You are not permitted to see this page: matching rules are for administrators, because an expression can hold bank text such as a payee name.</NoAccess>
+    </PageState>
   )
 }
 
@@ -62,7 +61,12 @@ export function RulesPage() {
   }, [focusTitle])
   const list = useRules(archived, deferred, holds(me.data?.grants, 'rules:read'))
   useLoadAll(list)
-  if (me.isPending) return <LoadingState label="your permissions" />
+  if (me.isPending)
+    return (
+      <PageState title="Matching rules" loading>
+        <LoadingState label="your permissions" />
+      </PageState>
+    )
   if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess />
   // Rules run in ascending priority, then by identifier (docs/rules.md): the list shows that order for what has loaded.
   const items = [...(list.data ?? [])].sort((a, b) => a.priority - b.priority || (a.id < b.id ? -1 : 1))
@@ -114,8 +118,8 @@ export function RulesPage() {
               </Field>
               <UpdatedStamp query={list} label="rules" className="ml-auto flex min-h-11 items-center max-md:hidden lg:min-h-9" />
             </div>
-            <div className="px-4 pt-3 pb-1 sm:px-5">
-              <QueryState query={list} label="rules" stamp="none">
+            <div className="px-4 pt-3 pb-1 has-[[role=alert]]:pb-4 sm:px-5">
+              <QueryState bare query={list} label="rules" stamp="none">
                 {() =>
                   items.length === 0 ? (
                     <div className="pb-4">

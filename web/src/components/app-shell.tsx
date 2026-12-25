@@ -141,14 +141,20 @@ function usePageTitleAndFocus(signedIn: boolean) {
     }
     const main = document.getElementById('main')
     if (!main) return
+    let obs: MutationObserver | undefined
+    // Where focus was once the navigation was over: anywhere else later, the person has put it there.
+    let before: Element | null = null
     const tryFocus = () => {
       const h1 = main.querySelector('h1')
-      if (!h1) return false
+      // The heading over a page that is still loading stands in for the one to come: wait until the page has settled
+      // (loaded, failed or not found), so that one heading is focused and announced.
+      if (!h1 || h1.hasAttribute('data-heading-pending')) return false
       const active = document.activeElement
       // Focus the page put inside itself stays; focus on the shell's own links under the title (the area's pages row,
       // the pill) does not count: they persist across pages, so the new page's h1 takes it (S2b code review).
       if (active && active !== main && main.contains(active) && !active.closest('[data-shell-after-title]')) return true
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return true
+      if (active !== before && active !== document.body) return true
       if (!h1.hasAttribute('tabindex')) {
         h1.setAttribute('tabindex', '-1')
         h1.setAttribute('data-route-focus', '')
@@ -158,20 +164,25 @@ function usePageTitleAndFocus(signedIn: boolean) {
       h1.focus({ preventScroll: true })
       return true
     }
-    let obs: MutationObserver | undefined
+    // A key, a press or a scroll while the page loads: the person has moved on, and focus is not taken from them.
+    const INPUT = ['keydown', 'pointerdown', 'wheel'] as const
+    const stop = () => {
+      obs?.disconnect()
+      for (const type of INPUT) document.removeEventListener(type, stop, true)
+    }
     // After the frame, so a closing sheet or menu has given focus back first.
     const frame = requestAnimationFrame(() => {
+      before = document.activeElement
       if (tryFocus()) return
       obs = new MutationObserver(() => {
-        if (tryFocus()) obs?.disconnect()
+        if (tryFocus()) stop()
       })
-      obs.observe(main, { childList: true, subtree: true })
+      obs.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-heading-pending'] })
+      for (const type of INPUT) document.addEventListener(type, stop, true)
     })
-    const stop = setTimeout(() => obs?.disconnect(), 5000)
     return () => {
       cancelAnimationFrame(frame)
-      clearTimeout(stop)
-      obs?.disconnect()
+      stop()
     }
   }, [shown])
 }

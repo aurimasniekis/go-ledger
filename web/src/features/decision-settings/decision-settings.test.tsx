@@ -117,7 +117,8 @@ describe('decision settings page', () => {
   it('keeps the other providers usable when one cannot be read', async () => {
     installApi(routes({ 'GET /api/v1/decision-providers/openai': fail(400, 'broken', 'no such thing') }))
     renderApp('/settings/decisions')
-    expect(await screen.findByText(/Could not load OpenAI settings: no such thing/)).toBeInTheDocument()
+    expect(await screen.findByText('Could not load OpenAI settings')).toBeInTheDocument()
+    expect(screen.getByText(/no such thing/)).toBeInTheDocument()
     expect((await row('Anthropic')).getByRole('button', { name: 'Add key for Anthropic' })).toBeEnabled()
     expect(screen.queryByRole('row', { name: /^OpenAI/ })).toBeNull()
   })
