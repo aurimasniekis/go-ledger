@@ -35,11 +35,11 @@ export function ReadOnlyBand({ grant, what = 'these settings' }: { grant: string
   )
 }
 
-/** Shown in place of the page's data when the caller may not read it. */
-export function NoReadBand({ grant, what }: { grant: string; what: string }) {
+/** Shown in place of the data the caller may not read: a whole page's, or the part named by the words passed in. */
+export function NoReadBand({ grant, what, children }: { grant: string; what: string; children?: ReactNode }) {
   return (
     <Band tone="neutral" icon={EyeOff} title={'You cannot read ' + what + '.'}>
-      Reading needs the <span className="font-mono text-xs">{grant}</span> grant.
+      Reading needs the <span className="font-mono text-xs">{grant}</span> grant.{children && <> {children}</>}
     </Band>
   )
 }

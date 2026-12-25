@@ -4,14 +4,14 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectRowMenuInReach, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
-import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
+import { HOME_LEDGER_PORT, HOME_READER, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
 // seed of site/scripts/screenshots.mjs): one simulated bank, commitments overdue from last month, upcoming ones next
 // month, a deferral plan, a recorded payment and a matching run. The bank runs the "home" scenario of journey-server.mjs:
 // six invented accounts (day-to-day, one without a bank type, savings, an emergency fund, a card, a GBP account) with
 // this month's salary, spending, a pending payment and two transfers between the accounts. Its own server instance (playwright.config.ts, port 18105).
-// What needs fixtures the demo seed cannot make (failures, a read-only role, null attention members, a 30-day-old bank
+// What needs fixtures the demo seed cannot make (failures, null attention members, a 30-day-old bank
 // date) is covered by the unit tests in src/features/home.
 test.use({ baseURL: `http://127.0.0.1:${HOME_LEDGER_PORT}`, timezoneId: 'UTC' })
 // One worker runs the file in order: the seed first.
@@ -287,6 +287,22 @@ test('Money in and Money out are the cash-flow figures: marked transfers out, th
   for (const t of [moneyIn, moneyOut]) {
     await expect(t.getByTestId(/^flow-(in|out)-note-booked$/)).toHaveText('1 pending EUR transaction not counted')
     await expect(t.getByTestId(/^flow-(in|out)-others$/).getByTestId(/^flow-(in|out)-note-/)).toHaveCount(0)
+  }
+})
+
+test('a read-only person is told that bank connections cannot be read, never that there is no account', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Username').fill(HOME_READER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  for (const [path, heading] of [['/', 'Home'], ['/accounts', 'Accounts'], ['/outlook', 'Outlook']] as const) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+    await expect(page.getByRole('note').filter({ hasText: 'You cannot read bank connections.' })).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    // The bank has six accounts: a sentence saying there is none would be wrong.
+    await expect(page.getByRole('main')).not.toContainText(/No (account|card|counted account|bank)/)
   }
 })
 

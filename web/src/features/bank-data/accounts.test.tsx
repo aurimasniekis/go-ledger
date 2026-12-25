@@ -453,6 +453,18 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
   })
 })
 
+describe('Accounts without the right to read bank connections', () => {
+  it('says so instead of "No …", and asks for no bank data', async () => {
+    start('/accounts', {}, ['commitments:read', 'organisation:read'])
+    expect(await screen.findByRole('note')).toHaveTextContent('You cannot read bank connections.')
+    expect(screen.getByRole('note')).toHaveTextContent('needs the connections:read grant. Accounts, balances and totals are not shown.')
+    expect(screen.queryByTestId('accounts-tiles')).toBeNull()
+    expect(screen.queryByText(/\bNo /)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(calls.filter((c) => /bank-|outlook/.test(c.path))).toEqual([])
+  })
+})
+
 describe('Settings › Purposes', () => {
   it('explains the missing connections:read grant instead of a generic failure', async () => {
     // connections:write also allows reading (ADR-0021), so both go.

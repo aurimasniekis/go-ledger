@@ -9,6 +9,7 @@ import { DateText } from '@/components/formatted'
 import { SheetContent } from '@/components/sheet'
 import { GuardedSheet } from '@/components/sheet-guard'
 import { Button } from '@/components/ui/button'
+import { NoReadBand } from '@/components/band'
 import { useAnnounce } from '@/components/announcer'
 import { useToast } from '@/components/toast'
 import { holds, useMe } from '@/lib/auth'
@@ -154,6 +155,11 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
           </>
         }
       />
+      {!canBank && (
+        <NoReadBand grant="connections:read" what="bank connections">
+          Balances, accounts, money in and out and bank transactions are not shown.
+        </NoReadBand>
+      )}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 xl:grid-cols-24">
         {canAttention && (
           <AttentionStrip
