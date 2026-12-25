@@ -36,6 +36,8 @@ import type { BankAccountEntry } from './types'
 
 /** What the 409 version conflict says after the account has been reloaded (spec v2 4.2). */
 export const PURPOSE_CONFLICT = "Someone changed this account's purpose; showing the latest."
+/** What a refused Undo says: Ledger knows only that the purpose changed since the notice, not who changed it. */
+const PURPOSE_UNDO_CHANGED = "This account's purpose has changed since this notice."
 export const SETTINGS_PURPOSES = '/admin/settings/purposes'
 
 interface AuditEntry {
@@ -165,7 +167,7 @@ export function PurposeControl({
           const chosen = now.purpose_source === 'user'
           if (chosen === v.previous.user && (!chosen || now.purpose === v.previous.purpose))
             toast({ title: 'The purpose is as it was before', description: unanswered ? 'Undone, perhaps by your earlier try.' : 'This Undo had nothing to change.' })
-          else toast({ tone: 'error', title: 'Could not undo', description: `${PURPOSE_CONFLICT} It is ${purposeLabel(now.purpose)} now. This Undo did not change it.`, duration: 10000 })
+          else toast({ tone: 'error', title: 'Could not undo', description: `${PURPOSE_UNDO_CHANGED} It is ${purposeLabel(now.purpose)} now. Nothing was undone.`, duration: 10000 })
           return
         }
         await reload()

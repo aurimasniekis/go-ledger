@@ -84,7 +84,7 @@ test('the first notice of three does not remove a transfer mark set again', asyn
   await press(page, 'Mark as own transfer')
   await expect(toast(page, MARKED)).toHaveCount(2)
   await undo(page, MARKED).click()
-  await expect(toast(page, 'Could not undo')).toContainText('It is marked “Own transfer” now. This Undo did not change it.')
+  await expect(toast(page, 'Could not undo')).toContainText('This transfer mark has changed since this notice. It is marked “Own transfer” now. Nothing was undone.')
   expect(await markOf(page, ids[0]!)).toMatchObject({ mark: 'own_transfer', version: 2 })
 })
 
@@ -101,7 +101,7 @@ test('the Undo of an older removal does not set the mark again', async ({ page }
   await expect(toast(page, REMOVED)).toHaveCount(2)
   // The older of the two "removed" notices.
   await undo(page, REMOVED).click()
-  await expect(toast(page, 'Could not undo')).toContainText('It is not marked now. This Undo did not change it.')
+  await expect(toast(page, 'Could not undo')).toContainText('This transfer mark has changed since this notice. It is not marked now. Nothing was undone.')
   expect((await markOf(page, ids[1]!)).code).toBe('not_found')
 })
 
@@ -116,7 +116,7 @@ test('after an Undo with a lost answer, the old notice does not remove a new mar
   await press(page, 'Mark as own transfer')
   await expect(toast(page, MARKED)).toHaveCount(2)
   await undo(page, 'Undo not confirmed.').click()
-  await expect(toast(page, 'Could not undo')).toContainText('This Undo did not change it.')
+  await expect(toast(page, 'Could not undo')).toContainText('This transfer mark has changed since this notice. It is marked “Own transfer” now. Nothing was undone.')
   expect(await markOf(page, ids[2]!)).toMatchObject({ mark: 'own_transfer', version: 2 })
 })
 
@@ -155,7 +155,7 @@ test('the first notice of three does not reset a purpose chosen again', async ({
   await choose(page, /^Emergency fund/, 'emergency_fund')
   await expect(toast(page, 'Purpose set to Emergency fund')).toHaveCount(1)
   await undo(page, 'Purpose set to Savings').click()
-  await expect(toast(page, 'Could not undo')).toContainText('It is Emergency fund now. This Undo did not change it.')
+  await expect(toast(page, 'Could not undo')).toContainText("This account's purpose has changed since this notice. It is Emergency fund now. Nothing was undone.")
   expect(await purposeOf(page)).toMatchObject({ purpose: 'emergency_fund', purpose_source: 'user', version: 2 })
 })
 

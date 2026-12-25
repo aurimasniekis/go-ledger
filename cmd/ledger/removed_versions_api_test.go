@@ -94,6 +94,9 @@ func TestRemovedRecordsKeepTheirVersions(t *testing.T) {
 		t.Errorf("concurrent creates: %v", codes)
 	}
 	want("after the race", 200, 4, "GET", mark, "")
+	// "version": null names no version: the same undo as without it.
+	want("remove for a null version", 204, nil, "DELETE", mark, "", ifMatchVersion(4)...)
+	want("undo with version null", 200, 5, "PUT", mark+"?removed_version=4", `{"mark":"own_transfer","version":null}`)
 
 	// The account's purpose, with "back to the bank default".
 	want("choose", 200, 1, "PUT", acc, `{"purpose":"savings"}`)
@@ -104,6 +107,9 @@ func TestRemovedRecordsKeepTheirVersions(t *testing.T) {
 	want("undo of the older reset", 409, nil, "PUT", acc+"?removed_version=1", `{"purpose":"savings"}`)
 	want("undo of the last reset", 200, 3, "PUT", acc+"?removed_version=2", `{"purpose":"emergency_fund"}`)
 	want("again", 409, nil, "PUT", acc+"?removed_version=2", `{"purpose":"emergency_fund"}`)
+	want("choose for a null version", 200, 4, "PUT", acc, `{"purpose":"savings"}`, ifMatchVersion(3)...)
+	want("default for a null version", 200, nil, "DELETE", acc, "", ifMatchVersion(4)...)
+	want("undo with version null", 200, 5, "PUT", acc+"?removed_version=4", `{"purpose":"savings","version":null}`)
 
 	// The counting setting and the merchant review.
 	want("count", 200, 1, "PUT", counting, `{"counts_toward_balance":true}`)

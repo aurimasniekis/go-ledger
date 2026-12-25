@@ -23,6 +23,8 @@ import { SourceChip } from './shared'
 type Vars = { purpose: AccountPurpose; counts: boolean; version: number | null; previous: boolean }
 
 export const COUNTING_CONFLICT = 'Someone changed this setting; showing the latest.'
+/** What a refused Undo says: Ledger knows only that the setting changed since the notice, not who changed it. */
+const COUNTING_UNDO_CHANGED = 'This setting has changed since this notice.'
 
 function PurposeRow({ s, canWrite, online, pending, onToggle }: { s: PurposeSetting; canWrite: boolean; online: boolean; pending?: Vars; onToggle: (counts: boolean) => void }) {
   const nameId = useId()
@@ -97,7 +99,7 @@ export function PurposesSettingsPage() {
               toast({ title: `${label} is as it was before`, description: unanswered ? 'Undone, perhaps by your earlier try.' : 'This Undo had nothing to change.' })
             else {
               const stands = `${label} ${now.counts_toward_balance ? 'counts' : 'does not count'} in Balance now.`
-              toast({ tone: 'error', title: 'Could not undo', description: `${COUNTING_CONFLICT} ${stands} This Undo did not change it.`, duration: 10000 })
+              toast({ tone: 'error', title: 'Could not undo', description: `${COUNTING_UNDO_CHANGED} ${stands} Nothing was undone.`, duration: 10000 })
             }
             return
           }

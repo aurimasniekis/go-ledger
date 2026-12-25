@@ -18,11 +18,11 @@ export function paymentUndo(saved: Pick<ManualPayment, 'id' | 'occurrence_id' | 
       await deletePayment(saved)
     } catch (e) {
       if (isGone(e)) {
-        show({ title: 'The payment record is gone', description: unanswered ? 'It was removed, perhaps by your earlier try.' : 'It is no longer there: it was deleted elsewhere.' })
+        show({ title: 'The payment record is gone', description: unanswered ? 'It was removed, perhaps by your earlier try.' : 'It is no longer there, so there was nothing to undo.' })
         return
       }
       if (mayBeSaved(e)) unanswered = true
-      if (isVersionConflict(e)) throw new UndoRefused('The record changed elsewhere since you made it, so it was not deleted. Change it from the Monthly view.')
+      if (isVersionConflict(e)) throw new UndoRefused('The record has changed since this notice, so nothing was undone. Change it from the Monthly view.')
       throw e
     } finally {
       await reload()

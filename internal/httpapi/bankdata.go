@@ -682,8 +682,9 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			WriteError(w, r, err)
 			return
 		}
-		_, versioned := doc["version"]
-		removed, err := removedVersion(r, len(r.Header.Values("If-Match")) > 0 || versioned)
+		// "version": null names no version, as it does for the mark (a create).
+		raw, present := doc["version"]
+		removed, err := removedVersion(r, len(r.Header.Values("If-Match")) > 0 || (present && !isJSONNull(raw)))
 		if err != nil {
 			WriteError(w, r, err)
 			return

@@ -497,7 +497,7 @@ it('Undo after Remove mark puts the previous own-transfer mark back (PUT with no
     await waitClickable(undoButton)
     await user.click(undoButton)
     const failed = await screen.findByText('Could not undo', { selector: '[data-toast] *' })
-    expect(within(failed.closest('[data-toast]') as HTMLElement).getByText(/changed elsewhere; showing the latest\. It is marked “Not a transfer” now\. This Undo did not change it\./)).toBeInTheDocument()
+    expect(within(failed.closest('[data-toast]') as HTMLElement).getByText(/This transfer mark has changed since this notice\. It is marked “Not a transfer” now\. Nothing was undone\./)).toBeInTheDocument()
     // The latest mark was read again and is what the panel shows.
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length).toBeGreaterThan(markReads))
     await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Not a transfer (set by you)'))
@@ -638,7 +638,7 @@ describe('payment match in the panel', () => {
     // Only here: the panel has no control left once the notification closes, so it names the other place.
     expect(notice).toHaveTextContent('You can undo this here, or in Review under Recently decided,')
     await clickWhenClickable('Undo', async () => within(notice).getByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(notice).toHaveTextContent('Not undone. You decided another match since'))
+    await waitFor(() => expect(notice).toHaveTextContent('Not undone. A decision on this occurrence was made since'))
     expect(calls.find((c) => c.path.endsWith('/unreject'))!.headers['If-Match']).toBe('"3"')
     expect(within(notice).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })
