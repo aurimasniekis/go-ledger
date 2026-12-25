@@ -341,7 +341,9 @@ test.describe('row menu', () => {
 
 test.describe('"Planned this month" popover', () => {
   test.use({ hasTouch: true })
-  test('everything in it can be reached on a small screen with large text', async ({ page }) => {
+  // One test for each size: both together came close to the 30 s limit on a loaded machine.
+  for (const [width, height] of [[320, 640], [390, 844]] as const) {
+    test('everything in it can be reached on a small screen with large text, ' + width + ' px', async ({ page }) => {
     await reflowSetUp(page, 'light')
     await stub(page)
     await open(page)
@@ -349,7 +351,6 @@ test.describe('"Planned this month" popover', () => {
     const popover = page.getByRole('dialog')
     const first = popover.getByText('Planned this month, EUR', { exact: true })
     const last = popover.getByText(/Each currency is totalled on its own/)
-    for (const [width, height] of [[320, 640], [390, 844]] as const) {
       const at = width + ' px'
       await page.setViewportSize({ width, height })
       await page.waitForTimeout(200)
@@ -372,8 +373,8 @@ test.describe('"Planned this month" popover', () => {
       await page.keyboard.press('Escape')
       await expect(popover).toHaveCount(0)
       await expect(trigger, at).toBeFocused()
-    }
-  })
+    })
+  }
 })
 
 test.describe('actions', () => {

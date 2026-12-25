@@ -30,7 +30,9 @@ const monthly = (name: string, kind: string, amount: string, day: number) => ({
 })
 
 test('import, commitments, monthly view, match, correction, reload, outlook and degraded states', async ({ page, context }) => {
-  test.setTimeout(120_000)
+  // Long on purpose: one journey in one browser on one database, because each step reads what the earlier ones left
+  // behind, and the failed refresh waits out the bank adapter's real backoff.
+  test.slow()
   const occurrence = (name: string) => page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
   // The month's figures are the S3 tiles (one currency here: EUR); the status counts are the filter pills, each equal to its rows.
   const value = (scope: ReturnType<typeof page.getByTestId>, label: string) => scope.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]')

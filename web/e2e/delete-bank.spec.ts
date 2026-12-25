@@ -102,7 +102,7 @@ const GONE: Answer = (r) => error(r, 404, 'not_found')
 const SCREENS: Screen[] = [
   { name: 'menu', over: 'menu', open: async (p) => { await visit(p); await menu(p) } },
   { name: 'menu-off', over: 'menu', open: async (p) => { await visit(p); await menu(p, 'Demo Card Bank') } },
-  sheet('loading', { preview: [never] }, 'Counting what would be deleted. Nothing is deleted yet.'),
+  sheet('loading', { preview: [never] }, 'Counting what would be deleted.'),
   sheet('load-failed', { preview: [(r) => error(r, 400, 'bad_request', 'the preview could not be read')] }, 'What would be deleted is not loaded'),
   sheet('ask', {}, 'This cannot be undone in Ledger'),
   sheet('ask-open', {}, 'Merchants recognised', async (p) => p.getByText(/^Also deleted/).click()),
@@ -113,11 +113,12 @@ const SCREENS: Screen[] = [
   sheet('refreshing', { preview: [(r) => reply(r, refused('refresh_in_progress'))] }, 'Ledger is busy with this bank'),
   sheet('running', {}, 'Backup first, then the deletion', confirm),
   sheet('changed', { preview: [LOADED, (r) => reply(r, preview(LATER))], purge: [(r) => error(r, 409, 'purge_preview_changed')] }, 'was 14, now 15', confirm),
-  sheet('cancelled', { purge: [(r) => error(r, 403, 'reauthentication_required')] }, 'Not deleted. The password check was cancelled.', async (p) => {
+  sheet('cancelled', { purge: [(r) => error(r, 403, 'reauthentication_required')] }, 'Your request was not carried out: the password check was cancelled.', async (p) => {
     await confirm(p)
     await p.getByRole('dialog', { name: 'Confirm your password' }).getByRole('button', { name: 'Cancel' }).click()
     await expect(p.getByRole('dialog')).toHaveCount(1)
   }),
+  sheet('refused', { purge: [(r) => error(r, 403, 'forbidden', 'you do not hold the connections:write grant')] }, /^Your request was refused/, confirm),
   sheet('backup-failed', { purge: [(r) => error(r, 503, 'purge_backup_failed')] }, /^Not deleted: the backup/, confirm),
   sheet('host', { purge: [(r) => error(r, 503, 'dependency_unavailable')] }, 'This has to be done on the host', confirm),
   sheet('lost', { purge: [lost] }, 'It is not known whether Sample Savings Bank was deleted', confirm),

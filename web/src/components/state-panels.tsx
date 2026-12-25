@@ -87,12 +87,15 @@ export function FailedState({
   onRetry,
   children,
   bare = false,
+  claim = true,
 }: {
   title: string
   error?: Error | null
   onRetry?: () => void
   children?: ReactNode
   bare?: boolean
+  /** False where an earlier write may still change something, so "Nothing was changed" may not be said. */
+  claim?: boolean
 }) {
   const api = error instanceof ApiError ? error : null
   return (
@@ -106,7 +109,8 @@ export function FailedState({
       </p>
       {children && <p className="text-small text-muted-foreground">{children}</p>}
       <p className="text-xs break-words text-muted-foreground">
-        Nothing was changed. {error?.message ?? 'The request failed.'}
+        {claim && 'Nothing was changed. '}
+        {error?.message ?? 'The request failed.'}
         {api?.requestId ? (
           <>
             {' '}

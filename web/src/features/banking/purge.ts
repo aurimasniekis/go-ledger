@@ -62,6 +62,8 @@ export const purgedHere = (qc: QueryClient, id: string) => of(qc, id).purged
  * bank has ended, and it did not delete it. Every other refusal is about the new request only.
  */
 const EARLIER_ENDED = ['purge_preview_changed', 'version_conflict', 'connection_not_disconnected', 'purge_backup_failed', 'dependency_unavailable']
+/** Whether a refusal with this code proves that no earlier deletion of the bank still runs, or has deleted it. */
+export const endedEarlier = (code: string) => EARLIER_ENDED.includes(code)
 
 /** `deleteBank`, with what it leaves unknown noted for this page. */
 export async function deleteNoted(qc: QueryClient, shown: PurgePreview, reauth: ReauthWords): Promise<PurgeAnswer> {
@@ -74,7 +76,7 @@ export async function deleteNoted(qc: QueryClient, shown: PurgePreview, reauth: 
     if ('deleted' in answer) {
       one.purged = answer.deleted
       one.unknown.clear()
-    } else if (EARLIER_ENDED.includes(answer.refused.code)) one.unknown.clear()
+    } else if (endedEarlier(answer.refused.code)) one.unknown.clear()
     // A bank that is gone leaves the question of the earlier request open: it may be the one that deleted it.
     else if (!(earlier && answer.refused.code === 'not_found')) one.unknown.delete(mine)
     return answer
