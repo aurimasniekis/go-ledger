@@ -188,3 +188,103 @@ test('without organisation:read nothing is read and no count shows', async ({ pa
   await expect(page.getByTestId('used-by')).toHaveCount(0)
   expect(reads).toBe(0)
 })
+
+// ADR-0116 in the dialog that adds a label: a lost answer says the label may be saved, closing over a running save asks, and
+// a refusal that arrives after the dialog is gone is still said.
+for (const theme of ['light', 'dark'] as const) {
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    test(`the Add label dialog keeps the outcome of a save, ${width}x${height} ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+      await stub(page)
+      let posts = 0
+      let refuse!: () => void
+      const held = new Promise<void>((r) => (refuse = r))
+      await page.route(/\/api\/v1\/labels$/, async (r) => {
+        if (r.request().method() !== 'POST') return r.fallback()
+        if (++posts === 2) return r.abort('failed')
+        await held
+        return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'conflict', message: 'Labels cannot be added right now.' }) })
+      })
+      const open = async () => {
+        await page.goto('/organisation?kind=label')
+        await page.getByRole('button', { name: 'Add label' }).first().click()
+        await dialog.getByLabel('Name').fill('Fees')
+        await dialog.getByRole('button', { name: 'Add label' }).click()
+      }
+      const dialog = page.getByRole('dialog', { name: 'Add a label' })
+      await open()
+      await expect(dialog.getByRole('button', { name: 'Saving…' })).toBeVisible()
+      // A click outside asks too.
+      await page.mouse.click(5, 5)
+      const question = page.getByRole('alertdialog', { name: 'Close this form?' })
+      await expect(question).toContainText('Your change was sent and may be saved.')
+      await expect(question.getByRole('button', { name: 'Keep open' })).toBeFocused()
+      await axe(page, 'question over the dialog ' + theme)
+      await shot(page, `label-question-${width}-${theme}`)
+      await question.getByRole('button', { name: 'Close anyway' }).click()
+      await expect(dialog).toBeHidden()
+      refuse()
+      await expect(page.getByText('The label was not saved').first()).toBeVisible()
+      await expect(page.getByText('Labels cannot be added right now.').first()).toBeVisible()
+      await noSideways(page)
+      await shot(page, `label-refused-${width}-${theme}`)
+
+      await open()
+      await expect(dialog.getByText('Not confirmed: there is no connection to the server. It may be saved: check before you try again.')).toBeVisible()
+      await noSideways(page)
+      await shot(page, `label-lost-${width}-${theme}`)
+    })
+  }
+}
+
+// A second try after a lost answer, when the first one was stored: the dialog says so.
+test('a label added or deleted again after a lost answer is not told as a new failure', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page)
+  const reply = (status: number, code: string, message: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ code, message, request_id: 'req_e2e' }) })
+  let posts = 0
+  await page.route(/\/api\/v1\/labels$/, async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback()
+    return ++posts === 1 ? r.abort('failed') : r.fulfill(reply(409, 'duplicate_name', 'A label named Fees already exists.'))
+  })
+  let deletes = 0
+  // Once the second delete has found it gone, the list no longer has it.
+  await page.route(/\/api\/v1\/labels\?/, (r) => (deletes < 2 ? r.fallback() : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) })))
+  await page.route(/\/api\/v1\/labels\/l1$/, async (r) => {
+    if (r.request().method() !== 'DELETE') return r.fallback()
+    return ++deletes === 1 ? r.abort('failed') : r.fulfill(reply(404, 'not_found', 'no such resource'))
+  })
+  const shots = async (name: string) => {
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+      await page.waitForTimeout(300)
+      await shot(page, `${name}-390-${scheme}`)
+    }
+  }
+  await page.goto('/organisation?kind=label')
+  await page.getByRole('button', { name: 'Add label' }).first().click()
+  const add = page.getByRole('dialog', { name: 'Add a label' })
+  await add.getByLabel('Name').fill('Fees')
+  await add.getByRole('button', { name: 'Add label' }).click()
+  await expect(add.getByRole('alert')).toContainText('It may be saved')
+  await add.getByRole('button', { name: 'Add label' }).click()
+  await expect(add.getByText('A label named Fees already exists, perhaps from your earlier try: check the list.')).toBeVisible()
+  await expect(add.getByLabel('Name')).toBeFocused()
+  await noSideways(page)
+  await shots('label-again')
+
+  await page.goto('/organisation?kind=label')
+  await page.getByRole('button', { name: 'Actions for Tax' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
+  const del = page.getByRole('dialog', { name: 'Delete Tax' })
+  await del.getByRole('button', { name: 'Delete Tax' }).click()
+  await expect(del.getByRole('alert')).toContainText('It may be saved')
+  await del.getByRole('button', { name: 'Delete Tax' }).click()
+  await expect(page.getByTestId('org-notice')).toContainText('Tax was deleted, perhaps by your earlier try.')
+  await expect(del).toBeHidden()
+  await shots('delete-again')
+})

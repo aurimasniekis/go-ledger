@@ -1,15 +1,15 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Count, CountWord } from '@/components/count'
 import { Link, useLocation } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Plus, Store } from 'lucide-react'
-import { splitErrors } from '@/lib/api'
+import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { DialogContent } from '@/components/ui/dialog'
 import { AboutThis } from '@/components/about-this'
 import { Card } from '@/components/card'
 import { Chip } from '@/components/chips'
@@ -19,6 +19,8 @@ import { PageHeader } from '@/components/page-header'
 import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
 import { useLoadAll } from '@/features/organisation/api'
+import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
+import { mayBeSaved, notConfirmedText, useSave } from '@/lib/saves'
 import { createMerchant, merchantsKey, useMerchants } from './api'
 import { merchantProblem } from './problems'
 import type { ListedMerchantRecord, MerchantRecord } from './types'
@@ -163,10 +165,11 @@ export function MerchantsPage() {
           </section>
         </Card>
       </div>
-      <Dialog open={adding} onOpenChange={setAdding}>
+      <GuardedDialog open={adding} onClose={() => setAdding(false)}>
         <DialogContent title="Add a merchant" description="The display name becomes the merchant's first alias. Add more aliases on its page.">
           {adding && (
             <CreateForm
+              onTaken={() => void qc.invalidateQueries({ queryKey: merchantsKey })}
               onCancel={() => setAdding(false)}
               onDone={async (m) => {
                 setAdding(false)
@@ -176,7 +179,7 @@ export function MerchantsPage() {
             />
           )}
         </DialogContent>
-      </Dialog>
+      </GuardedDialog>
     </section>
   )
 }
@@ -294,11 +297,41 @@ function MerchantFeed({ items, redacted }: { items: ListedMerchantRecord[]; reda
   )
 }
 
-function CreateForm({ onDone, onCancel }: { onDone: (m: MerchantRecord) => void | Promise<void>; onCancel: () => void }) {
+/** The name is taken, after an add of it that got no answer. */
+class TakenPerhapsByUs extends Error {}
+
+function CreateForm({ onDone, onCancel, onTaken }: { onDone: (m: MerchantRecord) => void | Promise<void>; onCancel: () => void; onTaken: () => void }) {
   const [name, setName] = useState('')
   const [local, setLocal] = useState<string>()
-  const m = useMutation({ mutationFn: () => createMerchant({ display_name: name.trim() }), onSuccess: onDone })
+  const nameBox = useRef<HTMLInputElement>(null)
+  /** The names that an add sent and got no answer for. */
+  const [tried] = useState(() => new Set<string>())
+  const m = useSave({
+    what: 'The merchant',
+    late: (r) => ({ title: `${r.display_name} was added` }),
+    mutationFn: () => {
+      const named = name.trim()
+      return createMerchant({ display_name: named }).catch((e: unknown) => {
+        if (mayBeSaved(e)) tried.add(foldName(named))
+        if (!(e instanceof ApiError && e.code === 'merchant_alias_taken' && tried.has(foldName(named)))) throw e
+        throw new TakenPerhapsByUs(`A merchant already has the name or alias ${named}, perhaps from your earlier try: check the list.`)
+      })
+    },
+    onSuccess: onDone,
+    onError: (e) => {
+      // The one that has the name is in the list behind once that is read again.
+      if (e instanceof TakenPerhapsByUs || (e instanceof ApiError && e.code === 'merchant_alias_taken')) onTaken()
+    },
+  })
+  useSheetUnsaved(name.trim() !== '', m.tracked)
   const { fields } = splitErrors(m.error, ['display_name'])
+  // There may be no merchant to reload yet: the list is where to look.
+  const taken = m.error instanceof TakenPerhapsByUs ? m.error.message : undefined
+  // Said at the field, and the button that was pressed was off meanwhile: the field takes the focus.
+  useEffect(() => {
+    if (taken) nameBox.current?.focus()
+  }, [taken, m.error])
+  const problem = m.error && !fields.display_name && !taken ? (mayBeSaved(m.error) ? notConfirmedText(m.error, 'It may be saved: check the list before you try again.') : merchantProblem(m.error)) : undefined
   return (
     <form
       className="space-y-4"
@@ -307,15 +340,15 @@ function CreateForm({ onDone, onCancel }: { onDone: (m: MerchantRecord) => void 
         e.preventDefault()
         const l = name.trim() ? undefined : 'Enter a display name for the merchant.'
         setLocal(l)
-        if (!l) m.mutate()
+        if (!l && !m.tracked.busy()) m.mutate()
       }}
     >
-      <FormError message={m.error && !fields.display_name ? merchantProblem(m.error) : undefined} />
-      <Field label="Display name" name="display_name" hint="At most 200 characters. Another merchant may not already have this name as an alias." error={local ?? fields.display_name}>
-        {(p) => <Input {...p} autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
+      <FormError message={problem} />
+      <Field label="Display name" name="display_name" hint="At most 200 characters. Another merchant may not already have this name as an alias." error={local ?? taken ?? fields.display_name}>
+        {(p) => <Input {...p} ref={nameBox} autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={m.isPending}>Cancel</Button>
+        <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>Cancel</SheetCancel>
         <Button type="submit" disabled={m.isPending}>{m.isPending ? 'Saving…' : 'Add merchant'}</Button>
       </div>
     </form>

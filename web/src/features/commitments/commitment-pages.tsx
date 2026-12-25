@@ -6,7 +6,7 @@ import { Undo2 } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { DialogContent } from '@/components/ui/dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
@@ -31,7 +31,8 @@ import { AfterTitle } from '@/components/shell/header-slots'
 import { PageHeader } from '@/components/page-header'
 import { Section } from '@/components/card'
 import { cn } from '@/lib/utils'
-import { mayBeSaved, NotSent, maybeSavedText, storedText, Unanswered } from '@/lib/saves'
+import { mayBeSaved, NotSent, maybeSavedText, notConfirmedText, storedText, Unanswered, useSave } from '@/lib/saves'
+import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
@@ -374,20 +375,20 @@ type OwnOf = (was: Commitment, now: Commitment) => Partial<Draft> | undefined
 
 function EndDialog({ open, onOpenChange, commitment, ownOf, onEnd }: { open: boolean; ownOf: OwnOf; onOpenChange: (o: boolean) => void; commitment: Commitment; onEnd: (on: string, held: Commitment) => Promise<void> }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <GuardedDialog open={open} onClose={() => onOpenChange(false)}>
       <DialogContent
         // After an End, focus goes to the notice with its Undo in the Stop card (in view), not back to the End button.
         focusInstead={() => focusNotice(ENDED_NOTICE_ID)}
         title={`End ${commitment.name}`}
         description="The last day the commitment applies, inclusive. Unpaid occurrences due after it are removed, or cancelled when only deleted payments refer to them, even when they are overdue. Occurrences with a payment or a status override you set stay."
       >
-        {open && <EndForm commitment={commitment} ownOf={ownOf} onCancel={() => onOpenChange(false)} onEnd={async (on, held) => { await onEnd(on, held); onOpenChange(false) }} />}
+        {open && <EndForm commitment={commitment} ownOf={ownOf} onCancel={() => onOpenChange(false)} onEnd={onEnd} onDone={() => onOpenChange(false)} />}
       </DialogContent>
-    </Dialog>
+    </GuardedDialog>
   )
 }
 
-function EndForm({ commitment: latest, ownOf, onCancel, onEnd }: { commitment: Commitment; ownOf: OwnOf; onCancel: () => void; onEnd: (on: string, held: Commitment) => Promise<void> }) {
+function EndForm({ commitment: latest, ownOf, onCancel, onEnd, onDone }: { commitment: Commitment; ownOf: OwnOf; onCancel: () => void; onEnd: (on: string, held: Commitment) => Promise<void>; onDone: () => void }) {
   /** The date the person typed; until then the field follows the commitment the form is about. */
   const [typed, setTyped] = useState<string>()
   const [today] = useState(todayIso)
@@ -411,6 +412,10 @@ function EndForm({ commitment: latest, ownOf, onCancel, onEnd }: { commitment: C
   const commitment = h.held
   const on = typed ?? commitment.end_date ?? (removed ? '' : today)
   const busy = useRef(false)
+  // onDone is for the open dialog: it does not run when the save ends after the dialog was closed over it.
+  const save = useSave({ what: 'The end date', mutationFn: (v: { on: string; held: Commitment }) => onEnd(v.on, v.held), onSuccess: onDone })
+  const opened = commitment.end_date ?? (removed ? '' : today)
+  useSheetUnsaved(on.trim() !== opened || h.changes.some((c) => c.mine !== undefined && !same('endDate', on, c.mine.value as string)), save.tracked)
   const retro = isIsoDate(on.trim()) && on.trim() < todayIso()
   return (
     <form
@@ -430,11 +435,11 @@ function EndForm({ commitment: latest, ownOf, onCancel, onEnd }: { commitment: C
         busy.current = true
         setPending(true)
         try {
-          await onEnd(on.trim(), commitment)
+          await save.mutateAsync({ on: on.trim(), held: commitment })
         } catch (err) {
           if (h.refused(err)) setError(undefined)
           else if (err instanceof ApiError && err.errors.some((x) => x.field === 'end_date')) setFieldError(err.errors.find((x) => x.field === 'end_date')!.message)
-          else if (mayBeSaved(err)) setError(`${maybeSavedText(err instanceof Error ? err.message : 'The request failed.')}`)
+          else if (mayBeSaved(err)) setError(notConfirmedText(err))
           else setError(err instanceof Error ? err.message : 'The end date was not saved.')
           setPending(false)
         } finally {
@@ -466,9 +471,9 @@ function EndForm({ commitment: latest, ownOf, onCancel, onEnd }: { commitment: C
         </div>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+        <SheetCancel variant="outline" onCancel={onCancel} busy={pending}>
           Cancel
-        </Button>
+        </SheetCancel>
         <Button type="submit" disabled={pending}>
           {pending ? 'Saving…' : 'End commitment'}
         </Button>

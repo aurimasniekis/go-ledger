@@ -3,9 +3,12 @@ import { StoredBefore } from '@/lib/saves'
 
 const UNKNOWN = 'The result is unknown: reload the merchant to check before trying again.'
 
+/** A save that may be stored and could not be checked, in its own words. */
+export class Unconfirmed extends Error {}
+
 /** Why a merchant change was not saved, in words: nothing is shown as saved until the server accepted it. */
 export function merchantProblem(e: unknown): string {
-  if (e instanceof StoredBefore) return e.message
+  if (e instanceof StoredBefore || e instanceof Unconfirmed) return e.message
   if (e instanceof NetworkError) return `Not confirmed: there is no connection to the server. ${UNKNOWN}`
   if (e instanceof ApiError) {
     switch (e.code) {

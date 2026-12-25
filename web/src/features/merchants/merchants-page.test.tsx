@@ -482,7 +482,7 @@ describe('merchant record', () => {
     await user.selectOptions(select, MAXIMA.id)
     const preview = within(dlg).getByLabelText('What the merge does')
     expect(preview).toHaveTextContent('Maxima will be merged into Lidl, which remains.')
-    expect(preview).toHaveTextContent('Its 1 alias move to Lidl: Maxima.')
+    expect(preview).toHaveTextContent('Its 1 alias moves to Lidl: Maxima.')
     expect(preview).toHaveTextContent('A merge cannot be undone in place.')
     expect(merge).toBeDisabled()
     await user.click(within(dlg).getByLabelText('I understand this merge cannot be undone in place.'))

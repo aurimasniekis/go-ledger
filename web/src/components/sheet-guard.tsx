@@ -80,13 +80,19 @@ export function GuardedSheet({ open = true, onClose, unsaved = false, save, losi
   )
 }
 
+/** The same guard around a form in a Dialog: a Sheet and a Dialog have the same root. */
+export const GuardedDialog = GuardedSheet
+
 const FIELDS = ':is(input, select, textarea):not(:disabled)'
+/** Where a guarded form's fields are: the body of a Sheet, or a Dialog. */
+const BODY = ':is([data-sheet-body], [data-dialog])'
 
 function Guard({ doorsRef, unsaved, saves, losing, onClose }: { doorsRef: RefObject<Doors>; unsaved: boolean; saves: readonly TrackedSave[]; losing?: string; onClose: () => void }) {
   const lastField = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const note = (e: FocusEvent) => {
-      if (e.target instanceof HTMLElement && e.target.matches(FIELDS) && e.target.closest('[data-sheet-body]')) lastField.current = e.target
+      // Not the password prompt that a save may open over the form: it is a Dialog too, and gone when the question comes.
+      if (e.target instanceof HTMLElement && e.target.matches(FIELDS) && e.target.closest(BODY) && !e.target.closest('[data-reauth]')) lastField.current = e.target
     }
     document.addEventListener('focusin', note, true)
     return () => document.removeEventListener('focusin', note, true)
@@ -99,7 +105,7 @@ function Guard({ doorsRef, unsaved, saves, losing, onClose }: { doorsRef: RefObj
     // Keep editing goes back to the field, not to the close button that was pressed. While a save runs the fields can be
     // off: then the Sheet itself has the focus.
     onKeep: () =>
-      (lastField.current?.matches(FIELDS) && lastField.current.isConnected ? lastField.current : (document.querySelector<HTMLElement>('[data-sheet-body] ' + FIELDS) ?? document.querySelector<HTMLElement>('[data-sheet]')))?.focus(),
+      (lastField.current?.matches(FIELDS) && lastField.current.isConnected ? lastField.current : (document.querySelector<HTMLElement>(BODY + ' ' + FIELDS) ?? document.querySelector<HTMLElement>(':is([data-sheet], [data-dialog])')))?.focus(),
   })
   useEffect(() => {
     doorsRef.current = guard
