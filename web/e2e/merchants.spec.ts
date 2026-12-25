@@ -76,6 +76,63 @@ test('the merchant list links to a record with its aliases', async ({ page }) =>
   await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
 })
 
+// ADR-0118, point 6: the page and the dialog over it each hold a text, and one question answers for both.
+for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  test(`an alias on the page and a new name in the dialog are asked about once at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await stub(page)
+    await page.goto('/merchants')
+    await page.getByRole('link', { name: 'Lidl' }).filter({ visible: true }).first().click()
+    const alias = page.getByRole('textbox', { name: 'Add an alias', includeHidden: true })
+    await alias.fill('Lidl Kaunas')
+    await page.getByRole('button', { name: /^Rename/ }).click()
+    const name = page.getByLabel('Display name')
+    await name.fill('Lidl LT')
+    const asked = page.getByRole('alertdialog')
+    const shot = async (what: string) => {
+      const dir = process.env.ORGANISE_SHOTS_DIR
+      if (!dir) return
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+        await page.screenshot({ path: `${dir}/one-question-${what}-${width}-${scheme}.png` })
+      }
+    }
+
+    await page.goBack()
+    await expect(asked).toHaveCount(1)
+    await expect(asked).toHaveAccessibleName('Leave without saving?')
+    await shot('typed')
+    await asked.getByRole('button', { name: 'Stay' }).click()
+    await expect(asked).toHaveCount(0)
+    await expect(name).toBeFocused()
+    await expect(name).toHaveValue('Lidl LT')
+    await expect(alias).toHaveValue('Lidl Kaunas')
+
+    const prompts: string[] = []
+    page.on('dialog', (d) => {
+      prompts.push(d.type())
+      void d.dismiss()
+    })
+    await page.reload({ timeout: 2000 }).catch(() => {})
+    expect(prompts).toEqual(['beforeunload'])
+
+    // The new name is sent and its answer is lost: the same one question, with words that are true of both.
+    await page.route('**/api/v1/merchants/' + LIDL.id, (r) => (r.request().method() === 'PATCH' ? r.abort() : r.fallback()))
+    await page.getByRole('button', { name: 'Save name' }).click()
+    await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+    await page.goBack()
+    await expect(asked).toHaveCount(1)
+    await expect(asked).toHaveAccessibleName('Leave this page?')
+    await shot('lost')
+    await asked.getByRole('button', { name: 'Leave anyway' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Merchants' })).toBeVisible()
+    // Long enough for a second question to open.
+    await page.waitForTimeout(300)
+    await expect(asked).toHaveCount(0)
+    await expect(page.getByText('The new name is not confirmed as saved').first()).toBeVisible()
+  })
+}
+
 // The list stub above also answers GET /merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8 (a list page): the record is answered again here, as the chip reads it.
 async function stubLidl(page: Page) {
   await stub(page)

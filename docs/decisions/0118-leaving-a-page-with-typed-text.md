@@ -13,11 +13,11 @@ Text typed into a commitment, a matching rule, an alias or a match was lost with
 3. **The words are true of the save.** An alias or a merchant correction that got no answer is asked about also once its field is emptied. Words that change under an open question are announced. Typed or waiting to be sent: "Leave without saving?", the changes will be lost. A save that waits for the network is then dropped and never sent. Sent and not answered, or answered with a lost connection or a 5xx: "Leave this page?", it may be saved, leaving does not take it back, and what was not sent is lost. A value put back after such a save counts as unsaved.
 4. A create that is answered after the person left does not take them to the new record. Deleting the record of a page (a commitment, a rule, a merchant) leaves it without a question, whatever was typed on it.
 5. **End and Delete** of a commitment are disabled within the keystroke that makes the form dirty: the page is told in a layout effect. In an effect, both stayed enabled until a later task.
+6. **One way out, one question.** A dialog or side sheet can lie over a page that also holds typed text. All guards, of pages and of sheets and dialogs, are in one register. For a departure it picks the one that asks: the sheet or dialog on top when it has something to lose, otherwise the page. When the departure drops more than one text, the question has the page's words (point 3), "Leave this page?" as soon as any of the saves may be stored, and its answer counts for all of them: each waiting save is dropped, and a sheet's or dialog's sent save is let go with its notice. Staying keeps every text and gives the focus back to the field. Closing only the sheet or dialog asks only about that. The browser's prompt on reload and close, and the notice after a session ends, already speak for the whole page.
 
 ## Not covered
 
 - Fields that are never saved: the sample pair of a rule's dry run, search boxes and filters.
 - Choices made only with selects or checkboxes on a card (a suggestion's correction, replacing manual records) and in Organise opened inline (a merchant's page, a match card), which holds no typed text.
-- Forms in a centred dialog (renaming, merging, ending a commitment, adding a merchant, categories). Back still closes them without a question.
 - Closing an inline form with its own button: the person's explicit choice.
 - Leaving while a commitment or rule save is out: its refusal is not reported on the next page. The question says to check.

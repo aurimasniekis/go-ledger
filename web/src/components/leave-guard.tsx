@@ -20,19 +20,18 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components
  *
  * `kind` says what became of what is unsaved: after a save that was sent and has no answer, nothing says that it is
  * lost (ADR-0116). `drop` drops a save that still waits for the network, so that leaving never sends it later.
+ *
+ * One way out asks one question, also with a Sheet or Dialog open over the page (`askerOf`).
  */
 export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () => void) {
   // Read when asked, not from the last effect of useBlocker: a Back right after a keystroke is asked about too.
-  const self = useRef<Guard>({ unsaved, kind, drop, ask: () => {} })
+  const self = useRef<Guard>({ over: false, unsaved: () => unsaved, leaves: leavesForm, kind: () => kind?.() ?? 'typed', give: () => drop?.() })
   useLayoutEffect(() => {
-    Object.assign(self.current, { unsaved, kind, drop })
+    Object.assign(self.current, { unsaved: () => unsaved, kind: () => kind?.() ?? 'typed', give: () => drop?.() })
+    guardsChanged()
   })
-  const shouldBlockFn = useCallback(
-    ({ current, next }: { current: Place; next: Place }) =>
-      self.current.unsaved && !agreed && !sessionEnd().over && leavesForm(current, next) && next.pathname !== '/sign-in',
-    [],
-  )
-  const enableBeforeUnload = useCallback(() => self.current.unsaved && !leavingAsTold() && !pageGone(), [])
+  const shouldBlockFn = useCallback((to: Departure) => asksAbout(self, to), [])
+  const enableBeforeUnload = useCallback(() => self.current.unsaved() && !leavingAsTold() && !pageGone(), [])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const leaving = useRef(false)
   useReportUnsaved(unsaved, kind)
@@ -45,8 +44,7 @@ export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () 
       stay.current = o.stay
       setOther(o)
     }
-    guards.add(self)
-    return () => void guards.delete(self)
+    return register(self)
   }, [])
   // Once the session is over, or nothing is unsaved any more, there is nothing to ask: a question already open goes, so
   // it does not lie over the notice, and does not stay half done.
@@ -63,7 +61,8 @@ export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () 
   })
   useEffect(() => () => release.current?.(), [])
   const open = !moot && (status === 'blocked' || other !== null)
-  const words = open && [...guards].some((g) => g.current.unsaved && g.current.kind && g.current.kind() !== 'typed') ? SENT : TYPED
+  const to = departureOf(blocker)
+  const words = TEXT[useSyncExternalStore(onGuards, () => pageWords(open ? holding(to) : []))]
   return (
     <AlertDialog
       open={open}
@@ -89,7 +88,7 @@ export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () 
       >
         <div className="flex flex-wrap justify-end gap-2">
           <AlertDialogCancel asChild>
-            <Button>Stay</Button>
+            <Button>{words.keep}</Button>
           </AlertDialogCancel>
           <Button
             variant="outline"
@@ -99,20 +98,16 @@ export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () 
                 // The person stays on the page: the forms go now, and focus returns to what was pressed.
                 if (other.within) {
                   leaving.current = false
-                  guards.forEach((g) => g.current.unsaved && g.current.drop?.())
+                  holding().forEach((g) => g.current.give())
                 }
                 setOther(null)
                 other.go()
                 return
               }
-              // The other forms of the page were answered for too.
-              agreed = true
-              setTimeout(() => (agreed = false))
-              guards.forEach((g) => g.current.unsaved && g.current.drop?.())
-              blocker.proceed?.()
+              leaveAll(holding(to), blocker.proceed)
             }}
           >
-            {words.leave}
+            {words.close}
           </Button>
         </div>
       </AlertDialogContent>
@@ -120,18 +115,63 @@ export function useLeaveGuard(unsaved: boolean, kind?: () => Unsaved, drop?: () 
   )
 }
 
-type Guard = { unsaved: boolean; kind?: () => Unsaved; drop?: () => void; ask: (other: Other) => void }
+/** A form that asks before it is dropped: part of the page, or in a Sheet or Dialog over it. */
+interface Guard {
+  /** In a Sheet or Dialog, which lies over the page and has the focus. */
+  over: boolean
+  unsaved: () => boolean
+  /** Whether a navigation takes the form away. */
+  leaves: (current: Place, next: Place) => boolean
+  kind: () => Unsaved
+  /** The person agreed to lose it: what waits is dropped, what was sent is let go. */
+  give: () => void
+  /** Asks about something that is no navigation (askBeforeLeaving). */
+  ask?: (other: Other) => void
+}
 type Other = { go: () => void; stay: () => void; within?: boolean }
-/** The page's mounted guards. */
+type Departure = { current: Place; next: Place }
+
+/** Every mounted guard, those of the page and those of a Sheet or Dialog, in the order they were mounted. */
 const guards = new Set<RefObject<Guard>>()
-/** The person has just agreed to leave: a second form of the page does not ask again about the same departure. */
+const watching = new Set<() => void>()
+/** What a guard holds may have changed: an open question looks at its words again. */
+const guardsChanged = () => watching.forEach((fn) => fn())
+const onGuards = (fn: () => void) => {
+  watching.add(fn)
+  return () => void watching.delete(fn)
+}
+function register(guard: RefObject<Guard>) {
+  guards.add(guard)
+  guardsChanged()
+  return () => {
+    guards.delete(guard)
+    guardsChanged()
+  }
+}
+/** The person has just agreed to leave: no other form asks again about the same departure. */
 let agreed = false
 
-const TYPED = { title: 'Leave without saving?', text: 'Your unsaved changes on this page will be lost.', leave: 'Leave without saving' }
-const SENT = {
-  title: 'Leave this page?',
-  text: 'A change you sent from this page is not confirmed, so it may be saved: check it. Leaving does not take it back, and what you did not send is lost.',
-  leave: 'Leave anyway',
+/** The guards with something to lose: all of them, or those whose form a navigation takes away. */
+const holding = (to?: Departure) => [...guards].filter((g) => g.current.unsaved() && (!to || g.current.leaves(to.current, to.next)))
+/**
+ * The one guard that asks about a navigation, for everything it drops. A Sheet or Dialog goes before the page, the last
+ * one opened first: it has the focus, and staying gives that back to its field.
+ */
+const askerOf = (to: Departure) => {
+  const all = holding(to)
+  return all.findLast((g) => g.current.over) ?? all[0]
+}
+const asksAbout = (guard: RefObject<Guard>, to: Departure) => !agreed && !sessionEnd().over && to.next.pathname !== '/sign-in' && askerOf(to) === guard
+/** The navigation that a question holds back. */
+const departureOf = (b: { status: string; current?: Place; next?: Place }): Departure | undefined => (b.status === 'blocked' && b.current && b.next ? { current: b.current, next: b.next } : undefined)
+/** The page's words cover whatever is on it, a Sheet or Dialog over it included. */
+const pageWords = (held: RefObject<Guard>[]) => (held.some((g) => g.current.kind() !== 'typed') ? 'pageSent' : 'page')
+/** The answer was given for all of `held`. */
+function leaveAll(held: RefObject<Guard>[], proceed?: () => void) {
+  agreed = true
+  setTimeout(() => (agreed = false))
+  proceed?.()
+  held.forEach((g) => g.current.give())
 }
 
 /**
@@ -140,10 +180,11 @@ const SENT = {
  * focus back. `within` says that the person stays on the page: leaving drops the saves that wait, and `stay` follows too.
  */
 export function askBeforeLeaving(go: () => void, stay: () => void, within?: boolean): boolean {
-  const guard = [...guards].find((g) => g.current.unsaved)
-  if (guard) guard.current.ask({ go, stay, within })
+  // Only the page's own: a Sheet or Dialog over it keeps the person from pressing what calls this.
+  const ask = holding().find((g) => g.current.ask)?.current.ask
+  if (ask) ask({ go, stay, within })
   else go()
-  return !!guard
+  return !!ask
 }
 
 /** Another page. On the matches page the view is in the search, and another view takes the forms away too. */
@@ -154,11 +195,20 @@ const samePlace = (a: Place, b: Place) => a.pathname === b.pathname && JSON.stri
 
 /** What closing the Sheet would do now: 'unsaved' loses what was typed, the others are about a save under way (lib/saves). */
 type Closing = 'unsaved' | Exclude<SheetState, 'idle'>
+/** What a question is about: the Sheet alone, or the page with everything on it. */
+type Asks = Closing | 'page' | 'pageSent'
 /** A new try behind a first one that may be saved: closing drops only the new one. A form's own words about the first one follow RETRY. */
 const RETRY = 'Your new try is not sent: closing drops it. '
 /** The same with two different saves. */
 const OTHER = 'Another change is not sent: closing drops it. '
-const TEXT: Record<Closing, { title: string; text: string; keep: string; close: string }> = {
+const TEXT: Record<Asks, { title: string; text: string; keep: string; close: string }> = {
+  page: { title: 'Leave without saving?', text: 'Your unsaved changes on this page will be lost.', keep: 'Stay', close: 'Leave without saving' },
+  pageSent: {
+    title: 'Leave this page?',
+    text: 'A change you sent from this page is not confirmed, so it may be saved: check it. Leaving does not take it back, and what you did not send is lost.',
+    keep: 'Stay',
+    close: 'Leave anyway',
+  },
   unsaved: { title: 'Close without saving?', text: 'What you changed in this form will be lost.', keep: 'Keep editing', close: 'Close without saving' },
   waiting: {
     title: 'Close without saving?',
@@ -202,6 +252,9 @@ const TEXT: Record<Closing, { title: string; text: string; keep: string; close: 
  *
  * The question says what is true of the save (ADR-0116): one that still waits is dropped and never sent, one that was
  * sent goes on and a notice gives its result. When that changes under the open question, so do its words.
+ *
+ * When leaving also drops something on the page behind, this question is the only one: it has the page's words, and its
+ * answer counts for both. Closing the Sheet alone never asks about the page.
  */
 export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { unsaved: boolean; saves: readonly TrackedSave[]; losing?: string; onClose: () => void; onKeep: () => void }) {
   const toast = useToast()
@@ -218,7 +271,20 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
     return s !== 'idle' ? s : unsaved ? 'unsaved' : null
   }, [saves, unsaved])
   const closing = useSyncExternalStore(subscribe, live)
-  const shouldBlockFn = useCallback(({ current, next }: { current: Place; next: Place }) => live() !== null && !sessionEnd().over && !samePlace(current, next) && next.pathname !== '/sign-in', [live])
+  // Closes the Sheet for good.
+  const give = () => {
+    const s = saveStateOf(saves)
+    if (s === 'waiting') saves.forEach((x) => x.drop())
+    else if (s !== 'idle') saves.forEach((x) => x.letGo(toast))
+    onClose()
+  }
+  const self = useRef<Guard>({ over: true, unsaved: () => live() !== null, leaves: (current, next) => !samePlace(current, next), kind: () => kindOfUnsaved(saves), give })
+  useLayoutEffect(() => {
+    Object.assign(self.current, { unsaved: () => live() !== null, kind: () => kindOfUnsaved(saves), give })
+    guardsChanged()
+  })
+  useEffect(() => register(self), [])
+  const shouldBlockFn = useCallback((to: Departure) => asksAbout(self, to), [])
   const enableBeforeUnload = useCallback(() => live() !== null && !leavingAsTold() && !pageGone(), [live])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const { status, reset, proceed } = blocker
@@ -240,7 +306,12 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
   useEffect(() => {
     if (settled && status === 'blocked') reset?.()
   }, [settled, status, reset])
-  const asks = closing ?? 'unsaved'
+  const to = departureOf(blocker)
+  const now = (): Asks => {
+    const held = to ? holding(to) : []
+    return held.some((g) => g !== self) ? pageWords(held) : (live() ?? 'unsaved')
+  }
+  const asks = useSyncExternalStore(onGuards, now)
   const words = TEXT[asks]
   const about = saves.find((s) => (asks === 'mixed' ? ['unanswered', 'retrying'].includes(s.now()) : s.now() === asks))?.asks
   const first = (asks === 'retrying' || asks === 'mixed') && about ? (asks === 'mixed' ? OTHER : RETRY) + about.unanswered : undefined
@@ -272,11 +343,9 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
             asks={asks}
             onClose={() => {
               // The save went out, or was answered, since these words were drawn: they are drawn again before anything is decided.
-              if (live() !== asks) return
-              if (asks === 'waiting') saves.forEach((s) => s.drop())
-              else if (asks !== 'unsaved') saves.forEach((s) => s.letGo(toast))
-              proceed?.()
-              onClose()
+              if (now() !== asks) return guardsChanged()
+              if (to) leaveAll(holding(to), proceed)
+              else give()
             }}
           />
         </AlertDialogContent>
@@ -286,10 +355,10 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
 }
 
 /** The two buttons. When the words above them change, a press already on its way to "Close" was meant for the old ones: it does nothing. */
-function Choices({ asks, onClose }: { asks: Closing; onClose: () => void }) {
+function Choices({ asks, onClose }: { asks: Asks; onClose: () => void }) {
   const keep = useRef<HTMLButtonElement>(null)
   const close = useRef<HTMLButtonElement>(null)
-  const drawn = useRef<{ asks: Closing; box: DOMRect } | null>(null)
+  const drawn = useRef<{ asks: Asks; box: DOMRect } | null>(null)
   useLayoutEffect(() => {
     const box = close.current?.getBoundingClientRect()
     if (!box) return
