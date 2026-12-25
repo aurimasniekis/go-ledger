@@ -105,6 +105,14 @@ export function putTransferMark(id: string, mark: TransferMarkValue, version: nu
   })
 }
 
+/**
+ * Undoes the removal of a mark: `removed` is the version the removal took away. The server sets the mark again only while
+ * there is none and that was the last removal, else 409 (ADR-0011).
+ */
+export function restoreTransferMark(id: string, mark: TransferMarkValue, removed: number): Promise<TransferMark> {
+  return apiFetch<TransferMark>(`/api/v1/transactions/${encodeURIComponent(id)}/transfer-mark?removed_version=${removed}`, { method: 'PUT', json: { mark } })
+}
+
 /** Removes the mark (DELETE, its version in If-Match): the transaction counts as the bank reported it again. */
 export function deleteTransferMark(id: string, version: number): Promise<void> {
   return apiFetch<void>(`/api/v1/transactions/${encodeURIComponent(id)}/transfer-mark`, { method: 'DELETE', headers: { 'If-Match': `"${version}"` } })

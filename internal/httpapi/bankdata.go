@@ -682,9 +682,36 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			WriteError(w, r, err)
 			return
 		}
-		err = purposes.SetAccountPurpose(r.Context(), matchActor(r), banking.AccountID(id), banking.AccountPurpose(name), now().UTC(), expected)
+		// "version": null names no version, as it does for the mark (a create).
+		raw, present := doc["version"]
+		removed, err := removedVersion(r, len(r.Header.Values("If-Match")) > 0 || (present && !isJSONNull(raw)))
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		if removed != 0 {
+			err = purposes.RestoreAccountPurpose(r.Context(), matchActor(r), banking.AccountID(id), banking.AccountPurpose(name), now().UTC(), removed)
+		} else {
+			err = purposes.SetAccountPurpose(r.Context(), matchActor(r), banking.AccountID(id), banking.AccountPurpose(name), now().UTC(), expected)
+		}
 		var vc *resource.VersionConflictError
+		var superseded *resource.RemovalSupersededError
 		switch {
+		case errors.As(err, &superseded):
+			const msg = "the account's purpose was chosen or reset again since this removal, so it was not restored"
+			if superseded.Current == 0 {
+				WriteError(w, r, removalSuperseded(msg, 0, nil))
+				return
+			}
+			e, ok, err := accountEntry(r.Context(), id)
+			switch {
+			case err != nil:
+				WriteError(w, r, bankError(w, err))
+			case !ok:
+				WriteError(w, r, notFound("bank account"))
+			default:
+				WriteError(w, r, removalSuperseded(msg, superseded.Current, e))
+			}
 		case errors.As(err, &vc):
 			purposeConflict(w, r, id, vc)
 		case err != nil:

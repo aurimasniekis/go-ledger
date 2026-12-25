@@ -16,7 +16,7 @@ The same file is in the repository: [internal/httpapi/openapi.yaml](https://gith
 - **Authentication.** A session cookie (with a CSRF header on writes) for the web UI, or `Authorization: Bearer <token>` for automation. Each operation needs a grant, for example `commitments:read`.
 - **Lists** return `{"items": [...], "next_cursor": "<opaque>" | null}`. `limit` is 1 to 200 (default 50); pass `cursor` from the previous page. A cursor is refused when the filters change mid-walk.
 - **Errors** are structured, with a stable machine-readable `code`.
-- **Concurrent edits.** Changes use ETag and `If-Match`; a stale write is refused with `409` and the current version.
+- **Concurrent edits.** Changes use ETag and `If-Match`; a stale write is refused with `409` and the current version. A version does not start again when a record is removed and made again.
 - **Money** is an exact decimal string with its currency, never a number.
 
 ## From the command line

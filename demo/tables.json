@@ -54,6 +54,7 @@
     "payment_match_rules",
     "payment_matches",
     "recovery_sign_ins",
+    "removed_versions",
     "schema_migrations",
     "sessions",
     "sqlite_sequence",
