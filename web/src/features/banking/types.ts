@@ -89,6 +89,8 @@ export interface BankConnection {
   updated_at: string
   /** Only from completing a consent: a reconnect replaced an access at the bank that could not be ended, so it may still be open. */
   previous_session_end_failed?: boolean
+  /** Only from a disconnect: the bank application is not in force, so the access at the bank was not ended. */
+  session_not_ended?: boolean
 }
 export interface BankApplication {
   provider: string

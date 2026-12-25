@@ -126,7 +126,7 @@ var mgmtVerbs = map[string]map[string]verb{
 		"connect":            {"connect --application A --institution-id I --country DE [--psu-type personal|business] [--valid-for-days N]   (prints the bank's consent page; needs connections:write)", bankConnect},
 		"reconnect":          {"reconnect <id> [--valid-for-days N]   (new consent for an existing connection)", bankReconnect},
 		"refresh":            {"refresh <id>   (fetch now; a failed refresh keeps stored data and is shown in the answer)", bankRefresh},
-		"disconnect":         {"disconnect <id> [--version N]   (ends the provider session; stored data stays as history)", bankDisconnect},
+		"disconnect":         {"disconnect <id> [--version N]   (ends the provider session while the bank application works, and says so when it could not; stored data stays as history)", bankDisconnect},
 	},
 	"transactions": {
 		"list": {"list [--account-id A] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--status booked|pending|cancelled|other] [--reported true|false] [--match-state confirmed|suggested|unmatched] [--oldest] [--limit N] [--cursor C] [--all]   (imported bank transactions, newest first; needs connections:read, the bank's text also banking:read)", transactionsList},

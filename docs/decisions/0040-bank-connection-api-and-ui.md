@@ -40,7 +40,11 @@ delivers both the HTTP API and the UI. It never needs live banking access: every
    the callback page's "Try again" re-sends the same redirect; a refused consent marks the connection `failed` and keeps it visible. If
    Ledger cannot record a session the provider granted, it ends that session and marks the connection `failed` (`activation_failed`).
 7. **Disconnect** ends the provider session first and changes nothing if the provider cannot be reached (no false "disconnected"); a session
-   the provider no longer knows counts as ended. Stored accounts, balances and transactions stay as history. A successful **reconnect**
+   the provider no longer knows counts as ended. While the bank application is not in force (switched off, removed or not working) the provider
+   cannot be asked: the connection is disconnected all the same, the session is not ended and not tried again later, and the answer and the audit
+   entry carry `session_not_ended: true` (C-BANK-NOAPP-1). An access whose end date has passed counts as ended and is not flagged; one that asks for
+   a reconnect is, because that does not prove the session is closed. Only the disconnect that changes the status says this: no marker is
+   stored, so a second disconnect answers without the flag, which says nothing about the session. Stored accounts, balances and transactions stay as history. A successful **reconnect**
    of an existing connection (renewing early is allowed) ends the provider session it replaced, best effort: a failure does not undo the
    reconnect, is audited as `bank_connection.session_end_failed` (error kind only) and is shown as `previous_session_end_failed` in the
    completion answer, because that session may still be open at the bank.

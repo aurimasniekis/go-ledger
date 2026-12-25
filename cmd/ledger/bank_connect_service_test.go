@@ -621,6 +621,55 @@ func TestWaitCoversADetachedRefresh(t *testing.T) {
 	}
 }
 
+// Without its application the provider cannot be asked: the answer and the
+// audit entry say that a stored session was not ended, and only then
+// (C-BANK-NOAPP-1).
+func TestDisconnectSaysWhetherTheSessionWasEnded(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		session, appOff bool
+		want            bool
+		// left is how long before its end date the access is asked about.
+		left *time.Duration
+	}{
+		{name: "application gone", session: true, appOff: true, want: true},
+		{name: "a moment before the end date", session: true, appOff: true, want: true, left: ptr(time.Nanosecond)},
+		{name: "at the end date", session: true, appOff: true, left: ptr(time.Duration(0))},
+		{name: "after the end date, the same day", session: true, appOff: true, left: ptr(-time.Nanosecond)},
+		{name: "application in force", session: true},
+		{name: "no stored session", appOff: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newSvcEnv(t)
+			var id banking.ConnectionID
+			if c.session {
+				id = e.connect(svcAlice).ID
+			} else {
+				id, _ = e.start(svcAlice)
+			}
+			if c.appOff {
+				e.svc.Providers = nil
+			}
+			if c.left != nil {
+				e.now = e.conn(id).ConsentValidUntil.Add(-*c.left)
+			}
+			done, err := e.svc.Disconnect(e.ctx, svcAlice, id, e.conn(id).Version)
+			if err != nil || done.Status != banking.ConnectionDisconnected || done.SessionNotEnded != c.want {
+				t.Fatalf("disconnect: %v %s not ended=%v, want %v", err, done.Status, done.SessionNotEnded, c.want)
+			}
+			recs := e.actions(audit.BankConnectionDisconnected)
+			if len(recs) != 1 || (recs[0].Details["session_not_ended"] == "true") != c.want {
+				t.Errorf("audit: %+v", recs)
+			}
+			// Asked again, nothing is skipped: the connection is disconnected.
+			again, err := e.svc.Disconnect(e.ctx, svcAlice, id, e.conn(id).Version)
+			if err != nil || again.SessionNotEnded {
+				t.Errorf("second disconnect: %v not ended=%v", err, again.SessionNotEnded)
+			}
+		})
+	}
+}
+
 // R1: a disconnected connection can be reconnected; the guard only refuses a
 // disconnect that happened after the consent was claimed.
 func TestReconnectAfterDisconnectCompletes(t *testing.T) {

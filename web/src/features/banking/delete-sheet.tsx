@@ -885,13 +885,17 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
             </span>
           </p>
         ) : (
-          <>
-            <Band title={warning} icon={TriangleAlert}>
-              Ledger deletes this bank with everything stored from it, and your own work on that data. Connecting the bank again fetches only what the bank still gives, without your work.
-            </Band>
-            <p className="text-small text-muted-foreground">Read what goes and what stays. To delete, type the bank’s name at the end.</p>
-          </>
+          <Band title={warning} icon={TriangleAlert} className="mb-0">
+            Ledger deletes this bank with everything stored from it, and your own work on that data. Connecting the bank again fetches only what the bank still gives, without your work.
+          </Band>
         )}
+        {/* Under "cannot be undone" (C-BANK-NOAPP-3). */}
+        {!entry && b.appOff && (
+          <Band tone="stale" icon={TriangleAlert} title="Deleting does not end access at your bank." className="mb-0">
+            If it is still open, end it there. After deleting, Ledger no longer shows its end date.
+          </Band>
+        )}
+        {!entry && !band && <p className="text-small text-muted-foreground">Read what goes and what stays. To delete, type the bank’s name at the end.</p>}
       </>
     ),
     children: (

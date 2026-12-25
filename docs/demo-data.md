@@ -103,7 +103,7 @@ key, before you run anything. Do not type the key on a command line, where it st
 
 ## 1. Disconnect the old banks (optional)
 
-Disconnecting a bank under **Bank connections** ends its session at the bank provider. It is worth doing while the old
+Disconnecting a bank under **Bank connections** ends its session at the bank provider, while its bank application works (otherwise the page says that it did not). It is worth doing while the old
 Ledger can still do it: the new database knows nothing about these connections, so it can never end them. A
 connection that already asks to be reconnected can still be disconnected; Ledger counts a session that the provider no
 longer knows as ended.

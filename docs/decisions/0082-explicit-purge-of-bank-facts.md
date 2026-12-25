@@ -42,8 +42,8 @@ each payment match and purge.
    repeat the id; the purge applies at the connection version the plan read.
 3. **Refusals** (`PurgePlan.Refusal`, checked again inside the write transaction, nothing written on refusal):
    - the connection is not `disconnected` (`ErrPurgeConnected`): access at the bank is ended first by the disconnect
-     (`ledger bank disconnect` or the UI, with the server running), which ends the provider session, so the purge
-     makes no provider call;
+     (`ledger bank disconnect` or the UI, with the server running), which ends the provider session while the bank
+     application works ([ADR-0040](0040-bank-connection-api-and-ui.md), point 7); the purge makes no provider call;
    - a refresh run of the connection started less than the run lease ago is still running (`ErrRefreshInProgress`,
      the lease of ADR-0020). An older running run belongs to a stopped process and is deleted with the other runs.
 

@@ -715,30 +715,59 @@ type refreshDone struct {
 	auditErr error
 }
 
+// Disconnected is a connection after Disconnect.
+type Disconnected struct {
+	banking.Connection
+	// SessionNotEnded is set when a stored provider session was left as it
+	// was because the bank application is not in force: the access at the
+	// bank may still be open, and Ledger does not try again.
+	SessionNotEnded bool
+}
+
 // Disconnect ends the provider session and marks the connection
 // disconnected, keeping its accounts, balances and transactions as history. A
 // session the provider no longer knows counts as ended. If the provider
 // cannot be reached, nothing changes and the error is returned, so the user
-// is never told a consent was ended when it may still be live.
-func (s *Service) Disconnect(ctx context.Context, actor audit.Actor, id banking.ConnectionID, expected int64) (banking.Connection, error) {
+// is never told a consent was ended when it may still be live. While the bank
+// application is not in force (switched off, removed or not working) the
+// provider cannot be asked: the connection is disconnected all the same, and
+// the answer and the audit entry say that the session was not ended, unless
+// its end date has passed. Only the disconnect that changes the status says
+// this: a second one says nothing about the session.
+func (s *Service) Disconnect(ctx context.Context, actor audit.Actor, id banking.ConnectionID, expected int64) (Disconnected, error) {
 	conn, err := s.Facts.Connection(ctx, id)
 	if err != nil {
-		return banking.Connection{}, err
+		return Disconnected{}, err
 	}
 	now := s.now()
 	ev := s.event(audit.BankConnectionDisconnected, actor, now, appDetails)
 	if conn.Version != expected {
 		// Let the store produce the version conflict the API reports.
-		return s.Facts.DisconnectWithAudit(ctx, id, expected, now, ev)
+		c, err := s.Facts.DisconnectWithAudit(ctx, id, expected, now, ev)
+		return Disconnected{Connection: c}, err
 	}
+	notEnded := false
 	if !conn.Session.IsZero() && conn.Status != banking.ConnectionDisconnected {
-		if p, perr := s.provider(conn.Application); perr == nil {
-			if err := p.EndSession(ctx, conn.Session); err != nil && !errors.Is(err, banking.ErrReconnectRequired) {
-				return banking.Connection{}, err
+		if p, perr := s.provider(conn.Application); perr != nil {
+			// An access whose end date has passed has ended by itself, as a
+			// refresh treats it: there is nothing left to tell.
+			if conn.ConsentValidUntil.IsZero() || now.Before(conn.ConsentValidUntil) {
+				notEnded = true
+				ev = s.event(audit.BankConnectionDisconnected, actor, now, func(c banking.Connection) map[string]string {
+					d := appDetails(c)
+					d["session_not_ended"] = "true"
+					return d
+				})
 			}
+		} else if err := p.EndSession(ctx, conn.Session); err != nil && !errors.Is(err, banking.ErrReconnectRequired) {
+			return Disconnected{}, err
 		}
 	}
-	return s.Facts.DisconnectWithAudit(ctx, id, expected, now, ev)
+	c, err := s.Facts.DisconnectWithAudit(ctx, id, expected, now, ev)
+	if err != nil {
+		return Disconnected{}, err
+	}
+	return Disconnected{Connection: c, SessionNotEnded: notEnded}, nil
 }
 
 func (s *Service) record(ctx context.Context, a audit.Action, actor audit.Actor, c banking.Connection, details map[string]string) error {
