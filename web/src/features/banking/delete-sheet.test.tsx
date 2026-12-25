@@ -150,6 +150,7 @@ describe('the preview', () => {
     const env = setup({ [PREVIEW]: inTurn(fail(400, 'bad_request', 'no'), ok(preview())) })
     const s = await open(env)
     expect(await within(s).findByText('What would be deleted is not loaded')).toBeInTheDocument()
+    expect(s).not.toHaveTextContent('Nothing was changed')
     expect(within(s).queryByRole('button', { name: /Delete/ })).toBeNull()
     await env.user.click(button('Try again'))
     expect(await within(sheet()).findByRole('textbox', { name: /to confirm/ })).toBeInTheDocument()
@@ -169,6 +170,13 @@ describe('the preview', () => {
     if (!again) return expect(within(s).queryByRole('button', { name: 'Check again' })).toBeNull()
     await env.user.click(button('Check again'))
     expect(await within(sheet()).findByRole('textbox', { name: /to confirm/ })).toBeInTheDocument()
+  })
+
+  // After a reload an earlier deletion may still run, unknown to this page.
+  it('does not say while it counts that nothing is deleted yet', async () => {
+    const env = setup({ [PREVIEW]: () => new Promise<Reply>(() => {}) })
+    const s = await open(env)
+    expect(within(s).getByRole('status')).toHaveTextContent(/^Counting what would be deleted\.$/)
   })
 
   it('is not read again behind the person', async () => {
@@ -293,7 +301,8 @@ describe('the answer to a deletion', () => {
     [429, 'rate_limited', 'too many requests'],
   ])('%i %s: says the server’s words', async (status, code, message) => {
     await start({ [PURGE]: fail(status, code, message) })
-    expect(await within(sheet()).findByRole('alert')).toHaveTextContent('Not deleted, and nothing changed: ' + message)
+    expect(await within(sheet()).findByRole('alert')).toHaveTextContent('Your request was refused: ' + message)
+    expect(sheet()).not.toHaveTextContent(/nothing changed|Not deleted/)
   })
 
   it('403 reauthentication_required: the prompt names the deletion, and confirming sends the same preview once', async () => {
@@ -311,10 +320,10 @@ describe('the answer to a deletion', () => {
     expect(env.sent()[1]!.body).toEqual(env.sent()[0]!.body)
   })
 
-  it('403 reauthentication_required, cancelled: not deleted, and not an error', async () => {
+  it('403 reauthentication_required, cancelled: not carried out, and not an error', async () => {
     const env = await start({ [PURGE]: fail(403, 'reauthentication_required', 'recent') })
     await env.user.click(within(await screen.findByRole('dialog', { name: 'Confirm your password' })).getByRole('button', { name: 'Cancel' }))
-    const words = await screen.findByText('Not deleted. The password check was cancelled.')
+    const words = await screen.findByText('Your request was not carried out: the password check was cancelled.')
     expect(words.closest('[role="alert"]')).toBeNull()
     expect(within(sheet()).getByRole('textbox')).toHaveValue(BANK)
     expect(env.sent()).toHaveLength(1)
@@ -515,6 +524,8 @@ describe('a deletion from this page whose answer is not known', () => {
     [409, 'purge_preview_changed', 'Not deleted: something changed since you looked'],
     [503, 'purge_backup_failed', /^Not deleted: the backup before the deletion/],
     [503, 'dependency_unavailable', 'This has to be done on the host'],
+    [409, 'version_conflict', 'Not deleted: something changed since you looked'],
+    [409, 'connection_not_disconnected', 'This bank is not disconnected'],
   ])('%i %s is answered after the earlier one has ended', async (status, code, text) => {
     const env = await lostThenStill(fail(status, code, 'x'))
     await confirm(env)
@@ -635,6 +646,70 @@ describe('a deletion from this page whose answer is not known', () => {
     await start({ [PURGE]: { status: 200, json: {} } })
     expect(await screen.findByRole('dialog', { name: 'Not confirmed' })).toHaveTextContent('Ledger answered with an error that does not say whether the bank was deleted.')
   })
+
+  it('the identity provider question for a first request does not say that nothing has been deleted', async () => {
+    await start({ [PURGE]: reauth(), ...provider })
+    const prompt = await screen.findByRole('dialog', { name: 'Confirm with your identity provider' })
+    expect(prompt).toHaveAccessibleDescription(/^Deleting a bank needs a recent sign-in\. This request deletes nothing before that\./)
+    expect(prompt).not.toHaveTextContent(NOTHING)
+  })
+
+  it('nor does the identity provider question say that nothing was changed for an old sign-in of the page', async () => {
+    const env = await start({ [PURGE]: reauth(), 'POST /api/v1/auth/oidc/reauthenticate': stale(), ...outOfDate(), ...provider })
+    const prompt = await screen.findByRole('dialog', { name: 'Confirm with your identity provider' })
+    await env.user.click(within(prompt).getByRole('button', { name: 'Continue to your provider' }))
+    expect(await within(prompt).findByRole('alert')).toHaveTextContent('This page’s sign-in was out of date. Try again.')
+  })
+
+  it('a first request refused for an old sign-in of the page does not say that nothing was changed', async () => {
+    await start({ [PURGE]: stale(), ...outOfDate() })
+    expect(await within(sheet()).findByRole('alert')).toHaveTextContent('Your request was refused: This page’s sign-in was out of date. Try again.')
+    expect(sheet()).not.toHaveTextContent(NOTHING)
+  })
+
+  const leftWhileOut = async (env: Env) => {
+    await screen.findByRole('dialog', { name: 'Deleting ' + BANK })
+    goTo('/transactions')
+    await env.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close anyway' }))
+  }
+
+  // No earlier request is known to this page, but one from before a reload may still run.
+  it.each<[string, number, string, string]>([
+    ['403', 403, 'forbidden', `The request to delete ${BANK} was not carried out`],
+    ['429', 429, 'rate_limited', `The request to delete ${BANK} was not carried out`],
+    ['a failed backup', 503, 'purge_backup_failed', BANK + ' was not deleted'],
+  ])('left before %s was answered: the notice says only what is known', async (_, status, code, title) => {
+    let answer: (r: Reply) => void = () => {}
+    const env = await start({ [PURGE]: () => new Promise<Reply>((r) => (answer = r)) })
+    await leftWhileOut(env)
+    await act(async () => answer(fail(status, code, 'the server’s words') as Reply))
+    const t = await notice()
+    expect(t).toHaveTextContent(title)
+    expect(t).toHaveTextContent('the server’s words')
+    if (code !== 'purge_backup_failed') expect(t).not.toHaveTextContent(NOTHING)
+  })
+
+  it('left before an old sign-in was refused: the notice does not say that nothing was changed', async () => {
+    let answer: (r: Reply) => void = () => {}
+    const env = await start({ [PURGE]: inTurn(stale(), () => new Promise<Reply>((r) => (answer = r))), ...outOfDate() })
+    await leftWhileOut(env)
+    await act(async () => answer(stale() as Reply))
+    const t = await notice()
+    expect(t).toHaveTextContent('This page’s sign-in was out of date. Try again.')
+    expect(t).not.toHaveTextContent(NOTHING)
+  })
+
+  it('says in the sheet and in the notice after leaving that a listed bank has not been deleted so far', async () => {
+    let drop: (e: Error) => void = () => {}
+    const env = await start({ [PURGE]: inTurn(lost, () => new Promise<Reply>((_, r) => (drop = r))) })
+    expect(await screen.findByRole('dialog', { name: 'Not confirmed' })).toHaveTextContent('If it is still listed, it has not been deleted so far, and your request may still finish.')
+    await env.user.click(button('Check now'))
+    await within(sheet()).findByText(/^Still in Ledger, checked/)
+    await confirm(env)
+    await leftWhileOut(env)
+    await act(async () => drop(new TypeError('Failed to fetch')))
+    expect(await notice()).toHaveTextContent('If it is still listed, it has not been deleted so far, and your request may still finish.')
+  })
 })
 
 describe('what is dropped and what is not', () => {
@@ -669,7 +744,7 @@ describe('the password question', () => {
   it('has its general words again for the next request', async () => {
     const env = await start({ [PURGE]: reauth(), 'POST /api/v1/other': reauth() })
     await cancelPrompt(env)
-    await within(sheet()).findByText('Not deleted. The password check was cancelled.')
+    await within(sheet()).findByText('Your request was not carried out: the password check was cancelled.')
     void apiFetch('/api/v1/other', { method: 'POST' }).catch(() => {})
     const prompt = await screen.findByRole('dialog', { name: 'Confirm your password' })
     expect(prompt).toHaveAccessibleDescription(/^This action needs a recent password check/)
@@ -708,7 +783,7 @@ describe('the password question', () => {
     goTo('/transactions')
     await env.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close anyway' }))
     await act(async () => answer(reauth() as Reply))
-    expect(await notice()).toHaveTextContent(BANK + ' was not deleted')
+    expect(await notice()).toHaveTextContent(`The request to delete ${BANK} was not carried out`)
     expect(screen.queryByRole('dialog', { name: 'Confirm your password' })).toBeNull()
     expect(env.sent()).toHaveLength(1)
   })

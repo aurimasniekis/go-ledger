@@ -24,7 +24,7 @@ import { Input } from '@/components/ui/input'
 import { connectionsKey } from './api'
 import { countryName } from './countries'
 import type { Bank } from './diagnosis'
-import { deleteNoted, forgetBankData, previewKey, purgedHere, readPreview, unanswered, type PurgeAnswer, type PurgeCounts, type Purged, type PurgePreview, type Unanswered } from './purge'
+import { deleteNoted, endedEarlier, forgetBankData, previewKey, purgedHere, readPreview, unanswered, type PurgeAnswer, type PurgeCounts, type Purged, type PurgePreview, type Unanswered } from './purge'
 
 // Deleting a disconnected bank with its data (ADR-0111): the preview, the confirmation and every answer of the server.
 // A lost answer or an error Ledger does not explain is never called "deleted" and never "not deleted".
@@ -403,14 +403,12 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       // Said by the notice if the session ends while the request is out, also after the sheet is closed. While the
       // password is asked for, nothing is out.
       let back: (() => void) | undefined = noteSentOut(notKnown)
-      // Read before this request is noted: an earlier one may have deleted the bank, so the prompt cannot say that nothing was.
-      const earlier = !!unanswered(qc, c.id)
       try {
         const answer = await deleteNoted(qc, shown, {
           text: `Deleting ${name} needs your password again. The deletion starts when you confirm.`,
           confirm: 'Confirm and delete',
           destructive: true,
-          provider: `Deleting a bank needs a recent sign-in. ${earlier ? 'This request deletes nothing before that.' : 'Nothing has been deleted yet.'} You go to your provider and come back to Bank connections; then open Delete again and confirm it there.`,
+          provider: 'Deleting a bank needs a recent sign-in. This request deletes nothing before that. You go to your provider and come back to Bank connections; then open Delete again and confirm it there.',
           gone: gone.current?.signal,
           onAsk: (open) => {
             back?.()
@@ -468,12 +466,14 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
     late: (a) => {
       if ('deleted' in a) return deletedText(a.deleted)
       const { code, message } = a.refused
+      // An earlier deletion, from before a reload, may still run: only some refusals prove that the bank is still there.
+      const refused = endedEarlier(code) ? name + ' was not deleted' : `The request to delete ${name} was not carried out`
       const about = (title: string, description?: string): ToastInput => ({ tone: 'error', title, description, duration: STICKY })
       if (code === 'not_found') return about(name + ' is no longer in Ledger')
       if (unanswered(qc, c.id)) return about(`It is not known whether ${name} was deleted`, 'Your new request was not carried out. Open Bank connections in a few minutes to see whether the bank is still listed.')
       if (code === 'refresh_in_progress') return about('Ledger is busy with ' + name, 'A refresh or a deletion of it is running. Open Bank connections in a few minutes.')
-      if (code === 'reauthentication_required') return about(name + ' was not deleted', `Deleting it needs a recent ${byProvider ? 'sign-in' : 'password check'}, and you left before it. Open Delete again.`)
-      return about(name + ' was not deleted', message)
+      if (code === 'reauthentication_required') return about(refused, `Deleting it needs a recent ${byProvider ? 'sign-in' : 'password check'}, and you left before it. Open Delete again.`)
+      return about(refused, withoutNoChangeClaim(message))
     },
     asks: {
       sent: 'The deletion was sent and cannot be stopped from here. Closing does not take it back. Ledger will tell you the result while this page stays open in your browser.',
@@ -756,7 +756,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
         top: (
           <>
             {changed && changedBand('The new figures are needed before you can confirm again.')}
-            <FailedState title="What would be deleted is not loaded" error={q.error} onRetry={() => readAgain(false)} />
+            <FailedState claim={false} title="What would be deleted is not loaded" error={q.error} onRetry={() => readAgain(false)} />
           </>
         ),
         children: <p className="text-small text-muted-foreground">Without it the bank cannot be deleted.</p>,
@@ -774,7 +774,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
         <>
           {changed && changedBand('Loading the new figures.')}
           <p role="status" className="text-small text-muted-foreground">
-            Counting what would be deleted. Nothing is deleted yet.
+            Counting what would be deleted.
           </p>
         </>
       ),
@@ -845,11 +845,11 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
           : 'The counts are the same, but something behind them is not, such as a payment you confirmed or corrected. Check it and type the name again.',
       )
     ) : answered === 'cancelled' ? (
-      <Band tone="neutral" icon={Undo2} title={`Not deleted. The ${byProvider ? 'sign-in' : 'password'} check was cancelled.`} />
+      <Band tone="neutral" icon={Undo2} title={`Your request was not carried out: the ${byProvider ? 'sign-in' : 'password'} check was cancelled.`} />
     ) : answered === 'backup' ? (
       <FormError message="Not deleted: the backup before the deletion could not be written, so nothing was deleted. The server log says why." />
     ) : answered === 'refused' ? (
-      <FormError message={'Not deleted, and nothing changed: ' + (step.at === 'ask' ? step.said : '')} />
+      <FormError message={'Your request was refused: ' + withoutNoChangeClaim((step.at === 'ask' && step.said) || '')} />
     ) : differ ? (
       <Band tone="stale" icon={RefreshCw} title="New figures since you confirmed">
         The ones that differ are marked. Read them and type the name again.
