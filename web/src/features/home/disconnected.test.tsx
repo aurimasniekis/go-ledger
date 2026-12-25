@@ -8,7 +8,7 @@ import type { Outlook } from '@/features/outlook/types'
 import { account, purposeSettings } from '@/features/bank-data/fixtures'
 import { connection } from '@/features/banking/fixtures'
 import { homeOutlook } from './fixtures'
-import { disconnectedNote, purposeRows } from './home-model'
+import { leftOutNote, purposeRows } from './home-model'
 
 // ADR-0112: the screens name the accounts a total leaves out because their bank is disconnected, the owed ones too. The
 // server's not_counted_reason decides, so a bank that only reads as disconnected (application switched off) gets no text.
@@ -42,12 +42,12 @@ const routes = (o: Outlook) => ({
 describe('accounts of a disconnected bank', () => {
   it('are named by their total, the owed ones too', () => {
     const o = disconnected('a3', 'a7')
-    expect(disconnectedNote(o, 'Not in Balance', (p) => p === 'day_to_day')).toBe('Not in Balance, bank disconnected: Pounds (North Bank).')
-    expect(disconnectedNote(o, 'Not in Balance')).toBe('Not in Balance, bank disconnected: Example card (Example Bank) and Pounds (North Bank).')
-    expect(disconnectedNote(o, 'Not in Balance', (p) => p === 'day_to_day')).not.toContain(';')
+    expect(leftOutNote(o, 'Not in Balance', (p) => p === 'day_to_day')).toBe('Not in Balance, bank disconnected: Pounds (North Bank).')
+    expect(leftOutNote(o, 'Not in Balance')).toBe('Not in Balance, bank disconnected: Example card (Example Bank) and Pounds (North Bank).')
+    expect(leftOutNote(o, 'Not in Balance', (p) => p === 'day_to_day')).not.toContain(';')
     // Several accounts of one bank name it once.
-    expect(disconnectedNote(disconnected('a1', 'a2', 'a3'), 'Not in Balance')).toBe('Not in Balance, bank disconnected: Everyday account and Bills account (Example Bank); Pounds (North Bank).')
-    expect(disconnectedNote(homeOutlook(), 'Not in Balance')).toBeNull()
+    expect(leftOutNote(disconnected('a1', 'a2', 'a3'), 'Not in Balance')).toBe('Not in Balance, bank disconnected: Everyday account and Bills account (Example Bank); Pounds (North Bank).')
+    expect(leftOutNote(homeOutlook(), 'Not in Balance')).toBeNull()
   })
 
   it('are named on Home under Balance and under what is owed', async () => {
