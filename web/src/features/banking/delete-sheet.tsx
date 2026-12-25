@@ -7,7 +7,7 @@ import { formatCount, formatInstantUtc, SEP } from '@/lib/format'
 import { methodsQuery } from '@/lib/oidc'
 import { useReportingZone } from '@/lib/reporting-zone'
 import { useSave, type TrackedSave } from '@/lib/saves'
-import { noteSentOut } from '@/lib/session-end'
+import { noteSentOut, useSessionEnd } from '@/lib/session-end'
 import { cn } from '@/lib/utils'
 import { calendarDateIn } from '@/lib/zone'
 import { Band } from '@/components/band'
@@ -482,6 +482,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
   })
 
   const busy = save.isPending && !asking
+  const { over: sessionOver } = useSessionEnd()
   // The same after the answer was lost, for as long as this sheet says that it does not know.
   const open = unsure && step.at !== 'gone' && step.at !== 'done'
   useEffect(() => (open ? noteSentOut(notKnown) : undefined), [open, notKnown])
@@ -585,7 +586,8 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
       top: (
         <Result icon={LoaderCircle} tone="off" spin title="Backup first, then the deletion">
           <p>Ledger writes the backup and then deletes everything in one go, or nothing. It does not report how far it is.</p>
-          <p className="font-medium text-foreground">Keep this page open. It cannot be stopped from here, and if you leave you do not learn whether the bank was deleted.</p>
+          {/* Once the session has ended this page learns nothing more, and the notice above says to sign in again. */}
+          {!sessionOver && <p className="font-medium text-foreground">Keep this page open. It cannot be stopped from here, and if you leave you do not learn whether the bank was deleted.</p>}
         </Result>
       ),
     })

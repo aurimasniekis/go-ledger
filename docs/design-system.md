@@ -15,6 +15,7 @@ Three choices: **System** (follows the OS), **Light**, **Dark**. The choice is c
 | Group | Tokens | Use |
 | --- | --- | --- |
 | Surfaces | `background`, `surface`, `surface-raised`, `muted` | page, panels, popovers, subtle fills |
+| Loading | `skeleton` | loading blocks (`Skeleton`), seen on every surface in both themes |
 | Text | `foreground`, `muted-foreground` | body, secondary text |
 | Borders | `border` (decorative), `border-control` (3:1), `ring` (3:1) | dividers; form-control boundaries; focus |
 | Scrim | `scrim` | the backdrop of a Sheet (40 %) and of a dialog (50 %): dark in both themes, so two of them darken further instead of turning grey |
@@ -89,7 +90,7 @@ Each has an entry on `/design`. Screens adopt them in later slices.
 | `Caveat` | `components/caveat.tsx` | the exact caveat sentence with its Info icon; `short` for next to the Balance |
 | `Kbd` | `components/kbd.tsx` | 20px key caps for shortcut hints |
 | `EmptyState` | `components/state-panels.tsx` | centred icon well, title, one line, one action; `bare` inside a Section |
-| `Skeleton` | `components/skeleton.tsx` | decorative `bg-muted` loading shapes, paired with a status text; pulse only without reduced motion |
+| `Skeleton` | `components/skeleton.tsx` | decorative `bg-skeleton` loading shapes, paired with a status text; never a fill of its own per page; pulse only without reduced motion |
 | `AttentionStrip` | `components/attention-strip.tsx` | Home's "Needs attention" (S1a): one link per item, most urgent first (a payment match that lost its bank transaction, overdue per currency, matches to review, reconnect, stale bank, consent ending, unmatched outgoing, suggestions, alerts), each a tone icon plus words; pills in a strip from lg, full-width 44px rows below; the count badge is the number of links (overdue hue when an error or overdue item is among them). A link shows only when its `/attention` member is non-null and above zero; with none: "Nothing needs you right now" |
 | `Sheet`, `SheetContent` | `components/sheet.tsx` | a Radix dialog from the right, 440px from lg, full screen below; focus trapped, starts on the element marked `data-autofocus`, Escape and the 44px close button close it, focus returns to the opener or to `focusInstead` when the opener is gone (a menu item). `footer` holds the actions, the primary one last, always in view: from lg the body scrolls between header and footer, below lg the sheet scrolls as one and only the footer sticks, its buttons sharing the width; `form` wraps body and footer so Enter submits (S10a) |
 | `Band`, `ReadOnlyBand`, `NoReadBand` | `components/band.tsx` | a problem or a condition above the content it is about, with its one action beside it: neutral, stale or error tone, an icon and words; `ReadOnlyBand` and `NoReadBand` name the missing grant |
@@ -291,6 +292,7 @@ Headings: one h1 per page, sections h2, members h3. Navigation group labels are 
 
 - text, accent, link, manual and status colours: at least 4.5:1 on `background`, `surface`, `surface-raised` and `muted`; each status colour and `manual` also on its own tint; foreground pairs for primary, secondary and the active rail item; text on `sidebar`;
 - `border-control`, `ring`, `chart-1` and `chart-2`: at least 3:1 against the same surfaces (WCAG 1.4.11);
+- `skeleton`: at least 1.15:1 against the same surfaces, so that a loading block is seen on a dark sheet and on the light page (it is decorative: the loading words carry the meaning);
 - the radius scale (4, 6, 8, 12, 16);
 - the solid-badge label (`status-strong-foreground`) on `status-overdue` and `status-error`;
 - status hues distinct from accents, ring, `link`, `manual` and each other (delta-E at least 20), and at least 7.5 from `muted-foreground`, so a status never reads as secondary text;

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { Browser, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectNoticeButtonClear } from './reflow'
 import { JOURNEY_PASSWORD, JOURNEY_USER } from './journey-data.mjs'
 
 // A session that ends under an open page (ADR-0036, C-S10-SESS-2), against the real binary: ended from another browser,
@@ -284,6 +285,7 @@ test('a token or a setup key on screen is removed, and the notice says what to d
   const bar = await page.getByRole('navigation', { name: 'Main' }).last().boundingBox()
   const button = await notice(page).getByRole('button', { name: 'Sign in again' }).boundingBox()
   expect(button!.y + button!.height).toBeLessThanOrEqual(bar!.y)
+  expect(await expectNoticeButtonClear(page, 'the notice at 320 px, 200%'), 'the notice is taller than the screen').toBeGreaterThan(0)
   await page.evaluate(() => (document.documentElement.style.fontSize = ''))
   await page.setViewportSize({ width: 1280, height: 720 })
   await notice(page).getByRole('button', { name: 'Sign in again' }).click()
