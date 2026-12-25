@@ -702,3 +702,123 @@ func TestReconnectAfterDisconnectCompletes(t *testing.T) {
 		t.Errorf("%d connected entries, want 2 (connect and reconnect)", len(got))
 	}
 }
+
+// svcCutAt cancels a refresh when the provider is asked for the balances of
+// its nth account (1-based) and moves the clock to at first, so the accounts
+// before it are fetched completely and the run is then recorded as interrupted.
+type svcCutAt struct {
+	banking.Provider
+	e      *svcEnv
+	n      int
+	at     time.Time
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	calls  int
+}
+
+func (p *svcCutAt) Balances(ctx context.Context, ref, handle banking.Sensitive) ([]banking.Balance, error) {
+	p.mu.Lock()
+	p.calls++
+	cut := p.calls == p.n
+	p.mu.Unlock()
+	if cut {
+		p.e.now = p.at
+		p.cancel()
+	}
+	return p.Provider.Balances(ctx, ref, handle)
+}
+
+// refreshCutAt refreshes c through the real engine and store, interrupted as
+// described at svcCutAt, and returns the run it recorded.
+func (e *svcEnv) refreshCutAt(c banking.Connection, n int, at time.Time) banking.RefreshRun {
+	e.t.Helper()
+	ctx, cancel := context.WithCancel(e.ctx)
+	defer cancel()
+	p := &svcCutAt{Provider: e.fake, e: e, n: n, at: at, cancel: cancel}
+	res, err := e.svc.Engine.Refresh(ctx, c.ID, p)
+	if err == nil {
+		e.t.Fatal("the refresh was not interrupted")
+	}
+	if p.calls < n {
+		e.t.Fatalf("the provider was asked for %d account balances, want %d", p.calls, n)
+	}
+	return res.Run
+}
+
+// accountFetchTimes returns the last successful fetch of each account of c
+// that has one, in account order.
+func (e *svcEnv) accountFetchTimes(id banking.ConnectionID) []time.Time {
+	e.t.Helper()
+	accs, err := e.facts.Accounts(e.ctx, id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []time.Time
+	for _, a := range accs {
+		s, err := e.facts.AccountSync(e.ctx, a.ID)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if !s.LastSuccessAt.IsZero() {
+			out = append(out, s.LastSuccessAt)
+		}
+	}
+	return out
+}
+
+// last_success_at (ADR-0119 point 6) is the newest success of any account, not
+// only of a run: a run interrupted after it fetched one account does not count,
+// and that account's time is the connection's first successful fetch.
+func TestLastSuccessIsAnAccountWhenTheRunIsInterrupted(t *testing.T) {
+	e := newSvcEnv(t)
+	c := e.connect(svcAlice)
+	run := e.refreshCutAt(c, 2, svcT0.Add(time.Hour))
+	if run.Outcome != banking.RefreshInterrupted {
+		t.Fatalf("the run ended %s, want interrupted", run.Outcome)
+	}
+	fetched := e.accountFetchTimes(c.ID)
+	if len(fetched) != 1 || !fetched[0].Equal(svcT0) {
+		t.Fatalf("accounts fetched at %v, want only the first one at %v", fetched, svcT0)
+	}
+	if at, err := e.facts.LastFetchedRunAt(e.ctx, c.ID); err != nil || !at.IsZero() {
+		t.Fatalf("the interrupted run counts as a fetch at %v (err %v)", at, err)
+	}
+	v, err := e.svc.View(e.ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.LastSuccessAt.Equal(fetched[0]) {
+		t.Errorf("last_success_at = %v, want the first account's %v", v.LastSuccessAt, fetched[0])
+	}
+}
+
+// The newest success is an account's when an earlier successful run is older
+// than it: the second run is interrupted after it fetched the first account at
+// T0+1h, so last_success_at is that account's T0+1h, not the run's T0.
+func TestLastSuccessIsANewerAccountThanAnEarlierRun(t *testing.T) {
+	e := newSvcEnv(t)
+	c := e.connect(svcAlice)
+	if _, err := e.svc.Engine.Refresh(e.ctx, c.ID, e.prov); err != nil {
+		t.Fatal(err)
+	}
+	e.now = svcT0.Add(time.Hour)
+	run := e.refreshCutAt(c, 2, svcT0.Add(2*time.Hour))
+	if run.Outcome != banking.RefreshInterrupted {
+		t.Fatalf("the second run ended %s, want interrupted", run.Outcome)
+	}
+	if at, err := e.facts.LastFetchedRunAt(e.ctx, c.ID); err != nil || !at.Equal(svcT0) {
+		t.Fatalf("the last fetched run ended %v (err %v), want the first run at %v", at, err, svcT0)
+	}
+	fetched := e.accountFetchTimes(c.ID)
+	newest := svcT0.Add(time.Hour)
+	if len(fetched) == 0 || !fetched[0].Equal(newest) {
+		t.Fatalf("accounts fetched at %v, want the first account at %v", fetched, newest)
+	}
+	v, err := e.svc.View(e.ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.LastSuccessAt.Equal(newest) {
+		t.Errorf("last_success_at = %v, want the newer account fetch %v, not the run at %v", v.LastSuccessAt, newest, svcT0)
+	}
+}
