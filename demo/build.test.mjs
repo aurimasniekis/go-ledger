@@ -3,7 +3,7 @@
 // LEDGER_BIN names another binary. Servers listen on loopback, on free ports.
 
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { createHmac, generateKeyPairSync } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -13,6 +13,7 @@ import { after, before, describe, it } from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { build, check, Refusal, tables } from './build.mjs'
+import { startLedger } from './ledger-serve.mjs'
 
 const BIN = process.env.LEDGER_BIN ?? fileURLToPath(new URL('../bin/ledger', import.meta.url))
 const SCRIPT = fileURLToPath(new URL('build.mjs', import.meta.url))
@@ -65,24 +66,9 @@ async function host(db, args, input) {
 }
 
 async function serve(db) {
-  const env = await ledgerEnv(db)
-  const child = spawn(BIN, ['serve'], { env, cwd: dir, stdio: 'ignore' })
-  const exited = new Promise((done) => child.on('exit', done))
-  const base = 'http://' + env.LEDGER_HTTP_LISTEN + '/api/v1'
-  const stop = async () => {
-    child.kill('SIGTERM')
-    await exited
-  }
+  const server = await startLedger({ bin: BIN, env: await ledgerEnv(db), cwd: dir, secrets: [KEK, PASSWORD] })
+  const { base, stop } = server
   servers.push(stop)
-  for (let i = 0; ; i++) {
-    try {
-      await fetch(base + '/auth/methods')
-      break
-    } catch (err) {
-      if (i > 200) throw err
-      await new Promise((done) => setTimeout(done, 50))
-    }
-  }
   const call = async (auth, method, path, body, headers = {}) => {
     const type = method === 'PATCH' ? 'application/merge-patch+json' : 'application/json'
     const r = await fetch(base + path, {
