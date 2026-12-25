@@ -27,6 +27,9 @@ import { accountTitle } from './accounts-page'
 import { purposeOf } from './accounts-model'
 import { useApplicationOff, type OffReason } from '@/features/banking/application-off'
 import { shownFreshness } from '@/features/banking/diagnosis'
+import { accountBankDate } from '@/components/shell/freshness-pill'
+import { readFreshness } from '@/lib/freshness'
+import { useReportingZone } from '@/lib/reporting-zone'
 import type { FreshnessState } from '@/features/banking/types'
 import { fetchOf, SEVERITY } from '@/features/home/home-model'
 import { FreshnessBadge } from './freshness'
@@ -59,6 +62,8 @@ function useCounts(s: TxSearch, can: TxGrants, enabled: boolean) {
 interface Read {
   account: BankAccountEntry
   state: FreshnessState
+  /** The bank's own date for the balance, when the fetch reads fresh but that date is old (as on Accounts). */
+  oldDate?: string
 }
 
 /** One list per bank connection, in the order the banks first appear. */
@@ -80,7 +85,8 @@ function BankEntry({ entries, total, first, why }: { entries: Read[]; total?: nu
   const speaking = reported.length > 0 ? reported : entries
   const gone = entries.length - reported.length
   const rank = (s: FreshnessState) => SEVERITY.indexOf(fetchOf(s))
-  const states = [...new Set(speaking.map((r) => r.state))].sort((a, b) => rank(a) - rank(b)).filter((s, _, all) => s !== 'fresh' || all.length === 1)
+  const oldDates = speaking.map((r) => r.oldDate).filter((d): d is string => !!d).sort()
+  const states = [...new Set(speaking.map((r) => r.state))].sort((a, b) => rank(a) - rank(b)).filter((s, _, all) => s !== 'fresh' || (all.length === 1 && oldDates.length === 0))
   const times = speaking.map((r) => r.account.freshness.last_success_at)
   const fetched = times.filter((t): t is string => !!t).sort((a, b) => Date.parse(a) - Date.parse(b))
   const never = times.length - fetched.length
@@ -95,6 +101,17 @@ function BankEntry({ entries, total, first, why }: { entries: Read[]; total?: nu
           <FreshnessBadge state={s} why={why} />{' '}
         </Fragment>
       ))}
+      {oldDates.length > 0 && (
+        <>
+          <StatusBadge status="stale" label="Old bank date" />{' '}
+          <span className="text-muted-foreground">
+            · {new Set(oldDates).size > 1 ? 'oldest bank date ' : 'bank date '}
+            <span className="whitespace-nowrap">
+              <DateText value={oldDates[0]!} />
+            </span>{' '}
+          </span>
+        </>
+      )}
       {gone > 0 && (
         <>
           <StatusBadge status="stale" label={(one || gone === entries.length ? '' : gone + ' ') + 'No longer reported by the bank'} />{' '}
@@ -123,12 +140,15 @@ function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccount
   const [open, setOpen] = useState(false)
   const why = useId()
   const bank = useApplicationOff()
+  const zone = useReportingZone()
   const inScope = scope ? accounts.filter((a) => a.id === scope) : accounts
-  const read = inScope.map((account) => ({
-    account,
-    state: shownFreshness(account.freshness, account.freshness.last_error?.kind, bank.of(account.connection_id)),
-  }))
-  const notFresh = read.filter((r) => r.state !== 'fresh' || r.account.no_longer_reported)
+  const read = inScope.map((account) => {
+    const state = shownFreshness(account.freshness, account.freshness.last_error?.kind, bank.of(account.connection_id))
+    const date = accountBankDate(account)
+    const old = state === 'fresh' && readFreshness(account.freshness.last_success_at ?? undefined, date, zone) === 'old-bank-date'
+    return { account, state, oldDate: old ? date : undefined }
+  })
+  const notFresh = read.filter((r) => r.state !== 'fresh' || r.oldDate !== undefined || r.account.no_longer_reported)
   if (inScope.length === 0 || notFresh.length === 0) return null
   return (
     <div role="region" aria-label="Data freshness" data-testid="freshness-summary" className="rounded-xl border border-status-stale/40 bg-status-stale-bg px-3 py-1 text-small">

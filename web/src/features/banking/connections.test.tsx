@@ -121,6 +121,18 @@ describe('bank connections page', () => {
     expect(out.queryByText('Reconnect needed')).toBeNull()
   })
 
+  it('says "Refresh failed" on the row of an account that failed alone', async () => {
+    const user = userEvent.setup()
+    const f = account().freshness
+    const broken = account({ id: 'A2', name: 'Savings', freshness: { ...f, state: 'failed', stale: true, last_error: { kind: 'retryable', code: 'TIMEOUT' } } })
+    installApi({ ...signedIn(), ...list([connection({ freshness: 'failed', accounts: [account(), broken] })]) })
+    renderApp('/connections')
+    const c = await card('Fake Bank')
+    await user.click(c.getByText(/^2 accounts/))
+    const row = within(c.getByRole('table')).getByRole('link', { name: /Savings/ }).closest('tr')!
+    expect(within(row).getByText('Refresh failed')).toBeInTheDocument()
+  })
+
   it('keeps the last good data visible with its age when access is gone', async () => {
     installApi({ ...signedIn(), ...list([reconnectRequired()]) })
     renderApp('/connections')
@@ -258,7 +270,7 @@ describe('bank connections page', () => {
 
   it('shows a refresh still running at the deadline and polls until it ends (D40.4)', async () => {
     const user = userEvent.setup()
-    const running = connection({ refresh_running: true, last_refresh_run: run({ id: 'R3', outcome: 'running', finished_at: null }) })
+    const running = connection({ refresh_running: true, last_refresh_run: run({ id: 'R3', outcome: 'running', started_at: connection().as_of, finished_at: null }) })
     let polls = -1 // -1: nothing requested yet
     installApi({
       ...signedIn(),

@@ -9,7 +9,7 @@ import { Caveat } from '@/components/caveat'
 import { Money } from '@/components/money'
 import { SameScaleBars } from '@/components/charts'
 import { CorrectionChip, FreshnessLine } from '@/components/chips'
-import { refusalSuperseded, shownFreshness } from '@/features/banking/diagnosis'
+import { supersededByRenewal, shownFreshness } from '@/features/banking/diagnosis'
 import { StatusBadge } from '@/components/status-badge'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { DateText } from '@/components/formatted'
@@ -66,7 +66,7 @@ function notFreshState(a: OutlookAccount, bank: BankOff): NotFresh | undefined {
   const shown = shownFreshness(a.freshness, a.freshness.last_error_kind, c)
   if (shown === 'disconnected') return c?.status === 'disconnected' ? 'disconnected' : undefined
   // A renewal supersedes an old refusal: the figures are from before it, and no threshold made them old.
-  if (shown === 'stale' && c && refusalSuperseded(a.freshness, a.freshness.last_error_kind, c)) return 'renewed'
+  if (shown === 'stale' && c && supersededByRenewal(a.freshness, a.freshness.last_error_kind, c)) return 'renewed'
   return shown === 'fresh' ? undefined : shown
 }
 

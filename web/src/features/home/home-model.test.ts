@@ -3,8 +3,9 @@ import type { MonthTotals } from '@/features/month/types'
 import type { OutlookCurrency } from '@/features/outlook/types'
 import {
   attentionChips, balanceCaption, balanceLines, balanceRowLabel, compareLabel, compareParts, incompleteNote, commitmentFigures, earlierOverdue, endOfNextMonth, flowTileProps, isNotYetDue, longDate, nextDue, overdueRows, overdueSince, purposeRows, savingsParts, shortDay, spanLabel,
-  uncountedLine,
+  staleBanks, uncountedLine,
 } from './home-model'
+import { account, connection, run } from '@/features/banking/fixtures'
 import { acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, hosting, streaming } from './fixtures'
 import { item, payment } from '@/features/month/fixtures'
 
@@ -82,7 +83,7 @@ describe('balanceLines (W1)', () => {
 
 describe('attentionChips (W0)', () => {
   it('orders the chips by urgency, needs_review before suggested', () => {
-    const chips = attentionChips(homeAttention(), [{ name: 'North Bank', fetchedAt: '2026-11-15T09:00:00Z' }])
+    const chips = attentionChips(homeAttention(), [{ id: 'c1', name: 'North Bank', fetchedAt: '2026-11-15T09:00:00Z' }])
     expect(chips.map((c) => c.kind)).toEqual(['needs-review', 'overdue', 'suggested', 'stale-bank', 'consent', 'unmatched', 'suggestions'])
     expect(chips[0]).toMatchObject({ tone: 'error', text: '1 payment match lost its bank transaction' })
     expect(chips[1]).toMatchObject({ text: '2 overdue', amount: { amount: '65.00', currency: 'EUR' } })
@@ -102,7 +103,7 @@ describe('attentionChips (W0)', () => {
       connections: { needs_action: 0, consent_expiring: 0 }, unmatched_outgoing: { count: 0, since: '2026-10-19' }, overdue: [{ currency: 'EUR', count: 0, amount: m('0.00') }] })
     expect(attentionChips(zero)).toEqual([])
     const none = homeAttention({ matches: null, suggestions_pending: null, alerts_open: null, connections: null, unmatched_outgoing: null, overdue: null })
-    expect(attentionChips(none, [{ name: 'North Bank' }])).toEqual([])
+    expect(attentionChips(none, [{ id: 'c1', name: 'North Bank' }])).toEqual([])
     expect(attentionChips(homeAttention({ alerts_open: [{ kind: 'duplicate_payment', count: 3 }] })).at(-1)!.text).toBe('3 duplicate payment alerts')
   })
 })
@@ -371,5 +372,25 @@ describe('purposes (W1 foot, W2, W7)', () => {
     o.accounts = o.accounts.filter((a) => a.purpose !== 'savings' && a.purpose !== 'credit_card')
     o.currencies = o.currencies.map((c) => ({ ...c, by_purpose: c.by_purpose?.filter((g) => g.purpose !== 'savings' && g.purpose !== 'credit_card') }))
     expect(uncountedLine(o)).toBe('Emergency fund is not counted.')
+  })
+})
+
+describe('staleBanks', () => {
+  const freshness = { state: 'stale' as const, stale: true, last_success_at: '2026-11-15T09:00:00Z', last_attempt_at: '2026-11-15T09:00:00Z', last_error_kind: null, last_error_code: null, notice_code: null }
+  const outlook = homeOutlook({ accounts: [acct('a3', { connection_id: 'conn-2', institution: 'North Bank', freshness })] })
+  const north = (over: Parameters<typeof connection>[0] = {}) => connection({ id: 'conn-2', institution: { id: 'n', name: 'North Bank', country: 'FI' }, freshness: 'stale', accounts: [], ...over })
+
+  it('names a stale bank, but not one whose access has ended: the shared reading says reconnect', () => {
+    expect(staleBanks(outlook, [north()])).toHaveLength(1)
+    expect(staleBanks(outlook, [north({ status: 'reconnect_required', needs_reconnect: true })])).toEqual([])
+  })
+  it('hides the chip for a young running refresh only', () => {
+    const since = (started_at: string) => north({ refresh_running: true, as_of: '2026-11-21T09:00:00Z', last_refresh_run: run({ outcome: 'running', finished_at: null, started_at }) })
+    expect(staleBanks(outlook, [since('2026-11-21T08:30:01Z')])).toEqual([])
+    expect(staleBanks(outlook, [since('2026-11-21T08:30:00Z')])).toHaveLength(1)
+  })
+  it('says nothing from an outlook older than the connections', () => {
+    const newer = account({ id: 'a3', freshness: { ...account().freshness, last_success_at: '2026-11-21T08:00:00Z' } })
+    expect(staleBanks(outlook, [north({ accounts: [newer] })])).toEqual([])
   })
 })
