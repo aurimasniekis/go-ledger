@@ -508,6 +508,26 @@ export function disconnectedCount(o: Outlook | undefined, of: (p: AccountPurpose
   return (owed ? `${MAY_OWE_MORE} ` : '') + `${n === 1 ? '1 account is' : `${n} accounts are`} not in this total: bank disconnected.`
 }
 
+/** What a total with nothing to show says while Ledger holds accounts for it. */
+export interface EmptyTotal {
+  title: 'No balance counted' | 'No balance reported yet'
+  text: string
+}
+
+/**
+ * The Balance tile's rule for every empty total: an account with a balance is one that does not count here, otherwise no
+ * balance was reported yet. A balance of a type Ledger does not read was still reported. Null when no account of the
+ * purposes `of` accepts exists (all without it): only then may a tile say "No account …". `kind` names them in the
+ * sentence and ends with a space.
+ */
+export function emptyTotal(o: Outlook, of?: (p: AccountPurpose) => boolean, kind = ''): EmptyTotal | null {
+  const mine = o.accounts.filter((a) => !of || of(a.purpose ?? 'day_to_day'))
+  if (mine.length === 0) return null
+  return mine.some((a) => a.balances.length > 0 || a.not_counted_reason === 'unsupported_balance_type')
+    ? { title: 'No balance counted', text: `None of your ${kind}accounts with a balance counts here.` }
+    : { title: 'No balance reported yet', text: `The bank has not reported a balance for any ${kind}account yet.` }
+}
+
 export const NOT_IN_BALANCE = 'Not in Balance'
 /** Said for owed amounts: leaving a debt out makes the picture look better than it is. */
 const MAY_OWE_MORE = 'You may owe more than shown.'
