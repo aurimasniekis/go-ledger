@@ -261,6 +261,28 @@ it('never sends a text or category filter from the address without its grant (th
     expect(summary).toHaveTextContent('1 of 2 accounts may be out of date')
   })
 
+  const dated = (date: string) => [{ type: 'booked' as const, amount: { amount: '1124.19', currency: 'EUR' }, reference_date: date, obtained_at: '2026-11-21T10:00:00Z' }]
+  it('names the oldest of the old bank dates, and no "Fresh" beside them', async () => {
+    start('/transactions', {
+      'GET /api/v1/bank-accounts': ok({ items: [account(ACC1, { balances: dated('2026-11-05') }), account(ACC2, { name: 'Savings', balances: dated('2026-11-01') })], next_cursor: null }),
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+    })
+    const summary = await screen.findByTestId('freshness-summary')
+    expect(summary).toHaveTextContent('oldest bank date 2026-11-01')
+    expect(summary).not.toHaveTextContent('Fresh')
+  })
+
+  // A stale fetch says so itself: its bank date is not a second complaint.
+  it('names no old bank date for a fetch that is not fresh', async () => {
+    start('/transactions', {
+      'GET /api/v1/bank-accounts': ok({ items: [account(ACC1, { balances: dated('2026-11-01'), freshness: { state: 'stale', stale: true, last_success_at: '2026-11-18T08:00:00Z', last_attempt_at: null, last_error: null, notice_code: null } })], next_cursor: null }),
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+    })
+    const summary = await screen.findByTestId('freshness-summary')
+    expect(summary).toHaveTextContent('Stale')
+    expect(summary).not.toHaveTextContent('Old bank date')
+  })
+
   it('has a clear empty state and a failed state with a retry', async () => {
     start('/transactions?status=pending', { 'GET /api/v1/transactions': txRoute([]) })
     expect(await screen.findByRole('heading', { name: 'No transactions fit these filters' })).toBeInTheDocument()

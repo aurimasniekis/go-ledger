@@ -16,6 +16,7 @@ import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { PAYMENT_KEYS } from '@/features/home/api'
+import { connectionsKey } from '@/features/banking/api'
 import { useSuggestionsByOccurrence } from '@/features/matches/api'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { useBucketFilter } from '@/features/organisation/bucket-filter'
@@ -267,7 +268,11 @@ export function MonthPage({ month }: { month: string }) {
             <Button
               variant="outline"
               className="max-sm:size-11 max-sm:px-0"
-              onClick={() => void q.refetch()}
+              onClick={() => {
+                void q.refetch()
+                // The line under the title speaks of the bank connections, so they are read again too.
+                void qc.invalidateQueries({ queryKey: connectionsKey })
+              }}
               disabled={q.isFetching || !online}
               aria-describedby={online ? undefined : OFFLINE_NOTE_ID}
             >

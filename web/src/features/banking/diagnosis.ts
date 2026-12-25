@@ -45,7 +45,37 @@ export function diagnose(c: BankConnection): Diagnosis {
     const next = c.schedule && ['backoff', 'rate_limited', 'budget_exhausted'].includes(c.schedule.state) ? c.schedule.next_attempt_at : null
     return { kind: 'temporary', error: err, rateLimited: err.kind === 'rate_limited', nextAttemptAt: next }
   }
+  if (leftFromOldAccess(c)) return { kind: 'reconnected', lastRefreshedAt: lastRefreshedAt(c) }
   return { kind: 'ok', partial: run?.outcome === 'partial' }
+}
+
+/**
+ * A run that has not finished says nothing yet, while the accounts keep what they met before it. On an active connection
+ * an old refusal, or a failure on an account with no success since the current consent, still belongs to the access from
+ * before the renewal: the bank reads as renewed meanwhile, as its accounts do, never as "Refresh failed".
+ */
+function leftFromOldAccess(c: BankConnection): boolean {
+  const run = c.last_refresh_run
+  const granted = c.consent_granted_at
+  if (c.status !== 'active' || !granted || (run?.outcome !== 'running' && run?.outcome !== 'interrupted')) return false
+  return c.accounts.some((a) => {
+    const f = a.freshness
+    if (a.no_longer_reported || (f.state !== 'failed' && f.state !== 'reconnect_required')) return false
+    return f.state === 'reconnect_required' || f.last_error?.kind === 'reconnect_required' || !f.last_success_at || Date.parse(f.last_success_at) < Date.parse(granted)
+  })
+}
+
+/** How long a run counts as running: the server's own lease, after which another run may replace it. */
+export const REFRESH_LEASE_MS = 30 * 60_000
+
+/**
+ * Whether a refresh is going on, by the one rule every screen uses. A run stored as running for longer than the lease has
+ * died with its process: it counts as not running, so it can hide nothing. Its age is measured on the server's own clock.
+ */
+export function refreshRunning(c: BankConnection): boolean {
+  if (!c.refresh_running) return false
+  const run = c.last_refresh_run
+  return !(run?.outcome === 'running' && Date.parse(c.as_of) - Date.parse(run.started_at) >= REFRESH_LEASE_MS)
 }
 
 /** The newest successful refresh across a connection's accounts, or null when none ever succeeded. */
@@ -84,7 +114,7 @@ export function supersededByRenewal(f: Clocks, errorKind: string | null | undefi
   if (!refused) return f.state === 'failed' && diagnose(c).kind === 'reconnected'
   // The account is being fetched right now on an active connection: the consent is good, and the old refusal stays only
   // until the refresh ends (the attempt is stamped before the old error is cleared).
-  if (refused && c.refresh_running) return true
+  if (refused && refreshRunning(c)) return true
   // A run that began before the renewal speaks for the old access, also for an account it reached afterwards: the bank
   // reads as renewed, so its accounts do too.
   if (diagnose(c).kind === 'reconnected') return true
@@ -201,7 +231,7 @@ export function readBank(c: BankConnection, { appsOn, zone, refreshing = false }
   const onlyAppOff = onlyApplicationOff(c)
   const appOff = onlyAppOff || (!!appsOn && !appsOn.includes(c.application))
   const planned = !!c.schedule?.next_attempt_at
-  const running = c.status === 'active' && (c.refresh_running || refreshing)
+  const running = c.status === 'active' && (refreshRunning(c) || refreshing)
 
   const data: DataState = (() => {
     if (running) return 'running'

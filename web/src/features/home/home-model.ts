@@ -2,7 +2,7 @@
 // says, and the calendar text. Money is never parsed or combined here; counts and calendar dates are.
 import type { FetchState } from '@/lib/freshness'
 import { OFF_FETCH, type BankOff } from '@/features/banking/application-off'
-import { diagnose, lastRefreshedAt, shownFreshness } from '@/features/banking/diagnosis'
+import { diagnose, lastRefreshedAt, refreshRunning, shownFreshness } from '@/features/banking/diagnosis'
 import type { BankConnection } from '@/features/banking/types'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthTotals, Money } from '@/features/month/types'
@@ -306,18 +306,21 @@ export interface StaleBank {
 
 /**
  * One chip per bank, read as every screen reads it: a renewed bank first (from its connection, so also one whose
- * accounts still carry the old failure), then a bank with a stale account in the outlook. A bank being refreshed has
- * none. `connections` is undefined while they are not all known: then only the accounts' own facts speak.
+ * accounts still carry the old failure), then a bank with a stale account in the outlook. A bank being refreshed (see
+ * refreshRunning) has none. `connections` is undefined while they are not all known: then only the accounts' own facts speak.
  */
 export function staleBanks(o: Outlook | undefined, connections?: BankConnection[]): StaleBank[] {
   const byConnection = new Map<string, StaleBank>()
   for (const c of connections ?? []) {
-    if (c.status !== 'active' || c.refresh_running || diagnose(c).kind !== 'reconnected') continue
+    if (c.status !== 'active' || refreshRunning(c) || diagnose(c).kind !== 'reconnected') continue
     byConnection.set(c.id, { id: c.id, name: c.institution.name || 'A bank', renewed: lastRefreshedAt(c) ? 'not fetched since renewal' : 'not fetched yet' })
   }
   for (const a of o?.accounts ?? []) {
     const c = connections?.find((x) => x.id === a.connection_id)
-    if (c?.refresh_running || byConnection.has(a.connection_id)) continue
+    if ((c && refreshRunning(c)) || byConnection.has(a.connection_id)) continue
+    // The connections have a newer fetch than the outlook on screen: its "stale" is out of date until it is read again.
+    const newer = c?.accounts.find((x) => x.id === a.id)?.freshness.last_success_at
+    if (newer && a.freshness.last_success_at && Date.parse(newer) > Date.parse(a.freshness.last_success_at)) continue
     if (shownFreshness(a.freshness, a.freshness.last_error_kind, c) !== 'stale') continue
     byConnection.set(a.connection_id, { id: a.connection_id, name: a.institution || 'A bank', fetchedAt: a.freshness.last_success_at ?? undefined })
   }

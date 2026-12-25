@@ -335,9 +335,9 @@ describe('Month page: the bank part of the description', () => {
   it.each([
     ['access that was renewed and not fetched since', 'failed', renewed, /^bank data stale, fetched/],
     ['an old bank date', 'fresh', connection({ accounts: [fetched({}, '2026-11-01')] }), /^bank date 2026-11-01, fetched/],
-    ['an application that is off', 'disconnected', connection({ status: 'disconnected', schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 }, accounts: [fetched()] }), /^a bank application is off, fetched/],
-    ['ended access that the stored status does not say yet', 'failed', connection({ freshness: 'failed', last_error: { kind: 'reconnect_required', code: 'X' }, accounts: [fetched()] }), /^a bank connection needs a new consent, fetched/],
-    ['a failed refresh', 'failed', outage({ accounts: [fetched({ state: 'failed' })] }), /^latest bank fetch failed, fetched/],
+    ['an application that is off', 'disconnected', connection({ status: 'disconnected', schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 }, accounts: [fetched()] }), /^application off, fetched/],
+    ['ended access that the stored status does not say yet', 'failed', connection({ freshness: 'failed', last_error: { kind: 'reconnect_required', code: 'X' }, accounts: [fetched()] }), /^reconnect needed, fetched/],
+    ['a failed refresh', 'failed', outage({ accounts: [fetched({ state: 'failed' })] }), /^bank refresh failed, fetched/],
     ['a bank that was never fetched', 'never_refreshed', connection({ freshness: 'never_refreshed', accounts: [fetched({ state: 'never_refreshed', last_success_at: null })] }), /^not fetched yet$/],
     ['a bank you disconnected', 'disconnected', connection({ status: 'disconnected', freshness: 'disconnected' }), /^no bank is being fetched$/],
   ])('reads %s as Accounts does', async (_, server, c, words) => {
@@ -345,6 +345,28 @@ describe('Month page: the bank part of the description', () => {
     responder = () => json(200, s)
     await line(words)
     expect(screen.queryByText(/bank data current/)).toBeNull()
+  })
+
+  // Of two banks, only some are affected: the line says how many, as the top bar does.
+  const other = { id: 'conn-2', institution: { id: 'n', name: 'North Bank', country: 'FI' } }
+  it.each([
+    ['renewed access', renewed, /^1 of 2 banks stale, fetched/],
+    ['a failed refresh', outage({ accounts: [fetched({ state: 'failed' })] }), /^bank refresh failed \(1 of 2 banks\), fetched/],
+    ['ended access', connection({ freshness: 'reconnect_required', status: 'reconnect_required', needs_reconnect: true, accounts: [fetched()] }), /^reconnect needed \(1 of 2 banks\), fetched/],
+    ['an application that is off', connection({ status: 'disconnected', schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 }, accounts: [fetched()] }), /^application off \(1 of 2 banks\), fetched/],
+  ])('counts the banks with %s', async (_, c, words) => {
+    const s = withBank('fresh', connection({ ...other, accounts: [fetched()] }), c)
+    responder = () => json(200, s)
+    await line(words)
+  })
+
+  it('reads the bank connections again on Refresh', async () => {
+    const s = withBank('fresh', connection({ accounts: [fetched()] }))
+    responder = () => json(200, s)
+    await line(/^bank data current, fetched/)
+    banks = json(200, { items: [outage({ accounts: [fetched({ state: 'failed' })] })], next_cursor: null })
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(screen.getByTestId('month-bank-line')).toHaveTextContent(/^bank refresh failed, fetched/))
   })
 
   it('does not call unreadable connections "not connected"', async () => {
@@ -356,7 +378,7 @@ describe('Month page: the bank part of the description', () => {
   it('keeps the server summary for a person who may not read the connections', async () => {
     const s = withBank('failed')
     calls = installApi({ ...signedIn(undefined, ['commitments:read']), ['GET ' + MONTH]: () => json(200, s) })
-    await line(/^latest bank fetch failed, fetched/)
+    await line(/^bank refresh failed, fetched/)
     expect(calls.some((c) => c.path === '/api/v1/bank-connections')).toBe(false)
   })
 })

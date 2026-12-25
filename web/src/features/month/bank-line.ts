@@ -19,30 +19,20 @@ const SERVER_WORDS: Record<string, string> = {
   fresh: 'bank data current',
   stale: 'bank data stale',
   never_refreshed: 'bank connected, nothing fetched yet',
-  failed: 'latest bank fetch failed',
+  failed: 'bank refresh failed',
   disconnected: 'a bank connection is disconnected',
-  reconnect_required: 'a bank connection needs a new consent',
+  reconnect_required: 'reconnect needed',
   unknown: 'bank status unknown',
 }
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
 
+// The top bar's words in lower case, with its count: "1 of 2 banks stale", "reconnect needed (1 of 2 banks)",
+// "bank date 2026-11-01", "no bank is being fetched". Only a fresh state is worded differently here.
 function words(r: PillReading): string {
-  switch (r.state) {
-    case 'fresh':
-      return 'bank data current'
-    case 'stale':
-      return 'bank data stale'
-    case 'failed':
-      return 'latest bank fetch failed'
-    case 'reconnect':
-      return 'a bank connection needs a new consent'
-    case 'app-off':
-      return 'a bank application is off'
-    // "bank date 2026-11-01", "bank date unknown", "1 of 2 banks not fetched yet", "no bank is being fetched".
-    default:
-      return lower(r.short)
-  }
+  if (r.state === 'fresh') return 'bank data current'
+  const count = r.state === 'failed' || r.state === 'reconnect' || r.state === 'app-off' ? r.detail : undefined
+  return lower(r.short) + (count ? ` (${count})` : '')
 }
 
 export function useBankLine(server: MonthBankFreshness | undefined, now: number): BankLine | undefined {

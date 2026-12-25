@@ -3,7 +3,7 @@ import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/clos
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { fail, installApi, ok, renderApp, signedIn, admin, type Handler, type Req } from '@/test/fake-api'
+import { fail, installApi, ok, renderApp, signedIn, admin, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { formatAmount, GROUP_SEPARATOR } from '@/lib/format'
 import { waitClickable } from '@/test/clickable'
 import { tx } from '@/features/bank-data/fixtures'
@@ -268,8 +268,66 @@ describe('Home', () => {
     expect(within(strip).queryByText('Nothing needs you right now')).toBeNull()
   })
 
+  // A run as the server stores it while it goes on; the connection's as_of is 2026-11-21T09:00:00Z.
+  const going = (started_at: string) => ({ refresh_running: true, as_of: '2026-11-21T09:00:00Z', last_refresh_run: run({ outcome: 'running', started_at, finished_at: null }) })
+
+  it('gives the chip back for a run that has been "running" too long', async () => {
+    calls = installApi(renewedHome(going('2026-11-21T08:30:00Z')))
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    expect(await within(strip).findByRole('link', { name: 'North Bank: not fetched since renewal' })).toBeInTheDocument()
+  })
+
+  // A renewed bank before and after a successful fetch: what the connections say changes, then the outlook.
+  const fetchedSince = () => {
+    const state = { done: false, running: false }
+    const before = renewedHome()
+    const freshness = { state: 'fresh' as const, stale: false, last_success_at: '2026-11-21T08:59:00Z', last_attempt_at: '2026-11-21T08:59:00Z', notice_code: null }
+    const north = connection({
+      id: 'conn-2', institution: { id: 'n', name: 'North Bank', country: 'FI' }, consent_granted_at: '2026-11-17T09:00:00Z',
+      accounts: [account({ id: 'a3', freshness: { ...freshness, last_error: null } })],
+      last_refresh_run: run({ id: 'R2', started_at: '2026-11-21T08:59:00Z' }),
+    })
+    const outlook = homeOutlook({ accounts: [acct('a3', { connection_id: 'conn-2', institution: 'North Bank', freshness: { ...freshness, last_error_kind: null, last_error_code: null } })] })
+    const api = installApi({
+      ...before,
+      'GET /api/v1/outlook': () => (state.done ? { json: outlook } : before['GET /api/v1/outlook'] as Reply),
+      'GET /api/v1/bank-connections': () =>
+        state.running ? { json: { items: [{ ...north, ...going('2026-11-21T08:59:00Z') }], next_cursor: null } }
+          : state.done ? { json: { items: [north], next_cursor: null } } : before['GET /api/v1/bank-connections'] as Reply,
+    })
+    return { state, api }
+  }
+
+  it('reads the bank connections again on Refresh', async () => {
+    const { state, api } = fetchedSince()
+    calls = api
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    await within(strip).findByRole('link', { name: 'North Bank: not fetched since renewal' })
+    state.done = true
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await within(strip).findByText('Nothing needs you right now')).toBeInTheDocument()
+  })
+
+  it('reads its figures again when a refresh ends, and shows no old stale chip', async () => {
+    const { state, api } = fetchedSince()
+    state.running = true
+    calls = api
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    expect(await within(strip).findByText('Nothing needs you right now')).toBeInTheDocument()
+    const outlooks = () => calls.filter((c) => c.path === '/api/v1/outlook').length
+    await waitFor(() => expect(outlooks()).toBe(1))
+    state.done = true
+    state.running = false
+    // The list is polled while the refresh runs; its end makes Home read the outlook again.
+    await waitFor(() => expect(outlooks()).toBe(2), { timeout: 8000 })
+    expect(within(strip).queryAllByRole('link')).toHaveLength(0)
+  })
+
   it('gives a renewed bank no chip while it is being refreshed', async () => {
-    calls = installApi(renewedHome({ refresh_running: true }))
+    calls = installApi(renewedHome(going('2026-11-21T08:59:00Z')))
     renderApp('/')
     const strip = await screen.findByRole('region', { name: /Needs attention/ })
     await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/bank-connections')).toBe(true))

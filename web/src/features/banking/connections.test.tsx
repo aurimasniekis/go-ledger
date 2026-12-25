@@ -270,7 +270,7 @@ describe('bank connections page', () => {
 
   it('shows a refresh still running at the deadline and polls until it ends (D40.4)', async () => {
     const user = userEvent.setup()
-    const running = connection({ refresh_running: true, last_refresh_run: run({ id: 'R3', outcome: 'running', finished_at: null }) })
+    const running = connection({ refresh_running: true, last_refresh_run: run({ id: 'R3', outcome: 'running', started_at: connection().as_of, finished_at: null }) })
     let polls = -1 // -1: nothing requested yet
     installApi({
       ...signedIn(),

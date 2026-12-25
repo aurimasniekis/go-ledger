@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answer } from './answer'
-import { accountState, byNeed, diagnose, readBank, accountSuperseded, connectionFreshness, shownFreshness } from './diagnosis'
+import { accountState, byNeed, diagnose, readBank, accountSuperseded, connectionFreshness, refreshRunning, shownFreshness } from './diagnosis'
 import { account, connection, outage, reconnectRequired, run } from './fixtures'
 import type { BankConnection } from './types'
 import { isSafeBankUrl } from './redirect'
@@ -193,5 +193,38 @@ describe('answer', () => {
   })
   it('puts a bank that needs the person before everything else', () => {
     expect(say([read({ freshness: 'stale' }), readBank(reconnectRequired(), { zone: 'UTC' })])).toMatchObject({ kind: 'needs-you', title: '2 banks need you' })
+  })
+})
+
+describe('a renewed bank while it is being refreshed', () => {
+  const retry = { kind: 'retryable' as const, code: 'T' }
+  const refusal = { kind: 'reconnect_required' as const, code: 'EXPIRED_SESSION' }
+  const bank = (error: typeof retry | typeof refusal, attempt: string, started = '2026-11-21T10:05:00Z') => {
+    const a = account({ freshness: { state: 'failed', stale: true, last_success_at: '2026-11-21T08:00:00Z', last_attempt_at: attempt, last_error: error, notice_code: null } })
+    const c = connection({ freshness: 'failed', consent_granted_at: '2026-11-21T10:00:00Z', accounts: [a], refresh_running: true, as_of: '2026-11-21T10:06:00Z',
+      last_refresh_run: run({ outcome: 'running', finished_at: null, started_at: started }) })
+    return { a, c }
+  }
+  const same = ({ a, c }: ReturnType<typeof bank>) => [connectionFreshness(c), shownFreshness(a.freshness, a.freshness.last_error?.kind, c)]
+
+  it.each([
+    ['a temporary failure', retry, '2026-11-21T09:00:00Z'],
+    ['a refusal', refusal, '2026-11-21T09:00:00Z'],
+    // The account is being fetched: its attempt is new, its old error not yet cleared.
+    ['a refusal, its account being fetched', refusal, '2026-11-21T10:05:30Z'],
+    ['a temporary failure, its account being fetched', retry, '2026-11-21T10:05:30Z'],
+  ])('reads stale for the bank and its account after %s', (_, error, attempt) => {
+    expect(same(bank(error, attempt))).toEqual(['stale', 'stale'])
+  })
+  it('keeps reading renewed when the run died and no longer counts as running', () => {
+    const dead = bank(refusal, '2026-11-21T09:00:00Z', '2026-11-21T09:00:00Z')
+    expect(refreshRunning(dead.c)).toBe(false)
+    expect(readBank(dead.c, { zone: 'UTC' }).need).toBe('refresh-after-renewal')
+    expect(same(dead)).toEqual(['stale', 'stale'])
+  })
+  it('keeps "failed" while retrying a failure met with the current access', () => {
+    const { a, c } = bank(retry, '2026-11-21T10:01:00Z')
+    const fetched = { ...a, freshness: { ...a.freshness, last_success_at: '2026-11-21T10:00:30Z' } }
+    expect(diagnose({ ...c, accounts: [fetched] }).kind).toBe('ok')
   })
 })
