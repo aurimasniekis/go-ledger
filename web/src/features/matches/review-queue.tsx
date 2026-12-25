@@ -13,7 +13,8 @@ import { RelativeTime } from '@/components/relative-time'
 import { StatusBadge } from '@/components/status-badge'
 import { STICKY, UndoRefused, useToast } from '@/components/toast'
 import { ApiError } from '@/lib/api'
-import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { kindOfUnsaved, mayBeSaved, maybeSavedText, useSave } from '@/lib/saves'
+import { useLeaveGuard } from '@/components/leave-guard'
 import { holds, useMe, useSession } from '@/lib/auth'
 import { formatAmount } from '@/lib/format'
 import { isVersionConflict } from '@/lib/optimistic-save'
@@ -247,7 +248,8 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
   const n = matches.length
   const label = n === 1 ? 'Reject the other' : n === 2 ? 'Reject both' : n < waiting.length ? 'Reject the first ' + n : 'Reject all ' + n
   const where = [name ?? 'this commitment', month ? monthLabel(month) : ''].filter(Boolean).join(', ')
-  const run = useMutation({
+  const run = useSave<PaymentMatch[]>({
+    what: 'The rejection',
     mutationFn: async () => {
       const why = reason.trim() || undefined
       if (n > 1) {
@@ -291,6 +293,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
     opener.current?.focus()
   }
   const failed = run.error instanceof ApiError && run.error.status === 409 ? null : run.error
+  const leaveDialog = useLeaveGuard(open && (reason.trim() !== '' || run.isPending || (!!failed && mayBeSaved(failed))), () => kindOfUnsaved([run.tracked]), run.tracked.drop)
   return (
     <>
       <Button ref={opener} size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-key="x" aria-keyshortcuts="X" aria-expanded={open} aria-controls={open ? uid : undefined}
@@ -320,6 +323,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
           )}
         </form>
       )}
+      {leaveDialog}
     </>
   )
 }

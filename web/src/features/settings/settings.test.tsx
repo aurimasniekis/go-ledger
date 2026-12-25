@@ -680,7 +680,8 @@ describe('unsaved changes', () => {
     expect(ttl).toHaveValue('48h')
     expect(bar()).toHaveTextContent(/1 unsaved change.*Not confirmed yet/)
     await user.click(toSettings())
-    await user.click(within(await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).getByRole('button', { name: 'Stay' }))
+    // It was sent, so nothing says that it would be lost.
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Leave this page?' })).getByRole('button', { name: 'Stay' }))
     await save.answer(fail(500, 'internal_error', 'internal error'))
     expect(await screen.findByRole('button', { name: 'Undo the change to Consent lifetime' })).toBeEnabled()
     await retype(ttl, '96h')
@@ -860,7 +861,7 @@ describe('unsaved changes', () => {
     expect(bar()).toHaveTextContent('Not saved')
   })
 
-  it('does not block the redirect to sign-in when the session is gone', async () => {
+  it('asks before signing out, and does not block the redirect to sign-in that follows', async () => {
     const user = userEvent.setup()
     let signed = true
     installApi({
@@ -877,6 +878,7 @@ describe('unsaved changes', () => {
     expect(bar()).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Account menu' }))
     await user.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).getByRole('button', { name: 'Leave without saving' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })

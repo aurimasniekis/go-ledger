@@ -1,7 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { sentFrom, useReportUnsaved } from '@/lib/session-end'
+import { useLeaveGuard } from '@/components/leave-guard'
+import { useOnPage } from '@/lib/on-page'
 import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
@@ -22,7 +23,7 @@ import { DryRun } from './dry-run'
 import { compilePosition, isConflict, isSensitive, offsetOf, ruleProblem } from './problems'
 import { NoRulesAccess, RULES_DESCRIPTION } from './rules-page'
 import { MAX_EXPRESSION, MAX_NAME, MAX_PRIORITY, type MatchingRule } from './types'
-import { maybeOwnText, storedText, Unanswered } from '@/lib/saves'
+import { maybeOwnText, storedText, Unanswered, useSave } from '@/lib/saves'
 import { holdsSent } from '@/lib/same-value'
 import { RuleLastRun } from './last-run'
 import { Archive, Braces, ListFilter } from 'lucide-react'
@@ -125,6 +126,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   const formId = useId()
   const switchIds = useId()
   const deleted = useRef(false)
+  const onPage = useOnPage()
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setDraft((d) => ({ ...d, [k]: v }))
     if (k === 'expression') {
@@ -162,7 +164,8 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     return Object.keys(e).length === 0
   }
 
-  const save = useMutation({
+  const save = useSave<MatchingRule>({
+    what: 'The rule',
     mutationFn: async () => {
       const body = { name: draft.name.trim(), expression: draft.expression, confirming: draft.confirming, enabled: draft.enabled, priority: priorityNum }
       if (!base) return createRule(body)
@@ -187,7 +190,8 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
       await qc.invalidateQueries({ queryKey: rulesKey })
       if (!base) {
         announce(`Rule ${r.name} created.`)
-        await navigate({ to: '/admin/rules/$id', params: { id: r.id }, search: { created: true } })
+        // Created after the person left: they are not taken back.
+        if (onPage.current) await navigate({ to: '/admin/rules/$id', params: { id: r.id }, search: { created: true }, ignoreBlocker: true })
         return
       }
       setBase(r)
@@ -260,8 +264,13 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   const archived = base?.archived ?? false
   const dirty = [base, ...sentAs].some((b) => JSON.stringify(draft) !== JSON.stringify(toDraft(b)))
   const busy = save.isPending || archive.isPending
-  // For a session that ends under the page (lib/session-end): kept while the draft differs from what was saved.
-  useReportUnsaved(!readOnly && dirty, () => sentFrom(document.getElementById(formId)))
+  // Whether a save of this draft was sent and has no answer.
+  const sent = () => {
+    const now = save.tracked.now()
+    return now === 'sent' || now === 'retrying' || (base ? unanswered.on(base.version) : now === 'unanswered')
+  }
+  // For leaving the page, and for a session that ends under it (lib/session-end): kept while the draft differs from what was saved.
+  const leaveDialog = useLeaveGuard(!readOnly && dirty, () => (sent() ? 'sent' : 'typed'), save.tracked.drop)
 
   return (
     <div>
@@ -429,7 +438,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
               </Button>
               {!base && (
                 <Button asChild variant="outline">
-                  <Link to="/admin/rules">Cancel</Link>
+                  <Link to="/admin/rules" ignoreBlocker={!sent()}>Cancel</Link>
                 </Button>
               )}
               {busy && (
@@ -504,9 +513,10 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
           await qc.invalidateQueries({ queryKey: rulesKey })
           deleted.current = true
           announce('Rule deleted.')
-          await navigate({ to: '/admin/rules', state: { focusTitle: true } as never })
+          await navigate({ to: '/admin/rules', state: { focusTitle: true } as never, ignoreBlocker: true })
         }}
       />
+      {leaveDialog}
     </div>
   )
 }

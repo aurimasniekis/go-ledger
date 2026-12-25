@@ -363,7 +363,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const changed = def.members.filter((m) => m.name in patch || m.name in errors)
   // A running save still counts: its values are in the cache already, but the server's answer is not confirmed on screen.
   const count = Math.max(changed.length, pending ? Object.keys(save.vars?.patch ?? {}).length : 0)
-  const leaveDialog = useLeaveGuard(count > 0 || offered, () => (offered && sentFrom(document.getElementById(formId)) === 'sent' ? 'both' : sentFrom(document.getElementById(formId))))
+  const leaveDialog = useLeaveGuard(count > 0 || offered, () => (offered && sentFrom(document.getElementById(formId)) === 'sent' ? 'both' : sentFrom(document.getElementById(formId))), save.tracked.drop)
   const known = def.members.flatMap((m) => [m.name, def.prefix + m.name])
   const server = splitErrors(save.phase === 'failed' ? save.error : undefined, known)
   const fieldError = (m: MemberDef) => local[m.name] ?? (edited.includes(m.name) ? undefined : (server.fields[m.name] ?? server.fields[def.prefix + m.name]))

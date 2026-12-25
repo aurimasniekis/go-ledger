@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Inbox, RefreshCw } from 'lucide-react'
+import { askBeforeLeaving } from '@/components/leave-guard'
 import { HeldHeight } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
@@ -136,7 +137,11 @@ function ViewPills({ state, set, counts }: { state: View; set: (v: View) => void
             type="button"
             aria-pressed={on}
             data-pill={v.state}
-            onClick={() => set(v.state)}
+            // Another view takes the forms of this one away, and the address does not change: asked here (ADR-0118).
+            onClick={(e) => {
+              const pill = e.currentTarget
+              if (!on) askBeforeLeaving(() => set(v.state), () => pill.focus(), true)
+            }}
             className={cn(
               'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-3.5 lg:h-9',
               on ? 'border-transparent bg-primary text-primary-foreground' : 'border-border bg-surface text-foreground hover:bg-muted',

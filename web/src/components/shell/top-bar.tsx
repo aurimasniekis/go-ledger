@@ -3,6 +3,7 @@ import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LogOut, Monitor, Moon, Search, Sun } from 'lucide-react'
 import { SignOutDialog } from '@/components/sign-out-dialog'
+import { askBeforeLeaving } from '@/components/leave-guard'
 import { releasePerson } from '@/lib/page-person'
 import { keepLateSaves, useSignOutRequest, useWaitingSaves } from '@/lib/sign-out'
 import { useSessionEnd } from '@/lib/session-end'
@@ -137,6 +138,8 @@ export function AccountMenu({ className }: { className?: string }) {
       qc.clear()
       await navigate({ to: '/sign-in', search: { notice: 'signed_out' } })
     },
+    // The menu was closed by the question about unsaved changes: the failure is shown in it.
+    onError: () => setOpenAt(pathname),
   })
   useEffect(() => {
     if (!open) return
@@ -213,7 +216,10 @@ export function AccountMenu({ className }: { className?: string }) {
         <div className="space-y-1 border-t border-border pt-2">
           <button type="button" className={cn(MENU_LINK, 'w-full gap-2 font-medium')} disabled={out.isPending}
             onClick={() => {
-              if (waiting === 0) return out.mutate()
+              if (waiting === 0) {
+                if (askBeforeLeaving(() => out.mutate(), () => button.current?.focus())) setOpenAt(null)
+                return
+              }
               setOpenAt(null)
               out.reset()
               setAsking(true)

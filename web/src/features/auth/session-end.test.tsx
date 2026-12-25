@@ -528,7 +528,7 @@ describe('what the notice says about a save', () => {
   it('does not carry an unconfirmed save to the next page', async () => {
     const { end, user, history } = await save(forms[1]!, lost)
     await user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Settings' }))
-    await user.click(await screen.findByRole('button', { name: 'Leave without saving' }))
+    await user.click(await screen.findByRole('button', { name: 'Leave anyway' }))
     await waitFor(() => expect(history.location.pathname).toBe('/admin/settings'))
     await act(async () => history.push('/admin/settings/banking'))
     await user.type(await screen.findByLabelText('Consent lifetime'), '0m')

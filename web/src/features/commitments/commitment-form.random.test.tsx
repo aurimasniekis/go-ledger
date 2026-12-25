@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ApiError } from '@/lib/api'
+import { InRouter } from '@/test/router-context'
 import { CommitmentForm } from './commitment-form'
 import { commitment } from './fixtures'
 import { patchBody, type FormValues } from './form-model'
@@ -87,7 +88,7 @@ async function run(seed: number, repeats: boolean, givingUp = false) {
     return <CommitmentForm mode="edit" commitment={c} onSave={(v, on) => new Promise<Commitment>((resolve, reject) => (pending = { shown: atSave, v, on: on!, resolve, reject }))} onCancel={() => {}} />
   }
   let atSave: Save['shown']
-  render(<Host />)
+  render(<InRouter><Host /></InRouter>)
   const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement
   const amount = input('Amount per due date')
   const currency = input('Currency')
