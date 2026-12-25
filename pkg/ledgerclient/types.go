@@ -744,6 +744,9 @@ type BankConnection struct {
 	UpdatedAt          string        `json:"updated_at"`
 	// PreviousSessionEndFailed is only set by the completion of a reconnect.
 	PreviousSessionEndFailed bool `json:"previous_session_end_failed,omitempty"`
+	// SessionNotEnded is only set by a disconnect: the access at the bank was
+	// not ended, because the bank application is not in force.
+	SessionNotEnded bool `json:"session_not_ended,omitempty"`
 }
 
 // BankConsentStart is the answer of starting or renewing a connection.

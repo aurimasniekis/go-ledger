@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutationState, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, CircleCheck, CircleHelp, History, Landmark, Link2Off, LoaderCircle, OctagonX, Plus, Unplug, type LucideIcon } from 'lucide-react'
@@ -22,12 +22,14 @@ import { EmptyState, FailedState, StaleNotice } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
 import { bankDataKey } from '@/features/bank-data/api'
 import { accessLeft, answer, type AnswerKind } from './answer'
+import { NotEndedNotice, notEndedWords } from './access-not-ended'
 import { connectionsKey, disconnect, refreshKey, useApplications, useConnections } from './api'
 import { ConnectSheet } from './connect-sheet'
-import { ConnectionCard, NOT_CONNECTED, NotConnected } from './connection-card'
+import { ConnectionCard, LEAD, NOT_CONNECTED, NotConnected } from './connection-card'
 import { DisconnectDialog } from './connection-sheets'
 import { DeleteBankSheet } from './delete-sheet'
 import { byNeed, readBank, type Bank } from './diagnosis'
+import type { BankConnection } from './types'
 
 const WELL = {
   ok: 'bg-secondary text-secondary-foreground',
@@ -121,6 +123,9 @@ export function ConnectionsPage() {
   // The question is the page's, not the card's: once it is answered the bank leaves its card.
   const [ask, setAsk] = useState<{ b: Bank; trigger: HTMLElement | null; open: boolean; done?: boolean }>()
   const [deleting, setDeleting] = useState<{ b: Bank; trigger: HTMLElement | null }>()
+  // What the server answered for disconnects that ended nothing at the bank. Each notice stays while its bank is listed.
+  const [notEnded, setNotEnded] = useState<BankConnection[]>([])
+  const notEndedRef = useRef<HTMLDivElement>(null)
 
   const appsOn = apps.data?.map((a) => a.name)
   const banks = list.data?.map((c) => readBank(c, { appsOn, zone, refreshing: refreshing.includes(c.id) })).sort(byNeed)
@@ -130,6 +135,10 @@ export function ConnectionsPage() {
       Connect a bank
     </Button>
   )
+
+  const askToDisconnect = (b: Bank, trigger: HTMLElement | null) => setAsk({ b, trigger, open: true })
+  // An older list (its reload failed) keeps the notice; a bank that is deleted or connected again takes it away.
+  const notices = notEnded.filter((n) => list.data?.some((c) => c.id === n.id && (c.version < n.version || c.status === 'disconnected')))
 
   let body
   if (me.data && !canRead) body = <NoReadBand grant="connections:read" what="bank connections" />
@@ -156,7 +165,7 @@ export function ConnectionsPage() {
             {banks
               .filter((b) => b.need !== 'off')
               .map((b) => (
-                <ConnectionCard key={b.c.id} b={b} canWrite={canWrite} onAsk={(x, trigger) => setAsk({ b: x, trigger, open: true })} />
+                <ConnectionCard key={b.c.id} b={b} canWrite={canWrite} onAsk={askToDisconnect} />
               ))}
             {list.hasNextPage && (
               <div className="space-y-2">
@@ -166,7 +175,21 @@ export function ConnectionsPage() {
                 </Button>
               </div>
             )}
-            <NotConnected banks={banks.filter((b) => b.need === 'off')} canWrite={canWrite} onDelete={(b, trigger) => setDeleting({ b, trigger })} />
+            <NotConnected
+              banks={banks.filter((b) => b.need === 'off')}
+              canWrite={canWrite}
+              onDisconnect={askToDisconnect}
+              onDelete={(b, trigger) => setDeleting({ b, trigger })}
+              notices={
+                notices.length > 0 && (
+                  <div ref={notEndedRef} className={cn('scroll-mb-24 space-y-2 pb-4 lg:scroll-mb-4', LEAD)}>
+                    {notices.map((c) => (
+                      <NotEndedNotice key={c.id} c={c} />
+                    ))}
+                  </div>
+                )
+              }
+            />
             <AboutThis>
               <p>
                 Balances and transactions come from your bank as of the dates shown. Ledger cannot show anything newer, and a failed refresh never replaces data with zeros. You approve access at your bank: Ledger never asks for
@@ -229,9 +252,15 @@ export function ConnectionsPage() {
             // The version on the page now: a refresh behind the dialog moves it on.
             const latest = list.data?.find((c) => c.id === ask.b.c.id) ?? ask.b.c
             try {
-              await disconnect(latest)
+              const answered = await disconnect(latest)
               setAsk((x) => x && { ...x, done: true })
-              announce(`${ask.b.c.institution.name} ${ask.b.need === 'unfinished' ? 'removed' : 'disconnected'}. It is under Not connected.`)
+              if (answered.session_not_ended) {
+                setNotEnded((all) => [...all.filter((c) => c.id !== answered.id), answered])
+                const until = answered.consent_valid_until ? calendarDateIn(Date.parse(answered.consent_valid_until), zone) : undefined
+                announce(notEndedWords(answered.institution.name, until))
+              } else {
+                announce(`${ask.b.c.institution.name} ${ask.b.need === 'unfinished' ? 'removed' : 'disconnected'}. It is under Not connected.`)
+              }
             } finally {
               // Balances and totals read before may no longer count. Marked stale they would still be shown as fresh until the new
               // answer is there, so they are dropped: Home, Accounts and Outlook show that they are loading.
@@ -247,6 +276,7 @@ export function ConnectionsPage() {
               e.preventDefault()
               target.focus()
               target.scrollIntoView?.({ block: 'nearest' })
+              notEndedRef.current?.scrollIntoView?.({ block: 'nearest' })
             } else if (backTo(ask.trigger)()) e.preventDefault()
           }}
         />

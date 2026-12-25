@@ -134,6 +134,22 @@ func TestCLIBankConnectionJourney(t *testing.T) {
 	if conn.Status != "disconnected" || len(conn.Accounts) != 3 {
 		t.Fatalf("a disconnected connection keeps its history: %+v", conn)
 	}
+	if strings.Contains(out, "did not end the access") || conn.SessionNotEnded {
+		t.Fatalf("the application is in force: the session was ended: %s", out)
+	}
+
+	// The application is gone: the disconnect goes through and says that the
+	// access at the bank was not ended (C-BANK-NOAPP-1).
+	c.json(adminToken, &re, "bank", "reconnect", id)
+	complete(re.AuthorizationURL)
+	providers, live := c.api.connections.Providers, c.api.connections.LiveProviders
+	c.api.connections.Providers, c.api.connections.LiveProviders = nil, nil
+	rc, out, errb = run(adminToken, "bank", "disconnect", id)
+	c.api.connections.Providers, c.api.connections.LiveProviders = providers, live
+	const notEnded = "is disconnected in Ledger. Ledger did not end the access at your bank. It can stay open until "
+	if rc != 0 || !strings.Contains(out, notEnded) || !strings.Contains(out, ", unless you end it there.") {
+		t.Fatalf("disconnect without the application: %d %s %s", rc, out, errb)
+	}
 
 	// Grants: connections are administrator-only, whatever the token holds.
 	for _, args := range [][]string{{"bank", "applications"}, {"bank", "list"}, {"bank", "get", id}, {"bank", "refresh", id}, {"bank", "disconnect", id, "--version", "1"},

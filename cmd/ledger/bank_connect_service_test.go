@@ -621,6 +621,47 @@ func TestWaitCoversADetachedRefresh(t *testing.T) {
 	}
 }
 
+// Without its application the provider cannot be asked: the answer and the
+// audit entry say that a stored session was not ended, and only then
+// (C-BANK-NOAPP-1).
+func TestDisconnectSaysWhetherTheSessionWasEnded(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		session, appOff bool
+		want            bool
+	}{
+		{"application gone", true, true, true},
+		{"application in force", true, false, false},
+		{"no stored session", false, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newSvcEnv(t)
+			var id banking.ConnectionID
+			if c.session {
+				id = e.connect(svcAlice).ID
+			} else {
+				id, _ = e.start(svcAlice)
+			}
+			if c.appOff {
+				e.svc.Providers = nil
+			}
+			done, err := e.svc.Disconnect(e.ctx, svcAlice, id, e.conn(id).Version)
+			if err != nil || done.Status != banking.ConnectionDisconnected || done.SessionNotEnded != c.want {
+				t.Fatalf("disconnect: %v %s not ended=%v, want %v", err, done.Status, done.SessionNotEnded, c.want)
+			}
+			recs := e.actions(audit.BankConnectionDisconnected)
+			if len(recs) != 1 || (recs[0].Details["session_not_ended"] == "true") != c.want {
+				t.Errorf("audit: %+v", recs)
+			}
+			// Asked again, nothing is skipped: the connection is disconnected.
+			again, err := e.svc.Disconnect(e.ctx, svcAlice, id, e.conn(id).Version)
+			if err != nil || again.SessionNotEnded {
+				t.Errorf("second disconnect: %v not ended=%v", err, again.SessionNotEnded)
+			}
+		})
+	}
+}
+
 // R1: a disconnected connection can be reconnected; the guard only refuses a
 // disconnect that happened after the consent was claimed.
 func TestReconnectAfterDisconnectCompletes(t *testing.T) {

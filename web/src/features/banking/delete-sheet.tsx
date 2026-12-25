@@ -875,6 +875,11 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
     top: (
       <>
         {band}
+        {!entry && b.appOff && (
+          <Band tone="stale" icon={TriangleAlert} title="Deleting does not end access at your bank." className="mb-0">
+            If it is still open, end it there. After deleting, Ledger no longer shows its end date.
+          </Band>
+        )}
         {entry ? (
           <p className="text-small">This entry never connected, so no accounts or transactions are stored for it.</p>
         ) : band ? (

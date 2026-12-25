@@ -20,6 +20,7 @@ import { BALANCE_LABEL, type Bank } from './diagnosis'
 import { countryName } from './countries'
 import { Code, MODE, providerCode, WHY, When } from './words'
 import type { BankAccount, BankRefreshRun } from './types'
+import { WillNotEnd } from './access-not-ended'
 
 type Fact = [string, ReactNode]
 interface SheetProps {
@@ -245,12 +246,8 @@ export function DisconnectDialog({ b, open, onOpenChange, onConfirm, onCloseAuto
             stops={[b.appOff ? 'Ledger’s use of its access at the bank' : 'Ledger’s access at the bank', 'Fetching of new balances and transactions', 'Counting its accounts in Balance, the outlook and the savings and owed totals, until you reconnect']}
             stays={['Accounts, balances and transactions stored so far', 'Payments matched to them', 'Their last balances, marked as not counted']}
           />
-          {b.appOff && (
-            <span className="mt-4 block text-foreground">
-              Access at the bank may stay open until it runs out: the bank application {b.c.application} is turned off, so Ledger cannot end it there.
-            </span>
-          )}
-          <span className="mt-4 block">You can reconnect later. That needs a new approval at your bank.</span>
+          {b.appOff && <WillNotEnd c={b.c} />}
+          <span className="mt-4 block">{b.appOff ? 'You can reconnect only when the bank application works again.' : 'You can reconnect later.'} That needs a new approval at your bank.</span>
         </>
       }
     />

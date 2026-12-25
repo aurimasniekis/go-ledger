@@ -1,0 +1,111 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { installApi, ok, renderApp, signedIn, ALL_GRANTS } from '@/test/fake-api'
+import { setCsrfToken } from '@/lib/api'
+import { application, connection } from './fixtures'
+import type { BankConnection } from './types'
+
+// A bank whose application is off, removed or not working: what Disconnect says before and after (C-BANK-NOAPP-1).
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  setCsrfToken(null)
+})
+
+const ID = '01JD3Y4C8V9M2Q7W5R6T0XZC01'
+const DISCONNECT = `POST /api/v1/bank-connections/${ID}/disconnect`
+/** Stored as active, shown as disconnected because only its application is off. */
+const appOff = (over: Partial<BankConnection> = {}) =>
+  connection({ provider: 'enablebanking', status: 'disconnected', freshness: 'disconnected', schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 }, ...over })
+const gone = (over: Partial<BankConnection> = {}) => appOff({ schedule: null, version: 4, ...over })
+
+/** The bank list reads `before` until the disconnect is answered with `answer`. */
+function setup(before: BankConnection, answer: BankConnection, { apps = [] as ReturnType<typeof application>[], grants = ALL_GRANTS } = {}) {
+  let done = false
+  const calls = installApi({
+    ...signedIn(undefined, grants),
+    'GET /api/v1/bank-applications': ok({ items: apps }),
+    'GET /api/v1/bank-connections': () => ok({ items: [done ? { ...answer, session_not_ended: undefined } : before], next_cursor: null }),
+    [DISCONNECT]: () => {
+      done = true
+      return ok(answer)
+    },
+  })
+  renderApp('/connections')
+  return { user: userEvent.setup(), calls }
+}
+const menu = async (user: ReturnType<typeof userEvent.setup>) => user.click(await screen.findByRole('button', { name: 'Actions for Fake Bank' }))
+const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+  await menu(user)
+  await user.click(await screen.findByRole('menuitem', { name: 'Disconnect' }))
+  return screen.findByRole('alertdialog', { name: 'Disconnect Fake Bank?' })
+}
+const confirm = (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) => user.click(within(dialog).getByRole('button', { name: 'Disconnect bank' }))
+const NOTICE = 'Ledger did not end the access at your bank. It can stay open until 2027-03-30, unless you end it there.'
+const text = (e: HTMLElement) => e.textContent!.replace(/\s+/g, ' ')
+
+describe('a bank whose application is off', () => {
+  it('offers Disconnect beside a Delete that stays off, and says before and after that access is not ended', async () => {
+    const { user, calls } = setup(appOff(), gone({ session_not_ended: true }))
+    await menu(user)
+    expect(await screen.findByRole('menuitem', { name: /Delete bank and data.*Only a disconnected bank can be deleted\. Disconnect it first\./ })).toHaveAttribute('aria-disabled', 'true')
+    await user.keyboard('{Escape}')
+    const dialog = await openDialog(user)
+    const said = text(dialog)
+    expect(said).toContain('Ledger will not end the access at your bank. That needs the bank application fake-app, which is turned off, removed or not working. The access can stay open until 2027-03-30.')
+    expect(said).toContain('To end it yourself, look in your online bank for the list of services that may read your accounts. If your bank has no such list, use Enable Banking’s page: enablebanking.com/data-sharing-consents')
+    expect(said).toContain('If you can still turn the application on, do that first. Ledger can then end the access when you disconnect. If you disconnect now, it will not try again later.')
+    expect(said).toContain('You can reconnect only when the bank application works again. That needs a new approval at your bank.')
+    expect(within(dialog).getByRole('link', { name: 'enablebanking.com/data-sharing-consents' })).toHaveAttribute('href', 'https://enablebanking.com/data-sharing-consents')
+    expect(screen.queryByText('Fake Bank is disconnected in Ledger.')).toBeNull()
+    await confirm(user, dialog)
+    const notice = (await screen.findByText('Fake Bank is disconnected in Ledger.')).closest<HTMLElement>('[role="note"]')!
+    expect(text(notice)).toContain(NOTICE)
+    expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/disconnect'))).toHaveLength(1)
+  })
+
+  it('leaves out the date it does not have, and the page of another provider', async () => {
+    const none = { consent_valid_until: null, provider: 'fake' }
+    const { user } = setup(appOff(none), gone({ ...none, session_not_ended: true }))
+    const dialog = await openDialog(user)
+    expect(text(dialog)).toContain('The access can stay open.')
+    expect(text(dialog)).toContain('list of services that may read your accounts.')
+    expect(text(dialog)).not.toContain('Enable Banking')
+    expect(within(dialog).queryByRole('link')).toBeNull()
+    await confirm(user, dialog)
+    const notice = (await screen.findByText('Fake Bank is disconnected in Ledger.')).closest<HTMLElement>('[role="note"]')!
+    expect(text(notice)).toContain('It can stay open, unless you end it there.')
+  })
+
+  it('says nothing afterwards when the server ended the session after all', async () => {
+    const { user } = setup(appOff(), gone())
+    await confirm(user, await openDialog(user))
+    expect(await screen.findByText('Fake Bank disconnected. It is under Not connected.')).toBeInTheDocument()
+    expect(screen.queryByText('Fake Bank is disconnected in Ledger.')).toBeNull()
+  })
+
+  it('has no Disconnect without connections:write', async () => {
+    const { user } = setup(appOff(), gone(), { grants: ALL_GRANTS.filter((g) => g !== 'connections:write') })
+    await menu(user)
+    expect(await screen.findByRole('menuitem', { name: 'Connection details' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Disconnect' })).toBeNull()
+  })
+
+  it('has no Disconnect for a bank that is already disconnected', async () => {
+    const { user } = setup(gone(), gone())
+    await menu(user)
+    expect(await screen.findByRole('menuitem', { name: /Delete bank and data/ })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Disconnect' })).toBeNull()
+  })
+
+  it('still says it when the page did not know that the application is off', async () => {
+    const live = connection({ provider: 'enablebanking' })
+    const { user } = setup(live, gone({ session_not_ended: true }), { apps: [application({ name: 'fake-app' })] })
+    const dialog = await openDialog(user)
+    expect(text(dialog)).not.toContain('will not end the access')
+    await confirm(user, dialog)
+    const notice = (await screen.findByText('Fake Bank is disconnected in Ledger.')).closest<HTMLElement>('[role="note"]')!
+    expect(text(notice)).toContain(NOTICE)
+  })
+})
