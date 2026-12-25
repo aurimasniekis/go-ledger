@@ -309,20 +309,24 @@ test.describe('375 CSS px wide', () => {
 // No horizontal scroll at the widths of the S2b done-when, on every route of the rail (stubbed: most pages show their
 // empty or failed state here; the accessibility checks sweep the populated screens against the seeded server).
 // 1023 is the last width with the tab bar, 1024 the first with the rail (S2b code review).
+// The routes are shared out over several tests for each width: all of them in one came close to the 30 s limit.
+const parts = [0, 1, 2]
 for (const width of [1440, 1024, 1023, 768, 390, 320]) {
   test.describe(width + ' CSS px wide, every route', () => {
     test.use({ viewport: { width, height: 800 } })
-    test('nothing scrolls sideways', async ({ page }) => {
-      test.setTimeout(120_000)
-      await signedIn(page)
-      for (const [path] of [['/sign-in'], ...areaRoutes, ['/account/security'], ['/account/sessions'], ['/account/tokens'], ['/design'], ['/no/such/page']]) {
-        await page.goto(path!)
-        // Most pages end in their failed or empty state here (the API is not stubbed for them); some have no h1 then.
-        await expect(page.getByRole('main')).not.toBeEmpty()
-        await page.waitForLoadState('networkidle')
-        await noOverflow(page, 'at ' + width + ' px on ' + path)
-      }
-    })
+    for (const part of parts) {
+      test('nothing scrolls sideways, part ' + (part + 1) + ' of ' + parts.length, async ({ page }) => {
+        await signedIn(page)
+        const routes = [['/sign-in'], ...areaRoutes, ['/account/security'], ['/account/sessions'], ['/account/tokens'], ['/design'], ['/no/such/page']]
+        for (const [path] of routes.filter((_, i) => i % parts.length === part)) {
+          await page.goto(path!)
+          // Most pages end in their failed or empty state here (the API is not stubbed for them); some have no h1 then.
+          await expect(page.getByRole('main')).not.toBeEmpty()
+          await page.waitForLoadState('networkidle')
+          await noOverflow(page, 'at ' + width + ' px on ' + path)
+        }
+      })
+    }
   })
 }
 
