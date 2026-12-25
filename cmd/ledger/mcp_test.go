@@ -295,7 +295,8 @@ func TestMCPClientListsToolsAndCallsReadTool(t *testing.T) {
 	}
 
 	sum := call(t, cs, "get_month_summary", map[string]any{"month": "2026-11"})
-	if sum.IsError || !strings.Contains(resultText(sum), "freshness") || !strings.Contains(resultText(sum), "12.50") {
+	if sum.IsError || !strings.Contains(resultText(sum), "freshness") || !strings.Contains(resultText(sum), "12.50") ||
+		!strings.Contains(resultText(sum), `"reading"`) || !strings.Contains(resultText(sum), `"banks_affected"`) {
 		t.Fatalf("get_month_summary: %s", resultText(sum))
 	}
 	occ := call(t, cs, "list_occurrences", map[string]any{"month": "2026-11"})

@@ -219,29 +219,6 @@ func waitText(d time.Duration) string {
 
 func days(d time.Duration) int { return int(d / (24 * time.Hour)) }
 
-// freshnessRank orders states from worst to best for the connection-level
-// summary.
-var freshnessRank = map[banking.FreshnessState]int{
-	banking.FreshnessReconnectRequired: 0, banking.FreshnessDisconnected: 1, banking.FreshnessFailed: 2,
-	banking.FreshnessStale: 3, banking.FreshnessNeverRefreshed: 4, banking.FreshnessFresh: 5,
-}
-
-// connectionOwnFreshness is the freshness a connection has before any account
-// says otherwise: what its status alone implies. The connections list and the
-// month view share it so they never disagree about a connection without accounts.
-func connectionOwnFreshness(st banking.ConnectionStatus) banking.FreshnessState {
-	switch st {
-	case banking.ConnectionReconnectRequired:
-		return banking.FreshnessReconnectRequired
-	case banking.ConnectionActive:
-		return banking.FreshnessNeverRefreshed
-	case banking.ConnectionFailed:
-		return banking.FreshnessFailed
-	default:
-		return banking.FreshnessDisconnected
-	}
-}
-
 func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 	c := v.Connection
 	out := bankConnectionJSON{ID: c.ID, Provider: c.Provider, Application: c.Application, Mode: c.Mode, Environment: c.Environment, AccountAccess: c.AccountAccess,
@@ -253,10 +230,7 @@ func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 	if c.Status == banking.ConnectionActive && !c.ConsentValidUntil.IsZero() && c.ConsentValidUntil.Sub(v.AsOf) <= bankconnect.ConsentWarnDays*24*time.Hour {
 		out.ConsentExpiresSoon = true
 	}
-	out.Freshness = connectionOwnFreshness(c.Status)
-	if c.Status == banking.ConnectionActive && len(v.Accounts) > 0 {
-		out.Freshness = banking.FreshnessFresh
-	}
+	out.Freshness = v.Freshness()
 	for _, a := range v.Accounts {
 		aj := bankAccountJSON{ID: a.Account.ID, Name: a.Account.Name, Product: a.Account.Product, Currency: a.Account.Currency.String(), NoLongerReported: a.NoLonger,
 			Purpose: a.Account.EffectivePurpose(), PurposeSource: a.Account.PurposeSource(), DefaultPurpose: a.Account.DefaultPurpose(), PurposeVersion: purposeVersion(a.Account), PurposeSetAt: purposeSetAt(a.Account), ProviderAccountType: strPtr(a.Account.TypeCode),
@@ -282,9 +256,6 @@ func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 				bj.ReferenceDate = &d
 			}
 			aj.Balances = append(aj.Balances, bj)
-		}
-		if !a.NoLonger && c.Status == banking.ConnectionActive && freshnessRank[a.Freshness.State] < freshnessRank[out.Freshness] {
-			out.Freshness = a.Freshness.State
 		}
 		out.Accounts = append(out.Accounts, aj)
 	}
