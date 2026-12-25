@@ -962,6 +962,13 @@ func (s *Service) View(ctx context.Context, id banking.ConnectionID) (View, erro
 // List returns every connection, oldest first.
 func (s *Service) List(ctx context.Context) ([]View, error) {
 	s.expire(ctx)
+	return s.Snapshot(ctx)
+}
+
+// Snapshot is [Service.List] without its housekeeping, so it writes nothing: an
+// unfinished consent that ran out still reads as pending. It is for readers of
+// the bank data as a whole ([Read]), which count neither.
+func (s *Service) Snapshot(ctx context.Context) ([]View, error) {
 	cs, err := s.Facts.Connections(ctx)
 	if err != nil {
 		return nil, err

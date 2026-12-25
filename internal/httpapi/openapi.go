@@ -62,14 +62,6 @@ func yamlToJSON(doc []byte) ([]byte, error) {
 	return out, nil
 }
 
-// staleAfterNow is the bank-data staleness threshold in force now.
-func (d Deps) staleAfterNow() time.Duration {
-	if d.BankStaleAfterFunc != nil {
-		return d.BankStaleAfterFunc()
-	}
-	return d.BankStaleAfter
-}
-
 // Deps are what the API handlers call. Every field must be set to serve
 // requests; TestOpenAPIContract registers the routes with zero Deps and never
 // calls them.
@@ -212,7 +204,12 @@ func RegisterAPI(s *Server, d Deps) {
 	if d.Deferrals != nil {
 		plans = d.Deferrals
 	}
-	registerOccurrences(s, d.Organisation, d.Occurrences, d.Payments, d.Commitments, plans, todayFn, d.Grace, d.Now, d.Banks, d.staleAfterNow)
+	// A nil *Service must stay a nil interface.
+	var monthBanks bankViews
+	if d.Banking != nil {
+		monthBanks = d.Banking
+	}
+	registerOccurrences(s, d.Organisation, d.Occurrences, d.Payments, d.Commitments, plans, todayFn, d.Grace, d.Now, monthBanks)
 	registerPayments(s, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerMatches(s, d.Matches, d.Organisation)
 	registerMerchants(s, d.Merchants)

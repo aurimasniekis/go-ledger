@@ -9059,24 +9059,62 @@ components:
         bank:
           type: object
           additionalProperties: false
-          required: [available, connections, state, last_success_at, note]
+          required: [available, connections, state, last_success_at, note, reading, banks, banks_affected, accounts, bank_date, oldest_success_at]
+          description: |
+            What the bank data as a whole reads as, by the same rule as the web UI (ADR-0119). The banks counted are
+            those Ledger still fetches and those whose bank application is off; a bank you disconnected and a connection
+            that never completed are not counted. Read reading for the full answer; state is the same answer in the
+            smaller set of values it had before.
           properties:
             available:
               type: boolean
               description: True when at least one bank connection exists, whatever its state. False when there is none (state none) and also when the connections could not be read (state unknown); read state to tell the two apart.
             connections:
               type: integer
-              description: How many bank connections exist.
+              description: How many bank connections exist, counted or not.
             state:
               type: string
               enum: [none, unknown, fresh, stale, never_refreshed, failed, disconnected, reconnect_required]
-              description: The worst freshness among the connections' accounts (a connection without accounts counts by its status). none without a connection; unknown when the connections could not be read.
+              description: |
+                reading in fewer values: old_bank_date and bank_date_unknown are stale, application_off is disconnected,
+                and every other reading keeps its name. It is fresh only when reading is fresh.
             last_success_at:
               type: [string, "null"]
               format: date-time
-              description: The newest successful bank fetch of any account; null when none succeeded.
+              description: The newest successful bank fetch of any account of any connection; null when none succeeded. It does not say that the data is current.
             note:
               type: string
+              description: One sentence saying what reading means.
+            reading:
+              type: string
+              enum: [none, unknown, fresh, stale, old_bank_date, bank_date_unknown, never_refreshed, failed, application_off, disconnected, reconnect_required]
+              description: |
+                The first of these that applies to a counted bank. none: no connection. unknown: the connections could
+                not be read. disconnected: there are connections and none is counted. reconnect_required: access ended or
+                was withdrawn. failed: the latest refresh failed. application_off: the bank application is off. stale:
+                not fetched within the staleness limit, or not since access was renewed. old_bank_date: the bank's own
+                date for a balance is more than 3 days before the fetch, both dates in the reporting time zone.
+                bank_date_unknown: a fetched account has no bank date. never_refreshed: nothing was fetched yet from some
+                or all banks. fresh: none of these. A refresh that is still running or was interrupted says nothing new:
+                after a renewal the bank keeps reading stale or never_refreshed until another run finishes.
+            banks:
+              type: integer
+              description: How many banks are counted.
+            banks_affected:
+              type: integer
+              description: How many of the counted banks reading is about; 0 for none, unknown, disconnected and fresh.
+            accounts:
+              type: integer
+              description: How many accounts the banks Ledger still fetches report.
+            bank_date:
+              oneOf:
+                - $ref: "#/components/schemas/Date"
+                - type: "null"
+              description: The oldest bank date behind a stale or old_bank_date reading; null otherwise.
+            oldest_success_at:
+              type: [string, "null"]
+              format: date-time
+              description: The oldest of the counted accounts' last successful fetches, which is the time the web UI shows; null when none succeeded.
     SignedMoney:
       type: object
       description: An exact amount with its currency that may be negative (a balance, or a difference). It is never converted.
