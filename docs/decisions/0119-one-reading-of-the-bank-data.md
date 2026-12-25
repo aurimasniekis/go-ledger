@@ -28,3 +28,12 @@ The screens read the bank connections with a rule of their own (renewed access, 
 ## Consequences
 
 A change to the screens' rule must be made in both places; the shared table fails when a listed state differs. A state that is not in the table is not held.
+
+## Amendment: the last successful fetch of a connection (2026-12-25)
+
+Point 6 read "fetched" from the latest run and the accounts, because the API showed nothing else. A bank that never reported an account and whose next refresh failed then read as never fetched.
+
+- A bank connection now has `last_success_at`: the newer of the end of its latest run with outcome `succeeded` (an empty account list is one) or `partial`, and the latest success of any of its accounts, reported or not. Null when there is neither. A failed, interrupted or running run counts only through an account it did fetch.
+- It is read from the stored runs and accounts, so it needs no migration and is right for data stored before.
+- "Fetched" in point 6 now means that `last_success_at` is set. So a bank that once answered with no account, and whose latest refresh failed, reads `failed` instead of `never_refreshed`; after renewed access it reads `stale`.
+- Bank connections shows it as "Fetched" for a bank with no reported account. With reported accounts it still shows the oldest of their fetches.

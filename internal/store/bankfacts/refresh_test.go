@@ -462,6 +462,49 @@ func TestRunLeftRunningIsMarkedInterrupted(t *testing.T) {
 	}
 }
 
+// The last run that fetched something is the latest succeeded or partial one;
+// running, failed and interrupted runs after it do not count.
+func TestLastFetchedRunAt(t *testing.T) {
+	e := newEngineEnv(t, banking.ModeApp)
+	at := func() time.Time {
+		t.Helper()
+		got, err := e.facts.LastFetchedRunAt(e.ctx, e.conn.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	want := time.Time{}
+	if got := at(); !got.IsZero() {
+		t.Fatalf("no run: %v", got)
+	}
+	for _, o := range []banking.RefreshOutcome{
+		banking.RefreshFailed, banking.RefreshSucceeded, banking.RefreshFailed, banking.RefreshInterrupted,
+		banking.RefreshPartial, banking.RefreshFailed, banking.RefreshRunning,
+	} {
+		e.clock.now = e.clock.now.Add(time.Hour)
+		run, err := e.facts.StartRefresh(e.ctx, e.conn.ID, e.clock.now, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o != banking.RefreshRunning {
+			run.Outcome, run.FinishedAt = o, e.clock.now.Add(time.Second)
+			if o != banking.RefreshSucceeded {
+				run.ErrorKind = banking.KindRetryable
+			}
+			if _, err := e.facts.FinishRefresh(e.ctx, run); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if o == banking.RefreshSucceeded || o == banking.RefreshPartial {
+			want = run.FinishedAt
+		}
+		if got := at(); !got.Equal(want) {
+			t.Errorf("after a %s run: %v, want %v", o, got, want)
+		}
+	}
+}
+
 func TestPendingToBookedTransitions(t *testing.T) {
 	e := newEngineEnv(t, banking.ModeApp)
 	e.mustRefresh()

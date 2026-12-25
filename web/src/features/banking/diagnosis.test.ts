@@ -34,7 +34,7 @@ describe('diagnose', () => {
     // Once a refresh after the consent succeeds, it is plain ok.
     expect(diagnose({ ...c, last_refresh_run: run({ started_at: '2026-11-21T10:05:00Z' }) })).toEqual({ kind: 'ok', partial: false })
     // Never refreshed before the reconnect: says so.
-    expect(diagnose({ ...c, accounts: [] })).toEqual({ kind: 'reconnected', lastRefreshedAt: null })
+    expect(diagnose({ ...c, accounts: [], last_success_at: null })).toEqual({ kind: 'reconnected', lastRefreshedAt: null })
   })
   it('maps statuses that are not active', () => {
     expect(diagnose(connection({ status: 'pending' })).kind).toBe('pending')

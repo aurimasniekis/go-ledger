@@ -133,13 +133,25 @@ describe('bank connections page', () => {
     expect(within(row).getByText('Refresh failed')).toBeInTheDocument()
   })
 
-  it('says when a bank was fetched, though all its accounts are gone and the latest refresh failed', async () => {
-    const gone = account({ no_longer_reported: true })
-    installApi({ ...signedIn(), ...list([outage({ accounts: [gone] })]) })
+  // The last fetch brought no account, so only the connection's own time tells of it; the failed try is later.
+  const emptyFetch = '2026-11-18T06:30:00Z'
+  const gone = account({ no_longer_reported: true, freshness: { ...account().freshness, last_success_at: '2026-11-15T09:00:00Z' } })
+
+  it.each([
+    ['never reported an account', []],
+    ['reports none of its accounts any more', [gone]],
+  ])('gives the last successful fetch as "Fetched" when the latest refresh failed and the bank %s', async (_, accounts) => {
+    installApi({ ...signedIn(), ...list([outage({ accounts, last_success_at: emptyFetch })]) })
     renderApp('/connections')
     const c = await card('Fake Bank')
-    expect(fact(c, 'Fetched')).not.toHaveTextContent('Not yet')
-    expect(fact(c, 'Fetched')).toHaveTextContent(/\S/)
+    const when = fact(c, 'Fetched').querySelector('dd time') ?? fact(c, 'Fetched').querySelector('time')
+    expect(when).toHaveAttribute('dateTime', emptyFetch)
+  })
+
+  it('says "Not yet" for a bank that was never fetched', async () => {
+    installApi({ ...signedIn(), ...list([outage({ accounts: [], last_success_at: null })]) })
+    renderApp('/connections')
+    expect(fact(await card('Fake Bank'), 'Fetched')).toHaveTextContent('Not yet')
   })
 
   it('keeps the last good data visible with its age when access is gone', async () => {

@@ -803,7 +803,12 @@ type View struct {
 	Connection banking.Connection
 	Accounts   []AccountView
 	LastRun    *banking.RefreshRun
-	Schedule   *bankimport.ConnectionStatus
+	// LastSuccessAt is the connection's last successful fetch: the newer of
+	// the end of its latest succeeded or partial run (an empty account list is
+	// a fetch too) and the latest success of any account, reported or not. Zero
+	// when nothing was ever fetched.
+	LastSuccessAt time.Time
+	Schedule      *bankimport.ConnectionStatus
 	// ConsentExpiresInDays is set while the connection is active and its
 	// consent ends within ConsentWarnDays.
 	AsOf time.Time
@@ -874,6 +879,14 @@ func (s *Service) view(ctx context.Context, c banking.Connection, sched map[bank
 		av := AccountView{Account: a, Sync: sync, Freshness: banking.AccountFreshness(c.Status, sync, v.AsOf, s.staleAfter()),
 			Balances: balanceViews(bals), IDHint: idHint(a), NoLonger: !a.NoLongerReportedAt.IsZero()}
 		v.Accounts = append(v.Accounts, av)
+		if sync.LastSuccessAt.After(v.LastSuccessAt) {
+			v.LastSuccessAt = sync.LastSuccessAt
+		}
+	}
+	if at, err := s.Facts.LastFetchedRunAt(ctx, c.ID); err != nil {
+		return View{}, err
+	} else if at.After(v.LastSuccessAt) {
+		v.LastSuccessAt = at
 	}
 	if runs, err := s.Facts.RefreshRuns(ctx, c.ID, 1); err != nil {
 		return View{}, err
