@@ -555,15 +555,19 @@ async function guardPage(page: Page, path: string, name: string, check: Check) {
   await check(() => expectMoneyOrder(page, name + ' at 1440 px'))
 }
 
-test('Bento type scale: text on every page doubles at 200%, and nothing scrolls sideways at 320 and 390 px', async ({ page }) => {
-  test.setTimeout(360_000)
-  await page.setViewportSize({ width: 390, height: 844 })
-  await signIn(page)
-  // Every page is checked before the test fails, so one run names every page that breaks.
-  const failures: string[] = []
-  const check = collector(failures)
-  for (const [path, name] of await withAccount(page)) await guardPage(page, path, name, check)
-  expect(failures).toEqual([])
+// One test for each page, so that each is short and a failure names its page.
+test.describe('Bento type scale: text on every page doubles at 200%, and nothing scrolls sideways at 320 and 390 px', () => {
+  for (const name of [...bentoPages.map(([, n]) => n), 'account', 'transaction']) {
+    test(name, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await signIn(page)
+      // Every guard runs before the test fails, so one run names everything that breaks.
+      const failures: string[] = []
+      const path = (await withAccount(page)).find(([, n]) => n === name)![0]
+      await guardPage(page, path, name, collector(failures))
+      expect(failures).toEqual([])
+    })
+  }
 })
 
 test('Home overdue rows: a partly paid overdue commitment and an overdue one stay inside their rows at 320 and 390 px, 200% text; Month, Outlook and Commitments keep them inside their cards', async ({ page }) => {
