@@ -83,7 +83,7 @@ export function SessionEndedNotice({ className }: { className?: string }) {
       tabIndex={-1}
       data-session-ended
       className={cn(
-        'flex shrink-0 scroll-mt-2 flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border-2 border-warning bg-warning-bg p-3 text-sm text-warning shadow-card [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        '@container flex shrink-0 scroll-mt-2 flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border-2 border-warning bg-warning-bg p-3 text-sm text-warning shadow-card [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         className,
       )}
     >
@@ -98,10 +98,14 @@ export function SessionEndedNotice({ className }: { className?: string }) {
         {end.cleared && <p>Passwords and codes you typed were cleared.</p>}
         {end.removed && <p>{REMOVED[end.removed]}</p>}
       </div>
-      {/* Below lg a notice taller than the screen (large text) keeps its button in view, above the tab bar. A dialog has none. */}
-      <Button type="button" className="max-sm:px-2 max-lg:sticky max-lg:bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.25rem)] max-lg:[[role$=dialog]_&]:bottom-1" onClick={signInFromHeldPage}>
-        Sign in again
-      </Button>
+      {/* Below lg a notice taller than the screen (large text) keeps its button in view, above the tab bar; a dialog has
+          none. The button then stands on a solid strip across the notice, as a sheet's footer does, so the words scroll
+          behind the strip and never show through or beside the button. The line over it is only for very large text. */}
+      <div data-notice-action className="max-lg:sticky max-lg:z-10 max-lg:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-lg:-mx-3 max-lg:-mb-3 max-lg:w-[calc(100%+1.5rem)] max-lg:rounded-b-[calc(var(--radius-tile)-2px)] max-lg:bg-warning-bg max-lg:px-3 max-lg:pb-3 max-lg:[[role$=dialog]_&]:bottom-0 @max-[14rem]:border-t @max-[14rem]:border-warning @max-[14rem]:pt-3">
+        <Button type="button" className="max-sm:px-2 @max-[14rem]:w-full" onClick={signInFromHeldPage}>
+          Sign in again
+        </Button>
+      </div>
     </div>
   )
 }

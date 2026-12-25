@@ -31,7 +31,7 @@
  *
  * Contrast rules: text, link, status and manual colours reach 4.5:1 on background, surface, surface-raised and
  * muted; --border-control, --ring and the chart fills reach 3:1 (WCAG 1.4.11). --border and --chart-track are
- * decorative and exempt. Status is never colour alone: StatusBadge pairs each status with an icon and its label.
+ * decorative and exempt; --skeleton (loading blocks) reaches 1.15:1 on the same surfaces, so that a block is seen on each. Status is never colour alone: StatusBadge pairs each status with an icon and its label.
  */
 :root {
   color-scheme: light;
@@ -63,6 +63,7 @@
   --chart-1: #4f78c4;
   --chart-2: #278a7d;
   --chart-track: #e7ecf3;
+  --skeleton: #d9e1eb;
   --manual: #6a48b5;
   --manual-bg: #f0eafb;
   --status-paid: #2e6b2a;
@@ -122,6 +123,7 @@
   --chart-1: #8fb4ff;
   --chart-2: #7fdbca;
   --chart-track: #1e3348;
+  --skeleton: #243c54;
   --manual: #c9a2f0;
   --manual-bg: #2c2444;
   --status-paid: #a6d977;
@@ -174,6 +176,7 @@
     --chart-1: #8fb4ff;
     --chart-2: #7fdbca;
     --chart-track: #1e3348;
+    --skeleton: #243c54;
     --manual: #c9a2f0;
     --manual-bg: #2c2444;
     --status-paid: #a6d977;
@@ -228,6 +231,7 @@
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-track: var(--chart-track);
+  --color-skeleton: var(--skeleton);
   --color-manual: var(--manual);
   --color-manual-bg: var(--manual-bg);
   --color-status-paid: var(--status-paid);
