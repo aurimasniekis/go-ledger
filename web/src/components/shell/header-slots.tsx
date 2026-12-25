@@ -22,7 +22,7 @@ export function AfterTitle() {
     return slots.register(ref.current)
   }, [slots])
   if (!slots) return null
-  // On a desktop the compact pill is hidden, so the slot shows only when it holds the pages row.
+  // On a desktop the compact pill is hidden, so the slot shows only when it holds the pages row or the permissions line.
   // At least 12rem wide (or the column), so beside the floated avatar it moves under it rather than squeeze the pill.
-  return <div ref={ref} data-shell-after-title className="flex min-w-[min(12rem,100%)] flex-col items-start gap-3 empty:hidden lg:[&:not(:has(>nav))]:hidden" />
+  return <div ref={ref} data-shell-after-title className="flex min-w-[min(12rem,100%)] flex-col items-start gap-3 empty:hidden lg:[&:not(:has(>nav,>[data-me-unread]))]:hidden" />
 }

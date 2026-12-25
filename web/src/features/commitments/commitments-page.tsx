@@ -14,6 +14,7 @@ import { QueryState } from '@/components/query-state'
 import { SheetContent } from '@/components/sheet'
 import { GuardedSheet } from '@/components/sheet-guard'
 import { EmptyState, LoadingState } from '@/components/state-panels'
+import { useSaysMeUnread } from '@/components/me-unread'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { usePagedList } from '@/lib/paged'
@@ -67,6 +68,8 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
   // GET /me answered without a reporting today (or failed): the split cannot be made, so every commitment is listed.
   // isFetched and not isError: asking again keeps that answer until the next one, instead of going back to loading.
   const noToday = !today && me.isFetched
+  // The note about the reporting date says it, with its own Try again.
+  useSaysMeUnread(noToday && !me.data && !!q.data)
   const facts: Facts = {
     today,
     next: nextDueBy(q.data),
