@@ -60,7 +60,8 @@ function categoryName(c: Definition, all: Definition[]) {
 export function choiceName(id: string, list: Definition[], names: Names, kind: 'category' | 'label'): string {
   const d = list.find((x) => x.id === id)
   if (d) return kind === 'category' ? categoryName(d, list) : d.name
-  return names.unavailable || names.complete ? `an archived or unknown ${kind} (${id})` : `a ${kind} (loading its name)`
+  if (names.unavailable) return `a ${kind} whose name was not read (${id})`
+  return names.complete ? `an archived or unknown ${kind} (${id})` : `a ${kind} (loading its name)`
 }
 
 export function ObjectRef({ type, id }: { type: string; id: string }) {

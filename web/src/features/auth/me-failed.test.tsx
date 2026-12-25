@@ -111,7 +111,7 @@ const HELD: [string, string, RegExp, RegExp, () => Promise<unknown>][] = [
   ['a new commitment', '/commitments/new', /The form cannot be changed until they load\./, /$^/, () => screen.findByLabelText('Name')],
   ['a commitment', '/commitments/c1', /The form cannot be changed until they load\./, /$^/, () => screen.findByLabelText('Name')],
   ['a settings group', '/admin/settings/reporting', /The settings cannot be changed until they load\./, /$^/, () => screen.findByLabelText(/Reporting currency/)],
-  ['an open suggestion', '/suggestions', /Suggestions cannot be decided until they load\./, /grants do not allow|read grant/, () => screen.findByRole('article')],
+  ['an open suggestion', '/suggestions', /Suggestions cannot be decided until they load\./, /grants do not allow|read grant|archived or unknown/, () => screen.findByRole('article')],
   ['an open alert', '/suggestions?tab=alerts', /Alerts cannot be dismissed until they load\./, /decisions write grant/, () => screen.findByText(/Rent is 4 days overdue/)],
 ]
 
