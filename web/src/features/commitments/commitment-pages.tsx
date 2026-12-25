@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { DialogContent } from '@/components/ui/dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { WaitingNote } from '@/components/waiting-note'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { StatusBadge } from '@/components/status-badge'
@@ -363,6 +364,7 @@ const WAITING = 'This commitment was changed elsewhere. The latest values have n
 /** Deleting what the person was looking at when they asked: after a change elsewhere it lists it and asks again. */
 function DeleteDialog({ onOpenChange, commitment, onDelete }: { onOpenChange: (o: boolean) => void; commitment: Commitment; onDelete: (held: Commitment) => Promise<void> }) {
   const h = useHeldCommitment(commitment, commitment, {})
+  const qc = useQueryClient()
   return (
     <ConfirmDialog
       open
@@ -370,6 +372,9 @@ function DeleteDialog({ onOpenChange, commitment, onDelete }: { onOpenChange: (o
       title={`Delete ${h.held.name}?`}
       description="This removes the commitment, its unpaid occurrences and its category, label and bucket assignments from the monthly view and the outlook. If cancelled history remains the server archives the commitment instead, so it is hidden but its history is kept. If any occurrence has payment evidence the server refuses and nothing changes: end the commitment instead. A deletion cannot be undone here."
       confirmLabel="Delete commitment"
+      check="It is not known whether the commitment was deleted: check the list of commitments before you try again."
+      // Only marked old: reading it now would swap the page for "not found" under the question.
+      reread={() => qc.invalidateQueries({ queryKey: ['commitments'], refetchType: 'none' })}
       destructive
       onConfirm={async () => {
         try {
@@ -462,6 +467,7 @@ function EndForm({ commitment: latest, ownOf, onCancel, onEnd, onDone }: { commi
       }}
     >
       <FormError message={h.waiting ? WAITING : error} />
+      <WaitingNote show={save.isPaused} />
       {stored && <StoredNote>{storedText(typed !== undefined && typed.trim() !== (commitment.end_date ?? ''), h.changes.length > 0)}</StoredNote>}
       <Changes
         changes={h.changes}

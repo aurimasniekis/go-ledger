@@ -556,6 +556,20 @@ describe('dry run', () => {
     await waitFor(() => expect(screen.getByTestId('dry-run-result')).toHaveTextContent('Could not be judged for this pair: decimal_cmp'))
   })
 
+  it.each([
+    ['Run on this pair', fail(403, 'forbidden', 'The server said no.'), 'Not checked: The server said no.'],
+    ['Run on this pair', fail(500, 'internal', 'boom'), 'Not checked: boom.'],
+    ['Check that it compiles', fail(500, 'internal', 'boom'), 'Not checked: boom.'],
+  ])('%s saves nothing, so a failure says nothing about a change', async (button, reply, said) => {
+    installApi(routes({ [URL1]: ok(rule()), 'POST /api/v1/rules/evaluate': reply }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: button }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(said)
+    expect(alert).not.toHaveTextContent(/changed|saved|confirmed|unknown/i)
+  })
+
   it('puts a compile error of the dry run beside the expression, and checks an expression on its own', async () => {
     installApi(
       routes({

@@ -90,7 +90,7 @@ const FORMS: Form[] = [
       await choose(user, 'Tax', 'Delete')
       return [await dialog('Delete Tax'), 'Delete Tax']
     },
-    refused: 'The deletion of Tax was not saved',
+    refused: 'Tax was not deleted',
     saved: [ok({ reassigned: 0 }), 'Tax was deleted'],
   },
   {
@@ -225,6 +225,16 @@ describe.each(FORMS.filter((f) => f.form !== 'delete a label'))('the dialog to $
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(s.sent()).toHaveLength(0)
   })
+})
+
+it('says after it was closed that a delete whose answer was lost is not confirmed', async () => {
+  const s = await start(FORMS.find((f) => f.form === 'delete a label')!)
+  await press(s.user, s.save, s.form)
+  await s.user.keyboard('{Escape}')
+  await press(s.user, 'Close anyway', await question())
+  await s.answer(fail(500, 'internal', 'boom'))
+  expect((await screen.findAllByText('Tax is not confirmed as deleted'))[0]).toBeInTheDocument()
+  expect(screen.getAllByText('It may be deleted: check before you try again.')[0]).toBeInTheDocument()
 })
 
 // What a second try, a slow reload or a lost network does to these dialogs.

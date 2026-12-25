@@ -447,6 +447,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
           (replacedIds(m).length > 0 ? ' The manual records it replaced count again.' : '')
         }
         confirmLabel="Unmatch now"
+        check="It is not known whether this was unmatched: check the match and its occurrence before you try again."
         onConfirm={async () => {
           try {
             const saved = await matchAction(m.id, { action: 'unmatch', version: m.version })

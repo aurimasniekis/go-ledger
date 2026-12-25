@@ -128,6 +128,14 @@ describe('transaction merchant', () => {
     expect(screen.queryByText('Corrected.')).toBeNull()
   })
 
+  it('sends a person to the transaction after a lost answer: there may be no merchant to reload', async () => {
+    const user = userEvent.setup()
+    panel({ ['GET ' + url]: ok(txMerchant()), ['PUT ' + url + '/review']: fail(500, 'internal', 'boom') })
+    await user.click(await screen.findByRole('button', { name: 'Correct the merchant' }))
+    await user.type(screen.getByLabelText('Merchant name'), 'Iki{Enter}')
+    expect(await screen.findByText('Not confirmed: boom. It may be saved: check the merchant on this transaction before you try again.')).toBeInTheDocument()
+  })
+
   it('rejects a merchant, and explains nothing_to_confirm when there is nothing to confirm', async () => {
     const user = userEvent.setup()
     const calls = panel({

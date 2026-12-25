@@ -261,6 +261,8 @@ export function BankApplicationsPage() {
         title={`Disable ${shown?.name ?? 'the application'}?`}
         description="It stays listed, but cannot start a connection or list banks. Its existing connections keep their data and show as Application off until it is turned on again. Their last balances still count."
         confirmLabel="Disable application"
+        check="It is not known whether the application was disabled: check the list before you try again."
+        reread={refresh}
         onCloseAutoFocus={(e) => back() && e.preventDefault()}
         onConfirm={async () => {
           if (!shown) throw new Error('This application is no longer listed.')
@@ -275,6 +277,8 @@ export function BankApplicationsPage() {
         title={`Delete ${shown?.name ?? 'the application'}?`}
         description="The application and its sealed private key are removed. This cannot be undone; you would need the key again to add it back."
         confirmLabel="Delete application"
+        check="It is not known whether the application was deleted: check the list before you try again."
+        reread={refresh}
         destructive
         onCloseAutoFocus={(e) => {
           e.preventDefault()

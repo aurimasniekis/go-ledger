@@ -141,6 +141,8 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
         title={'Clear the ' + label + ' key?'}
         description="The stored key is removed. Tasks that use this provider stop working until a key is written again, and the server refuses to clear it while an enabled task uses the provider. Consent records are not changed. Clearing asks you to confirm it is you, unless you signed in recently."
         confirmLabel="Clear key"
+        check="It is not known whether the key was cleared: check the provider's key before you try again."
+        waiting={patch.isPaused}
         destructive
         onConfirm={async () => {
           await explained(patch.mutateAsync({ version: s.version, patch: { api_key: null } }))
@@ -154,6 +156,8 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
         title={'Reset ' + label + ' to its defaults?'}
         description="Every value stored here is removed, the stored key included; values set by configuration stay. Tasks that use this provider stop working until a key is written again. Resetting asks you to confirm it is you, unless you signed in recently."
         confirmLabel="Reset"
+        check="It is not known whether the provider was reset: check it before you try again."
+        waiting={reset.isPaused}
         onConfirm={async () => {
           await explained(reset.mutateAsync(s.version))
           announce(label + ' reset to its defaults.')

@@ -20,10 +20,10 @@ import { useAnnounce } from '@/components/announcer'
 import { Badge } from '@/features/merchants/merchants-page'
 import { archiveRule, createRule, deleteRule, patchRule, ruleKey, rulesKey, useRule, evaluateRule } from './api'
 import { DryRun } from './dry-run'
-import { compilePosition, isConflict, isSensitive, offsetOf, ruleProblem } from './problems'
+import { compilePosition, isConflict, isSensitive, offsetOf, ruleProblem, checkProblem } from './problems'
 import { NoRulesAccess, RULES_DESCRIPTION } from './rules-page'
 import { MAX_EXPRESSION, MAX_NAME, MAX_PRIORITY, type MatchingRule } from './types'
-import { goneToast, isGone, maybeOwnText, storedText, Unanswered, useSave } from '@/lib/saves'
+import { goneToast, isGone, maybeOwnText, storedText, Unanswered, useSave, lostAnswer } from '@/lib/saves'
 import { useToast } from '@/components/toast'
 import { holdsSent } from '@/lib/same-value'
 import { RuleLastRun } from './last-run'
@@ -246,7 +246,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     onSuccess: () => setExprOk(true),
     onError: (e) => {
       if (e instanceof ApiError && e.status === 400) setExprProblem(e.errors.find((x) => x.field === 'expression')?.message ?? e.message)
-      else setRowError(ruleProblem(e))
+      else setRowError(checkProblem(e))
     },
   })
 
@@ -495,6 +495,8 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
             : 'This rule confirms the payment matches it made without you, whenever every safeguard passes. Changing its expression or priority, or enabling it, changes which payments it can confirm that way. A description is never proof of a payment. This is a sensitive change and may ask for your password.'
         }
         confirmLabel={becomingConfirming ? 'Make it confirming' : 'Save the change'}
+        check="It is not known whether the change was saved: check the rule before you try again."
+        waiting={save.isPaused}
         onConfirm={() => save.mutateAsync()}
       />
       <ConfirmDialog
@@ -503,6 +505,8 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         title="Unarchive this confirming rule?"
         description="This rule confirms the payment matches it made without you, whenever every safeguard passes. Unarchiving it makes it evaluate again, so it can confirm payments that way. A description is never proof of a payment. This is a sensitive change and may ask for your password."
         confirmLabel="Unarchive the rule"
+        check="It is not known whether the rule was unarchived: check it before you try again."
+        waiting={archive.isPaused}
         onConfirm={() => archive.mutateAsync(false)}
       />
       <ConfirmDialog
@@ -511,6 +515,8 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         title={`Delete ${base?.name ?? 'this rule'}?`}
         description="The rule is removed for good. Suggestions it made stay, unattributed: the built-in checks then decide whether each is kept. Archive it instead to keep it."
         confirmLabel="Delete rule"
+        check="It is not known whether the rule was deleted: check the list of rules before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: rulesKey, refetchType: 'none' })}
         destructive
         // Once deleted, the list heading takes focus when it mounts: the closing dialog must not pull it back to the main region.
         onCloseAutoFocus={(e) => {
@@ -523,7 +529,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
           } catch (e) {
             if (!isGone(e)) {
               if (isConflict(e)) void qc.invalidateQueries({ queryKey: ruleKey(base!.id) })
-              throw new Error(ruleProblem(e), { cause: e })
+              throw lostAnswer(e) ? e : new Error(ruleProblem(e), { cause: e })
             }
             gone = true
           }

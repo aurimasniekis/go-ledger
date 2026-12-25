@@ -725,6 +725,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         title={`Clear ${clearing ? lower(clearing.label) : 'the secret'}?`}
         description="The stored secret is removed. The feature that uses it stops working until you set a new one."
         confirmLabel="Clear secret"
+        check="It is not known whether the secret was cleared: check its row before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: groupKey(def.name) })}
         onCloseAutoFocus={(e) => {
           // The Clear button is gone once the secret is unset: its row's Add button takes focus. After a cancel the opener is still there and keeps it.
           const name = clearedSecret.current
@@ -754,6 +756,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
           (count > 0 ? ' Your unsaved changes stay on this page, still unsaved.' : '')
         }
         confirmLabel="Reset stored values"
+        check="It is not known whether the stored values were reset: check them on this page before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: groupKey(def.name) })}
         onCloseAutoFocus={(e) => {
           if (!resetDone.current) return // cancelled: the opener keeps focus
           resetDone.current = false

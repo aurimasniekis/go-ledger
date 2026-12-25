@@ -1,5 +1,5 @@
 import { useLeaveGuard } from '@/components/leave-guard'
-import { goneToast, isGone, kindOfUnsaved, mayBeSaved, StoredBefore, Unanswered, useSave, type TrackedSave } from '@/lib/saves'
+import { goneToast, isGone, kindOfUnsaved, mayBeSaved, StoredBefore, Unanswered, useSave, type TrackedSave, lostAnswer } from '@/lib/saves'
 import { useToast } from '@/components/toast'
 import { WaitingNote } from '@/components/waiting-note'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -393,6 +393,8 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
           )
         }
         confirmLabel={`Delete ${m.display_name}`}
+        check="It is not known whether the merchant was deleted: check the list of merchants before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: merchantsKey, refetchType: 'none' })}
         destructive
         // Once deleted, the list heading takes focus when it mounts: the closing dialog must not pull it back to the main region.
         onCloseAutoFocus={(e) => {
@@ -410,7 +412,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
             if (!isGone(e)) {
               if (mayBeSaved(e)) unansweredDelete.current = m.id
               if (isConflict(e)) void qc.invalidateQueries({ queryKey: merchantKey(m.id) })
-              throw new Error(merchantProblem(e), { cause: e })
+              throw lostAnswer(e) ? e : new Error(merchantProblem(e), { cause: e })
             }
             toast(goneToast(m.display_name, unansweredDelete.current === m.id))
           }
