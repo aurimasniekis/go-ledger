@@ -91,7 +91,8 @@ function Guard({ doorsRef, unsaved, saves, losing, onClose }: { doorsRef: RefObj
   const lastField = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const note = (e: FocusEvent) => {
-      if (e.target instanceof HTMLElement && e.target.matches(FIELDS) && e.target.closest(BODY)) lastField.current = e.target
+      // Not the password prompt that a save may open over the form: it is a Dialog too, and gone when the question comes.
+      if (e.target instanceof HTMLElement && e.target.matches(FIELDS) && e.target.closest(BODY) && !e.target.closest('[data-reauth]')) lastField.current = e.target
     }
     document.addEventListener('focusin', note, true)
     return () => document.removeEventListener('focusin', note, true)

@@ -135,6 +135,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
         }}
       >
         <DialogContent
+          data-reauth
           // Closer together on a 320 px phone at 200 % text, so that the buttons below the field show their upper edge.
           className="space-y-[min(1rem,5vw)]"
           title={passwordOff ? 'Confirm with your identity provider' : 'Confirm your password'}

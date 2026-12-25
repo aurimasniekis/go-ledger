@@ -4,10 +4,11 @@ import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CornerDownRight, FolderTree, Plus, Tag, Tags } from 'lucide-react'
 import { ApiError, NetworkError, splitErrors } from '@/lib/api'
+import { WaitingNote } from '@/components/waiting-note'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
-import { MAY_BE_SAVED, mayBeSaved, maybeSavedText, Unanswered, useSave } from '@/lib/saves'
+import { mayBeSaved, notConfirmedText, Unanswered, useSave } from '@/lib/saves'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
@@ -42,8 +43,7 @@ import { KIND_NAME, KINDS, type BucketMember, type Definition, type Kind, type L
 
 /** Why a change was not saved, or is not confirmed, in words: nothing is shown as saved until the server accepted it. */
 export function problemText(e: unknown): string {
-  if (e instanceof NetworkError) return `Not confirmed: there is no connection to the server. ${MAY_BE_SAVED}`
-  if (e instanceof ApiError && mayBeSaved(e)) return `Not confirmed: ${maybeSavedText(e.message)}`
+  if (e instanceof NetworkError || (e instanceof ApiError && mayBeSaved(e))) return notConfirmedText(e)
   if (e instanceof ApiError && e.code === 'merchant_archived') return 'This merchant is archived or merged, so nothing new can be put on it. Unarchive it first (a merged merchant stays merged). Nothing was changed.'
   if (e instanceof ApiError && e.code === 'version_conflict') return 'This was changed elsewhere. The list is reloaded: check it and try again. Nothing was changed.'
   return e instanceof Error ? e.message : 'Something went wrong. Nothing was changed.'
@@ -205,6 +205,13 @@ function DefinitionSection({
       addRef.current = null
     }
   }, [addRef])
+  // A dialog closed over a save leaves focus on the row's ⋯ button. When the reload takes the row away, the card takes it.
+  useEffect(() => {
+    if (!opener.current || opener.current.isConnected || document.activeElement !== document.body) return
+    opener.current = null
+    const pressed = header.current?.querySelector<HTMLElement>('[data-segment][aria-pressed="true"]')
+    ;(pressed ?? heading.current)?.focus()
+  }, [list.data])
   // Children for the parent hint come from the whole list, not the filtered one: archived children and a name filter must not hide them.
   const everyCategory = useAllDefinitions('category', undefined, canRead && kind === 'category')
   const refresh = () => qc.invalidateQueries({ queryKey: orgKey })
@@ -461,8 +468,10 @@ function DefinitionSection({
               kind={kind}
               definition={editing.d === 'new' ? undefined : editing.d}
               hasChildren={editing.d !== 'new' && everyCategory.items.some((c) => c.parent_id === (editing.d as Definition).id)}
-              onDone={async (d, created) => {
+              onDone={async (d, created, stillOpen) => {
                 await refresh()
+                // Closed over while the list reloaded: the toast says it, and a form opened since is left alone.
+                if (!stillOpen()) return
                 producedNotice.current = true
                 setNotice({ text: created ? `${d.name} was added.` : `${d.name} was saved.` })
                 setEditing(null)
@@ -483,11 +492,13 @@ function DefinitionSection({
             <DeleteForm
               kind={kind}
               definition={deleting.d}
-              onDone={async (n) => {
+              onDone={async (n, earlier, stillOpen) => {
                 const d = deleting.d
                 await refresh()
+                if (!stillOpen()) return
                 producedNotice.current = true
-                setNotice({ text: `${d.name} was deleted${n > 0 ? `; ${n} assignment${n === 1 ? '' : 's'} moved to the replacement` : ''}.` })
+                const moved = n > 0 ? `; ${n} assignment${n === 1 ? '' : 's'} moved to the replacement` : ''
+                setNotice({ text: `${d.name} was deleted${earlier ? ', perhaps by your earlier try' : moved}.` })
                 setDeleting(null)
               }}
               onCancel={() => setDeleting(null)}
@@ -531,13 +542,16 @@ function DefinitionForm({
   kind: Kind
   definition?: Definition
   hasChildren: boolean
-  onDone: (d: Definition, created: boolean) => void | Promise<void>
+  onDone: (d: Definition, created: boolean, stillOpen: () => boolean) => void | Promise<void>
   onCancel: () => void
   onConflict: () => void
 }) {
   const names = KIND_NAME[kind]
   /** This form's saves that got no answer, and the definition it is about: the opened one, or the one an earlier save stored. */
   const [unanswered] = useState(() => new Unanswered())
+  /** The names, each under its parent, that an add sent and got no answer for. */
+  const [tried] = useState(() => new Set<string>())
+  const nameBox = useRef<HTMLInputElement>(null)
   const [definition, setDefinition] = useState(opened)
   const [name, setName] = useState(definition?.name ?? '')
   const [parent, setParent] = useState(definition?.parent_id ?? '')
@@ -546,7 +560,15 @@ function DefinitionForm({
   const m = useSave({
     what: `The ${names.one}`,
     mutationFn: () => {
-      if (!definition) return createDefinition(kind, { name: name.trim(), ...(kind === 'category' && parent ? { parent_id: parent } : {}) })
+      if (!definition) {
+        const named = name.trim()
+        const key = parent + '/' + named.toLowerCase()
+        return createDefinition(kind, { name: named, ...(kind === 'category' && parent ? { parent_id: parent } : {}) }).catch((e: unknown) => {
+          if (mayBeSaved(e)) tried.add(key)
+          if (!(e instanceof ApiError && e.code === 'duplicate_name' && tried.has(key))) throw e
+          throw new ApiError(e.status, { code: e.code, message: `A ${names.one} named ${named} already exists, perhaps from your earlier try: check the list.` })
+        })
+      }
       // Merge patch: only what changed.
       const patch: { name?: string; parent_id?: string | null } = {}
       if (name.trim() !== definition.name) patch.name = name.trim()
@@ -558,9 +580,10 @@ function DefinitionForm({
         onConflict()
       })
     },
-    onSuccess: (d) => onDone(d, !definition),
+    onSuccess: (d): void | Promise<void> => onDone(d, !definition, m.tracked.heard),
     onError: (e) => {
-      if (e instanceof ApiError && e.code === 'version_conflict') onConflict()
+      // A name that is taken is in the list behind once that is read again.
+      if (e instanceof ApiError && (e.code === 'version_conflict' || e.code === 'duplicate_name')) onConflict()
     },
   })
   useSheetUnsaved(name.trim() !== (definition?.name ?? '') || parent !== (definition?.parent_id ?? ''), m.tracked)
@@ -568,6 +591,10 @@ function DefinitionForm({
   const err = { ...fields, ...local }
   const conflict = m.error instanceof ApiError && m.error.code === 'version_conflict'
   const duplicate = m.error instanceof ApiError && m.error.code === 'duplicate_name'
+  // Said at the field, and the button that was pressed was off meanwhile: the field takes the focus.
+  useEffect(() => {
+    if (duplicate) nameBox.current?.focus()
+  }, [duplicate, m.error])
   return (
     <form
       className="space-y-4"
@@ -577,12 +604,12 @@ function DefinitionForm({
         const l: Record<string, string> = {}
         if (!name.trim()) l.name = `Enter a name for the ${names.one}.`
         setLocal(l)
-        if (!l.name) m.mutate()
+        if (!l.name && !m.tracked.busy()) m.mutate()
       }}
     >
       <FormError message={conflict || (m.error && mayBeSaved(m.error)) ? problemText(m.error) : duplicate ? undefined : form} />
       <Field label="Name" name="name" hint="Free text, at most 80 characters." error={err.name ?? (duplicate ? (m.error as Error).message : undefined)}>
-        {(p) => <Input {...p} autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
+        {(p) => <Input {...p} ref={nameBox} autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       {kind === 'category' && (
         <Field
@@ -618,15 +645,25 @@ function DefinitionForm({
 }
 
 /** Delete, and when the definition is still assigned (409 definition_in_use) the choice of a replacement to move to. */
-function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: Kind; definition: Definition; onDone: (reassigned: number) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
+function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: Kind; definition: Definition; onDone: (reassigned: number, earlier: boolean, stillOpen: () => boolean) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
   const names = KIND_NAME[kind]
   const [to, setTo] = useState('')
   const candidates = useAllDefinitions(kind, 'false')
+  /** The deletes that got no answer. */
+  const [unanswered] = useState(() => new Unanswered())
   const m = useSave({
-    what: `Deleting the ${names.one}`,
+    what: `The deletion of ${definition.name}`,
     late: () => ({ title: `${definition.name} was deleted` }),
-    mutationFn: () => deleteDefinition(kind, definition, to || undefined),
-    onSuccess: (r) => onDone(r.reassigned),
+    mutationFn: () =>
+      unanswered
+        .send({ version: definition.version, values: {} }, () => deleteDefinition(kind, definition, to || undefined))
+        .then((r) => ({ ...r, earlier: false }))
+        .catch((e: unknown) => {
+          // Not there any more, after a delete that got no answer: it is deleted.
+          if (!(e instanceof ApiError && e.status === 404 && unanswered.on(definition.version))) throw e
+          return { reassigned: 0, earlier: true }
+        }),
+    onSuccess: (r): void | Promise<void> => onDone(r.reassigned, r.earlier, m.tracked.heard),
     onError: (e) => {
       if (e instanceof ApiError && e.code === 'version_conflict') onConflict()
     },
@@ -640,7 +677,7 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        m.mutate()
+        if (!m.tracked.busy()) m.mutate()
       }}
     >
       {inUse ? (
@@ -664,6 +701,7 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
           )}
         </Field>
       )}
+      <WaitingNote show={m.isPaused} />
       <div className="flex flex-wrap justify-end gap-2">
         <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>
           Cancel

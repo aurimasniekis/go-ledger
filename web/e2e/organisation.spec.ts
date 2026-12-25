@@ -240,3 +240,51 @@ for (const theme of ['light', 'dark'] as const) {
     })
   }
 }
+
+// A second try after a lost answer, when the first one was stored: the dialog says so.
+test('a label added or deleted again after a lost answer is not told as a new failure', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page)
+  const reply = (status: number, code: string, message: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ code, message, request_id: 'req_e2e' }) })
+  let posts = 0
+  await page.route(/\/api\/v1\/labels$/, async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback()
+    return ++posts === 1 ? r.abort('failed') : r.fulfill(reply(409, 'duplicate_name', 'A label named Fees already exists.'))
+  })
+  let deletes = 0
+  // Once the second delete has found it gone, the list no longer has it.
+  await page.route(/\/api\/v1\/labels\?/, (r) => (deletes < 2 ? r.fallback() : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) })))
+  await page.route(/\/api\/v1\/labels\/l1$/, async (r) => {
+    if (r.request().method() !== 'DELETE') return r.fallback()
+    return ++deletes === 1 ? r.abort('failed') : r.fulfill(reply(404, 'not_found', 'no such resource'))
+  })
+  const shots = async (name: string) => {
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+      await page.waitForTimeout(300)
+      await shot(page, `${name}-390-${scheme}`)
+    }
+  }
+  await page.goto('/organisation?kind=label')
+  await page.getByRole('button', { name: 'Add label' }).first().click()
+  const add = page.getByRole('dialog', { name: 'Add a label' })
+  await add.getByLabel('Name').fill('Fees')
+  await add.getByRole('button', { name: 'Add label' }).click()
+  await expect(add.getByRole('alert')).toContainText('It may be saved')
+  await add.getByRole('button', { name: 'Add label' }).click()
+  await expect(add.getByText('A label named Fees already exists, perhaps from your earlier try: check the list.')).toBeVisible()
+  await expect(add.getByLabel('Name')).toBeFocused()
+  await noSideways(page)
+  await shots('label-again')
+
+  await page.goto('/organisation?kind=label')
+  await page.getByRole('button', { name: 'Actions for Tax' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
+  const del = page.getByRole('dialog', { name: 'Delete Tax' })
+  await del.getByRole('button', { name: 'Delete Tax' }).click()
+  await expect(del.getByRole('alert')).toContainText('It may be saved')
+  await del.getByRole('button', { name: 'Delete Tax' }).click()
+  await expect(page.getByTestId('org-notice')).toContainText('Tax was deleted, perhaps by your earlier try.')
+  await expect(del).toBeHidden()
+  await shots('delete-again')
+})

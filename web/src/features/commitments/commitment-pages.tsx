@@ -31,7 +31,7 @@ import { AfterTitle } from '@/components/shell/header-slots'
 import { PageHeader } from '@/components/page-header'
 import { Section } from '@/components/card'
 import { cn } from '@/lib/utils'
-import { mayBeSaved, NotSent, maybeSavedText, storedText, Unanswered, useSave } from '@/lib/saves'
+import { mayBeSaved, NotSent, maybeSavedText, notConfirmedText, storedText, Unanswered, useSave } from '@/lib/saves'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
@@ -439,7 +439,7 @@ function EndForm({ commitment: latest, ownOf, onCancel, onEnd, onDone }: { commi
         } catch (err) {
           if (h.refused(err)) setError(undefined)
           else if (err instanceof ApiError && err.errors.some((x) => x.field === 'end_date')) setFieldError(err.errors.find((x) => x.field === 'end_date')!.message)
-          else if (mayBeSaved(err)) setError(`${maybeSavedText(err instanceof Error ? err.message : 'The request failed.')}`)
+          else if (mayBeSaved(err)) setError(notConfirmedText(err))
           else setError(err instanceof Error ? err.message : 'The end date was not saved.')
           setPending(false)
         } finally {

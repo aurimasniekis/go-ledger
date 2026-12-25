@@ -579,3 +579,30 @@ for (const theme of reflowThemes) {
     })
   })
 }
+
+// The first merge was stored and its answer lost: the second try says so, and not that somebody else changed the merchant.
+test('a merge pressed again after a lost answer says that the earlier try merged', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stubLidl(page)
+  let merges = 0
+  await page.route('**/api/v1/merchants/' + LIDL.id + '/merge', (r) =>
+    ++merges === 1 ? r.abort('failed') : r.fulfill(reply({ code: 'version_conflict', message: 'changed', request_id: 'req_e2e' }, 409)))
+  await page.route('**/api/v1/merchants/' + MAXIMA.id, (r) => r.fulfill(reply({ ...MAXIMA, archived: true, merged_into: LIDL.id })))
+  await page.goto('/merchants/' + LIDL.id)
+  await page.getByRole('button', { name: /^Merge/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Merchant to merge into this one').selectOption(MAXIMA.id)
+  await dialog.getByRole('checkbox').check()
+  await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Not confirmed')
+  await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
+  await expect(page.getByText('Maxima was merged into Lidl and archived. Your earlier try had saved it.')).toBeVisible()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText(/Nothing was changed/)).toHaveCount(0)
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+      await page.waitForTimeout(300)
+    const dir = process.env.ORGANISE_SHOTS_DIR
+    if (dir) await page.screenshot({ path: `${dir}/merge-again-390-${scheme}.png` })
+  }
+})
