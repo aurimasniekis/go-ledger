@@ -22,7 +22,7 @@ The screens read the bank connections with a rule of their own (renewed access, 
    - Beside other banks it is not counted, like a connection that never completed: it has no balance that could be old. `banks`, `banks_affected` and `accounts` leave it out.
    - `state` is then `disconnected`, the value a connection that never completed also gives alone: nothing is being fetched. `fresh` and `never_refreshed` would be untrue, `none` and `unknown` mean no connection and unread connections, and `stale` would speak of data that could be refreshed.
    - A latest refresh that failed reads `failed` and lost access reads `reconnect_required`, as for any bank.
-   - The connection's own `freshness` stays `never_refreshed`: it keeps its set of values, and the screens derive "No accounts" from the accounts and the refresh run.
+   - The connection's own `freshness` goes from `fresh` to `never_refreshed` when all its accounts are gone, and is `never_refreshed` for a bank that never had an account: it keeps its set of values, and the screens derive "No accounts" from the accounts and the refresh run.
    - A bank that was never fetched stays `never_refreshed`.
 
 ## Consequences
