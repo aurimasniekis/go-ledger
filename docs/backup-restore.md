@@ -93,7 +93,8 @@ Upgrading means starting a newer binary on an existing database. Migrations only
 
 Ledger keeps bank facts (accounts, balances, transactions) indefinitely; the only way to delete them is the explicit purge
 of one connection ([ADR-0082](decisions/0082-explicit-purge-of-bank-facts.md)). A purge cannot be undone except by
-restoring a backup. The steps below are for the host command; "Through the Management API" follows them.
+restoring a backup. The steps below are for the host command; "In the web UI" and "Through the Management API" follow
+them.
 
 1. **Take a backup** and keep it somewhere safe: `ledger backup --output /safe/place/ledger-before-purge.db`. The purge
    also writes its own verified backup next to the database (`<database>.pre-purge-<UTC time>.db`, mode `0600`)
@@ -128,6 +129,24 @@ Your merchant decisions, categories, labels and bucket memberships on the purged
 with them. One account cannot be purged on its own, and there is no MCP tool or Terraform resource for this. After a purge the
 outlook no longer shows the purged accounts' balances; commitments, occurrences, their payment status and manual
 payments are unchanged, and the audit log keeps its entries. No Pulse event is published.
+
+### In the web UI
+
+An administrator can delete a disconnected bank while `ledger serve` runs. It is the same purge through the Management API,
+with the same backup file:
+
+1. Under **Bank connections**, disconnect the bank if it still is connected.
+2. Under **Not connected**, open the bank's ⋯ menu and choose **Delete bank and data…**. The panel says what is deleted, what
+   changes and what stays.
+3. Type the bank's name, choose **Delete bank and data** and confirm your password (or sign in again at your identity provider,
+   and then start again: nothing is deleted by coming back).
+4. The result names the backup file. **It still holds the bank's data** until someone deletes it on the host.
+
+If the panel says **Not confirmed**, the answer was lost and the bank may or may not be deleted: choose **Check now**. It
+deletes nothing. If it says that this has to be done on the host, nothing was deleted; the panel shows the commands. A bank
+whose application is turned off has to be disconnected first: turn the application on again, which also lets Ledger end the
+access at the bank. If the application is gone for good, disconnect with `ledger bank disconnect <connection-id>` (this
+cannot end the access at the bank; it ends on its own date) and then delete the bank here.
 
 ### Through the Management API
 
