@@ -253,7 +253,7 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswer
               Reject
             </Button>
           )}
-          {!assign && !reject && <p className="text-xs text-muted-foreground">Your grants do not allow deciding suggestions.</p>}
+          {grants && !assign && !reject && <p className="text-xs text-muted-foreground">Your grants do not allow deciding suggestions.</p>}
           {!assign && reject && <p className="w-full text-xs text-muted-foreground">Accepting or correcting also needs the organisation write grant{s.object_type === 'merchant' ? ' and the merchants write grant' : ''}; you can reject only.</p>}
           {offline && <p className="w-full text-xs text-muted-foreground">You are offline: every action is off until the connection is back.</p>}
         </div>

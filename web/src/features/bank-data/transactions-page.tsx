@@ -760,12 +760,15 @@ function PhoneDetail({ id, search, accounts, accountsUnknown }: { id: string; se
   // back link, so the way back stays in reach while it is open.
   const back = useRef<HTMLAnchorElement>(null)
   useToastPlacement({ top: useCallback(() => below(back.current), []) })
+  const me = useMe()
   return (
     <div className="space-y-4">
       <Link ref={back} to="/transactions" search={search} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-small font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <ArrowLeft aria-hidden className="size-4" />
         Transactions
       </Link>
+      {/* The list, which says this on the desktop, is not drawn here. */}
+      {me.isFetched && !me.data && <Unread query={me} label="your permissions" held="The category, merchant and transfer mark cannot be changed until they load." />}
       <Card className="p-4">
         <TransactionPanel id={id} accounts={accounts} accountsUnknown={accountsUnknown} level={1} />
       </Card>

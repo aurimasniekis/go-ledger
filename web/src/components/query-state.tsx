@@ -18,6 +18,7 @@ export function QueryState<T>({
   head,
   bare = false,
   onRetry,
+  held,
 }: {
   query: Pick<UseQueryResult<T>, 'data' | 'error' | 'isError' | 'isPending' | 'isFetching' | 'dataUpdatedAt' | 'refetch'>
   label: string
@@ -30,6 +31,8 @@ export function QueryState<T>({
   bare?: boolean
   /** What "Try again" does while nothing has loaded, when it is more than this query's own refetch. */
   onRetry?: () => void
+  /** For a panel that stands over content already shown, not in its place: what cannot be done until the query answers. Said instead of "Nothing is shown…". */
+  held?: string
 }) {
   const { over, refusal } = useSessionEnd()
   const retry = onRetry ?? (() => void query.refetch())
@@ -40,12 +43,12 @@ export function QueryState<T>({
         {query.isPending ? (
           <LoadingState label={label} />
         ) : isNetworkError(query.error) ? (
-          <DisconnectedState onRetry={retry}>Could not load {label}: there is no connection to the server. Nothing is shown because nothing has loaded yet.</DisconnectedState>
+          <DisconnectedState onRetry={retry}>Could not load {label}: there is no connection to the server. {held ?? 'Nothing is shown because nothing has loaded yet.'}</DisconnectedState>
         ) : (
           // On a page kept after its session ended the notice says why nothing loads: the server's words for it would
           // read as a second, different problem.
           !(over && refusal && query.error?.message.includes(refusal)) && (
-            <FailedState bare={bare} title={`Could not load ${label}`} error={query.error} onRetry={retry} />
+            <FailedState bare={bare} title={`Could not load ${label}`} error={query.error} onRetry={retry}>{held}</FailedState>
           )
         )}
       </>

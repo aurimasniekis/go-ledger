@@ -6,6 +6,7 @@ import { makeQueryClient } from '@/lib/query'
 import { admin, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
 import { account, ACC1, tx } from '@/features/bank-data/fixtures'
 import { commitment } from '@/features/commitments/fixtures'
+import { alert, suggestion } from '@/features/decisions/fixtures'
 
 // What each page shows when GET /me fails, so that no grant is known: why, with a "Try again" that works. Never a page
 // that loads for good, a guess that the person may not see it, or a request for /me made again and again.
@@ -20,7 +21,7 @@ afterEach(() => {
   setCsrfToken(null)
 })
 
-const GRANTS = [...ALL_GRANTS, 'rules:read', 'rules:write']
+const GRANTS = [...ALL_GRANTS, 'rules:read', 'rules:write', 'decisions:read', 'decisions:write']
 const RULE = '01JD3Y4C8V9M2Q7W5R6T0XZR01'
 const page = (items: unknown[]) => ok({ items, next_cursor: null })
 const rule = { id: RULE, name: 'Streaming', expression: 'true', purpose: 'matching', confirming: false, priority: 100, enabled: true, archived: false, archived_at: null, version: 1, created_at: '2026-11-21T10:00:00Z', updated_at: '2026-11-21T10:00:00Z', last_run: null }
@@ -40,6 +41,8 @@ const ROUTES: Record<string, Handler> = {
   'GET /api/v1/commitments/c1': ok(commitment({ id: 'c1', name: 'Hosting' })),
   'GET /api/v1/auth/tokens': page([]),
   'GET /api/v1/settings/reporting': ok(reporting),
+  'GET /api/v1/suggestions': page([suggestion('a')]),
+  'GET /api/v1/alerts': page([alert('a')]),
 }
 
 const FAILURES = ['403', '500', 'a lost connection'] as const
@@ -103,6 +106,52 @@ describe.each(CASES)('%s when /me fails', (_, path, words, recovered) => {
   })
 })
 
+// A panel over content that did load says what is off, not that nothing is shown; and no grant is named as the reason.
+const HELD: [string, string, RegExp, RegExp, () => Promise<unknown>][] = [
+  ['a new commitment', '/commitments/new', /The form cannot be changed until they load\./, /$^/, () => screen.findByLabelText('Name')],
+  ['a commitment', '/commitments/c1', /The form cannot be changed until they load\./, /$^/, () => screen.findByLabelText('Name')],
+  ['a settings group', '/admin/settings/reporting', /The settings cannot be changed until they load\./, /$^/, () => screen.findByLabelText(/Reporting currency/)],
+  ['an open suggestion', '/suggestions', /Suggestions cannot be decided until they load\./, /grants do not allow|read grant/, () => screen.findByRole('article')],
+  ['an open alert', '/suggestions?tab=alerts', /Alerts cannot be dismissed until they load\./, /decisions write grant/, () => screen.findByText(/Rent is 4 days overdue/)],
+]
+
+describe.each(HELD)('%s when /me fails', (_, path, held, reason, content) => {
+  it.each(FAILURES)('says after %s what is off, over what did load', async (kind) => {
+    open(path, kind)
+    await content()
+    expect((await screen.findByText(held)).closest('[role=alert]')).toHaveTextContent('your permissions')
+    expect(screen.queryByText(/Nothing is shown/)).not.toBeInTheDocument()
+    if (reason.source !== '$^') expect(document.body).not.toHaveTextContent(reason)
+  })
+})
+
+describe('Deciding when /me fails', () => {
+  it.each([
+    ['Suggestions', '/suggestions', 'Accept'],
+    ['Alerts', '/suggestions?tab=alerts', 'Dismiss'],
+  ])('%s offers its action again after Try again', async (_, path, action) => {
+    const { up } = open(path, '500')
+    await failure(PERMISSIONS)
+    expect(screen.queryByRole('button', { name: action })).not.toBeInTheDocument()
+    up()
+    await retry(PERMISSIONS)
+    expect(await screen.findByRole('button', { name: action })).toBeInTheDocument()
+    expect(screen.queryByText(PERMISSIONS)).not.toBeInTheDocument()
+  })
+})
+
+describe('A form while /me is on its way', () => {
+  it.each(['/commitments/new', '/commitments/c1', '/admin/settings/reporting'])('%s puts no panel over it that would go again', async (path) => {
+    let answer = () => {}
+    const held = new Promise<void>((r) => void (answer = r))
+    installApi({ ...signedIn(undefined, GRANTS), ...ROUTES, 'GET /api/v1/me': () => held.then(() => ok(admin(GRANTS))) })
+    renderApp(path, makeQueryClient())
+    await screen.findByLabelText(path === '/admin/settings/reporting' ? /Reporting currency/ : 'Name')
+    expect(screen.queryByText(/your permissions/)).not.toBeInTheDocument()
+    answer()
+  })
+})
+
 describe('Transactions when /me fails', () => {
   const listed = (calls: Req[]) => calls.filter((c) => c.path === '/api/v1/transactions')
 
@@ -123,6 +172,20 @@ describe('Transactions when /me fails', () => {
     const panel = await screen.findByRole('complementary', { name: 'Transaction details' })
     expect(await within(panel).findByText('Not loaded')).toBeInTheDocument()
     expect(within(panel).queryByText('Hidden for your role')).not.toBeInTheDocument()
+  })
+})
+
+describe('A transaction on a phone when /me fails', () => {
+  it.each(FAILURES)('says so after %s and recovers with Try again', async (kind) => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false }))
+    const { up } = open('/transactions/t1', kind)
+    const held = /cannot be changed until they load/
+    await failure(PERMISSIONS)
+    expect(screen.getByText(held)).toBeInTheDocument()
+    up()
+    await retry(PERMISSIONS)
+    await waitFor(() => expect(screen.queryByText(held)).not.toBeInTheDocument())
+    expect(screen.queryByText('Not loaded')).not.toBeInTheDocument()
   })
 })
 

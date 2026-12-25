@@ -509,9 +509,9 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
       )}
       {!canWrite && me.data && <ReadOnlyBand grant={def.grant + ':write'} />}
       {/* The form is locked until the grants are known: say why when they cannot be read. */}
-      {!me.data && (
+      {me.isFetched && !me.data && (
         <div className="mb-4">
-          <Unread query={me} label="your permissions" />
+          <Unread query={me} label="your permissions" held="The settings cannot be changed until they load." />
         </div>
       )}
       {def.caution && canWrite && <Notice className="mb-4 rounded-xl border">{def.caution}</Notice>}

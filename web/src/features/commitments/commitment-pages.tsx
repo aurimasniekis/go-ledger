@@ -39,6 +39,8 @@ import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
 
+const HELD_FORM = 'The form cannot be changed until they load.'
+
 const BACK = { to: '/commitments', label: 'Commitments' }
 
 function Trail() {
@@ -71,9 +73,10 @@ export function NewCommitmentPage() {
       ) : (
         <>
           {/* The form is locked until the grants are known: say why when they cannot be read. */}
-          {!me.data && (
+          {/* Not while /me is first on its way: a panel that comes and goes would move the form. */}
+          {me.isFetched && !me.data && (
             <div className="mb-4">
-              <Unread query={me} label="your permissions" />
+              <Unread query={me} label="your permissions" held={HELD_FORM} />
             </div>
           )}
           <CommitmentForm
@@ -272,9 +275,9 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
     >
       <CommitmentForm
         before={
-          q.isError || saved || !canWrite ? (
+          q.isError || saved || (me.isFetched && !canWrite) ? (
             <>
-              {!me.data && <Unread query={me} label="your permissions" />}
+              {me.isFetched && !me.data && <Unread query={me} label="your permissions" held={HELD_FORM} />}
               {q.isError && <StatusBadge status="stale" label="Could not refresh; showing the last loaded version" />}
               {saved && <SavedNote>{saved}</SavedNote>}
               {saved === 'Commitment created.' && (

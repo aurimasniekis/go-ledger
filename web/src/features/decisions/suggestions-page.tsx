@@ -5,7 +5,7 @@ import { HeldHeight } from '@/components/held-height'
 import { useKeepPlace } from '@/lib/keep-place'
 import { keepPlaces, type Place } from '@/features/matches/stable-queue'
 import { Button } from '@/components/ui/button'
-import { QueryState } from '@/components/query-state'
+import { QueryState, Unread } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
 import { AfterTitle } from '@/components/shell/header-slots'
 import { useAttention } from '@/lib/attention'
@@ -154,7 +154,11 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-3">
         {offline && <p role="status" className="text-small text-muted-foreground">You are offline. What is shown is the last data that loaded; every action is off until the connection is back.</p>}
-        {names.unavailable && !isAlerts && (
+        {/* Without /me no action is offered and no grant can be named as the reason. */}
+        {me.isFetched && !me.data && (
+          <Unread query={me} label="your permissions" held={isAlerts ? 'Alerts cannot be dismissed until they load.' : 'Suggestions cannot be decided until they load.'} />
+        )}
+        {names.unavailable && !isAlerts && me.data && (
           <p role="note" className="text-small text-muted-foreground">
             Category and label names could not be read{orgRead ? '' : ' (needs the organisation read grant)'}, so choices show as identifiers and giving your own answer is off.
           </p>
