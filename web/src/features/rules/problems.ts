@@ -1,4 +1,5 @@
 import { ApiError, NetworkError } from '@/lib/api'
+import { mayBeSaved } from '@/lib/saves'
 import type { MatchingRule } from './types'
 
 const UNKNOWN = 'The result is unknown: reload the rule to check before trying again.'
@@ -20,7 +21,7 @@ export function ruleProblem(e: unknown): string {
         return 'Not saved: your token or role does not hold rules:write. Nothing was changed.'
     }
     const said = e.message.replace(/[.\s]+$/, '')
-    return e.status >= 400 && e.status < 500 ? `${said}. Nothing was changed.` : `${said}. ${UNKNOWN}`
+    return mayBeSaved(e) ? `${said}. ${UNKNOWN}` : `${said}. Nothing was changed.`
   }
   return e instanceof Error ? `${e.message.replace(/[.\s]+$/, '')}. ${UNKNOWN}` : `Something went wrong. ${UNKNOWN}`
 }

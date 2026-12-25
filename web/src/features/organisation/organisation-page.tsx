@@ -8,7 +8,7 @@ import { WaitingNote } from '@/components/waiting-note'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
-import { mayBeSaved, notConfirmedText, Unanswered, useSave } from '@/lib/saves'
+import { goneToast, isGone, mayBeSaved, notConfirmedText, Unanswered, useSave } from '@/lib/saves'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
@@ -492,13 +492,13 @@ function DefinitionSection({
             <DeleteForm
               kind={kind}
               definition={deleting.d}
-              onDone={async (n, earlier, stillOpen) => {
+              onDone={async (n, gone, stillOpen) => {
                 const d = deleting.d
                 await refresh()
                 if (!stillOpen()) return
                 producedNotice.current = true
                 const moved = n > 0 ? `; ${n} assignment${n === 1 ? '' : 's'} moved to the replacement` : ''
-                setNotice({ text: `${d.name} was deleted${earlier ? ', perhaps by your earlier try' : moved}.` })
+                setNotice({ text: gone === 'already' ? `${d.name} was already deleted.` : `${d.name} was deleted${gone ? ', perhaps by your earlier try' : moved}.` })
                 setDeleting(null)
               }}
               onCancel={() => setDeleting(null)}
@@ -652,7 +652,7 @@ function DefinitionForm({
 }
 
 /** Delete, and when the definition is still assigned (409 definition_in_use) the choice of a replacement to move to. */
-function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: Kind; definition: Definition; onDone: (reassigned: number, earlier: boolean, stillOpen: () => boolean) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
+function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: Kind; definition: Definition; onDone: (reassigned: number, gone: 'earlier' | 'already' | undefined, stillOpen: () => boolean) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
   const names = KIND_NAME[kind]
   const [to, setTo] = useState('')
   const candidates = useAllDefinitions(kind, 'false')
@@ -660,17 +660,17 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
   const [unanswered] = useState(() => new Unanswered())
   const m = useSave({
     what: `The deletion of ${definition.name}`,
-    late: () => ({ title: `${definition.name} was deleted` }),
+    late: (r) => (r.gone === 'already' ? goneToast(definition.name) : { title: `${definition.name} was deleted` }),
     mutationFn: () =>
       unanswered
         .send({ version: definition.version, values: {} }, () => deleteDefinition(kind, definition, to || undefined))
-        .then((r) => ({ ...r, earlier: false }))
+        .then((r) => ({ ...r, gone: undefined }))
         .catch((e: unknown) => {
-          // Not there any more, after a delete that got no answer: it is deleted.
-          if (!(e instanceof ApiError && e.status === 404 && unanswered.on(definition.version))) throw e
-          return { reassigned: 0, earlier: true }
+          // Not there any more: after a delete that got no answer, perhaps by that one.
+          if (!isGone(e)) throw e
+          return { reassigned: 0, gone: unanswered.on(definition.version) ? ('earlier' as const) : ('already' as const) }
         }),
-    onSuccess: (r): void | Promise<void> => onDone(r.reassigned, r.earlier, m.tracked.heard),
+    onSuccess: (r): void | Promise<void> => onDone(r.reassigned, r.gone, m.tracked.heard),
     onError: (e) => {
       if (e instanceof ApiError && e.code === 'version_conflict') onConflict()
     },

@@ -39,7 +39,7 @@ beforeEach(() => {
     ['POST ' + PLANS + '/p1/undo']: (r) => routes['undo']!(r),
     ['POST ' + PLANS + '/p1/adjustments']: (r) => routes['addFee']!(r),
     ['POST ' + PLANS + '/p1/adjustments/f1/paid']: (r) => routes['paid']!(r),
-    ['GET ' + PLANS + '/p1']: () => json(200, plan({ version: 3 })),
+    ['GET ' + PLANS + '/p1']: (r) => routes['plan']?.(r) ?? json(200, plan({ version: 3 })),
     'GET /api/v1/payment-matches': () => json(200, { items: [], next_cursor: null }),
   })
 })
@@ -269,6 +269,68 @@ describe('Changing and undoing a plan', () => {
     expect(alert.closest('[role=alert]')).toHaveTextContent('Undo failed')
     expect(alert.closest('[role=alert]')).toHaveTextContent('The plan is still in place')
     expect(screen.getByTestId('plan-summary')).toBeInTheDocument()
+  })
+
+  // Planned in October for November: the undo takes the row, and its plan, out of the month it is made from.
+  const carried = () =>
+    summary([], {
+      carried_in: [item('a', { month: '2026-10', due_date: '2026-10-05', deferral: plan({ version: 3, planned_date: '2026-11-20', planned_month: '2026-11', original_due_date: '2026-10-05' }), payment: payment({ status: 'overdue', timing: 'overdue', outstanding_amount: eur('10.00') }) })],
+    })
+  const undoPressed = async () => {
+    const panel = await manage()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Undo plan' }))
+    await userEvent.click(within(panel).getByRole('group', { name: 'Undo this plan' }).querySelector('button')!)
+    return panel
+  }
+
+  it.each([
+    ['its answer was lost', () => { throw new TypeError('connection lost') }, 'The plan was undone, perhaps by your earlier try.'],
+    ['somebody else undid it first', () => json(409, { code: 'version_conflict', message: 'changed', request_id: 'r' }), 'The plan was already undone.'],
+  ] as const)('says from the month a plan was carried into that it is undone, when %s', async (_, answer, words) => {
+    month = carried()
+    routes['undo'] = () => {
+      month = summary([])
+      routes['plan'] = () => json(200, plan({ version: 4, state: 'undone' }))
+      return answer()
+    }
+    await undoPressed()
+    const sheet = await screen.findByRole('dialog', { name: 'Plan a later date' })
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('Plan undone' + words + ' Rent a is planned in October 2026 again, on its original due date 2026-10-05.')
+    expect(within(sheet).getByRole('form', { name: 'Plan a later payment date' })).toBeInTheDocument()
+    expect(sheet).not.toHaveTextContent('still in place')
+    expect(sheet).not.toHaveTextContent('A plan is not a payment')
+  })
+
+  it('does not say the plan is still in place after it changed elsewhere', async () => {
+    withPlan(plan({ version: 3 }))
+    routes['undo'] = () => json(409, { code: 'version_conflict', message: 'changed', request_id: 'r' })
+    const panel = await undoPressed()
+    const alert = (await within(panel).findByText(/This plan changed elsewhere/)).closest('[role=alert]')!
+    expect(alert).toHaveTextContent('Undo failed')
+    expect(alert).not.toHaveTextContent('still in place')
+  })
+
+  it.each([
+    ['was stored', true],
+    ['was not stored', false],
+  ])('after an undo that got no answer and %s, says what became of the plan', async (_, stored) => {
+    withPlan(plan({ version: 3 }))
+    routes['undo'] = () => {
+      if (stored) month = summary([item('a', { due_date: '2026-11-05', payment: payment({ status: 'overdue', timing: 'overdue', outstanding_amount: eur('10.00') }) })])
+      throw new TypeError('connection lost')
+    }
+    const panel = await manage()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Undo plan' }))
+    await userEvent.click(within(panel).getByRole('group', { name: 'Undo this plan' }).querySelector('button')!)
+    if (!stored) return expect(await within(panel).findByText('The plan may be undone: check before you try again.')).toBeInTheDocument()
+    const sheet = await screen.findByRole('dialog', { name: 'Plan a later date' })
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('Plan undoneThe plan was undone, perhaps by your earlier try. Rent a is planned in November 2026 again, on its original due date 2026-11-05. Nothing was marked paid.')
+    expect(within(sheet).getByRole('form', { name: 'Plan a later payment date' })).toBeInTheDocument()
+    // It is about that undo: opened again, the Sheet is the plain form.
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    await choose('Rent a', 'Plan a later date')
+    expect(within(await screen.findByRole('dialog', { name: 'Plan a later date' })).queryByRole('alert')).toBeNull()
   })
 
   it('uses the plan version on screen for a change and reports a version conflict in words', async () => {

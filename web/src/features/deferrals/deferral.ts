@@ -52,6 +52,9 @@ export function effectText(ownMonth: string, plannedDate: string): string {
   )
 }
 
+/** Refusals that say the plan is not as it was shown, so nothing more can be said about it. */
+export const changedElsewhere = (e: unknown) => e instanceof ApiError && (e.code === 'version_conflict' || e.code === 'deferral_plan_undone')
+
 /** The refusals people can act on, in plain words; anything else keeps the server's message. */
 export function planFailure(e: unknown): string {
   if (!(e instanceof ApiError)) return e instanceof Error ? e.message : 'The request failed.'

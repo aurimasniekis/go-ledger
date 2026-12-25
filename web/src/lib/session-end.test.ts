@@ -112,3 +112,26 @@ describe('what became of a save', () => {
     expect(unsaved()).toBe(kind)
   })
 })
+
+describe('a refused save and another body to the same place', () => {
+  const sent = (first: string, second: string) => {
+    resetSessionEnd()
+    document.body.innerHTML = '<form><input name="a" value="x"></form>'
+    const form = document.querySelector('form')!
+    form.dispatchEvent(new Event('submit', { bubbles: true }))
+    noteSave('POST /x', undefined, first)('refused')
+    return noteSave('POST /x', undefined, second).from
+  }
+
+  it('keeps no password, key or code of it: another one counts as the same save', () => {
+    const was = { name: 'a', password: 'old', private_key: 'PEM', client_secret: 's', api_key: 'k', creds: 'c', current_code: '1', current_recovery_code: '2' }
+    const now = Object.fromEntries(Object.keys(was).map((k) => [k, k === 'name' ? 'a' : 'other']))
+    expect(sent(JSON.stringify(was), JSON.stringify(now)).form).toBeDefined()
+  })
+
+  it('takes the refused one’s form only for a save that says the same, or more', () => {
+    expect(sent('{"name":"a"}', '{"name":"a"}').form).toBeDefined()
+    expect(sent('{"name":"a"}', '{"name":"a","confirm":true}').form).toBeDefined()
+    expect(sent('{"name":"a"}', '{"name":"b"}').form).toBeUndefined()
+  })
+})

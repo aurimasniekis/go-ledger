@@ -31,7 +31,8 @@ import { PageHeader } from '@/components/page-header'
 import { PageState } from '@/components/page-state'
 import { Section } from '@/components/card'
 import { cn } from '@/lib/utils'
-import { mayBeSaved, NotSent, maybeSavedText, notConfirmedText, storedText, Unanswered, useSave } from '@/lib/saves'
+import { useToast } from '@/components/toast'
+import { goneToast, isGone, mayBeSaved, NotSent, maybeSavedText, notConfirmedText, storedText, Unanswered, useSave } from '@/lib/saves'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
@@ -128,6 +129,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
   const nav = useNavigate()
   const invalidate = useInvalidateCommitments()
   const announce = useAnnounce()
+  const toast = useToast()
   const canWrite = holds(me.data?.grants, 'commitments:write')
   const [saved, setSaved] = useState<string | null>(created ? 'Commitment created.' : null)
   /** The Ends and Undos of this page that got no answer. */
@@ -334,8 +336,13 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         onOpenChange={setDelOpen}
         commitment={c}
         onDelete={async (held) => {
-          await deleteCommitment(id, held.version).catch(reload)
-          announce(`${c.name} deleted.`)
+          let gone = false
+          await deleteCommitment(id, held.version).catch((e: unknown) => {
+            if (!isGone(e)) return reload(e)
+            gone = true
+          })
+          if (gone) toast(goneToast(c.name))
+          else announce(`${c.name} deleted.`)
           qc.removeQueries({ queryKey: commitmentKey(id) })
           await invalidate()
           await nav({ to: '/commitments', ignoreBlocker: true })

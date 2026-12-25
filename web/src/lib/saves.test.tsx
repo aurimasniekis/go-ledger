@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
@@ -359,5 +359,20 @@ describe('saves that got no answer', () => {
     const got = u.save(sent, () => Promise.reject(stale), () => Promise.resolve({ version, name: 'mine' }))
     if (outcome === 'done') await expect(got).resolves.toEqual({ version, name: 'mine' })
     else await expect(got).rejects.toBe(stale)
+  })
+})
+
+describe('what a form’s save leaves unanswered', () => {
+  it('counts no longer as changed once a later save on the same version is accepted', async () => {
+    let fail = true
+    const client = new QueryClient()
+    const { result } = renderHook(() => useSave({ what: 'The change', sends: (name: string) => ({ version: 1, values: { name } }), mutationFn: async () => {
+      if (fail) throw new NetworkError()
+    } }), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
+    await act(() => result.current.mutateAsync('two').catch(() => {}))
+    expect(result.current.tracked.unanswered.lefts(1, { name: 'one' })).toEqual([{ name: 'two' }])
+    fail = false
+    await act(() => result.current.mutateAsync('one'))
+    expect(result.current.tracked.unanswered.lefts(1, { name: 'one' })).toEqual([])
   })
 })

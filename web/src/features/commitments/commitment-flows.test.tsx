@@ -307,6 +307,17 @@ describe('end and delete', () => {
     expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"3"')
   })
 
+  it('says that the commitment was already deleted, and goes to the list', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/commitments/c-rent': ok(commitment()), 'DELETE /api/v1/commitments/c-rent': fail(404, 'not_found', 'no such resource'), 'GET /api/v1/commitments': page([]) })
+    renderApp('/commitments/c-rent')
+    await user.click(await screen.findByRole('button', { name: 'Delete commitment' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete commitment' }))
+    expect((await screen.findAllByText('Rent was already deleted'))[0]).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Commitments' })).toBeInTheDocument()
+    expect(screen.queryByText(/no such resource/)).toBeNull()
+  })
+
   it('keeps the commitment and says why when the server refuses the delete', async () => {
     const user = userEvent.setup()
     installApi({

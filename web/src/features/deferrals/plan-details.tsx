@@ -1,4 +1,4 @@
-import { CircleCheck, Clock, History as HistoryIcon, Trash2 } from 'lucide-react'
+import { CircleCheck, Clock, History as HistoryIcon, Trash2, Undo2 } from 'lucide-react'
 import { useId, useRef, useState, useEffect } from 'react'
 import { useAnnounce } from '@/components/announcer'
 import { Button } from '@/components/ui/button'
@@ -16,11 +16,12 @@ import {
   markAdjustmentPaid,
   markAdjustmentUnpaid,
   removeAdjustment,
+  getPlan,
   undoPlan,
   usePlanHistory,
   useRefreshAfterPlanChange,
 } from './api'
-import { ADJUSTMENT_KIND_LABEL, HISTORY_ACTION_LABEL, PLAN_TYPE_LABEL, hasPlannedFee, planFailure } from './deferral'
+import { ADJUSTMENT_KIND_LABEL, HISTORY_ACTION_LABEL, PLAN_TYPE_LABEL, changedElsewhere, hasPlannedFee, planFailure } from './deferral'
 import type { AdjustmentKind, DeferralAdjustment, DeferralPlan } from './types'
 
 const CONTROL = 'h-9 w-full min-w-0 rounded-md border border-border-control bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
@@ -33,6 +34,10 @@ export interface PlanDetailsProps {
   offline?: boolean
   onClose: () => void
   onChanged: (c: PlanChange) => void
+  /** An undo got no answer: if the plan turns out to be gone, this form goes with it, so whoever replaces it says so. */
+  onUndoUnanswered?: () => void
+  /** After a failed undo the plan was read, and it is undone. The month may not show it: a carried-in row leaves it. */
+  onFoundUndone?: () => void
 }
 
 /**
@@ -40,7 +45,7 @@ export interface PlanDetailsProps {
  * undo it. Every write waits for the server ("Not confirmed yet") and reports a refusal in words; the plan shown is always
  * the one the server last sent, so the version used for a write is never an old one.
  */
-export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDetailsProps) {
+export function PlanDetails({ item, plan, offline, onClose, onChanged, onUndoUnanswered, onFoundUndone }: PlanDetailsProps) {
   const uid = useId()
   const [view, setView] = useState<'details' | 'revise' | 'undo'>('details')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -103,6 +108,8 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
           offline={offline}
           onCancel={() => setView('details')}
           onUndone={(saved) => onChanged({ kind: 'undone', plan: saved, item })}
+          onUnanswered={onUndoUnanswered}
+          onFoundUndone={onFoundUndone}
         />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
@@ -307,7 +314,7 @@ function FeeForm({ save, idPrefix, currency, busy, failures, onAdd, onCancel }: 
   )
 }
 
-function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralPlan; item: MonthItem; offline?: boolean; onCancel: () => void; onUndone: (p: DeferralPlan) => void }) {
+function UndoForm({ plan, item, offline, onCancel, onUndone, onUnanswered, onFoundUndone }: { plan: DeferralPlan; item: MonthItem; offline?: boolean; onCancel: () => void; onUndone: (p: DeferralPlan) => void; onUnanswered?: () => void; onFoundUndone?: () => void }) {
   const [reason, setReason] = useState('')
   const refresh = useRefreshAfterPlanChange()
   const m = useSave({
@@ -319,7 +326,15 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
       await refresh(saved.id)
       onUndone(saved)
     },
-    onError: () => void refresh(plan.id),
+    onError: (e) => {
+      if (mayBeSaved(e)) onUnanswered?.()
+      void refresh(plan.id)
+      // Unread, nothing more is known: what is said below stands.
+      getPlan(plan.id).then(
+        (now) => now.state === 'undone' && onFoundUndone?.(),
+        () => {},
+      )
+    },
   })
   // A form, as FeeForm is.
   useReportUnsaved(reason.trim() !== '', () => kindOfUnsaved([m.tracked]))
@@ -366,10 +381,35 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
         <div role="alert" className="space-y-1">
           <StatusBadge status="save_failed" label={mayBeSaved(m.error) ? 'Undo not confirmed' : 'Undo failed'} />
           <p>{planFailure(m.error)}</p>
-          <p className="text-sm text-muted-foreground">{mayBeSaved(m.error) ? 'The plan may be undone: check before you try again.' : 'The plan is still in place.'}</p>
+          {mayBeSaved(m.error) ? (
+            <p className="text-sm text-muted-foreground">The plan may be undone: check before you try again.</p>
+          ) : (
+            !changedElsewhere(m.error) && <p className="text-sm text-muted-foreground">The plan is still in place.</p>
+          )}
         </div>
       )}
     </form>
+  )
+}
+
+/**
+ * In place of a plan that turned out to be gone after an undo from here failed. `ours`: a try got no answer. "Perhaps":
+ * the plan does not say who undid it.
+ */
+export function UndoneInstead({ item, ours }: { item: MonthItem; ours: boolean }) {
+  return (
+    <div role="alert" className="space-y-1 rounded-md border border-border-control bg-surface p-3 text-sm">
+      <p>
+        <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 font-medium text-muted-foreground">
+          <Undo2 aria-hidden className="size-4" />
+          Plan undone
+        </span>
+      </p>
+      <p className="break-words">
+        {ours ? 'The plan was undone, perhaps by your earlier try.' : 'The plan was already undone.'} {item.commitment_name || item.commitment_id} is planned in {monthLabel(item.month)} again, on its original due date{' '}
+        <DateText value={item.due_date} />. Nothing was marked paid.
+      </p>
+    </div>
   )
 }
 
