@@ -784,13 +784,17 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     // Deciding starts the check again, so its notice changes in the moment the decided card takes the focus.
     for (const then of ['fails again', 'works'] as const) {
       test('matches decided while "Could not check" is showing stay in place; the check then ' + then, async ({ page }) => {
-        // The page tries a failed list again for some seconds before it says so.
-        test.slow()
         const fake = await stub(page)
         fake.state.matches = independent()
         let broken = true
-        await page.route(/\/api\/v1\/payment-matches\?.*needs_review/, (r) =>
-          broken ? r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'It failed.' } }) }) : r.fallback())
+        // A 400, which the page does not try again (lib/query.ts), so it says at once that it could not check. The test
+        // holds the check that a decision starts, so that the card is measured while it is in flight.
+        let held = Promise.resolve()
+        await page.route(/\/api\/v1\/payment-matches\?.*needs_review/, async (r) => {
+          if (!broken) return r.fallback()
+          await held
+          await r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 'invalid_request', message: 'It failed.' } }) })
+        })
         await page.goto('/matches')
         await expect(queue(page)).toContainText('Gym membership')
         const note = page.getByTestId('lost-state')
@@ -801,17 +805,22 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
             await page.reload()
             await expect(queue(page).getByRole('article')).toHaveCount(4 - i)
           }
-          await expect(note).toContainText('Could not check', { timeout: 15_000 })
+          await expect(note).toContainText('Could not check')
           const card = queue(page).locator(':scope > [role="listitem"]').nth(then === 'works' ? 0 : i)
           const at = await spot(card.getByRole('button', { name: 'Confirm', exact: true }))
           const place = () => card.evaluate((e) => Math.round(e.getBoundingClientRect().top))
           const before = await place()
           broken = then === 'fails again'
+          let answer = () => {}
+          held = new Promise((resolve) => (answer = resolve))
+          const again = broken ? page.waitForResponse(/\/api\/v1\/payment-matches\?.*needs_review/) : null
           await page.mouse.click(at.x, at.y)
           await expect(card).toContainText('Confirmed:')
           await frames(page)
           expect(Math.abs((await place()) - before), 'while it is checked again').toBeLessThanOrEqual(1)
-          if (broken) await expect(note).toContainText('Could not check', { timeout: 15_000 })
+          answer()
+          await again
+          if (broken) await expect(note).toContainText('Could not check')
           else await expect(note).toHaveCount(0)
           await frames(page)
           expect(Math.abs((await place()) - before), 'afterwards').toBeLessThanOrEqual(1)
