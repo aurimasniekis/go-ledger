@@ -7,6 +7,8 @@ import { isVersionConflict } from '@/lib/optimistic-save'
 import { AboutThis } from '@/components/about-this'
 import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
 import { useAnnounce } from '@/components/announcer'
+import { useToast } from '@/components/toast'
+import { goneToast, isGone } from '@/lib/saves'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -42,6 +44,7 @@ export function BankApplicationsPage() {
   const me = useMe()
   const qc = useQueryClient()
   const announce = useAnnounce()
+  const toast = useToast()
   const canWrite = holds(me.data?.grants, 'integrations:write')
   const q = useManagedApplications()
   const conns = useConnections()
@@ -282,10 +285,18 @@ export function BankApplicationsPage() {
         }}
         onConfirm={async () => {
           if (!shown) throw new Error('This application is no longer listed.')
-          await deleteApplication(refOf(q.data, shown), shown.version!).catch(stale)
+          let gone = false
+          const ref = refOf(q.data, shown)
+          await deleteApplication(ref, shown.version!).catch((e: unknown) => {
+            if (!isGone(e)) return stale(e)
+            gone = true
+          })
           removed.current = true
           refresh()
-          announce(`${shown.name} deleted.`)
+          // By name, a 404 cannot tell a deleted application from a renamed one.
+          if (gone && ref === shown.name) toast({ tone: 'info', title: `There is no bank application called ${shown.name} any more.`, description: 'It was deleted or renamed: check the list.' })
+          else if (gone) toast(goneToast(shown.name))
+          else announce(`${shown.name} deleted.`)
         }}
       />
     </section>

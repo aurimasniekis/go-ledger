@@ -21,7 +21,7 @@ import { useSuggestionsByOccurrence } from '@/features/matches/api'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { useBucketFilter } from '@/features/organisation/bucket-filter'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { PlanDetails, type PlanChange } from '@/features/deferrals/plan-details'
+import { PlanDetails, UndoneInstead, type PlanChange } from '@/features/deferrals/plan-details'
 import { PlanForm } from '@/features/deferrals/plan-form'
 import { PlanSummary } from '@/features/deferrals/plan-summary'
 import { getPlan, undoPlan, useRefreshAfterPlanChange } from '@/features/deferrals/api'
@@ -93,6 +93,8 @@ export function MonthPage({ month }: { month: string }) {
   }, [])
   const [filter, setFilter] = useState<Filter>('all')
   const [sheet, setSheet] = useState<SheetState | null>(null)
+  /** What a failed undo of a plan left to say, since its Sheet was opened. `found`: the plan was read, and is undone. */
+  const [failedUndo, setFailedUndo] = useState<{ item: string; plan: string; ours: boolean; found: boolean } | null>(null)
   const headerButton = useRef<HTMLButtonElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const current = me.data?.reporting?.today?.slice(0, 7) ?? monthOf(new Date())
@@ -220,16 +222,20 @@ export function MonthPage({ month }: { month: string }) {
       void undoOverride(item)
       return
     }
+    setFailedUndo(null)
     setSheet({ kind: action, item, trigger })
   }
 
   const item = sheet ? latest(sheet.item) : null
   const name = item ? item.commitment_name || item.commitment_id : ''
+  const undo = item && failedUndo?.item === item.id ? failedUndo : null
+  // A row carried into this month leaves it with its plan, and what stands for it is the row as it was.
+  const planned = item?.deferral && !(undo?.found && undo.plan === item.deferral.id) ? item.deferral : null
   const carriedInto = item && item.month !== month ? month : undefined
   const sheetTitle: Record<SheetState['kind'], string> = {
     record: 'Record a payment',
     'record-any': 'Record a payment',
-    plan: item?.deferral ? 'Manage the plan' : 'Plan a later date',
+    plan: planned ? 'Manage the plan' : 'Plan a later date',
     'mark-paid': 'Mark ' + name + ' paid',
     organise: 'Organise ' + name,
     details: name,
@@ -358,13 +364,25 @@ export function MonthPage({ month }: { month: string }) {
               />
             )}
             {sheet.kind === 'plan' &&
-              (item.deferral ? (
+              (planned ? (
                 <div className="space-y-4">
-                  <PlanSummary plan={item.deferral} ownMonth={item.month} />
-                  <PlanDetails key={item.id} item={item} plan={item.deferral} offline={!online} onClose={() => setSheet(null)} onChanged={planChanged} />
+                  <PlanSummary plan={planned} ownMonth={item.month} />
+                  <PlanDetails
+                    key={item.id}
+                    item={item}
+                    plan={planned}
+                    offline={!online}
+                    onClose={() => setSheet(null)}
+                    onChanged={planChanged}
+                    onUndoUnanswered={() => setFailedUndo({ item: item.id, plan: planned.id, ours: true, found: false })}
+                    onFoundUndone={() => setFailedUndo((was) => ({ item: item.id, plan: planned.id, ours: was?.plan === planned.id && was.ours, found: true }))}
+                  />
                 </div>
               ) : (
-                <PlanForm key={item.id} item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(plan, kind) => planChanged({ kind, plan, item })} />
+                <div className="space-y-4">
+                  {undo && <UndoneInstead item={item} ours={undo.ours} />}
+                  <PlanForm key={item.id} item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(plan, kind) => planChanged({ kind, plan, item })} />
+                </div>
               ))}
             {sheet.kind === 'mark-paid' && <OverrideForm item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(v) => overrideSaved(item, v)} />}
             {sheet.kind === 'organise' && (

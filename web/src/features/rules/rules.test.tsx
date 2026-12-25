@@ -484,6 +484,16 @@ describe('edit rule', () => {
     expect(screen.getByRole('heading', { name: 'Matching rules' })).toHaveFocus()
   })
 
+  it('says that the rule was already deleted, and goes to the list', async () => {
+    installApi(routes({ [URL1]: ok(rule()), ['DELETE /api/v1/rules/' + ID1]: fail(404, 'not_found', 'no such resource'), 'GET /api/v1/rules': page([]) }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Delete' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete rule' }))
+    expect((await screen.findAllByText(rule().name + ' was already deleted'))[0]).toBeInTheDocument()
+    expect(await screen.findByText('No rules yet')).toBeInTheDocument()
+  })
+
   it('says so when the rule does not exist, and is read-only without rules:write', async () => {
     installApi(routes({ [URL1]: fail(404, 'not_found', 'no rule') }))
     renderApp('/admin/rules/' + ID1)

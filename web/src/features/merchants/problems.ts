@@ -1,5 +1,5 @@
 import { ApiError, NetworkError } from '@/lib/api'
-import { StoredBefore } from '@/lib/saves'
+import { mayBeSaved, StoredBefore } from '@/lib/saves'
 
 const UNKNOWN = 'The result is unknown: reload the merchant to check before trying again.'
 
@@ -27,9 +27,9 @@ export function merchantProblem(e: unknown): string {
       case 'forbidden':
         return 'Not saved: your token or role does not hold merchants:write. Nothing was changed.'
     }
-    // Only a validated refusal (4xx) proves nothing was changed; a 5xx may have been applied before it failed.
+    // Only a refusal proves nothing was changed (lib/saves, mayBeSaved).
     const said = e.message.replace(/[.\s]+$/, '')
-    return e.status >= 400 && e.status < 500 ? `${said}. Nothing was changed.` : `${said}. ${UNKNOWN}`
+    return mayBeSaved(e) ? `${said}. ${UNKNOWN}` : `${said}. Nothing was changed.`
   }
   return e instanceof Error ? `${e.message.replace(/[.\s]+$/, '')}. ${UNKNOWN}` : `Something went wrong. ${UNKNOWN}`
 }

@@ -361,6 +361,35 @@ describe('bank applications', () => {
     expect(current.environment).toBe(was)
   })
 
+  it('still sends a value put back, when that save lost its answer too', async () => {
+    const user = userEvent.setup()
+    const calls = installApi(
+      withApps([], {
+        'GET /api/v1/bank-applications': () => ok({ items: [stored()] }),
+        'PATCH /api/v1/bank-applications/personal': () => {
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Change')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
+    const environment = () => dlg.getByLabelText('Environment')
+    const was = (environment() as HTMLSelectElement).value
+    const press = () => user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await user.selectOptions(environment(), was === 'sandbox' ? 'production' : 'sandbox')
+    await press()
+    await dlg.findByRole('alert')
+    await user.selectOptions(environment(), was)
+    await press()
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(2))
+    // And once more: the first one may be stored, so what it changed still goes along.
+    await waitFor(() => expect(dlg.getByRole('button', { name: 'Save changes' })).toBeEnabled())
+    await press()
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(3))
+    expect(sent(calls, 'PATCH')[2]!.body).toHaveProperty('environment', was)
+  })
+
   it('tells of a key replaced meanwhile, and closing with a typed key asks first', async () => {
     const user = userEvent.setup()
     let current = stored()
@@ -487,6 +516,25 @@ describe('bank applications', () => {
     expect(sent(calls, 'DELETE')[0]!.headers['If-Match']).toBe('"2"')
     expect(await screen.findByText(/No bank application is set up/)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Bank applications' })).toHaveFocus())
+  })
+
+  it('does not call an application deleted that may have been renamed', async () => {
+    const user = userEvent.setup()
+    let items = [stored()]
+    installApi(
+      withApps([], {
+        'GET /api/v1/bank-applications': () => ok({ items }),
+        'DELETE /api/v1/bank-applications/personal': () => ((items = []), fail(404, 'not_found', 'no such resource')),
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Delete')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete application' }))
+    expect((await screen.findAllByText('There is no bank application called personal any more.'))[0]).toBeInTheDocument()
+    expect(screen.getAllByText('It was deleted or renamed: check the list.')[0]).toBeInTheDocument()
+    expect(screen.queryByText(/already deleted/)).toBeNull()
+    expect(await screen.findByText(/No bank application is set up/)).toBeInTheDocument()
+    expect(screen.queryByText(/no such resource/)).toBeNull()
   })
 
   it('lets a stored application shadowed by a configured slot be disabled and deleted by its id, not changed', async () => {

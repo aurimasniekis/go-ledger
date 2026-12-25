@@ -165,7 +165,18 @@ interface Sent extends Submitted {
 const unconfirmed = new Set<Sent>()
 let submitted: Submitted | undefined
 /** What was sent to a place that refused it: a button that sends it again submits no form. */
-const refused = new Map<string, Submitted>()
+const refused = new Map<string, { from: Submitted; body?: string }>()
+
+// A password, key or code is not kept once its request ended: the rest is what two bodies are compared by.
+const SECRET_MEMBER = /password|private_key|secret|token|api_key|creds|code/i
+const withoutSecrets = (body: string | undefined) => body && JSON.stringify(JSON.parse(body, (k, v: unknown) => (SECRET_MEMBER.test(k) ? undefined : v)))
+
+/** Whether `body` says all that the refused one said. It may say more, such as that the person has now confirmed it. */
+function saysTheSame(was: string | undefined, body: string | undefined) {
+  if (was === undefined || body === undefined) return was === body
+  const now = JSON.parse(body) as Record<string, unknown>
+  return Object.entries(JSON.parse(was) as Record<string, unknown>).every(([k, v]) => JSON.stringify(now[k]) === JSON.stringify(v))
+}
 
 // A switch is a button, so it is not a field that can be typed in. What it showed when its form was sent counts all the same.
 const fieldsOf = (form: HTMLFormElement) =>
@@ -195,11 +206,12 @@ document.addEventListener(
  *
  * What it was sent from is the form just submitted. The same request sent again after a password check names what the
  * first one was sent from (`again`, the result's `from`): the form submitted last is then the password's. A button that
- * sends a refused save again submits no form, so it takes the refused one's.
+ * sends a refused save again submits no form, so it takes the refused one's. Another body to the same place (an Undo that
+ * adds something) is not that save.
  */
-export function noteSave(key: string, again?: Submitted) {
+export function noteSave(key: string, again?: Submitted, body?: string) {
   const before = refused.get(key)
-  const from: Submitted = again ?? submitted ?? (before?.form?.isConnected ? before : {})
+  const from: Submitted = again ?? submitted ?? (before?.from.form?.isConnected && saysTheSame(before.body, body) ? before.from : {})
   const mine: Sent = { key, ...from }
   submitted = undefined
   refused.delete(key)
@@ -207,7 +219,7 @@ export function noteSave(key: string, again?: Submitted) {
   const ended = (end: 'saved' | 'refused' | 'lost') => {
     if (end === 'refused') {
       unconfirmed.delete(mine)
-      refused.set(key, from)
+      refused.set(key, { from, body: withoutSecrets(body) })
     }
     if (end === 'saved') unconfirmed.forEach((s) => s.key === key && unconfirmed.delete(s))
   }

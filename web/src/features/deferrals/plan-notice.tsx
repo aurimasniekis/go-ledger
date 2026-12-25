@@ -6,7 +6,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { DateText } from '@/components/formatted'
 import { monthLabel } from '@/features/month/month'
 import { getPlan, undoPlan, useRefreshAfterPlanChange } from './api'
-import { effectText, planFailure } from './deferral'
+import { changedElsewhere, effectText, planFailure } from './deferral'
 import type { PlanChange } from './plan-details'
 import { mayBeSaved } from '@/lib/saves'
 
@@ -60,7 +60,8 @@ export function PlanNotice({ change, onDone }: { change: PlanChange; onDone: () 
       {undo.isError && (
         <p role="alert">
           <StatusBadge status="save_failed" label={mayBeSaved(undo.error) ? 'Undo not confirmed' : 'Undo failed'} />{' '}
-          {mayBeSaved(undo.error) ? 'The plan may be undone: check before you try again.' : 'The plan is still in place.'} {planFailure(undo.error)}
+          {mayBeSaved(undo.error) ? 'The plan may be undone: check before you try again. ' : changedElsewhere(undo.error) ? '' : 'The plan is still in place. '}
+          {planFailure(undo.error)}
         </p>
       )}
     </div>

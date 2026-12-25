@@ -7,7 +7,7 @@ import { FormError } from '@/components/form-error'
 import { QueryState } from '@/components/query-state'
 import { useSheetUnsaved } from '@/components/sheet-guard'
 import { useReportUnsaved } from '@/lib/session-end'
-import { useSave } from '@/lib/saves'
+import { kindOfUnsaved, useSave } from '@/lib/saves'
 import { holds, useMe } from '@/lib/auth'
 import { DateText } from '@/components/formatted'
 import {
@@ -140,6 +140,8 @@ function Assignments({ a, objectType, objectId, subject, canWrite, onChanged }: 
   const run = (done: string, fn: () => Promise<ObjectAssignments | void>, control: string) => change.mutate({ run: fn, done, control })
   const busy = change.isPending
   useSheetUnsaved(false, change.tracked)
+  // The pickers are emptied on send: a session that ends while the save is out has nothing else on the page to tell of.
+  useReportUnsaved(busy, () => kindOfUnsaved([change.tracked]))
   const pending = busy ? change.variables?.control : undefined
   const bucketable = objectType === 'commitment' || objectType === 'account'
 
