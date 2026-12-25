@@ -67,7 +67,9 @@ export function payments(build, today) {
   const add = (account, id, date, amount, party, extra = {}) => {
     if (date < start || date > today) return;
     const pending = extra.card === true && date > addDays(today, -PENDING_DAYS);
-    out.push({ ref: `${account}:${id}:${date}${extra.copy ? `:${extra.copy}` : ''}`, account, date, amount, party, pending });
+    // The bank's own wording of the payment, with its day or month where it has one.
+    const text = extra.text.replace('{date}', date.split('-').reverse().join('.')).replace('{month}', `${date.slice(5, 7)}/${date.slice(0, 4)}`);
+    out.push({ ref: `${account}:${id}:${date}${extra.copy ? `:${extra.copy}` : ''}`, account, date, amount, party, text, pending });
   };
   const months = (Number(today.slice(0, 4)) - Number(start.slice(0, 4))) * 12 + Number(today.slice(5, 7)) - Number(start.slice(5, 7));
   // One month earlier too: a late payment can fall into the first month of the history.
@@ -81,20 +83,20 @@ export function payments(build, today) {
         const gap = (Number(on(1).slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(on(1).slice(5, 7)) - Number(first.slice(5, 7));
         if (gap % 12 !== 0) continue;
       }
-      add(p.account, b.id, addDays(on(b.day), p.lagDays ?? 0), -cents(b.amount), p.to);
+      add(p.account, b.id, addDays(on(b.day), p.lagDays ?? 0), -cents(b.amount), p.to, { text: p.text });
     }
-    for (const i of data.income) add(i.account, i.id, on(i.day), cents(i.amount), i.from);
-    for (const s of data.spending) add(s.account, s.id, on(s.day), -cents(s.amount), s.to, { card: s.card });
+    for (const i of data.income) add(i.account, i.id, on(i.day), cents(i.amount), i.from, { text: i.text });
+    for (const s of data.spending) add(s.account, s.id, on(s.day), -cents(s.amount), s.to, { card: s.card, text: s.text });
     for (const t of data.transfers) {
       const name = (id) => accounts.find((a) => a.id === id).name;
-      add(t.from, t.id, on(t.day), -cents(t.amount), name(t.to));
-      add(t.to, t.id, on(t.day), cents(t.amount), name(t.from));
+      add(t.from, t.id, on(t.day), -cents(t.amount), name(t.to), { text: t.text });
+      add(t.to, t.id, on(t.day), cents(t.amount), name(t.from), { text: t.text });
     }
   }
   for (const b of data.bills) {
     const p = b.payment;
     if (p?.daysBeforeBuild === undefined) continue;
-    for (let copy = 1; copy <= p.copies; copy++) add(p.account, b.id, addDays(build, -p.daysBeforeBuild), -cents(b.amount), p.to, { copy });
+    for (let copy = 1; copy <= p.copies; copy++) add(p.account, b.id, addDays(build, -p.daysBeforeBuild), -cents(b.amount), p.to, { copy, text: p.text });
   }
   return out.sort((a, b) => (a.date + a.ref < b.date + b.ref ? -1 : 1));
 }
@@ -114,7 +116,7 @@ function wireTransaction(p, currency) {
     booking_date: p.date,
     value_date: p.date,
     [out ? 'creditor' : 'debtor']: { name: p.party },
-    remittance_information: [p.party],
+    remittance_information: [p.text],
   };
 }
 
