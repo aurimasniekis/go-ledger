@@ -75,7 +75,7 @@ export function MonthBoard(p: MonthBoardProps) {
   if (p.status === 'pending') return <LoadingState label={label} />
   if (!p.data) {
     return isNetworkError(p.error) ? (
-      <DisconnectedState onRetry={p.onRetry}>No month has loaded yet, so there is nothing to show. Nothing was changed.</DisconnectedState>
+      <DisconnectedState onRetry={p.onRetry}>No month has loaded yet, so there is nothing to show.</DisconnectedState>
     ) : (
       <FailedState title="Could not load this month" error={p.error} onRetry={p.onRetry}>
         Another month may still load.

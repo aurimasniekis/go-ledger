@@ -27,8 +27,8 @@ import { MEMBERS, same, useHeldCommitment, type Draft } from './conflict'
 import { commitmentKey, createCommitment, deleteCommitment, getCommitment, patchCommitment, useCommitment, useInvalidateCommitments } from './api'
 import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, type FormValues } from './form-model'
 import { kindLabel, type Commitment } from './types'
-import { AfterTitle } from '@/components/shell/header-slots'
 import { PageHeader } from '@/components/page-header'
+import { PageState } from '@/components/page-state'
 import { Section } from '@/components/card'
 import { cn } from '@/lib/utils'
 import { mayBeSaved, NotSent, maybeSavedText, notConfirmedText, storedText, Unanswered, useSave } from '@/lib/saves'
@@ -37,10 +37,12 @@ import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
 
+const BACK = { to: '/commitments', label: 'Commitments' }
+
 function Trail() {
   return (
     <Breadcrumb>
-      <Link to="/commitments">Commitments</Link>
+      <Link to={BACK.to}>{BACK.label}</Link>
     </Breadcrumb>
   )
 }
@@ -48,6 +50,7 @@ function Trail() {
 export function NewCommitmentPage() {
   const me = useMe()
   const nav = useNavigate()
+  const qc = useQueryClient()
   const invalidate = useInvalidateCommitments()
   const announce = useAnnounce()
   const canWrite = holds(me.data?.grants, 'commitments:write')
@@ -72,6 +75,8 @@ export function NewCommitmentPage() {
           onSave={async (v) => {
             const c = await createCommitment(createBody(v))
             announce(`Commitment ${c.name} created.`)
+            // So its page opens even when it cannot be read just now.
+            qc.setQueryData(commitmentKey(c.id), c)
             await invalidate()
             if (onPage.current) await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true }, ignoreBlocker: true })
           }}
@@ -146,25 +151,27 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
     if (restored) focusNotice(RESTORED_ID)
   }, [restored])
 
-  if (q.isPending) return <LoadingState label="the commitment" />
-  if (q.isError && !q.data) {
-    if (q.error instanceof ApiError && q.error.status === 404) {
+  if (!q.data) {
+    if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
       return (
-        <section className="space-y-3">
-          <h1 className="text-2xl font-semibold">Commitment not found</h1>
-          <p className="text-muted-foreground">It may have been deleted. Nothing was changed.</p>
-          <AfterTitle />
+        <PageState back={BACK} titleId="edit-commitment-title" title="Commitment not found" description="It may have been deleted.">
           <Link to="/commitments" className="underline">All commitments</Link>
-        </section>
+        </PageState>
       )
     }
-    return q.error instanceof NetworkError ? (
-      <DisconnectedState onRetry={() => void q.refetch()}>The commitment could not be loaded. Nothing was changed.</DisconnectedState>
-    ) : (
-      <FailedState title="Could not load this commitment" error={q.error} onRetry={() => void q.refetch()} />
+    return (
+      <PageState back={BACK} titleId="edit-commitment-title" title="Commitment" loading={!q.isError}>
+        {!q.isError ? (
+          <LoadingState label="the commitment" />
+        ) : q.error instanceof NetworkError ? (
+          <DisconnectedState onRetry={() => void q.refetch()}>The commitment could not be loaded.</DisconnectedState>
+        ) : (
+          <FailedState title="Could not load this commitment" error={q.error} onRetry={() => void q.refetch()} />
+        )}
+      </PageState>
     )
   }
-  const c = q.data!
+  const c = q.data
 
   const apply = async (updated: Commitment) => {
     qc.setQueryData(commitmentKey(id), updated)
@@ -220,13 +227,13 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
       )
   )
 
+  // The same frame as while it loads, so the way back and the heading stay mounted.
   return (
-    <section aria-labelledby="edit-commitment-title">
-      <Trail />
-      <PageHeader
-        titleId="edit-commitment-title"
-        title={<span className="[overflow-wrap:anywhere]">{c.name}</span>}
-        description={
+    <PageState
+      back={BACK}
+      titleId="edit-commitment-title"
+      title={<span className="[overflow-wrap:anywhere]">{c.name}</span>}
+      description={
           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1" data-testid="commitment-summary">
             <span>{kindLabel(c.kind)}</span>
             <span aria-hidden>·</span>
@@ -251,7 +258,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
             </span>
           </span>
         }
-      />
+    >
       <CommitmentForm
         before={
           q.isError || saved || (me.data && !canWrite) ? (
@@ -334,7 +341,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
           await nav({ to: '/commitments', ignoreBlocker: true })
         }}
       />}
-    </section>
+    </PageState>
   )
 }
 

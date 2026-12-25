@@ -248,9 +248,9 @@ export function AccountDetailPage({ id }: { id: string }) {
             Accounts
           </Link>
         </nav>
-        <PageHeader title="Account" />
+        <PageHeader title="Account" pending={account.isPending} />
         {account.isPending ? (
-          <div role="status">
+          <div data-state-panel role="status" className="clear-both">
             <span className="sr-only">Loading the account…</span>
             <Skeleton className="h-40 w-full rounded-card" />
           </div>

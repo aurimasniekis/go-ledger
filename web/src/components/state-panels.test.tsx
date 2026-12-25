@@ -22,19 +22,28 @@ describe('state panels', () => {
     expect(screen.getByRole('button', { name: 'Add one' })).toBeInTheDocument()
   })
 
-  it('failed is an alert that says nothing changed, shows the request reference and retries', async () => {
+  it('failed is an alert that claims nothing about writes, shows the request reference and retries', async () => {
     const retry = vi.fn()
     render(<FailedState title="Could not load" error={new ApiError(500, { message: 'boom', code: 'internal', request_id: 'req_1' })} onRetry={retry} />)
     const a = screen.getByRole('alert')
     expect(a).toHaveTextContent('Could not load')
     expect(a).toHaveTextContent('boom')
-    expect(a).toHaveTextContent('Nothing was changed')
+    expect(a).not.toHaveTextContent('Nothing was changed')
     expect(a).toHaveTextContent('req_1')
     // The human title leads; the technical detail is small and muted.
     expect(screen.getByText('Could not load')).toHaveClass('font-semibold')
     expect(screen.getByText(/boom/)).toHaveClass('text-xs', 'text-muted-foreground')
     await userEvent.click(screen.getByRole('button', { name: /Try again/ }))
     expect(retry).toHaveBeenCalledOnce()
+  })
+
+  it('ends the server message with a full stop before the reference, without doubling one', () => {
+    const failed = (message: string) => <FailedState title="Could not load" error={new ApiError(500, { message, code: 'internal', request_id: 'req_1' })} />
+    const { rerender } = render(failed('The server could not answer'))
+    expect(screen.getByRole('alert')).toHaveTextContent('The server could not answer. Reference req_1.')
+    rerender(failed('The server could not answer.'))
+    expect(screen.getByRole('alert')).toHaveTextContent('The server could not answer. Reference req_1.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('..')
   })
 
   it('disconnected says what is still on screen and that nothing can be saved', async () => {
@@ -79,7 +88,10 @@ describe('QueryState', () => {
   })
   it('shows an API failure with a retry when nothing has loaded', () => {
     render(<QueryState label="sessions" query={{ ...base, data: undefined, error: new ApiError(500, { message: 'boom' }), isError: true, isPending: false }}>{() => null}</QueryState>)
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load sessions: boom')
+    // The calm failed panel: what failed, then the server's words.
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load sessions')
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load sessionsboom.')
+    expect(screen.getByRole('alert')).not.toHaveFocus()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 })

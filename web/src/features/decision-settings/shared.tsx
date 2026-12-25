@@ -153,7 +153,7 @@ export function Problems({ sources }: { sources: Source[] }) {
   return (
     <div className="space-y-3 border-t border-border px-4 py-3 sm:px-5">
       {problems.map((p) => (
-        <QueryState key={p.label} query={p.query} label={p.label} stamp="none">
+        <QueryState bare key={p.label} query={p.query} label={p.label} stamp="none">
           {() => null}
         </QueryState>
       ))}

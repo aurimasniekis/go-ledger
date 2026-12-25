@@ -31,11 +31,14 @@ import { ActionsMenu, type MenuAction } from '@/components/actions-menu'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
+import { NoAccess, PageState } from '@/components/page-state'
 import { EmptyState } from '@/components/state-panels'
 
 type Notice = { text: string; undo?: () => void }
 
 const ORIGIN = { user: 'added by you', decision: 'from a decision of yours', upgrade: 'from an earlier version' } as const
+
+const BACK = { to: '/merchants', label: 'Merchants' }
 
 /** /merchants/$id: one merchant record: its name, aliases, archive state, and merging another merchant into it. */
 export function MerchantDetailPage({ id }: { id: string }) {
@@ -44,12 +47,9 @@ export function MerchantDetailPage({ id }: { id: string }) {
   const canWrite = holds(me.data?.grants, 'merchants:write')
   if (me.data && !holds(me.data.grants, 'merchants:read')) {
     return (
-      <section aria-labelledby="merchant-title">
-        <PageHeader titleId="merchant-title" title="Merchant" />
-        <p role="status" className="text-small text-muted-foreground">
-          Merchants are shown to administrators only. Your token or role does not hold merchants:read.
-        </p>
-      </section>
+      <PageState back={BACK} titleId="merchant-title" title="Merchant">
+        <NoAccess>Merchants are shown to administrators only. Your token or role does not hold merchants:read.</NoAccess>
+      </PageState>
     )
   }
   if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
@@ -69,7 +69,7 @@ export function MerchantDetailPage({ id }: { id: string }) {
         <Link to="/merchants">Merchants</Link>
       </Breadcrumb>
       {/* The "updated" stamp sits in the record's description line, not between the breadcrumb and the name. */}
-      <QueryState query={q} label="the merchant" stamp="none">
+      <QueryState query={q} label="the merchant" stamp="none" head={<PageHeader titleId="merchant-title" title="Merchant" pending={q.isPending} />}>
         {(m) => <Detail m={m} canWrite={canWrite} stamp={<UpdatedStamp query={q} label="the merchant" inline />} />}
       </QueryState>
     </section>

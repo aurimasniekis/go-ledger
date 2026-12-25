@@ -257,7 +257,7 @@ checkScreens(
   'COMMITMENT_CONFLICT_SHOTS_DIR',
 )
 
-// A commitment that cannot be loaded has no page title, so the shared failed panel starts beside the floated top bar.
+// The words of the shared failed panel stay whole and clear of the floated top bar (page-state.spec.ts has the panel).
 for (const theme of reflowThemes) {
   test('a commitment that cannot be loaded, at 1440 px and 200 % text: no word of the heading is broken, ' + theme, async ({ page }) => {
     await reflowSetUp(page, theme)

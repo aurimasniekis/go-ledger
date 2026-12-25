@@ -157,7 +157,7 @@ function TwoFactor({ onCodes, toTitle }: { onCodes: (codes: string[]) => void; t
           ))
         }
       >
-        <QueryState query={status} label="two-factor status" stamp="none">
+        <QueryState bare query={status} label="two-factor status" stamp="none">
           {(s) =>
             s.enabled ? (
               <div>
@@ -253,7 +253,7 @@ function Password({ onNotice }: { onNotice: (text: string | undefined) => void }
           )
         }
       >
-        <QueryState query={me} label="your account" stamp="none">
+        <QueryState bare query={me} label="your account" stamp="none">
           {() =>
             at ? (
               <div>
@@ -336,7 +336,7 @@ function SingleSignOn({ toTitle }: { toTitle: () => void }) {
             {outcome.text}
           </p>
         )}
-        <QueryState query={status} label="single sign-on status" stamp="none">
+        <QueryState bare query={status} label="single sign-on status" stamp="none">
           {(s) =>
             s.linked ? (
               <div>

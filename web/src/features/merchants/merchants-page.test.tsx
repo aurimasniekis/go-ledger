@@ -102,6 +102,19 @@ describe('merchants list', () => {
     expect(await screen.findByText(/does not hold merchants:read/)).toBeInTheDocument()
   })
 
+  it('adds a merchant while the list cannot be read, and the failed panel claims nothing about it', async () => {
+    const user = userEvent.setup()
+    installApi(routes({ 'GET /api/v1/merchants': fail(400, 'list_failed', 'the list could not be read'), 'POST /api/v1/merchants': ok(merchant('N00', 'Iki'), 201) }))
+    renderApp('/merchants')
+    expect(await screen.findByText('Could not load merchants')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add merchant' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Add a merchant' })
+    await user.type(within(dlg).getByLabelText('Display name'), 'Iki{Enter}')
+    expect(await screen.findByText('Iki was added.')).toBeInTheDocument()
+    expect(await screen.findByText('Could not load merchants')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('Nothing was changed')
+  })
+
   it('says so when Ledger cannot be reached', async () => {
     installApi({
       ...signedIn(),

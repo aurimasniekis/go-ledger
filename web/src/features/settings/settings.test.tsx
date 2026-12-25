@@ -122,7 +122,8 @@ describe('settings index', () => {
   it('says when the groups could not be loaded and keeps the other pages reachable', async () => {
     installApi({ ...signedIn(), 'GET /api/v1/settings': fail(400, 'validation_failed', 'boom') })
     renderApp('/admin/settings')
-    expect(await screen.findByText(/Could not load settings: boom/)).toBeInTheDocument()
+    expect(await screen.findByText('Could not load settings')).toBeInTheDocument()
+    expect(screen.getByText(/boom/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'People and access' })).getAllByRole('link')).toHaveLength(3)
   })

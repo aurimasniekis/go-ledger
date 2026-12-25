@@ -59,7 +59,7 @@ export function AdminTokensPage() {
           )}
           {/* The table runs to the card's edge; what is said while it loads or fails does not. */}
           <div className={list.data && !list.isError ? undefined : 'px-[min(1rem,5vw)] py-4 sm:px-5'}>
-            <QueryState query={list} label="tokens" stamp="none">
+            <QueryState bare query={list} label="tokens" stamp="none">
               {(tokens) => (
                 <div>
                   <TokenTable

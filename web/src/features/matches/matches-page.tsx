@@ -355,7 +355,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                 // Integrity first: a lost-match list that is still loading or failed is said, never silently left out.
                 const lostState = lost.isError ? (
                   <p role="alert" className="text-small" data-testid="lost-state">
-                    <StatusBadge status="save_failed" label="Not loaded" /> Could not check for confirmed matches whose bank transaction is gone, so some may need review and are not shown here. Nothing was changed.{' '}
+                    <StatusBadge status="save_failed" label="Not loaded" /> Could not check for confirmed matches whose bank transaction is gone, so some may need review and are not shown here.{' '}
                     <Button size="sm" variant="ghost" onClick={() => void lost.refetch()}>Try again</Button>
                   </p>
                 ) : lost.isPending ? (

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { LoadingState, FailedState } from '@/components/state-panels'
-import { PageHeader } from '@/components/page-header'
+import { PageState, type Back } from '@/components/page-state'
 
 /**
  * A route's page in a chunk of its own (ADR-0108). The router calls `preload` when a link is pointed at and again before
@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/page-header'
  * reloads the document by itself: that would throw away the data the app still holds. The page says what happened and
  * offers to try again.
  */
-export function lazyPage(load: () => Promise<ComponentType>) {
+export function lazyPage(load: () => Promise<ComponentType>, { title, back }: { title?: string; back?: Back } = {}) {
   let page: ComponentType | undefined
   let pending: Promise<void> | undefined
   const preload = () =>
@@ -40,14 +40,15 @@ export function lazyPage(load: () => Promise<ComponentType>) {
       const Page = page
       return <Page />
     }
-    if (state === 'failed')
-      return (
-        <section>
-          <PageHeader title="Page not loaded" />
+    return (
+      <PageState back={back} title={title ?? (state === 'failed' ? 'Page not loaded' : 'Loading')} loading={state !== 'failed'}>
+        {state === 'failed' ? (
           <FailedState title="This page could not be loaded" onRetry={() => setState('loading')} error={new Error('Check the connection. If Ledger was just upgraded, reload the page.')} />
-        </section>
-      )
-    return <LoadingState label="the page" />
+        ) : (
+          <LoadingState label="the page" />
+        )}
+      </PageState>
+    )
   }
   return Object.assign(LazyPage, { preload })
 }

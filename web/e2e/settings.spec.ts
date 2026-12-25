@@ -671,7 +671,8 @@ test('Home loads no settings or admin code; a page whose code cannot be fetched 
   expect(chunks.filter((c) => /settings|group-page|purposes-page|users|roles|admin-tokens|rates-page|rule-pages|rules-page|bank-applications/.test(c))).toEqual([])
   await page.route(/\/assets\/settings-pages.*\.js$/, (r) => r.abort())
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Page not loaded' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
   const gap = () => page.evaluate(() => document.querySelector('main [role="alert"]')!.getBoundingClientRect().top - document.querySelector('nav[aria-label="Settings pages"]')!.getBoundingClientRect().bottom)
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 })
