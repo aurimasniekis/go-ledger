@@ -132,7 +132,7 @@ for (const theme of ['light', 'dark'] as const)
     })
 
     if (first) {
-      await test.step('the password check cancelled: not deleted', async () => {
+      await test.step('the password check cancelled: not carried out', async () => {
         await checkExpired(page)
         await field(page).focus()
         await page.keyboard.type(BANK)
@@ -140,7 +140,7 @@ for (const theme of ['light', 'dark'] as const)
         await expect(prompt(page)).toBeVisible()
         await axe(page, 'password')
         await page.keyboard.press('Escape')
-        await expect(page.getByText('Not deleted. The password check was cancelled.')).toBeVisible()
+        await expect(page.getByText('Your request was not carried out: the password check was cancelled.')).toBeVisible()
         await expect(field(page)).toHaveValue(BANK)
         expect(await connections(page)).toHaveLength(1)
       })
