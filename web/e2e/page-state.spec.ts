@@ -33,7 +33,8 @@ const CASES: Case[] = [
   { name: 'merchant-not-permitted', path: '/merchants/m-1', answer: 404, heading: 'Merchant', back: 'Merchants', grants: [] },
   { name: 'rule-not-permitted', path: '/admin/rules/r-1', answer: 404, heading: 'Matching rule', back: 'Matching rules', grants: [] },
   { name: 'new-rule-not-permitted', path: '/admin/rules/new', answer: 404, heading: 'New matching rule', back: 'Matching rules', grants: [] },
-  { name: 'rates-not-permitted', path: '/rates', answer: 404, heading: 'Exchange rates', back: 'Settings', grants: [] },
+  { name: 'rates-not-permitted', path: '/rates', answer: 404, heading: 'Exchange rates', back: 'Home', grants: [] },
+  { name: 'rates-not-permitted-settings', path: '/rates', answer: 404, heading: 'Exchange rates', back: 'Settings', grants: ['settings:read'] },
   { name: 'unknown-address', path: '/no-such-page', answer: 404, heading: 'Page not found' },
 ]
 
@@ -86,7 +87,7 @@ for (const c of CASES) {
         // A failed read is retried before the page says so.
         const settled = c.answer === 'never' || c.answer === 404 ? page.locator('main h1') : page.getByRole('button', { name: 'Try again' })
         await expect(settled.first(), label).toBeVisible({ timeout: 15_000 })
-        if (c.back) await expect(page.locator('main').getByRole('link', { name: c.back, exact: true }).first(), label).toBeVisible()
+        if (c.back) await expect(page.locator('main').getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: c.back, exact: true }), label).toBeVisible()
         const under = await page.evaluate(() => {
           const bar = document.querySelector('[data-shell-topbar]')!.getBoundingClientRect()
           const panels = [...document.querySelectorAll('[data-state-panel]')].filter((p) => p.getClientRects().length > 0)

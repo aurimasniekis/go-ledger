@@ -259,8 +259,9 @@ export function RatesPage() {
       </PageState>
     )
   if (!holds(me.data?.grants, 'rates:read')) {
+    // The settings index is for people who may read settings; anyone else goes back to Home.
     return (
-      <PageState back={SETTINGS_BACK} titleId="rates-title" title="Exchange rates">
+      <PageState back={holds(me.data?.grants, 'settings:read') ? SETTINGS_BACK : { to: '/', label: 'Home' }} titleId="rates-title" title="Exchange rates">
         <NoAccess>
           You are not permitted to see this page: the cached exchange rates are for administrators. Converted totals in the outlook and month views are not affected and still show the rate each one used.
         </NoAccess>
