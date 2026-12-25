@@ -478,7 +478,10 @@ func TestDeveloperModeApplicationThroughTheAPI(t *testing.T) {
 		return conn["id"].(string), done
 	}
 
-	id, _ := connect()
+	id, done := connect()
+	if at, ok := done["last_success_at"]; !ok || at != nil {
+		t.Errorf("nothing was fetched yet: last_success_at = %v (present %v)", at, ok)
+	}
 	code, body, _ := c.do("POST", "/api/v1/bank-connections/"+id+"/refresh", "")
 	if code != 200 || body["status"] != "active" {
 		t.Fatalf("refresh: %d %v", code, body)
@@ -503,8 +506,20 @@ func TestDeveloperModeApplicationThroughTheAPI(t *testing.T) {
 	if code != 200 || body["status"] != "active" || len(asList(t, body["accounts"])) != 0 {
 		t.Fatalf("refresh with nothing linked: %d %v", code, body)
 	}
-	if run := asMap(t, body["last_refresh_run"]); run["outcome"] != "succeeded" || run["error"] != nil {
+	run := asMap(t, body["last_refresh_run"])
+	if run["outcome"] != "succeeded" || run["error"] != nil {
 		t.Errorf("an empty list is not an error: %v", run)
+	}
+	// It is a successful fetch, and stays the last one when the next fails.
+	fetched := run["finished_at"]
+	if fetched == nil || body["last_success_at"] != fetched {
+		t.Fatalf("an empty fetch is the last successful one: %v, run %v", body["last_success_at"], run)
+	}
+	f.devBank.FailNext(bankingtest.OpAccounts, bankingtest.Failure(bankingtest.OpAccounts, banking.KindPermanent, "", "REFUSED", 0))
+	f.now = time.Now().UTC().Add(time.Hour) // past any cooldown
+	code, body, _ = c.do("POST", "/api/v1/bank-connections/"+id2+"/refresh", "")
+	if code != 200 || asMap(t, body["last_refresh_run"])["outcome"] != "failed" || body["last_success_at"] != fetched {
+		t.Errorf("a failed refresh must keep the time of the last successful one (%v): %d %v", fetched, code, body)
 	}
 }
 

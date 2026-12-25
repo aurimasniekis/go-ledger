@@ -483,6 +483,10 @@ type FactStore interface {
 	// RefreshRuns lists a connection's runs, newest first, at most limit
 	// (limit <= 0: all).
 	RefreshRuns(ctx context.Context, id ConnectionID, limit int) ([]RefreshRun, error)
+	// LastFetchedRunAt returns when the latest run of the connection that
+	// fetched something ended: one that succeeded (also with an empty account
+	// list) or was partial. It is zero when there is none.
+	LastFetchedRunAt(ctx context.Context, id ConnectionID) (time.Time, error)
 
 	// MarkAccountsNoLongerReported marks the connection's accounts that are
 	// not in reported as no longer reported (decision D8: never deleted),

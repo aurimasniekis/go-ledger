@@ -164,10 +164,8 @@ func (v View) reading() banking.FreshnessState {
 	c, stored := v.Connection, v.Freshness()
 	switch v.access() {
 	case accessRenewed:
-		for _, a := range v.Accounts {
-			if !a.Freshness.LastSuccessAt.IsZero() {
-				return banking.FreshnessStale
-			}
+		if v.wasFetched() {
+			return banking.FreshnessStale
 		}
 		return banking.FreshnessNeverRefreshed
 	case accessRefused:
@@ -184,18 +182,9 @@ func (v View) reading() banking.FreshnessState {
 	return stored
 }
 
-// wasFetched reports whether anything was ever fetched from the bank: the
-// latest refresh succeeded, or an account, reported or not, has a success.
+// wasFetched reports whether anything was ever fetched from the bank.
 func (v View) wasFetched() bool {
-	if v.LastRun != nil && v.LastRun.Outcome == banking.RefreshSucceeded {
-		return true
-	}
-	for _, a := range v.Accounts {
-		if !a.Freshness.LastSuccessAt.IsZero() {
-			return true
-		}
-	}
-	return false
+	return !v.LastSuccessAt.IsZero()
 }
 
 // runFailed reports whether the latest refresh met an error it did not get past.

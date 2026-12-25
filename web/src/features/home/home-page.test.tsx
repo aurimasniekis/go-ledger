@@ -544,6 +544,7 @@ describe('Home', () => {
   it('says when no account is savings, and links to Accounts', async () => {
     const o = homeOutlook()
     o.currencies = o.currencies.map((c) => ({ ...c, by_purpose: c.by_purpose?.filter((g) => g.purpose === 'day_to_day') }))
+    o.accounts = o.accounts.filter((a) => a.purpose === 'day_to_day')
     calls = installApi(routes({ 'GET /api/v1/outlook': ok(o) }))
     renderApp('/')
     const tile = await screen.findByRole('region', { name: 'Savings' })

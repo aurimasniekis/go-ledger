@@ -361,6 +361,9 @@ func (viewStore) Accounts(context.Context, banking.ConnectionID) ([]banking.Stor
 func (viewStore) RefreshRuns(context.Context, banking.ConnectionID, int) ([]banking.RefreshRun, error) {
 	return nil, nil
 }
+func (viewStore) LastFetchedRunAt(context.Context, banking.ConnectionID) (time.Time, error) {
+	return time.Time{}, nil
+}
 func (viewStore) ExpireConsents(context.Context, time.Time, time.Duration) (int, error) {
 	return 0, nil
 }

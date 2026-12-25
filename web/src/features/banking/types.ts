@@ -78,6 +78,8 @@ export interface BankConnection {
   last_error: BankError | null
   accounts: BankAccount[]
   last_refresh_run: BankRefreshRun | null
+  /** The last successful fetch (an empty account list counts); null when none ever succeeded. */
+  last_success_at: string | null
   /** A refresh is still going on in the background: poll until false. */
   refresh_running: boolean
   /** While in the future, a refresh on request is refused (429 refresh_cooldown) until then; null when allowed now. */

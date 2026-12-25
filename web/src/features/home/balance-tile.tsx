@@ -13,7 +13,7 @@ import { useApplicationOff } from '@/features/banking/application-off'
 import { Button } from '@/components/ui/button'
 import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
-import { balanceCaption, balanceLines, convertedNote, countedLine, countsInBalance, leftOutNote, NOT_IN_BALANCE, plural, uncountedLine } from './home-model'
+import { balanceCaption, balanceLines, convertedNote, countedLine, countsInBalance, emptyTotal, leftOutNote, NOT_IN_BALANCE, plural, uncountedLine } from './home-model'
 
 const accountsLink = (
   <Link to="/accounts" className={cardLinkClass}>
@@ -59,14 +59,14 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
   const disconnected = leftOutNote(o, NOT_IN_BALANCE, countsInBalance(o))
   if (lines.length === 0) {
     const none = o.accounts.length === 0
-    // Some account has a balance that no total counts (a savings or card account): then "not reported yet" would be untrue.
-    const hasBalance = o.accounts.some((a) => a.balances.length > 0)
+    // Null without any account. With a balance that no total counts (a savings or card account), "not reported yet" would be untrue.
+    const empty = emptyTotal(o)
     return frame(
       <EmptyState
         bare
         id="balance-empty"
         icon={Landmark}
-        title={none ? 'No bank connected' : disconnected || hasBalance ? 'No balance counted' : 'No balance reported yet'}
+        title={none ? 'No bank connected' : disconnected ? 'No balance counted' : empty?.title}
         action={
           none && canConnect ? (
             <Button asChild>
@@ -75,9 +75,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
           ) : undefined
         }
       >
-        {none
-          ? 'Connect a bank to see what it reports.'
-          : (disconnected ?? (hasBalance ? 'None of your accounts with a balance counts here.' : 'The bank has not reported a balance for any account yet.'))}
+        {none ? 'Connect a bank to see what it reports.' : (disconnected ?? empty?.text)}
       </EmptyState>,
     )
   }

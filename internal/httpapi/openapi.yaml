@@ -12191,7 +12191,7 @@ components:
               obtained_at: {type: string, format: date-time}
     BankConnection:
       type: object
-      required: [id, provider, application, mode, environment, account_access, institution, status, needs_reconnect, freshness, consent_granted_at, consent_valid_until, consent_expires_soon, last_error, accounts, last_refresh_run, refresh_running, refresh_available_at, schedule, as_of, version, created_at, updated_at]
+      required: [id, provider, application, mode, environment, account_access, institution, status, needs_reconnect, freshness, consent_granted_at, consent_valid_until, consent_expires_soon, last_error, accounts, last_refresh_run, last_success_at, refresh_running, refresh_available_at, schedule, as_of, version, created_at, updated_at]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         provider: {type: string}
@@ -12232,6 +12232,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/BankRefreshRun"
             - type: "null"
+        last_success_at:
+          type: [string, "null"]
+          format: date-time
+          description: "The connection's last successful fetch; null when none ever succeeded. It is the newer of: the end of its latest refresh run with outcome succeeded (also one in which the bank returned no account) or partial, and the latest success of any of its accounts, also one the bank no longer reports. A failed, interrupted or running refresh does not count by itself, only through an account it did fetch. It does not say that the data is current: see freshness."
         refresh_running:
           type: boolean
           description: True while a refresh is still going on in the background (the last run is running, or a refresh just requested outlived the wait). Poll the connection until it is false.

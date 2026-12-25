@@ -27,9 +27,10 @@ import { accountBankDate } from '@/components/shell/freshness-pill'
 import { accessLeft } from '@/features/banking/answer'
 import { accessEnded, connectionFreshness, lastRefreshedAt, noAccounts, shownFreshness } from '@/features/banking/diagnosis'
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
-import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnectedAccounts, disconnectedCount, leftOutNote, inATotal, isOwedPurpose, isSavings, NOT_IN_BALANCE, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
+import { EmptyTotalWords } from '@/features/home/empty-total'
+import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnectedAccounts, disconnectedCount, emptyTotal, leftOutNote, inATotal, isOwedPurpose, isSavings, NOT_IN_BALANCE, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
 import { useOutlook } from '@/features/outlook/api'
-import type { Outlook } from '@/features/outlook/types'
+import type { AccountPurpose, Outlook } from '@/features/outlook/types'
 import { useBankAccounts } from './api'
 import { AccountSpark } from './balance-chart'
 import { accountGroups, consentDaysLeft, consentSoon, goneCount, initials, rowBalance, type AccountGroup } from './accounts-model'
@@ -103,7 +104,7 @@ function BalanceTileView({ line, caption, converted }: { line: BalanceLine; capt
   )
 }
 
-function PurposeTile({ label, rows, empty, note, gone }: { label: string; rows: PurposeRow[]; empty: string; note?: string; gone: string | null }) {
+function PurposeTile({ label, rows, empty, note, gone }: { label: string; rows: PurposeRow[]; empty: ReactNode; note?: string; gone: string | null }) {
   const fresh = rowsFreshness(rows)
   return (
     <StatTile
@@ -169,18 +170,23 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
   const { saved, owed } = savingsParts(purposeRows(o, reporting, bank))
   const caption = balanceCaption(o)
   const gone = leftOutNote(o, NOT_IN_BALANCE, countsInBalance(o))
+  // "No account …" only when no account of the tile exists; otherwise the Balance tile's words (emptyTotal).
+  const nothing = (none: string, of?: (p: AccountPurpose) => boolean, kind?: string) => {
+    const empty = emptyTotal(o, of, kind)
+    return empty ? <EmptyTotalWords empty={empty} /> : none
+  }
   return (
     // Every tile figure in the row shares one size (MoneyFitRow): the balance tiles and the purpose tiles' figures, the
     // emergency fund under savings included, so the row reads even at 200 % text (decision C-UI-TS-2).
     <MoneyFitRow amounts={[...lines.map((l) => l.balance.amount), ...[...saved, ...owed].flatMap((r) => r.totals.map((m) => m.amount))]}>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="accounts-tiles">
       {lines.length === 0 ? (
-        <StatTile label="Balance" icon={Wallet} value={<p className="text-small text-muted-foreground [overflow-wrap:anywhere]">{gone ?? 'No counted account has reported a balance.'}</p>} />
+        <StatTile label="Balance" icon={Wallet} value={<p className="text-small text-muted-foreground [overflow-wrap:anywhere]">{gone ?? nothing('No counted account has reported a balance.')}</p>} />
       ) : (
         lines.map((l, i) => <BalanceTileView key={l.currency} line={l} caption={caption} converted={i === 0 ? converted : null} />)
       )}
-      <PurposeTile label="Savings and emergency fund" rows={saved} empty="No account has the Savings or Emergency fund purpose." gone={leftOutNote(o, 'Not in this total', isSavings)} />
-      <PurposeTile label="Owed" rows={owed} empty="No card or loan account." note="As your bank reports it · never in Balance" gone={leftOutNote(o, NOT_IN_OWED, isOwedPurpose)} />
+      <PurposeTile label="Savings and emergency fund" rows={saved} empty={nothing('No account has the Savings or Emergency fund purpose.', isSavings, 'savings or emergency fund ')} gone={leftOutNote(o, 'Not in this total', isSavings)} />
+      <PurposeTile label="Owed" rows={owed} empty={nothing('No card or loan account.', isOwedPurpose, 'card or loan ')} note="As your bank reports it · never in Balance" gone={leftOutNote(o, NOT_IN_OWED, isOwedPurpose)} />
       {gone && lines.length > 0 && (
         <p data-testid="accounts-disconnected" className="text-small sm:col-span-2 xl:col-span-4 [overflow-wrap:anywhere]">
           {gone}
