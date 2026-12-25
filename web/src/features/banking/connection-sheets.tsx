@@ -3,9 +3,8 @@ import { Link } from '@tanstack/react-router'
 import { CircleCheck, OctagonX, type LucideIcon } from 'lucide-react'
 import { ApiError } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
-import { isNetworkError } from '@/lib/connection'
 import { SEP, formatInstantUtc } from '@/lib/format'
-import { mayBeSaved } from '@/lib/saves'
+import { lostAnswer, type Standing } from '@/lib/saves'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Facts } from '@/components/facts'
 import { DateText } from '@/components/formatted'
@@ -215,24 +214,23 @@ const Effects = ({ stops, stays }: { stops: string[]; stays: string[] }) => (
   </span>
 )
 
-function disconnectProblem(e: unknown): string {
-  if (isNetworkError(e)) return 'The connection to Ledger broke, so it is not known whether this bank was disconnected. Check this page before you try again.'
+/** A refused disconnect in words; a lost answer goes on as it is, for the dialog to word. */
+function disconnectProblem(e: unknown): unknown {
   if (e instanceof ApiError) {
-    if (e.code === 'version_conflict') return 'Not disconnected: this bank changed in the meantime. Its latest state is loaded now; check it, then try again.'
+    if (e.code === 'version_conflict') return e
     if (e.code === 'bank_unavailable' || e.code === 'bank_rate_limited')
-      return `Not disconnected. The provider could not be reached${providerCode(e)}, so access at the bank may still be open. Nothing changed; try again later.`
-    if (mayBeSaved(e)) return `${e.message} It is not known whether this bank was disconnected. Check this page before you try again.`
-    return 'Not disconnected, and nothing changed: ' + e.message
+      return new Error(`Not disconnected. The provider could not be reached${providerCode(e)}, so access at the bank may still be open. Nothing changed; try again later.`, { cause: e })
+    if (!lostAnswer(e)) return new Error('Not disconnected, and nothing changed: ' + e.message, { cause: e })
   }
-  return e instanceof Error ? e.message : 'The bank was not disconnected.'
+  return e
 }
 
 /** Asks before a bank is disconnected, or before an entry that never connected is removed from the list of banks. */
-export function DisconnectDialog({ b, open, onOpenChange, onConfirm, onCloseAutoFocus }: { b: Bank; open: boolean; onOpenChange: (open: boolean) => void; onConfirm: () => Promise<unknown>; onCloseAutoFocus: (e: Event) => void }) {
+export function DisconnectDialog({ b, open, onOpenChange, onConfirm, onCloseAutoFocus, standing, version }: { b: Bank; open: boolean; onOpenChange: (open: boolean) => void; onConfirm: () => Promise<unknown>; onCloseAutoFocus: (e: Event) => void; standing: () => Promise<Standing>; version?: number }) {
   const name = b.c.institution.name
   const run = () =>
     onConfirm().catch((e: unknown) => {
-      throw new Error(disconnectProblem(e), { cause: e })
+      throw disconnectProblem(e)
     })
   if (b.need === 'unfinished')
     return (
@@ -242,6 +240,9 @@ export function DisconnectDialog({ b, open, onOpenChange, onConfirm, onCloseAuto
         onCloseAutoFocus={onCloseAutoFocus}
         title={`Remove ${name}?`}
         confirmLabel="Remove entry"
+        check="It is not known whether this entry was removed: check this page before you try again."
+        standing={standing}
+        version={version}
         onConfirm={run}
         description="This entry never connected any accounts, so nothing stored is lost. It moves to Not connected at the end of this page."
       />
@@ -254,6 +255,9 @@ export function DisconnectDialog({ b, open, onOpenChange, onConfirm, onCloseAuto
       destructive
       title={`Disconnect ${name}?`}
       confirmLabel="Disconnect bank"
+      check="It is not known whether this bank was disconnected: check this page before you try again."
+      standing={standing}
+      version={version}
       onConfirm={run}
       description={
         <>

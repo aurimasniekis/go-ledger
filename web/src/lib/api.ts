@@ -252,7 +252,13 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     throw err
   }
   if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  try {
+    return (await res.json()) as T
+  } catch (e) {
+    // The answer broke off on the way: what became of the request is not known, as with no answer at all.
+    if (e instanceof TypeError || e instanceof SyntaxError) throw new NetworkError(e)
+    throw e
+  }
 }
 
 /** Field-associated messages from an error, keyed by request field; and what is left for a form-level message. */

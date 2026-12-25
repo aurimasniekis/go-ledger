@@ -25,11 +25,13 @@ import { Band, ReadOnlyBand } from '@/components/band'
 import type { SettingsSource } from '@/features/settings/types'
 import { ApplicationDetail } from './application-detail'
 import { ApplicationSheet } from './application-sheet'
-import { deleteApplication, managedKey, updateApplication, useManagedApplications } from './api'
+import { applicationPath, deleteApplication, managedKey, updateApplication, useManagedApplications } from './api'
 import { ComesFrom, ENVIRONMENT, isShadowed, keyOf, KeyState, MODE, refOf, State, UsedBy, type Uses } from './shared'
 import type { ManagedApplication } from './types'
+import { apiFetch } from '@/lib/api'
+import { changedSince, orGone, type Standing } from '@/lib/saves'
 
-const CONFLICT = 'This application was changed elsewhere. The latest values have been loaded; try again.'
+const CONFLICT = 'This application changed since this page was read. The latest values have been loaded; try again.'
 
 /** What is open over the page. Each names its application by key, so it follows a reload and a rename. */
 type Open = { what: 'detail' | 'disable' | 'delete'; key: string } | { what: 'edit'; key: string; atKey?: boolean } | { what: 'add' }
@@ -51,6 +53,7 @@ export function BankApplicationsPage() {
   const deployment = useDeploymentSettings()
   const [open, setOpen] = useState<Open | null>(null)
   const [adopted, setAdopted] = useState<string>()
+  const [asked, setAsked] = useState<{ key: string; name: string; ref: string }>()
   const [problem, setProblem] = useState<string>()
   const titleRef = useRef<HTMLHeadingElement>(null)
   /** What opened a sheet or a dialog: the name or the ⋯ button of the row, also when one sheet led to the next. */
@@ -78,7 +81,18 @@ export function BankApplicationsPage() {
   const stale = (e: unknown): never => {
     if (!isVersionConflict(e)) throw e
     void qc.invalidateQueries({ queryKey: managedKey })
-    throw new Error(CONFLICT)
+    throw new Error(CONFLICT, { cause: e })
+  }
+  /** What stands after a refusal for a newer version, or for an application that is gone. */
+  const standing = async (action: 'disable' | 'delete'): Promise<Standing> => {
+    const now = await orGone(apiFetch<ManagedApplication>(applicationPath(asked!.ref)))
+    if (!now || (action === 'disable' && !now.enabled)) {
+      removed.current = !now
+      refresh()
+      return { done: !now ? `There is no bank application called ${asked!.name} any more. It was deleted or renamed: check the list.` : `${asked!.name} is already disabled.` }
+    }
+    void qc.invalidateQueries({ queryKey: managedKey })
+    return { version: now.version!, changed: changedSince(action === 'disable' ? 'Not disabled' : 'Not deleted', 'this application', action === 'disable' ? 'It is still enabled. Check it before you try again.' : 'It is still listed. Check it before you try again.') }
   }
   const enable = useMutation({
     mutationFn: (a: ManagedApplication) => updateApplication(refOf(q.data, a), a.version!, { enabled: true }),
@@ -149,6 +163,8 @@ export function BankApplicationsPage() {
   )
 
   const shown = open && 'key' in open ? find(open.key) : undefined
+  // The application a question was opened about: its name stays when a reread takes it off the list under the question.
+  if ((open?.what === 'disable' || open?.what === 'delete') && shown && (asked?.key !== open.key || asked.name !== shown.name)) setAsked({ key: open.key, name: shown.name, ref: refOf(q.data, shown) })
   return (
     <section aria-labelledby="apps-title">
       <Breadcrumb>
@@ -258,10 +274,18 @@ export function BankApplicationsPage() {
       <ConfirmDialog
         open={open?.what === 'disable'}
         onOpenChange={(o) => !o && close()}
-        title={`Disable ${shown?.name ?? 'the application'}?`}
+        title={`Disable ${shown?.name ?? asked?.name ?? 'the application'}?`}
         description="It stays listed, but cannot start a connection or list banks. Its existing connections keep their data and show as Application off until it is turned on again. Their last balances still count."
         confirmLabel="Disable application"
-        onCloseAutoFocus={(e) => back() && e.preventDefault()}
+        check="It is not known whether the application was disabled: check the list before you try again."
+        reread={refresh}
+        standing={() => standing('disable')}
+        version={shown?.version ?? undefined}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault()
+          if (!back()) titleRef.current?.focus()
+          removed.current = false
+        }}
         onConfirm={async () => {
           if (!shown) throw new Error('This application is no longer listed.')
           const s = await updateApplication(refOf(q.data, shown), shown.version!, { enabled: false }).catch(stale)
@@ -272,15 +296,18 @@ export function BankApplicationsPage() {
       <ConfirmDialog
         open={open?.what === 'delete'}
         onOpenChange={(o) => !o && close()}
-        title={`Delete ${shown?.name ?? 'the application'}?`}
+        title={`Delete ${shown?.name ?? asked?.name ?? 'the application'}?`}
         description="The application and its sealed private key are removed. This cannot be undone; you would need the key again to add it back."
         confirmLabel="Delete application"
+        check="It is not known whether the application was deleted: check the list before you try again."
+        reread={refresh}
+        standing={() => standing('delete')}
+        version={shown?.version ?? undefined}
         destructive
         onCloseAutoFocus={(e) => {
           e.preventDefault()
-          // The row is gone after a delete; after Cancel its menu has the focus back.
-          if (removed.current) titleRef.current?.focus()
-          else back()
+          // The row is gone after a delete, also one that got no answer; after Cancel its menu has the focus back.
+          if (removed.current || !back()) titleRef.current?.focus()
           removed.current = false
         }}
         onConfirm={async () => {

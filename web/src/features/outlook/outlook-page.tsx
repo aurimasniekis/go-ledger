@@ -297,7 +297,7 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
             <Disconnected data={data} />
             {data.currencies.length === 0 ? (
               <EmptyState id="outlook-empty" level={2} title="Nothing to compare yet">
-                No commitment is still due in this window{data.balances.shown ? ' and no bank balance is counted' : ''}. Add commitments{noBankRead ? '' : (
+                No commitment is still due in this window{data.balances.shown ? ' and no bank balance is counted' : ''}. Add commitments{data.balances.shown && (
                   <>
                     , or{' '}
                     <Link to="/connections" className="underline">
@@ -377,7 +377,7 @@ function BucketSelect({ value, onChange, children }: { value: string; onChange: 
 
 /**
  * The second line of the header: the window ("Everything still owed since your first commitment started (December
- * 2025), through November 2026"), the date the statuses are as of, and when this page last fetched them.
+ * 2025), through November 2026"), the date the statuses are as of, and when this page last read them: "updated", as "fetched" means a fetch from a bank.
  */
 function Description({ data, dataUpdatedAt, now }: { data: Outlook; dataUpdatedAt: number; now: number }) {
   return (
@@ -391,8 +391,8 @@ function Description({ data, dataUpdatedAt, now }: { data: Outlook; dataUpdatedA
         Statuses as of <DateText value={data.as_of} /> (reporting time zone)
       </span>
       <span aria-hidden>{SEP}</span>
-      <span data-testid="outlook-fetched">
-        fetched <RelativeTime value={new Date(dataUpdatedAt).toISOString()} now={now} />
+      <span data-testid="outlook-updated">
+        updated <RelativeTime value={new Date(dataUpdatedAt).toISOString()} now={now} />
       </span>
     </p>
   )
@@ -404,7 +404,7 @@ function Description({ data, dataUpdatedAt, now }: { data: Outlook; dataUpdatedA
  * header (as on the Monthly view).
  */
 function Freshness(p: { data: Outlook; status: 'pending' | 'error' | 'success'; error: Error | null; isFetching: boolean; dataUpdatedAt: number; now: number; offline: boolean }) {
-  const fetchedAge = ageLabel(p.dataUpdatedAt, p.now)
+  const age = ageLabel(p.dataUpdatedAt, p.now)
   const failed = p.status === 'error'
   const stale = !failed && p.now - p.dataUpdatedAt > STALE_AFTER_MS
   if (!p.offline && !failed && !stale && !p.isFetching && !p.data.window.truncated) return null
@@ -416,14 +416,14 @@ function Freshness(p: { data: Outlook; status: 'pending' | 'error' | 'success'; 
         ) : failed ? (
           <StatusBadge status="error" label="Refresh failed" />
         ) : stale ? (
-          <StatusBadge status="stale" label={'Stale, fetched ' + fetchedAge} />
+          <StatusBadge status="stale" label={'Stale, updated ' + age} />
         ) : null}
-        {p.offline && <span>Showing the outlook fetched {fetchedAge}; Refresh is off until you're back online.</span>}
+        {p.offline && <span>Showing the outlook updated {age}; Refresh is off until you're back online.</span>}
         {p.isFetching && <span role="status">Refreshing…</span>}
       </div>
       {failed && (
         <p role="alert">
-          The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, fetched {fetchedAge}; it may be out of date.
+          The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, updated {age}; it may be out of date.
         </p>
       )}
       {p.data.window.truncated && <p>Occurrences more than 240 months before the last month counted are not included.</p>}

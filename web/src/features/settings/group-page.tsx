@@ -6,7 +6,7 @@ import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
-import { maybeOwnText, mayBeSaved, useSave, maybeSavedText, storedText } from '@/lib/saves'
+import { changedSince, maybeOwnText, mayBeSaved, type Standing, useSave, maybeSavedText, storedText } from '@/lib/saves'
 import { holdsSent, sameDuration, type Same } from '@/lib/same-value'
 import { sentFrom } from '@/lib/session-end'
 import { ChangedElsewhere, takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
@@ -23,14 +23,14 @@ import { FormError } from '@/components/form-error'
 import { useLeaveGuard } from '@/components/leave-guard'
 import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
-import { QueryState } from '@/components/query-state'
+import { QueryState, Unread, useUnread } from '@/components/query-state'
 import { SheetContent } from '@/components/sheet'
 import { GuardedSheet, SheetCancel } from '@/components/sheet-guard'
 import { StoredNote } from '@/components/stored-note'
 import { Switch } from '@/components/switch'
 import { useToast } from '@/components/toast'
 import { Mono } from '@/components/mono'
-import { groupKey, patchGroup, resetGroup, settingsKey, useSettingsGroup, type PatchVars } from './api'
+import { groupKey, patchGroup, readGroup, resetGroup, settingsKey, useSettingsGroup, type PatchVars } from './api'
 import { noteOwnWrite, ownSteps, useOwnWrites } from './own-writes'
 import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
@@ -215,6 +215,7 @@ const refreshOthers = (qc: QueryClient) => void qc.invalidateQueries({ predicate
 function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const qc = useQueryClient()
   const me = useMe()
+  const unread = useUnread(me, 'your permissions')
   const toast = useToast()
   const formId = useId()
   const canWrite = holds(me.data?.grants, def.grant + ':write')
@@ -252,13 +253,6 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const [outdated, setOutdated] = useState<unknown>(null)
   /** An earlier save of this page whose answer was lost turned out to be stored (ADR-0116, point 8): what it sent, until the next save. */
   const [stored, setStored] = useState<Record<string, unknown> | null>(null)
-  const staleConflict = (e: unknown) => {
-    // A conflict means the loaded version is old: reload it, so the retry sends the current If-Match.
-    if (!isVersionConflict(e)) throw e
-    setRefusal(e)
-    void qc.invalidateQueries({ queryKey: groupKey(def.name) })
-    throw new Error('These settings were changed elsewhere. The latest values have been loaded; try again.')
-  }
   /** Where focus goes when a dialog closes after an action removed what opened it: never a disabled button or the page body. */
   const focusAfter = (e: Event, target: () => HTMLElement | null | undefined) => {
     const el = target() ?? document.getElementById('settings-title')
@@ -359,6 +353,36 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => v !== asText(g[k]))))
     setHeld(s)
     qc.setQueryData(groupKey(def.name), s)
+  }
+  /** The refusal of the last Clear or Reset. */
+  const refusedWith = useRef<unknown>(null)
+  /**
+   * What stands after a Clear or Reset (`secret`: the one to clear) was refused for a newer version. Where the wanted state
+   * stands and there is nothing typed that the newer values could undo, the page takes them; otherwise it meets the change
+   * as it does a refused save.
+   */
+  const standing = async (secret: MemberDef | null): Promise<Standing> => {
+    const now = await readGroup(def.name)
+    const cleared = secret ? !secretInfo(now, secret).set : !def.members.some((m) => (isSecret(m) ? secretInfo(now, m).source === 'api' : now.sources[m.name] === 'api'))
+    if (cleared && (!def.members.some((m) => differs(m, held)) || (secret && onlySecrets(def, held, now, [secret.name])))) {
+      // Not over a newer group, which holds more than this one.
+      adopt(now)
+    } else {
+      setRefusal(refusedWith.current)
+      qc.setQueryData(groupKey(def.name), now)
+    }
+    if (cleared) {
+      if (secret) clearedSecret.current = secret.name
+      else resetDone.current = true
+      void qc.invalidateQueries({ queryKey: settingsKey })
+      return { done: secret ? `The ${lower(secret.label)} is already cleared.` : 'These settings already hold no values stored here.' }
+    }
+    return {
+      version: now.version,
+      changed: secret
+        ? changedSince('Not cleared', 'these settings', `The ${lower(secret.label)} is still set. Check it before you try again.`)
+        : changedSince('Not reset', 'these settings', 'They still hold values stored here. Check them before you try again.'),
+    }
   }
   const changed = def.members.filter((m) => m.name in patch || m.name in errors)
   // A running save still counts: its values are in the cache already, but the server's answer is not confirmed on screen.
@@ -508,6 +532,12 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         </Band>
       )}
       {!canWrite && me.data && <ReadOnlyBand grant={def.grant + ':write'} />}
+      {/* The form is locked until the grants are known: say why when they cannot be read. */}
+      {unread && (
+        <div className="mb-4">
+          <Unread query={me} label="your permissions" held="The settings cannot be changed until they load." />
+        </div>
+      )}
       {def.caution && canWrite && <Notice className="mb-4 rounded-xl border">{def.caution}</Notice>}
       {def.name === 'auth' && canWrite && <PasswordGuardNote />}
       {def.name === 'oidc' && passwordOn === false && (
@@ -725,6 +755,10 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         title={`Clear ${clearing ? lower(clearing.label) : 'the secret'}?`}
         description="The stored secret is removed. The feature that uses it stops working until you set a new one."
         confirmLabel="Clear secret"
+        check="It is not known whether the secret was cleared: check its row before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: groupKey(def.name) })}
+        standing={() => standing(clearing)}
+        version={g.version}
         onCloseAutoFocus={(e) => {
           // The Clear button is gone once the secret is unset: its row's Add button takes focus. After a cancel the opener is still there and keeps it.
           const name = clearedSecret.current
@@ -736,7 +770,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
           try {
             s = await patchGroup(def.name, { version: g.version, patch: { [clearing!.name]: null } })
           } catch (e) {
-            return staleConflict(e)
+            refusedWith.current = e
+            throw e
           }
           clearedSecret.current = clearing!.name
           adopt(s)
@@ -754,6 +789,10 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
           (count > 0 ? ' Your unsaved changes stay on this page, still unsaved.' : '')
         }
         confirmLabel="Reset stored values"
+        check="It is not known whether the stored values were reset: check them on this page before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: groupKey(def.name) })}
+        standing={() => standing(null)}
+        version={g.version}
         onCloseAutoFocus={(e) => {
           if (!resetDone.current) return // cancelled: the opener keeps focus
           resetDone.current = false
@@ -764,7 +803,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
           try {
             s = await resetGroup(def.name, { version: g.version, reclassify: def.name === 'reporting' })
           } catch (e) {
-            return staleConflict(e)
+            refusedWith.current = e
+            throw e
           }
           resetDone.current = true
           adopt(s)

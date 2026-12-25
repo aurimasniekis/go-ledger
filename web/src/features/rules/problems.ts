@@ -1,12 +1,13 @@
 import { ApiError, NetworkError } from '@/lib/api'
-import { mayBeSaved } from '@/lib/saves'
+import { mayBeSaved, notConfirmedText } from '@/lib/saves'
 import type { MatchingRule } from './types'
 
-const UNKNOWN = 'The result is unknown: reload the rule to check before trying again.'
+// The same instruction as the confirmation dialog's: the page reads the rule again by itself.
+const UNKNOWN = 'It may be saved: check the rule before you try again.'
 
 /** Why a rule change was not saved, in words: nothing is shown as saved until the server accepted it. */
 export function ruleProblem(e: unknown): string {
-  if (e instanceof NetworkError) return `Not confirmed: there is no connection to the server. ${UNKNOWN}`
+  if (e instanceof NetworkError || (e instanceof ApiError && mayBeSaved(e))) return notConfirmedText(e, UNKNOWN)
   if (e instanceof ApiError) {
     switch (e.code) {
       case 'version_conflict':
@@ -20,11 +21,13 @@ export function ruleProblem(e: unknown): string {
       case 'forbidden':
         return 'Not saved: your token or role does not hold rules:write. Nothing was changed.'
     }
-    const said = e.message.replace(/[.\s]+$/, '')
-    return mayBeSaved(e) ? `${said}. ${UNKNOWN}` : `${said}. Nothing was changed.`
+    return `${e.message.replace(/[.\s]+$/, '')}. Nothing was changed.`
   }
   return e instanceof Error ? `${e.message.replace(/[.\s]+$/, '')}. ${UNKNOWN}` : `Something went wrong. ${UNKNOWN}`
 }
+
+/** A compile check or a dry run that got no result. It saves nothing, so it says nothing about a change. */
+export const checkProblem = (e: unknown) => `Not checked: ${e instanceof Error ? e.message.replace(/[.\s]+$/, '') : 'something went wrong'}.`
 
 export const isConflict = (e: unknown) => e instanceof ApiError && e.code === 'version_conflict'
 

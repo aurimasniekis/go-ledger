@@ -3,7 +3,6 @@ import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Landmark, RefreshCw, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { NoReadBand } from '@/components/band'
 import { IconBox, Section, cardLinkClass } from '@/components/card'
 import { Chip, CorrectionChip, FreshnessChip, FreshnessLine } from '@/components/chips'
 import { DateText } from '@/components/formatted'
@@ -30,6 +29,7 @@ import { accessEnded, connectionFreshness, lastRefreshedAt, noAccounts, shownFre
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
 import { EmptyTotalWords } from '@/features/home/empty-total'
 import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnectedAccounts, disconnectedCount, emptyTotal, leftOutNote, inATotal, isOwedPurpose, isSavings, NOT_IN_BALANCE, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
+import { BankReadGate } from './bank-read-gate'
 import { useOutlook } from '@/features/outlook/api'
 import type { AccountPurpose, Outlook } from '@/features/outlook/types'
 import { useBankAccounts } from './api'
@@ -483,28 +483,14 @@ function CountsCard({ settings }: { settings: ReturnType<typeof usePurposeSettin
  * total per currency, and a row per account with its bank, the bank's type, your purpose change, a 30-day spark, the
  * balance and both clocks. Beside them the banks (freshness and consent) and what counts in Balance.
  *
- * Everything here is bank data. Without connections:read the page says so and asks for none of it: the outlook then
- * lists no account, and an empty total would read as "No account".
+ * Everything here is bank data. Without connections:read the page says so (BankReadGate): the outlook then lists no
+ * account, and an empty total would read as "No account".
  */
 export function AccountsPage() {
-  const me = useMe()
-  // The grants decide what is asked for, so nothing is until they are known. When they cannot be read, the page asks as
-  // before and each part says what failed.
-  if (!me.isPending && (!me.data || holds(me.data.grants, 'connections:read'))) return <Accounts />
   return (
-    <div>
-      <PageHeader title="Accounts" description={`Grouped by what each account is for. ${NOT_SPENDABLE}`} />
-      {me.data ? (
-        <NoReadBand grant="connections:read" what="bank connections">
-          Accounts, balances and totals are not shown.
-        </NoReadBand>
-      ) : (
-        <div role="status">
-          <span className="sr-only">Loading accounts…</span>
-          <Skeleton className="h-48 w-full rounded-card" />
-        </div>
-      )}
-    </div>
+    <BankReadGate title="Accounts" description={`Grouped by what each account is for. ${NOT_SPENDABLE}`} hidden="Accounts, balances and totals are not shown.">
+      <Accounts />
+    </BankReadGate>
   )
 }
 

@@ -35,7 +35,7 @@ const entry = (id: string, state: BankAccountEntry['freshness']['state'], over: 
 const refused = { last_error: { kind: 'reconnect_required' as const, code: 'EXPIRED_SESSION' } }
 const bank = (over: Partial<BankConnection> = {}) => connection({ id: 'conn-1', institution: { id: 'i1', name: 'Example Bank', country: 'FI' }, consent_valid_until: UNTIL, ...over })
 
-function open(path: string, connections: BankConnection[], accounts: BankAccountEntry[], extra: Record<string, Handler> = {}, grants = ALL_GRANTS) {
+function open(path: string, connections: BankConnection[], accounts: BankAccountEntry[], extra: Record<string, Handler> = {}, grants = ALL_GRANTS, client = makeQueryClient()) {
   installApi({
     ...signedIn(undefined, grants),
     'GET /api/v1/bank-connections': ok({ items: connections, next_cursor: null }),
@@ -48,7 +48,7 @@ function open(path: string, connections: BankConnection[], accounts: BankAccount
     'GET /api/v1/audit': ok({ items: [], next_cursor: null }),
     ...extra,
   })
-  return renderApp(path, makeQueryClient())
+  return renderApp(path, client)
 }
 const summary = async () => screen.findByTestId('freshness-summary')
 const entries = (el: HTMLElement) => within(el).getAllByRole('listitem').map((li) => li.textContent!.replace(/\s+/g, ' '))
@@ -112,9 +112,14 @@ describe('a refresh refused for want of access', () => {
     expect(entries(await summary())[0]).toContain('Reconnect needed')
   })
 
-  it('reads so also without connections:read, from the account alone', async () => {
-    // The account page: the list shows such a session nothing but the missing grant.
-    open('/accounts/a', [], [failed], {}, ALL_GRANTS.filter((g) => !g.startsWith('connections:')))
+  it('reads so from the account alone while the bank connections cannot be read', async () => {
+    const unread = { 'GET /api/v1/bank-connections': fail(500, 'internal', 'Boom') }
+    const view = open('/accounts', [], [failed], unread)
+    const row = await screen.findByTestId('account-row')
+    await waitFor(() => expect(row).toHaveTextContent('Reconnect needed'))
+    view.unmount()
+
+    open('/accounts/a', [], [failed], unread)
     expect(await screen.findByTestId('account-tiles')).toHaveTextContent('Reconnect needed')
   })
 
@@ -251,5 +256,33 @@ describe('after a renewal', () => {
     expect(screen.getByRole('main')).toHaveTextContent('Example Bank: ' + line)
     expect(screen.getByRole('main')).not.toHaveTextContent('before the renewal')
     expect(screen.getByRole('main')).not.toHaveTextContent('Not fetched since renewal')
+  })
+})
+
+describe.each([
+  ['Transactions', '/transactions', /Could not load transactions/],
+  ['the account page', '/accounts/a1', /Account a1/],
+  ['Accounts', '/accounts', /Account a1/],
+])('%s when /me fails', (_, path, shown) => {
+  // Without the answer the page cannot tell its grants. It must not ask /me again and again: each time its gate's
+  // children mounted and asked, the gate hid them and asked once more. Retries are off here so the count is exact;
+  // with the default retries a 500 or a lost connection is tried three times per mount, and that stops too.
+  it.each(['403', '500', 'a lost connection'])('stops asking for /me after %s', async (kind) => {
+    let asked = 0
+    const me: Handler = () => {
+      asked++
+      if (kind === 'a lost connection') throw new TypeError('Failed to fetch')
+      return kind === '403' ? fail(403, 'forbidden', 'You may not do that.') : fail(500, 'internal', 'boom')
+    }
+    const client = makeQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    open(path, [bank()], [entry('a1', 'fresh')], { 'GET /api/v1/me': me }, ALL_GRANTS, client)
+    await new Promise((r) => setTimeout(r, 500))
+    const seen = asked
+    expect(seen).toBeGreaterThan(0)
+    expect(seen).toBeLessThanOrEqual(3)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(asked).toBe(seen)
+    if (shown) expect(await screen.findAllByText(shown)).not.toHaveLength(0)
   })
 })

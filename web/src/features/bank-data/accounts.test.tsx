@@ -465,6 +465,22 @@ describe('Accounts without the right to read bank connections', () => {
   })
 })
 
+describe.each([
+  ['the account page', '/accounts/a1', 'This account and its balances are not shown.'],
+  ['Transactions', '/transactions', 'Transactions are not shown.'],
+  ['one transaction', '/transactions/t1', 'Transactions are not shown.'],
+])('%s without the right to read bank connections', (_, path, hidden) => {
+  it('says so, offers no retry and asks for no bank data', async () => {
+    start(path, {}, ['commitments:read', 'organisation:read'])
+    expect(await screen.findByRole('note')).toHaveTextContent('You cannot read bank connections.')
+    expect(screen.getByRole('note')).toHaveTextContent('needs the connections:read grant. ' + hidden)
+    expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull()
+    expect(screen.queryByText(/Select a row/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(calls.filter((c) => /bank-|transactions|outlook/.test(c.path))).toEqual([])
+  })
+})
+
 describe('Settings › Purposes', () => {
   it('explains the missing connections:read grant instead of a generic failure', async () => {
     // connections:write also allows reading (ADR-0021), so both go.

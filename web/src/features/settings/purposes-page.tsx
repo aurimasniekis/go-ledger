@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { Unread } from '@/components/query-state'
 import { Link } from '@tanstack/react-router'
 import { Loader2, WifiOff } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
@@ -110,7 +111,8 @@ export function PurposesSettingsPage() {
   })
   const pending = save.phase === 'pending' ? save.vars : undefined
   let body
-  if (me.data && !canRead)
+  if (!me.data) body = <Unread query={me} label="the purposes" bare />
+  else if (!canRead)
     body = (
       <p className="text-small text-muted-foreground" data-testid="purposes-no-access">
         Seeing what counts in Balance needs the connections:read grant, because purposes belong to the bank data. Ask an administrator if you need it.

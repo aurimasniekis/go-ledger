@@ -94,14 +94,14 @@ test.describe('against the real server', () => {
     await expect(page.getByLabel('Username')).toBeFocused()
   })
 
-  test('signing out while the browser reports no network: said to have failed until Ledger answers', async ({ page, context }) => {
+  test('signing out while the browser reports no network: said as not confirmed until Ledger answers', async ({ page, context }) => {
     await page.goto(base + '/account/sessions')
     await signIn(page)
     await signedIn(page)
     await context.setOffline(true) // no request gets through
     await page.getByRole('button', { name: 'Account menu' }).click()
     await page.getByRole('button', { name: 'Sign out', exact: true }).click()
-    await expect(page.getByText('Sign-out failed: Cannot reach the server.')).toBeVisible()
+    await expect(page.getByText('Not confirmed: there is no connection to the server. It is not known whether you were signed out: reload the page to check.')).toBeVisible()
     await expect(page.getByText('You signed out.')).toHaveCount(0)
     await context.setOffline(false)
     // The report alone, with Ledger reachable as on the same machine.

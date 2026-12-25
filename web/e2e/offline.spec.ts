@@ -5,6 +5,7 @@ import { expect, test } from './fixtures'
 // The browser's "no network" report (ADR-0116), against the embedded UI with the API stubbed in the browser: the question
 // before a sign-out discards a waiting save, a sign-out that fails, a page with nothing to show and a session check being
 // tried again. OFFLINE_SHOTS_DIR, when set, receives the captures.
+const SIGNED_OUT_UNKNOWN = 'Not confirmed: there is no connection to the server. It is not known whether you were signed out: reload the page to check.'
 const now = '2026-11-21T10:00:00Z'
 const answer = (r: Route, status: number, body?: unknown) => r.fulfill({ status, contentType: 'application/json', body: body === undefined ? undefined : JSON.stringify(body) })
 
@@ -125,7 +126,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
       await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
       await capture(page, 'sessions-sign-out-question')
       await question.getByRole('button', { name: 'Sign out and discard' }).click()
-      await expect(question.getByRole('alert')).toContainText('Sign-out failed: Cannot reach the server.')
+      await expect(question.getByRole('alert')).toContainText(SIGNED_OUT_UNKNOWN)
       await expect(question).toContainText('1 change is not saved yet')
       await capture(page, 'sign-out-failed-in-question')
       expect(state.signedOut).toBe(false)
@@ -148,7 +149,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         await sent
         await (await signOut()).abort()
         const question = page.getByRole('alertdialog', { name: 'Sign out?' })
-        await expect(question.getByRole('alert')).toContainText('Sign-out failed: Cannot reach the server.')
+        await expect(question.getByRole('alert')).toContainText(SIGNED_OUT_UNKNOWN)
         await expect(question).toContainText('What was waiting has been sent.')
         await expect(question).toContainText(refused ? '1 change was not saved: It was changed elsewhere.' : 'Choose Cancel to check that it was saved.')
         await capture(page, 'sign-out-failed-after-' + (refused ? 'refused' : 'sent'))
@@ -190,14 +191,14 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
       const plain = await askToDisableOwn(page)
       await capture(page, 'disable-own')
       await plain.getByRole('button', { name: 'Disable my account' }).click()
-      await expect(plain.getByRole('alert')).toContainText('Disabling failed: Cannot reach the server.')
+      await expect(plain.getByRole('alert')).toContainText('Not confirmed: there is no connection to the server. It is not known whether your account was disabled: reload the page to check.')
       await capture(page, 'disable-own-failed')
     })
 
     test('the question before disabling your own account, with a save waiting, after a failure', async ({ page }) => {
       const plain = await askToDisableOwn(page)
       await plain.getByRole('button', { name: 'Disable my account' }).click()
-      await expect(plain.getByRole('alert')).toContainText('Disabling failed: Cannot reach the server.')
+      await expect(plain.getByRole('alert')).toContainText('Not confirmed: there is no connection to the server. It is not known whether your account was disabled: reload the page to check.')
       await plain.getByRole('button', { name: 'Cancel' }).click()
       // A save waiting from another page: the Users page itself takes no second change while one of its own waits.
       await page.goto('/organisation?kind=label')
@@ -245,7 +246,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
       await reportOffline(page)
       await page.getByRole('button', { name: 'Account menu' }).click()
       await page.getByRole('button', { name: 'Sign out' }).click()
-      await expect(page.getByText('Sign-out failed: Cannot reach the server.')).toBeVisible()
+      await expect(page.getByText(SIGNED_OUT_UNKNOWN)).toBeVisible()
       await capture(page, 'sign-out-failed')
     })
 

@@ -32,6 +32,7 @@ import { AccountName, ConsentDate, consentEnd, NOT_SPENDABLE } from './accounts-
 import { accountSuperseded, shownFreshness } from '@/features/banking/diagnosis'
 import { connectionWords, consentSoon, providerName, purposeOf } from './accounts-model'
 import { BalanceChart } from './balance-chart'
+import { BankReadGate } from './bank-read-gate'
 import { freshnessNote, renewedNote } from './freshness'
 import { PurposeControl, PurposeSummary } from './purpose-control'
 import { PURPOSES, bankTypeLong, usePurposeSettings } from './purposes'
@@ -223,6 +224,14 @@ function BankFacts({ a, connection }: { a: BankAccountEntry; connection?: BankCo
  * PurposeControl above the bank's facts. On a phone the purpose is a one-line card under the header.
  */
 export function AccountDetailPage({ id }: { id: string }) {
+  return (
+    <BankReadGate title="Account" hidden="This account and its balances are not shown.">
+      <AccountDetail id={id} />
+    </BankReadGate>
+  )
+}
+
+function AccountDetail({ id }: { id: string }) {
   const me = useMe()
   const grants = me.data?.grants
   const canWrite = holds(grants, 'connections:write')

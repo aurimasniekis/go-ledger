@@ -18,8 +18,10 @@ export function useRules(archived: ArchivedFilter, namePrefix: string, enabled =
   return usePagedList<MatchingRule>([...rulesKey, 'list'], base, { archived: archived === 'all' ? undefined : archived, 'name[prefix]': namePrefix || undefined }, { enabled })
 }
 
+export const rulePath = (id: string) => `${base}/${enc(id)}`
+
 export function useRule(id: string) {
-  return useQuery({ queryKey: ruleKey(id), queryFn: ({ signal }) => apiFetch<MatchingRule>(`${base}/${enc(id)}`, { signal }) })
+  return useQuery({ queryKey: ruleKey(id), queryFn: ({ signal }) => apiFetch<MatchingRule>(rulePath(id), { signal }) })
 }
 
 export type NewRule = { name: string; expression: string; confirming: boolean; priority: number; enabled: boolean }

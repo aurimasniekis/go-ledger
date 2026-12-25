@@ -3,6 +3,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { mayBeSaved } from '@/lib/saves'
 import { useSentSaves, useWaitingSaves } from '@/lib/sign-out'
 
+export const SIGN_OUT_UNKNOWN = 'It is not known whether you were signed out: reload the page to check.'
 const QUESTION = 'Sign out and discard what is not saved?'
 const CONFIRM = 'Sign out and discard'
 const DISCARDS = 'Signing out now discards'
@@ -38,9 +39,12 @@ export function SignOutDialog({
   consequence,
   discards = DISCARDS,
   description,
+  // Sign-out's own callers put a refusal in their own words, which the dialog shows as they are.
+  check = SIGN_OUT_UNKNOWN,
   closeWhenNothingWaits = false,
   ...props
-}: Omit<ComponentProps<typeof ConfirmDialog>, 'description'> & {
+}: Omit<ComponentProps<typeof ConfirmDialog>, 'description' | 'check'> & {
+  check?: string
   /** What it says when nothing waits. */
   description?: string
   /** False where the same dialog also confirms something that keeps the person signed in. */
@@ -71,6 +75,7 @@ export function SignOutDialog({
   return (
     <ConfirmDialog
       {...props}
+      check={check}
       open={props.open && !gone}
       description={[news, description].filter(Boolean).join(' ')}
       {...(count > 0 && {

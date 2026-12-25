@@ -144,7 +144,7 @@ describe('the commitment pages', () => {
     await user.type(name, ' two')
     await signOut(user)
     await answer(user, 'Leave without saving')
-    expect(await screen.findByRole('alert', { name: '' })).toHaveTextContent('Sign-out failed: try later')
+    expect(await screen.findByRole('alert', { name: '' })).toHaveTextContent('Not confirmed: try later. It is not known whether you were signed out: reload the page to check.')
     expect(name).toHaveValue('Rent two')
   })
 

@@ -74,9 +74,10 @@ export function runMatching(): Promise<MatchingRunResult> {
 export const latestRunKey = [...matchesKey, 'latest-run'] as const
 
 /** One match. Under matchesKey, so every decision loads it again. */
+export const matchPath = (id: string) => `${base}/${encodeURIComponent(id)}`
 export const matchQuery = (id: string) => ({
   queryKey: [...matchesKey, 'one', id] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch<PaymentMatch>(`${base}/${encodeURIComponent(id)}`, { signal }),
+  queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch<PaymentMatch>(matchPath(id), { signal }),
 })
 
 /**

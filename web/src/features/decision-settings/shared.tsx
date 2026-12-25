@@ -7,6 +7,7 @@ import { QueryState } from '@/components/query-state'
 import { LoadingState } from '@/components/state-panels'
 import { SourceChip, ValueWell } from '@/features/settings/shared'
 import type { ProviderName, SettingsMeta, TaskName } from './types'
+import { lostAnswer } from '@/lib/saves'
 
 /** The providers and tasks in words. A name outside the known ones (an older or newer server) is shown as it is. */
 export const PROVIDER_NAME: Record<ProviderName, string> = { openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', typesafe: 'TypeSafe' }
@@ -67,14 +68,18 @@ export function memberErrors(err: unknown, shown: readonly string[]): { fields: 
   return { fields, form: err.errors.length === 0 ? err.message : rest.join(' ') || undefined }
 }
 
-/** The same words for a confirmed action, whose dialog shows an error's message. */
+/** The same words for a confirmed action, whose dialog shows an error's message. A lost answer is the dialog's to word. */
 export async function explained<T>(action: Promise<T>): Promise<T> {
   try {
     return await action
   } catch (e) {
+    if (lostAnswer(e)) throw e
     throw new Error(memberErrors(e, []).form ?? 'The action failed.', { cause: e })
   }
 }
+
+/** Whether nothing of a provider or task is stored here: what a reset leaves. */
+export const atDefaults = (s: SettingsMeta) => !Object.values(s.sources).includes('api')
 
 export const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean)
 export const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
