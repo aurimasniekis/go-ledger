@@ -41,6 +41,9 @@ const (
 	ReadingNeverRefreshed ReadingState = "never_refreshed"
 	// ReadingFresh: every counted bank is current.
 	ReadingFresh ReadingState = "fresh"
+	// ReadingNoAccounts: no bank is counted, and at least one that was fetched
+	// reports no account. Beside counted banks such a bank says nothing.
+	ReadingNoAccounts ReadingState = "no_accounts"
 )
 
 // bankDateLagDays is how far the bank's own date may be behind the fetch
@@ -49,7 +52,8 @@ const bankDateLagDays = 3
 
 // Reading is the bank data as a whole. The counted banks are those Ledger
 // still fetches and those whose application is off: a bank the person
-// disconnected, and an entry that never finished connecting, are not counted.
+// disconnected, an entry that never finished connecting and a bank that was
+// fetched and reports no account are not counted.
 type Reading struct {
 	State ReadingState
 	// Banks is how many banks are counted.
@@ -172,7 +176,38 @@ func (v View) reading() banking.FreshnessState {
 	if stored == banking.FreshnessReconnectRequired || (stored == banking.FreshnessFailed && c.LastErrorKind == banking.KindReconnectRequired) {
 		return banking.FreshnessReconnectRequired
 	}
+	// With no reported account nothing else tells that the latest refresh
+	// failed, and a bank fetched before is not "not fetched yet".
+	if c.Status == banking.ConnectionActive && len(reported(v)) == 0 && v.wasFetched() && v.runFailed() {
+		return banking.FreshnessFailed
+	}
 	return stored
+}
+
+// wasFetched reports whether anything was ever fetched from the bank: the
+// latest refresh succeeded, or an account, reported or not, has a success.
+func (v View) wasFetched() bool {
+	if v.LastRun != nil && v.LastRun.Outcome == banking.RefreshSucceeded {
+		return true
+	}
+	for _, a := range v.Accounts {
+		if !a.Freshness.LastSuccessAt.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
+// runFailed reports whether the latest refresh met an error it did not get past.
+func (v View) runFailed() bool {
+	r := v.LastRun
+	return r != nil && r.ErrorKind != "" && r.Outcome != banking.RefreshSucceeded
+}
+
+// noAccounts reports whether the bank was fetched and reports no account, with
+// nothing wrong with its access or its latest refresh.
+func (v View) noAccounts() bool {
+	return v.Connection.Status == banking.ConnectionActive && len(reported(v)) == 0 && v.wasFetched() && !v.runFailed() && v.access() == accessAsStored
 }
 
 // applicationOff reports whether the connection reads as disconnected only
@@ -241,8 +276,11 @@ func Read(views []View, zone calendar.Zone) Reading {
 		zone = calendar.MustLoadZone("UTC")
 	}
 	var fetched, off []View
+	var empty int
 	for _, v := range views {
 		switch {
+		case v.noAccounts():
+			empty++
 		case v.Connection.Status == banking.ConnectionActive || v.Connection.Status == banking.ConnectionReconnectRequired:
 			fetched = append(fetched, v)
 		case v.applicationOff():
@@ -252,7 +290,10 @@ func Read(views []View, zone calendar.Zone) Reading {
 	out := Reading{Banks: len(fetched) + len(off)}
 	if out.Banks == 0 {
 		out.State = ReadingNone
-		if len(views) > 0 {
+		switch {
+		case empty > 0:
+			out.State = ReadingNoAccounts
+		case len(views) > 0:
 			out.State = ReadingDisconnected
 		}
 		return out

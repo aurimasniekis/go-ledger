@@ -316,6 +316,8 @@ export function staleBanks(o: Outlook | undefined, connections?: BankConnection[
     byConnection.set(c.id, { id: c.id, name: c.institution.name || 'A bank', renewed: lastRefreshedAt(c) ? 'not fetched since renewal' : 'not fetched yet' })
   }
   for (const a of o?.accounts ?? []) {
+    // An account the bank no longer reports is never fetched again: it says nothing about how current the bank is.
+    if (a.not_counted_reason === 'no_longer_reported') continue
     const c = connections?.find((x) => x.id === a.connection_id)
     if ((c && refreshRunning(c)) || byConnection.has(a.connection_id)) continue
     // The connections have a newer fetch than the outlook on screen: its "stale" is out of date until it is read again.

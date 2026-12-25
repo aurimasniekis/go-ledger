@@ -39,6 +39,8 @@ export function serverWords(s: MonthBankFreshness): string {
       return counted('application off')
     case 'never_refreshed':
       return count && s.banks_affected < s.banks ? `${count} not fetched yet` : 'not fetched yet'
+    case 'no_accounts':
+      return 'no accounts'
     case 'disconnected':
       return 'no bank is being fetched'
     case 'unknown':

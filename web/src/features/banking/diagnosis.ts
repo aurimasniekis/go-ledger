@@ -141,10 +141,24 @@ export function shownFreshness(f: Clocks, errorKind: string | null | undefined, 
   return f.state === 'failed' && errorKind === 'reconnect_required' ? 'reconnect_required' : f.state
 }
 
-/** The same reading for a whole bank, for the top bar and the Banks card on Accounts. */
+/** Whether anything was ever fetched from the bank: the latest refresh succeeded, or an account, reported or not, has a success. */
+const wasFetched = (c: BankConnection) => c.last_refresh_run?.outcome === 'succeeded' || lastRefreshedAt(c) !== null
+
+/**
+ * A bank that was fetched and reports no account (none, or none any more), with nothing wrong with its access or its latest
+ * refresh. It reads "No accounts": neither current nor "not fetched yet", and beside other banks it is not counted.
+ */
+export function noAccounts(c: BankConnection): boolean {
+  return c.status === 'active' && reported(c).length === 0 && diagnose(c).kind === 'ok' && wasFetched(c)
+}
+
+/** The same reading for a whole bank, for the top bar and the Banks card on Accounts. Ask noAccounts first. */
 export function connectionFreshness(c: BankConnection): FreshnessState {
   if (accessEnded(c)) return 'reconnect_required'
-  if (diagnose(c).kind === 'reconnected') return lastRefreshedAt(c) ? 'stale' : 'never_refreshed'
+  const d = diagnose(c)
+  if (d.kind === 'reconnected') return lastRefreshedAt(c) ? 'stale' : 'never_refreshed'
+  // With no reported account nothing else tells that the latest refresh failed, and a bank fetched before is not "not fetched yet".
+  if ((d.kind === 'temporary' || d.kind === 'rejected') && c.status === 'active' && reported(c).length === 0 && wasFetched(c)) return 'failed'
   return c.freshness
 }
 
@@ -236,9 +250,9 @@ export function readBank(c: BankConnection, { appsOn, zone, refreshing = false }
   const data: DataState = (() => {
     if (running) return 'running'
     if (d.kind === 'rejected') return 'refused'
-    if (d.kind !== 'ok' || d.partial) return 'behind'
-    // No accounts is the bank's answer only when a refresh finished; otherwise nothing was fetched yet.
-    if (live.length === 0) return c.last_refresh_run?.outcome === 'succeeded' ? 'no-accounts' : 'behind'
+    if (d.kind !== 'ok' || (d.partial && live.length > 0)) return 'behind'
+    // No accounts is the bank's answer only once something was fetched; otherwise nothing was fetched yet.
+    if (live.length === 0) return noAccounts(c) ? 'no-accounts' : 'behind'
     if (c.freshness !== 'fresh') return 'behind'
     if (lags.some((l) => l !== undefined && l > BANK_DATE_LAG_DAYS)) return 'old-bank-date'
     // Fails closed, like the top-bar pill: a balance whose date is missing or unreadable is never called current.
@@ -255,7 +269,7 @@ export function readBank(c: BankConnection, { appsOn, zone, refreshing = false }
     if (d.kind === 'temporary') return d.nextAttemptAt ? 'waiting' : 'refresh'
     if (d.kind === 'rejected') return 'refused'
     if (c.consent_expires_soon) return 'renew'
-    if (d.partial) return planned ? 'waiting' : 'refresh'
+    if (d.partial && data !== 'no-accounts') return planned ? 'waiting' : 'refresh'
     if (data === 'behind') return live.length === 0 ? 'first-fetch' : 'refresh'
     return data === 'current' ? 'none' : (data as 'old-bank-date' | 'bank-date-unknown' | 'no-accounts')
   })()

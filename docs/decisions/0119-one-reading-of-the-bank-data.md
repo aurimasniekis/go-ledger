@@ -17,7 +17,13 @@ The screens read the bank connections with a rule of their own (renewed access, 
    - `reconnect_required` also covers a refused refresh while the stored status is still active (before: `failed`).
    - `failed` no longer covers a connection that never completed.
 5. `last_success_at` keeps its meaning (the newest fetch of any account).
-6. A bank whose accounts are all no longer reported is `never_refreshed`, as a bank with no account yet is: nothing current comes from it, so it is never `fresh`. This is the connection's `freshness`, which the screens show, so both sides follow. Bank connections still names such a bank "No accounts" after a successful refresh.
+6. A bank that was fetched and reports no account (none, or none any more) is neither current nor "not fetched yet" (decision C-UI-BANK-4). "Fetched" means that its latest refresh succeeded, or that some account of it, reported or not, was ever fetched.
+   - Alone, every screen says "No accounts", as Bank connections does: `reading` is `no_accounts`.
+   - Beside other banks it is not counted, like a connection that never completed: it has no balance that could be old. `banks`, `banks_affected` and `accounts` leave it out.
+   - `state` is then `disconnected`, the value a connection that never completed also gives alone: nothing is being fetched. `fresh` and `never_refreshed` would be untrue, `none` and `unknown` mean no connection and unread connections, and `stale` would speak of data that could be refreshed.
+   - A latest refresh that failed reads `failed` and lost access reads `reconnect_required`, as for any bank.
+   - The connection's own `freshness` stays `never_refreshed`: it keeps its set of values, and the screens derive "No accounts" from the accounts and the refresh run.
+   - A bank that was never fetched stays `never_refreshed`.
 
 ## Consequences
 

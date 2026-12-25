@@ -389,6 +389,11 @@ describe('staleBanks', () => {
     expect(staleBanks(outlook, [since('2026-11-21T08:30:01Z')])).toEqual([])
     expect(staleBanks(outlook, [since('2026-11-21T08:30:00Z')])).toHaveLength(1)
   })
+  it('has no chip for an account the bank no longer reports: it is never fetched again', () => {
+    const gone = homeOutlook({ accounts: [acct('a3', { connection_id: 'conn-2', institution: 'North Bank', freshness, counted: false, not_counted_reason: 'no_longer_reported' })] })
+    expect(staleBanks(gone, [north()])).toEqual([])
+    expect(staleBanks(gone)).toEqual([])
+  })
   it('says nothing from an outlook older than the connections', () => {
     const newer = account({ id: 'a3', freshness: { ...account().freshness, last_success_at: '2026-11-21T08:00:00Z' } })
     expect(staleBanks(outlook, [north({ accounts: [newer] })])).toEqual([])
