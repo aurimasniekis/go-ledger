@@ -120,7 +120,7 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
   reauthed?: boolean
   /** Set by apiFetch itself: the request was sent again with a newer CSRF token. */
   resent?: boolean
-  /** Set by the retry after a password check: what the first try was sent from (lib/session-end). */
+  /** Set by apiFetch itself on either second try (after a password check, or with a newer CSRF token): what the first one was sent from (lib/session-end). */
   sentFrom?: Submitted
 }
 

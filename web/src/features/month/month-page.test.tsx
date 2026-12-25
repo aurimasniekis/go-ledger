@@ -304,7 +304,9 @@ describe('Month page: the bank part of the description', () => {
   const withBank = (state: string, ...connections: BankConnection[]): MonthSummary => {
     banks = json(200, { items: connections, next_cursor: null })
     const s = summary([item('a', { payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) })])
-    return { ...s, freshness: { ...s.freshness, bank: { available: true, connections: 1, state: state as 'fresh', last_success_at: '2026-11-21T09:00:00Z', note: '' } } }
+    const at = '2026-11-21T09:00:00Z'
+    const bank = { available: true, connections: 1, state: state as 'fresh', last_success_at: at, note: '', reading: state as 'fresh', banks: 1, banks_affected: 1, accounts: 1, bank_date: null, oldest_success_at: at }
+    return { ...s, freshness: { ...s.freshness, bank } }
   }
   const fetched = (over: Partial<BankAccount['freshness']> = {}, balanceDate = '2026-11-20') =>
     account({

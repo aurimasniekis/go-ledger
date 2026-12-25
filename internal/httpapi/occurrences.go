@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
@@ -17,7 +18,6 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/monthview"
 	"github.com/aurimasniekis/go-ledger/internal/domain/occurrences"
-	"github.com/aurimasniekis/go-ledger/internal/domain/outlook"
 	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
@@ -119,68 +119,62 @@ type monthFreshnessJSON struct {
 }
 
 // monthBankJSON is what the month view knows about bank data. Available is
-// true when at least one bank connection exists (connected or not); State is
-// the worst freshness among them, so a disconnected or stale connection is
-// never reported as fresh. State is "none" without a connection and "unknown"
+// true when at least one bank connection exists (connected or not). Reading is
+// what the screens say ([bankconnect.Read]); State is the same in the older,
+// smaller set of values. State is "none" without a connection and "unknown"
 // when the connections could not be read.
 type monthBankJSON struct {
-	Available     bool       `json:"available"`
-	Connections   int        `json:"connections"`
-	State         string     `json:"state"`
-	LastSuccessAt *time.Time `json:"last_success_at"`
-	Note          string     `json:"note"`
+	Available     bool           `json:"available"`
+	Connections   int            `json:"connections"`
+	State         string         `json:"state"`
+	LastSuccessAt *time.Time     `json:"last_success_at"`
+	Note          string         `json:"note"`
+	Reading       string         `json:"reading"`
+	Banks         int            `json:"banks"`
+	BanksAffected int            `json:"banks_affected"`
+	Accounts      int            `json:"accounts"`
+	BankDate      *calendar.Date `json:"bank_date"`
+	OldestSuccess *time.Time     `json:"oldest_success_at"`
 }
 
-// monthBank derives the bank part of the freshness from the stored facts.
-func monthBank(ctx context.Context, banks outlook.Banks, at time.Time, staleAfter time.Duration) monthBankJSON {
-	out := monthBankJSON{State: "none", Note: bankNoneNote}
+// bankViews reads the connections as the bank connection routes show them;
+// *bankconnect.Service implements it.
+type bankViews interface {
+	Snapshot(ctx context.Context) ([]bankconnect.View, error)
+}
+
+// monthBank derives the bank part of the freshness from the connections.
+func monthBank(ctx context.Context, banks bankViews) monthBankJSON {
+	out := monthBankJSON{State: "none", Reading: "none", Note: bankNoneNote}
 	if banks == nil {
 		return out
 	}
-	unknown := monthBankJSON{State: "unknown", Note: bankUnknownNote}
-	conns, err := banks.Connections(ctx)
+	views, err := banks.Snapshot(ctx)
 	if err != nil {
-		return unknown
+		return monthBankJSON{State: "unknown", Reading: "unknown", Note: bankUnknownNote}
 	}
-	if len(conns) == 0 {
+	zone, _ := calendar.ZoneFrom(ctx)
+	r := bankconnect.Read(views, zone)
+	if r.State == bankconnect.ReadingNone {
 		return out
 	}
-	out.Available, out.Connections = true, len(conns)
-	worst, rank := banking.FreshnessState(""), len(freshnessRank)
+	out.Available, out.Connections = true, len(views)
+	out.State, out.Reading, out.Note = string(bankState[r.State]), string(r.State), bankNote[r.State]
+	out.Banks, out.BanksAffected, out.Accounts = r.Banks, r.Affected, r.Accounts
+	if !r.BankDate.IsZero() {
+		out.BankDate = &r.BankDate
+	}
+	out.OldestSuccess = timePtr(r.OldestSuccessAt)
+	// last_success_at keeps its meaning: the newest fetch of any account.
 	var last time.Time
-	consider := func(st banking.FreshnessState) {
-		if r := freshnessRank[st]; r < rank {
-			worst, rank = st, r
+	for _, v := range views {
+		for _, a := range v.Accounts {
+			if !a.NoLonger && a.Freshness.LastSuccessAt.After(last) {
+				last = a.Freshness.LastSuccessAt
+			}
 		}
 	}
-	for _, c := range conns {
-		accts, err := banks.Accounts(ctx, c.ID)
-		if err != nil {
-			return unknown
-		}
-		live := 0
-		for _, a := range accts {
-			if !a.NoLongerReportedAt.IsZero() {
-				continue
-			}
-			live++
-			sync, err := banks.AccountSync(ctx, a.ID)
-			if err != nil {
-				return unknown
-			}
-			f := banking.AccountFreshness(c.Status, sync, at, staleAfter)
-			consider(f.State)
-			if f.LastSuccessAt.After(last) {
-				last = f.LastSuccessAt
-			}
-		}
-		if live == 0 { // no account yet: the connection's own status decides
-			consider(connectionOwnFreshness(c.Status))
-		}
-	}
-	out.State = string(worst)
 	out.LastSuccessAt = timePtr(last)
-	out.Note = bankNote[worst]
 	return out
 }
 
@@ -291,14 +285,31 @@ const (
 	bankUnknownNote = "Bank connections could not be read just now, so their data age is unknown."
 )
 
-// bankNote says what the worst freshness state means for what the view shows.
-var bankNote = map[banking.FreshnessState]string{
-	banking.FreshnessFresh:             "Bank data is current.",
-	banking.FreshnessStale:             "Bank data is stale: the latest successful fetch is older than the staleness limit.",
-	banking.FreshnessNeverRefreshed:    "A bank is connected but no data has been fetched yet.",
-	banking.FreshnessFailed:            "The latest bank fetch failed; the data may be out of date.",
-	banking.FreshnessDisconnected:      "A bank connection is disconnected; its data is not being updated.",
-	banking.FreshnessReconnectRequired: "A bank connection needs a new consent; its data is not being updated.",
+// bankState is the state member for each reading: the values the member had
+// before reading existed. None of them is fresh unless the reading is.
+var bankState = map[bankconnect.ReadingState]banking.FreshnessState{
+	bankconnect.ReadingFresh:             banking.FreshnessFresh,
+	bankconnect.ReadingStale:             banking.FreshnessStale,
+	bankconnect.ReadingOldBankDate:       banking.FreshnessStale,
+	bankconnect.ReadingBankDateUnknown:   banking.FreshnessStale,
+	bankconnect.ReadingNeverRefreshed:    banking.FreshnessNeverRefreshed,
+	bankconnect.ReadingFailed:            banking.FreshnessFailed,
+	bankconnect.ReadingReconnectRequired: banking.FreshnessReconnectRequired,
+	bankconnect.ReadingApplicationOff:    banking.FreshnessDisconnected,
+	bankconnect.ReadingDisconnected:      banking.FreshnessDisconnected,
+}
+
+// bankNote says what a reading means for what the view shows.
+var bankNote = map[bankconnect.ReadingState]string{
+	bankconnect.ReadingFresh:             "Bank data is current.",
+	bankconnect.ReadingStale:             "Bank data is stale: a bank was not fetched within the staleness limit, or not since its access was renewed.",
+	bankconnect.ReadingOldBankDate:       "A bank's own date for a balance is more than 3 days behind the fetch; the data may be out of date.",
+	bankconnect.ReadingBankDateUnknown:   "The bank's own date for a balance is not known, so the data is not called current.",
+	bankconnect.ReadingNeverRefreshed:    "A bank is connected but no data has been fetched from it yet.",
+	bankconnect.ReadingFailed:            "The latest bank fetch failed; the data may be out of date.",
+	bankconnect.ReadingApplicationOff:    "A bank application is turned off; that bank's data is not being updated.",
+	bankconnect.ReadingDisconnected:      "No bank is being fetched; the bank data is not being updated.",
+	bankconnect.ReadingReconnectRequired: "A bank connection needs a new consent; its data is not being updated.",
 }
 
 // toMonthSummaryJSON converts a month. Without bankText (the banking:read
@@ -343,7 +354,7 @@ func toMonthSummaryJSON(s monthview.Summary, now time.Time, bank monthBankJSON, 
 
 // Occurrences are derived from commitment definitions, so reading them needs
 // the commitments read grant; there is no separate occurrence grant.
-func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reader, pay payments.Store, cs commitments.Store, plans deferrals.Reader, todayFn today, grace payments.GraceFunc, now func() time.Time, banks outlook.Banks, bankStaleAfter func() time.Duration) {
+func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reader, pay payments.Store, cs commitments.Store, plans deferrals.Reader, todayFn today, grace payments.GraceFunc, now func() time.Time, banks bankViews) {
 	if now == nil {
 		now = time.Now
 	}
@@ -530,7 +541,7 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		p, _ := authz.FromContext(r.Context())
-		res := toMonthSummaryJSON(sum, now(), monthBank(r.Context(), banks, now(), bankStaleAfter()), p.Allows(grantBankingRead))
+		res := toMonthSummaryJSON(sum, now(), monthBank(r.Context(), banks), p.Allows(grantBankingRead))
 		res.Filter = orgFilterEcho(categories, labels, "occurrences of commitments")
 		WriteJSON(w, http.StatusOK, res)
 	}))

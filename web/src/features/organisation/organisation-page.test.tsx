@@ -251,7 +251,7 @@ describe('organisation page', () => {
       }
       await type(to)
       await press()
-      await within(dlg).findByText('Cannot reach the server.')
+      await within(dlg).findByText(/^Not confirmed: there is no connection to the server\. It may be saved/)
       return { dlg, press, type }
     }
     const first = await rename('Taxes')
@@ -260,7 +260,7 @@ describe('organisation page', () => {
     await first.press()
     expect(await within(first.dlg).findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
     await first.press()
-    await within(first.dlg).findByText('Cannot reach the server.')
+    await within(first.dlg).findByText(/^Not confirmed: there is no connection to the server\. It may be saved/)
     expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ body: { name: 'Levies' }, headers: { 'If-Match': '"2"' } })
     await first.press()
     expect(await screen.findByText('Levies was saved.')).toBeInTheDocument()
@@ -303,7 +303,7 @@ describe('organisation page', () => {
     if (kind === 'category') await user.selectOptions(dlg.getByLabelText('Parent category'), HOME.id)
     await type('Other')
     await press()
-    await dlg.findByText('Cannot reach the server.')
+    await dlg.findByText(/^Not confirmed: there is no connection to the server\. It may be saved/)
     await type(name)
     await press()
     expect(await dlg.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()

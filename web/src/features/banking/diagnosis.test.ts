@@ -116,6 +116,28 @@ describe('accountSuperseded', () => {
   })
 })
 
+// An interrupted run is over, however young: the server does not report it as running, so it hides nothing. It says nothing
+// about the new access either, so a renewed bank stays renewed until another run finishes, also past the 30 minutes.
+describe('an interrupted run', () => {
+  const old = account({ freshness: { state: 'failed', stale: true, last_success_at: '2026-11-21T06:00:00Z', last_attempt_at: '2026-11-21T07:00:00Z', last_error: { kind: 'retryable', code: 'T' }, notice_code: null } })
+  const interrupted = (started: string, over: Partial<BankConnection> = {}) =>
+    connection({ freshness: 'failed', consent_granted_at: '2026-11-21T08:00:00Z', accounts: [old], last_refresh_run: run({ outcome: 'interrupted', started_at: started, finished_at: started }), ...over })
+  it.each([
+    ['one minute old', '2026-11-21T09:29:00Z'],
+    ['two hours old', '2026-11-21T07:30:00Z'],
+  ])('%s does not run, and the renewed bank keeps reading renewed', (_, started) => {
+    const c = interrupted(started)
+    expect(refreshRunning(c)).toBe(false)
+    expect(diagnose(c).kind).toBe('reconnected')
+    expect(connectionFreshness(c)).toBe('stale')
+  })
+  it('leaves a failure that was not before a renewal as it is', () => {
+    const c = interrupted('2026-11-21T09:29:00Z', { consent_granted_at: '2026-10-01T08:00:00Z' })
+    expect(diagnose(c).kind).toBe('ok')
+    expect(connectionFreshness(c)).toBe('failed')
+  })
+})
+
 describe('accountState', () => {
   it('a failed account claims a reconnect only when its error says so', () => {
     const f = (kind: 'retryable' | 'permanent' | 'reconnect_required') =>
