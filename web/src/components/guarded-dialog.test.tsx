@@ -322,6 +322,22 @@ describe('a merge pressed again after its answer was lost', () => {
     expect(screen.queryByText(/Nothing was changed/)).toBeNull()
   })
 
+  it('stays not confirmed when the merchant that remained cannot be read after the absorbed one was merged elsewhere', async () => {
+    let merged = false
+    const s = app('/merchants/' + LIDL.id, {
+      [MERGE]: inTurn(lost, () => ((merged = true), fail(409, 'merchant_archived', 'archived'))),
+      ['GET /api/v1/merchants/' + MAXIMA.id]: ok({ ...ABSORBED, merged_into: 'third' }),
+      ['GET /api/v1/merchants/' + LIDL.id]: () => (merged ? fail(503, 'unavailable', 'later') : ok(LIDL)),
+    })
+    const [d] = await form('merge merchants').open(s.user)
+    await submit(s.user, d, 'Merge')
+    await within(d).findByText(/Not confirmed/)
+    await submit(s.user, d, 'Merge')
+    await waitFor(() => expect(s.sent(MERGE)).toHaveLength(2))
+    expect((await screen.findAllByText(/Not confirmed: your earlier merge of Maxima may be saved/))[0]).toBeInTheDocument()
+    expect(screen.queryByText(/Nothing was changed/)).toBeNull()
+  })
+
   it('says of another merchant, after the first one turns out merged, that it was perhaps the earlier try', async () => {
     const rimi = merchant('N00', 'Rimi')
     const s = app('/merchants/' + LIDL.id, {
@@ -490,11 +506,23 @@ it('says of a merchant added again that the earlier try may have stored it, at t
   await within(d).findByText(/Not confirmed/)
   rows = [LIDL, merchant('I00', 'Iki')]
   await submit(s.user, d, 'Add merchant')
-  expect(await within(d).findByText('A merchant named Iki already exists, perhaps from your earlier try: check the list.')).toBeInTheDocument()
+  expect(await within(d).findByText('A merchant already has the name or alias Iki, perhaps from your earlier try: check the list.')).toBeInTheDocument()
   await waitFor(() => expect(within(d).getByLabelText('Display name')).toHaveFocus())
   expect(within(d).queryByText(/Another merchant already has|Nothing was changed/i)).toBeNull()
   // The list behind is read again, so that there is something to check.
   expect((await screen.findAllByRole('link', { name: 'Iki', hidden: true }))[0]).toBeInTheDocument()
+})
+
+it('does not say that a merchant is named what is only an alias, when an add is pressed again', async () => {
+  const taken = () => fail(409, 'merchant_alias_taken', 'taken')
+  // The first add never arrived; the name is an alias of another merchant.
+  const s = app('/merchants', { 'GET /api/v1/merchants': page([{ ...LIDL, aliases: [...LIDL.aliases, { ...LIDL.aliases[0]!, id: 'A99', name: 'Iki' }] }]), 'POST /api/v1/merchants': inTurn(lost, taken) })
+  const [d] = await form('add a merchant').open(s.user)
+  await submit(s.user, d, 'Add merchant')
+  await within(d).findByText(/Not confirmed/)
+  await submit(s.user, d, 'Add merchant')
+  expect(await within(d).findByText('A merchant already has the name or alias Iki, perhaps from your earlier try: check the list.')).toBeInTheDocument()
+  expect(within(d).queryByText(/merchant named Iki/)).toBeNull()
 })
 
 it('keeps the refusal of a taken name when no add went unanswered', async () => {

@@ -606,8 +606,10 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
         if (was === undefined) throw new Unconfirmed(unchecked)
         if (was?.merged_into !== into.id) {
           // Merging the one that remains into a third moves what it absorbed there too: that does not tell whether ours was stored.
-          const kept = was?.merged_into ? await getMerchant(into.id).catch(() => undefined) : undefined
-          if (kept && kept.merged_into === was?.merged_into) throw new Unconfirmed(unchecked)
+          if (was?.merged_into) {
+            const kept = await getMerchant(into.id).catch(() => undefined)
+            if (!kept || kept.merged_into === was.merged_into) throw new Unconfirmed(unchecked)
+          }
           continue
         }
         if (id === fromId) return { earlier: await getMerchant(into.id).catch(() => undefined) }

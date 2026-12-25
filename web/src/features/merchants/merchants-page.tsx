@@ -314,7 +314,7 @@ function CreateForm({ onDone, onCancel, onTaken }: { onDone: (m: MerchantRecord)
       return createMerchant({ display_name: named }).catch((e: unknown) => {
         if (mayBeSaved(e)) tried.add(foldName(named))
         if (!(e instanceof ApiError && e.code === 'merchant_alias_taken' && tried.has(foldName(named)))) throw e
-        throw new TakenPerhapsByUs(`A merchant named ${named} already exists, perhaps from your earlier try: check the list.`)
+        throw new TakenPerhapsByUs(`A merchant already has the name or alias ${named}, perhaps from your earlier try: check the list.`)
       })
     },
     onSuccess: onDone,

@@ -614,7 +614,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await dialog.getByRole('button', { name: 'Add merchant' }).click()
     await expect(dialog.getByRole('alert')).toContainText('Not confirmed')
     await dialog.getByRole('button', { name: 'Add merchant' }).click()
-    await expect(dialog.getByText('A merchant named Iki already exists, perhaps from your earlier try: check the list.')).toBeVisible()
+    await expect(dialog.getByText('A merchant already has the name or alias Iki, perhaps from your earlier try: check the list.')).toBeVisible()
     await expect(dialog.getByLabel('Display name')).toBeFocused()
     const dir = process.env.ORGANISE_SHOTS_DIR
     if (!dir) return
