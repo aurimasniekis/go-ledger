@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useOnPage } from '@/lib/on-page'
-import { Unread } from '@/components/query-state'
+import { Unread, useUnread } from '@/components/query-state'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Undo2 } from 'lucide-react'
@@ -53,6 +53,7 @@ function Trail() {
 
 export function NewCommitmentPage() {
   const me = useMe()
+  const unread = useUnread(me, 'your permissions')
   const nav = useNavigate()
   const qc = useQueryClient()
   const invalidate = useInvalidateCommitments()
@@ -73,8 +74,8 @@ export function NewCommitmentPage() {
       ) : (
         <>
           {/* The form is locked until the grants are known: say why when they cannot be read. */}
-          {/* Not while /me is first on its way: a panel that comes and goes would move the form. */}
-          {me.isFetched && !me.data && (
+          {/* Not while /me is first on its way, unless it is slow: a panel that comes and goes would move the form. */}
+          {unread && (
             <div className="mb-4">
               <Unread query={me} label="your permissions" held={HELD_FORM} />
             </div>
@@ -136,6 +137,7 @@ function focusNotice(id: string): boolean {
 
 export function EditCommitmentPage({ id, created }: { id: string; created?: boolean }) {
   const me = useMe()
+  const unread = useUnread(me, 'your permissions')
   const q = useCommitment(id)
   const qc = useQueryClient()
   const nav = useNavigate()
@@ -275,9 +277,9 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
     >
       <CommitmentForm
         before={
-          q.isError || saved || (me.isFetched && !canWrite) ? (
+          q.isError || saved || unread || (me.data && !canWrite) ? (
             <>
-              {me.isFetched && !me.data && <Unread query={me} label="your permissions" held={HELD_FORM} />}
+              {unread && <Unread query={me} label="your permissions" held={HELD_FORM} />}
               {q.isError && <StatusBadge status="stale" label="Could not refresh; showing the last loaded version" />}
               {saved && <SavedNote>{saved}</SavedNote>}
               {saved === 'Commitment created.' && (

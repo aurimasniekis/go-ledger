@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -149,6 +149,58 @@ describe('A form while /me is on its way', () => {
     await screen.findByLabelText(path === '/admin/settings/reporting' ? /Reporting currency/ : 'Name')
     expect(screen.queryByText(/your permissions/)).not.toBeInTheDocument()
     answer()
+  })
+})
+
+describe.each([
+  ['a new commitment', '/commitments/new', () => screen.findByLabelText('Name')],
+  ['a commitment', '/commitments/c1', () => screen.findByLabelText('Name')],
+  ['a settings group', '/admin/settings/reporting', () => screen.findByLabelText(/Reporting currency/)],
+  ['an open suggestion', '/suggestions', () => screen.findByRole('article')],
+  ['an open alert', '/suggestions?tab=alerts', () => screen.findByText(/Rent is 4 days overdue/)],
+] as [string, string, () => Promise<unknown>][])('%s while /me is slow', (_, path, content) => {
+  const sign = () => screen.queryByText('Loading your permissions…', { ignore: '[data-announcer]' })
+  const spoken = () => document.querySelector('[data-announcer="polite"]')?.textContent ?? ''
+  const pause = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)))
+
+  /** Opens the page with /me held back until answer() is called. */
+  async function openHeld() {
+    let answer: (fails?: boolean) => void = () => {}
+    const held = new Promise<boolean | undefined>((r) => void (answer = r))
+    installApi({ ...signedIn(undefined, GRANTS), ...ROUTES, 'GET /api/v1/me': () => held.then((fails) => (fails ? fail(500, 'internal', 'boom') : ok(admin(GRANTS)))) })
+    const client = makeQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    renderApp(path, client)
+    await content()
+    return answer
+  }
+
+  it('shows and speaks a loading sign after a second, and takes it away with the answer', async () => {
+    const answer = await openHeld()
+    expect(sign()).not.toBeInTheDocument()
+    await waitFor(() => expect(sign()).toBeInTheDocument(), { timeout: 3000 })
+    expect(sign()!.closest('[role=status]')).toHaveAttribute('aria-busy', 'true')
+    await waitFor(() => expect(spoken()).toContain('Loading your permissions…'))
+    expect(document.body).not.toHaveTextContent('name was not read')
+    answer()
+    await waitFor(() => expect(sign()).not.toBeInTheDocument())
+  })
+
+  it('never shows the sign when the answer is quick', async () => {
+    const answer = await openHeld()
+    await pause(300)
+    answer()
+    await pause(1200)
+    expect(sign()).not.toBeInTheDocument()
+    expect(spoken()).not.toContain('your permissions')
+  })
+
+  it('turns the sign into the failed panel when a slow answer fails', async () => {
+    const answer = await openHeld()
+    await waitFor(() => expect(sign()).toBeInTheDocument(), { timeout: 3000 })
+    answer(true)
+    expect((await screen.findByText(PERMISSIONS)).closest('[role=alert]')).toBeInTheDocument()
+    expect(sign()).not.toBeInTheDocument()
   })
 })
 

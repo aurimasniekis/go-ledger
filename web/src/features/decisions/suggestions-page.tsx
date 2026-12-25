@@ -5,7 +5,7 @@ import { HeldHeight } from '@/components/held-height'
 import { useKeepPlace } from '@/lib/keep-place'
 import { keepPlaces, type Place } from '@/features/matches/stable-queue'
 import { Button } from '@/components/ui/button'
-import { QueryState, Unread } from '@/components/query-state'
+import { QueryState, Unread, useUnread } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
 import { AfterTitle } from '@/components/shell/header-slots'
 import { useAttention } from '@/lib/attention'
@@ -54,6 +54,7 @@ const samePlaces = (a: readonly Place<Suggestion>[], b: readonly Place<Suggestio
 export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
   const online = useOnline()
   const me = useMe()
+  const unread = useUnread(me, 'your permissions')
   const grants = me.data?.grants
   const attention = useAttention(grants)
   const kind = tab === 'alerts' ? 'alerts' : 'suggestions'
@@ -76,7 +77,8 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
     categories: cats.items,
     labels: labs.items,
     complete: cats.complete && labs.complete,
-    unavailable: !orgRead || cats.query.isError || labs.query.isError,
+    // While /me is on its way the grant is not known yet, so the names are still loading.
+    unavailable: me.isFetched && (!orgRead || cats.query.isError || labs.query.isError),
   }
   // Suggestions keep their cards in place until the view is left (stable-queue.ts); what each came to is said on it.
   const [queue, setQueue] = useState<Queue>({ view, settled: false, places: [], saved: {} })
@@ -155,7 +157,7 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
       <div className="min-w-0 space-y-3">
         {offline && <p role="status" className="text-small text-muted-foreground">You are offline. What is shown is the last data that loaded; every action is off until the connection is back.</p>}
         {/* Without /me no action is offered and no grant can be named as the reason. */}
-        {me.isFetched && !me.data && (
+        {unread && (
           <Unread query={me} label="your permissions" held={isAlerts ? 'Alerts cannot be dismissed until they load.' : 'Suggestions cannot be decided until they load.'} />
         )}
         {names.unavailable && !isAlerts && me.data && (

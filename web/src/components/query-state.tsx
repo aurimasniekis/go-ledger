@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
+import { useAnnounce } from '@/components/announcer'
 import { DisconnectedState, FailedState, LoadingState, StaleNotice } from '@/components/state-panels'
 import { useSessionEnd } from '@/lib/session-end'
 import { formatInstantUtc } from '@/lib/format'
@@ -77,6 +78,26 @@ export function QueryState<T>({
  */
 export function Unread(props: Omit<Parameters<typeof QueryState>[0], 'children' | 'stamp' | 'head'>) {
   return <QueryState {...props}>{() => null}</QueryState>
+}
+
+/**
+ * Whether to show Unread over content that is already there: at once after a failure, and after a second when the first
+ * answer is slow, so that a usual load does not move the page. The slow case is spoken too: the panel's own live region
+ * arrives together with its text, which is often not announced.
+ */
+export function useUnread(query: Pick<UseQueryResult<unknown>, 'data' | 'isFetched'>, label: string): boolean {
+  const announce = useAnnounce()
+  const waiting = query.data === undefined && !query.isFetched
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => {
+      setSlow(true)
+      announce(`Loading ${label}…`)
+    }, 1000)
+    return () => clearTimeout(timer)
+  }, [waiting, label, announce])
+  return query.data === undefined && (query.isFetched || slow)
 }
 
 type Stamped = Pick<UseQueryResult<unknown>, 'data' | 'isError' | 'isFetching' | 'dataUpdatedAt'>
