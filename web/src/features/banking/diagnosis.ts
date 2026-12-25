@@ -274,12 +274,14 @@ export function readBank(c: BankConnection, { appsOn, zone, refreshing = false }
     return data === 'current' ? 'none' : (data as 'old-bank-date' | 'bank-date-unknown' | 'no-accounts')
   })()
 
+  // The run's own finish time, when its last refresh succeeded; the connection's last good refresh is the last fallback.
+  const finishedRun = c.last_refresh_run?.outcome === 'succeeded' ? (c.last_refresh_run.finished_at ?? undefined) : undefined
   return {
     c,
     d,
     need,
     data,
-    fetchedAt: oldest(live.map((a) => a.freshness.last_success_at)) ?? (c.last_refresh_run?.outcome === 'succeeded' ? (c.last_refresh_run.finished_at ?? undefined) : undefined),
+    fetchedAt: oldest(live.map((a) => a.freshness.last_success_at)) ?? finishedRun ?? lastRefreshedAt(c) ?? undefined,
     bankDate: oldest(live.map(accountBankDate)),
     lagDays: Math.max(0, ...lags.map((l) => l ?? 0)),
     appOff,
