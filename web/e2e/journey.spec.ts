@@ -266,7 +266,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await expect(page.getByTestId('outlook-EUR')).toContainText(balance) // the last balance is kept, with its date
     await monthView()
     await expectCorrectedMonth() // local data is untouched by the outage
-    await expect(page.getByTestId('month-bank-line')).toContainText('latest bank fetch failed')
+    await expect(page.getByTestId('month-bank-line')).toContainText('bank refresh failed')
     await bank('outage', false)
   })
 
