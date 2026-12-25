@@ -260,7 +260,7 @@ describe('after a renewal', () => {
 })
 
 describe.each([
-  ['Transactions', '/transactions', undefined],
+  ['Transactions', '/transactions', /Could not load transactions/],
   ['the account page', '/accounts/a1', /Account a1/],
   ['Accounts', '/accounts', /Account a1/],
 ])('%s when /me fails', (_, path, shown) => {

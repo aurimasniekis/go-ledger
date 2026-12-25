@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
+import { Unread } from '@/components/query-state'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
@@ -44,18 +45,18 @@ export function DecisionSettingsPage() {
   const me = useMe()
   const search = useSearch({ strict: false }).tab
   const tab: DecisionTab = TABS.find((t) => t.key === search)?.key ?? 'providers'
-  if (me.isPending)
+  if (!me.data)
     return (
       <section aria-labelledby="decision-settings-title">
         <Header />
-        <LoadingState label="your permissions" />
+        <Unread query={me} label="your permissions" />
       </section>
     )
   return (
     <section aria-labelledby="decision-settings-title">
       <Header />
-      {holds(me.data?.grants, 'integrations:read') ? (
-        <Content tab={tab} canWrite={holds(me.data?.grants, 'integrations:write')} />
+      {holds(me.data.grants, 'integrations:read') ? (
+        <Content tab={tab} canWrite={holds(me.data.grants, 'integrations:write')} />
       ) : (
         <NoAccess>You are not permitted to see this page: decision provider, task and consent settings are for administrators.</NoAccess>
       )}

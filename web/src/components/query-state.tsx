@@ -17,6 +17,7 @@ export function QueryState<T>({
   stamp = 'line',
   head,
   bare = false,
+  onRetry,
 }: {
   query: Pick<UseQueryResult<T>, 'data' | 'error' | 'isError' | 'isPending' | 'isFetching' | 'dataUpdatedAt' | 'refetch'>
   label: string
@@ -27,8 +28,11 @@ export function QueryState<T>({
   head?: ReactNode
   /** Inside a card: the failed panel without a box of its own. */
   bare?: boolean
+  /** What "Try again" does while nothing has loaded, when it is more than this query's own refetch. */
+  onRetry?: () => void
 }) {
   const { over, refusal } = useSessionEnd()
+  const retry = onRetry ?? (() => void query.refetch())
   if (query.data === undefined) {
     return (
       <>
@@ -36,12 +40,12 @@ export function QueryState<T>({
         {query.isPending ? (
           <LoadingState label={label} />
         ) : isNetworkError(query.error) ? (
-          <DisconnectedState onRetry={() => void query.refetch()}>Could not load {label}: there is no connection to the server. Nothing is shown because nothing has loaded yet.</DisconnectedState>
+          <DisconnectedState onRetry={retry}>Could not load {label}: there is no connection to the server. Nothing is shown because nothing has loaded yet.</DisconnectedState>
         ) : (
           // On a page kept after its session ended the notice says why nothing loads: the server's words for it would
           // read as a second, different problem.
           !(over && refusal && query.error?.message.includes(refusal)) && (
-            <FailedState bare={bare} title={`Could not load ${label}`} error={query.error} onRetry={() => void query.refetch()} />
+            <FailedState bare={bare} title={`Could not load ${label}`} error={query.error} onRetry={retry} />
           )
         )}
       </>
@@ -61,6 +65,15 @@ export function QueryState<T>({
       {children(query.data)}
     </div>
   )
+}
+
+/**
+ * In the place of whatever cannot be drawn until a query has answered, most often /me and its grants: loading, then why it
+ * could not be read, with "Try again". Render it while `!query.data`, never on `isPending`: a failed query that is asked
+ * again is pending again, so a page that swaps what it draws on that mounts new askers, for ever.
+ */
+export function Unread(props: Omit<Parameters<typeof QueryState>[0], 'children' | 'stamp' | 'head'>) {
+  return <QueryState {...props}>{() => null}</QueryState>
 }
 
 type Stamped = Pick<UseQueryResult<unknown>, 'data' | 'isError' | 'isFetching' | 'dataUpdatedAt'>

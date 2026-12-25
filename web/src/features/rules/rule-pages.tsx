@@ -13,8 +13,7 @@ import { FormError } from '@/components/form-error'
 import { Notice } from '@/components/notice'
 import { Mono } from '@/components/mono'
 import { InstantText } from '@/components/formatted'
-import { LoadingState } from '@/components/state-panels'
-import { QueryState, UpdatedStamp } from '@/components/query-state'
+import { QueryState, UpdatedStamp, Unread } from '@/components/query-state'
 import { Switch } from '@/components/switch'
 import { useAnnounce } from '@/components/announcer'
 import { Badge } from '@/features/merchants/merchants-page'
@@ -64,17 +63,17 @@ function Back() {
 }
 
 /** While the permissions are read, before anything of the page is known. */
-function Checking({ title }: { title: string }) {
+function Checking({ title, me }: { title: string; me: ReturnType<typeof useMe> }) {
   return (
-    <PageState back={BACK} titleId="rule-title" title={title} loading>
-      <LoadingState label="your permissions" />
+    <PageState back={BACK} titleId="rule-title" title={title} loading={me.isPending}>
+      <Unread query={me} label="your permissions" />
     </PageState>
   )
 }
 
 export function NewRulePage() {
   const me = useMe()
-  if (me.isPending) return <Checking title="New matching rule" />
+  if (!me.data) return <Checking title="New matching rule" me={me} />
   if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess title="New matching rule" back={BACK} />
   return (
     <section aria-labelledby="rule-title">
@@ -95,7 +94,7 @@ export function EditRuleRoutePage() {
 export function EditRulePage({ id, created }: { id: string; created?: boolean }) {
   const me = useMe()
   const q = useRule(id)
-  if (me.isPending) return <Checking title="Matching rule" />
+  if (!me.data) return <Checking title="Matching rule" me={me} />
   if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess title="Matching rule" back={BACK} />
   if (q.isError && isGone(q.error)) {
     return (

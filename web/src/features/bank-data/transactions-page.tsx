@@ -14,7 +14,7 @@ import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { EmptyState } from '@/components/state-panels'
-import { QueryState } from '@/components/query-state'
+import { QueryState, Unread } from '@/components/query-state'
 import { StatusBadge } from '@/components/status-badge'
 import { useToastPlacement } from '@/components/toast'
 import { apiFetch, isGone } from '@/lib/api'
@@ -942,7 +942,8 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
         <div className="@container min-w-0 space-y-3">
           {/* Above the list it describes; the DetailPanel says its own account's freshness, so the panel starts level with the list. */}
           {accounts.data && <FreshnessSummary accounts={accounts.data} scope={search.account} complete={!accounts.hasNextPage} />}
-          <Listed query={list}>
+          {/* Without /me no filter of the address can be applied (each needs a grant), so there is no list to show. */}
+          {!me.data ? <Unread query={me} label="transactions" /> : <Listed query={list}>
             {(items) =>
               items.length === 0 ? (
                 <Card className="p-2">
@@ -1001,7 +1002,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
                 </>
               )
             }
-          </Listed>
+          </Listed>}
         </div>
         {desktop && (
           <aside

@@ -23,7 +23,7 @@ import { FormError } from '@/components/form-error'
 import { useLeaveGuard } from '@/components/leave-guard'
 import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
-import { QueryState } from '@/components/query-state'
+import { QueryState, Unread } from '@/components/query-state'
 import { SheetContent } from '@/components/sheet'
 import { GuardedSheet, SheetCancel } from '@/components/sheet-guard'
 import { StoredNote } from '@/components/stored-note'
@@ -508,6 +508,12 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         </Band>
       )}
       {!canWrite && me.data && <ReadOnlyBand grant={def.grant + ':write'} />}
+      {/* The form is locked until the grants are known: say why when they cannot be read. */}
+      {!me.data && (
+        <div className="mb-4">
+          <Unread query={me} label="your permissions" />
+        </div>
+      )}
       {def.caution && canWrite && <Notice className="mb-4 rounded-xl border">{def.caution}</Notice>}
       {def.name === 'auth' && canWrite && <PasswordGuardNote />}
       {def.name === 'oidc' && passwordOn === false && (

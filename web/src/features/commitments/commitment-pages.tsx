@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useOnPage } from '@/lib/on-page'
+import { Unread } from '@/components/query-state'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Undo2 } from 'lucide-react'
@@ -68,6 +69,9 @@ export function NewCommitmentPage() {
       {me.data && !canWrite ? (
         <p role="status" className="text-small">{NO_WRITE}</p>
       ) : (
+        <>
+        {/* The form is locked until the grants are known: say why when they cannot be read. */}
+        {!me.data && <Unread query={me} label="your permissions" />}
         <CommitmentForm
           mode="create"
           initial={emptyValues()}
@@ -82,6 +86,7 @@ export function NewCommitmentPage() {
             if (onPage.current) await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true }, ignoreBlocker: true })
           }}
         />
+        </>
       )}
     </section>
   )
@@ -263,8 +268,9 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
     >
       <CommitmentForm
         before={
-          q.isError || saved || (me.data && !canWrite) ? (
+          q.isError || saved || !canWrite ? (
             <>
+              {!me.data && <Unread query={me} label="your permissions" />}
               {q.isError && <StatusBadge status="stale" label="Could not refresh; showing the last loaded version" />}
               {saved && <SavedNote>{saved}</SavedNote>}
               {saved === 'Commitment created.' && (

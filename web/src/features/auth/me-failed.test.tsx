@@ -1,0 +1,155 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { setCsrfToken } from '@/lib/api'
+import { makeQueryClient } from '@/lib/query'
+import { admin, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
+import { account, ACC1, tx } from '@/features/bank-data/fixtures'
+import { commitment } from '@/features/commitments/fixtures'
+
+// What each page shows when GET /me fails, so that no grant is known: why, with a "Try again" that works. Never a page
+// that loads for good, a guess that the person may not see it, or a request for /me made again and again.
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture ??= () => false
+  Element.prototype.releasePointerCapture ??= () => {}
+  Element.prototype.scrollIntoView ??= () => {}
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  setCsrfToken(null)
+})
+
+const GRANTS = [...ALL_GRANTS, 'rules:read', 'rules:write']
+const RULE = '01JD3Y4C8V9M2Q7W5R6T0XZR01'
+const page = (items: unknown[]) => ok({ items, next_cursor: null })
+const rule = { id: RULE, name: 'Streaming', expression: 'true', purpose: 'matching', confirming: false, priority: 100, enabled: true, archived: false, archived_at: null, version: 1, created_at: '2026-11-21T10:00:00Z', updated_at: '2026-11-21T10:00:00Z', last_run: null }
+const reporting = { version: 1, updated_at: null, sources: { timezone: 'captured', currency: 'default' }, pinned: [], apply_state: { state: 'applied' }, timezone: 'Europe/Vilnius', currency: 'EUR' }
+
+const ROUTES: Record<string, Handler> = {
+  'GET /api/v1/rules': page([rule]),
+  ['GET /api/v1/rules/' + RULE]: ok(rule),
+  'GET /api/v1/bank-connections': page([]),
+  'GET /api/v1/bank-applications': ok({ items: [] }),
+  'GET /api/v1/bank-accounts': page([account(ACC1)]),
+  'GET /api/v1/bank-account-purposes': ok({ items: [] }),
+  'GET /api/v1/transactions': page([tx('t1')]),
+  'GET /api/v1/transactions/t1': ok(tx('t1')),
+  'GET /api/v1/organisation/transaction/t1': ok({ object_type: 'transaction', object_id: 't1', category: null, labels: [], removed_labels: [], buckets: [] }),
+  'GET /api/v1/commitments': page([commitment({ id: 'c1', name: 'Hosting' })]),
+  'GET /api/v1/commitments/c1': ok(commitment({ id: 'c1', name: 'Hosting' })),
+  'GET /api/v1/auth/tokens': page([]),
+  'GET /api/v1/settings/reporting': ok(reporting),
+}
+
+const FAILURES = ['403', '500', 'a lost connection'] as const
+
+/** Opens a page while /me fails; up() lets /me answer from then on. */
+function open(path: string, kind: (typeof FAILURES)[number]) {
+  let down = true
+  const me: Handler = () => {
+    if (!down) return ok(admin(GRANTS))
+    if (kind === 'a lost connection') throw new TypeError('Failed to fetch')
+    return kind === '403' ? fail(403, 'forbidden', 'You may not do that.') : fail(500, 'internal', 'boom')
+  }
+  const calls = installApi({ ...signedIn(undefined, GRANTS), ...ROUTES, 'GET /api/v1/me': me })
+  // Retries are off so that the count is exact.
+  const client = makeQueryClient()
+  client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+  renderApp(path, client)
+  return { calls, up: () => void (down = false) }
+}
+
+const asked = (calls: Req[]) => calls.filter((c) => c.path === '/api/v1/me').length
+/** /me was asked a few times and then left alone. */
+async function settled(calls: Req[]) {
+  await new Promise((r) => setTimeout(r, 300))
+  const seen = asked(calls)
+  expect(seen).toBeGreaterThan(0)
+  expect(seen).toBeLessThanOrEqual(3)
+  await new Promise((r) => setTimeout(r, 300))
+  expect(asked(calls)).toBe(seen)
+}
+const failure = async (words: RegExp) => {
+  const el = await screen.findByText(words)
+  return within(el.closest<HTMLElement>('[role=alert]')!)
+}
+const retry = async (words: RegExp) => userEvent.click((await failure(words)).getByRole('button', { name: 'Try again' }))
+
+const PERMISSIONS = /Could not load your permissions/
+const CASES: [string, string, RegExp, () => Promise<unknown>][] = [
+  ['the matching rules', '/admin/rules', PERMISSIONS, () => screen.findAllByText('Streaming')],
+  ['a new matching rule', '/admin/rules/new', PERMISSIONS, () => screen.findByRole('button', { name: 'Check that it compiles' })],
+  ['a matching rule', '/admin/rules/' + RULE, PERMISSIONS, () => screen.findByDisplayValue('Streaming')],
+  ['Decision settings', '/settings/decisions', PERMISSIONS, () => screen.findByRole('button', { name: 'Consents' })],
+  ['Rates', '/rates', PERMISSIONS, () => screen.findByText(/Published reference rates/)],
+  ['Bank connections', '/connections', /Could not load bank connections/, () => screen.findByText('No bank connected yet')],
+  ['Settings, Purposes', '/admin/settings/purposes', /Could not load the purposes/, () => waitFor(() => expect(screen.queryByText(/Could not load the purposes/)).not.toBeInTheDocument())],
+  ['a new commitment', '/commitments/new', PERMISSIONS, () => waitFor(() => expect(screen.getByLabelText('Name')).not.toHaveAttribute('readonly'))],
+  ['a commitment', '/commitments/c1', PERMISSIONS, () => waitFor(() => expect(screen.getByLabelText('Name')).not.toHaveAttribute('readonly'))],
+  ['a settings group', '/admin/settings/reporting', PERMISSIONS, () => waitFor(() => expect(screen.getByLabelText(/Reporting currency/)).toBeEnabled())],
+]
+
+describe.each(CASES)('%s when /me fails', (_, path, words, recovered) => {
+  it.each(FAILURES)('says so after %s, stops asking and recovers with Try again', async (kind) => {
+    const { calls, up } = open(path, kind)
+    await failure(words)
+    await settled(calls)
+    expect(screen.queryByText(/You are not permitted/)).not.toBeInTheDocument()
+    up()
+    await retry(words)
+    await recovered()
+    expect(screen.queryByText(words)).not.toBeInTheDocument()
+  })
+})
+
+describe('Transactions when /me fails', () => {
+  const listed = (calls: Req[]) => calls.filter((c) => c.path === '/api/v1/transactions')
+
+  it.each(FAILURES)('shows no list after %s, and with Try again the list of the address', async (kind) => {
+    const { calls, up } = open('/transactions?match=unmatched&direction=out', kind)
+    await failure(/Could not load transactions/)
+    await settled(calls)
+    // Without grants the match filter would be dropped, and every transaction shown as if it were the answer.
+    expect(listed(calls)).toHaveLength(0)
+    up()
+    await retry(/Could not load transactions/)
+    expect(await screen.findByRole('table', { name: /Bank transactions/ })).toBeInTheDocument()
+    expect(listed(calls).map((c) => [c.query.get('match_state'), c.query.get('direction')])).toEqual([['unmatched', 'out']])
+  })
+
+  it('does not call the category of a transaction hidden for a role that is not known', async () => {
+    open('/transactions/t1', '403')
+    const panel = await screen.findByRole('complementary', { name: 'Transaction details' })
+    expect(await within(panel).findByText('Not loaded')).toBeInTheDocument()
+    expect(within(panel).queryByText('Hidden for your role')).not.toBeInTheDocument()
+  })
+})
+
+describe('Commitments when /me fails', () => {
+  it.each(FAILURES)('lists every commitment after %s and offers Try again', async (kind) => {
+    const { calls, up } = open('/commitments', kind)
+    const note = await screen.findByTestId('commitments-no-today')
+    expect(await screen.findByRole('table')).toHaveTextContent('Hosting')
+    expect(screen.queryByText(/Loading the commitments/)).not.toBeInTheDocument()
+    await settled(calls)
+    up()
+    await userEvent.click(within(note).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByTestId('commitments-no-today')).not.toBeInTheDocument())
+  })
+})
+
+describe('Create a token when /me fails', () => {
+  it.each(FAILURES)('says after %s that the role could not be read, and recovers with Try again', async (kind) => {
+    const { calls, up } = open('/account/tokens', kind)
+    await userEvent.click(await screen.findByRole('button', { name: 'Create token' }))
+    const sheet = await screen.findByRole('dialog')
+    const words = /Could not load what your role allows/
+    await within(sheet).findByText(words)
+    await settled(calls)
+    up()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Try again' }))
+    expect(await within(sheet).findByRole('group', { name: 'May do' })).toBeInTheDocument()
+    expect(within(sheet).queryByText(words)).not.toBeInTheDocument()
+  })
+})

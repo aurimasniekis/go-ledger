@@ -15,7 +15,7 @@ import { Breadcrumb } from '@/components/breadcrumb'
 import { Fact } from '@/components/facts'
 import { DateText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
-import { UpdatedStamp } from '@/components/query-state'
+import { UpdatedStamp, Unread } from '@/components/query-state'
 import { RelativeTime, useNow } from '@/components/relative-time'
 import { Skeleton } from '@/components/skeleton'
 import { EmptyState, FailedState, StaleNotice } from '@/components/state-panels'
@@ -141,10 +141,12 @@ export function ConnectionsPage() {
   const notices = notEnded.filter((n) => list.data?.some((c) => c.id === n.id && (c.version < n.version || c.status === 'disconnected')))
 
   let body
-  if (me.data && !canRead) body = <NoReadBand grant="connections:read" what="bank connections" />
+  // Without /me nothing is asked for, so the list would read as loading for good.
+  if (!me.data) body = <Unread query={me} label="bank connections" />
+  else if (!canRead) body = <NoReadBand grant="connections:read" what="bank connections" />
   else if (banks === undefined)
     body =
-      me.data && !list.isPending ? (
+      !list.isPending ? (
         <FailedState title="Bank connections not loaded" error={list.error} onRetry={() => void list.refetch()}>
           Your banks may be fine: only this list could not be read.
         </FailedState>

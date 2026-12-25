@@ -13,11 +13,11 @@ import { Section } from '@/components/card'
 import { DateText, InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
 import { NoAccess, PageState, SETTINGS_BACK } from '@/components/page-state'
-import { QueryState } from '@/components/query-state'
+import { QueryState, Unread } from '@/components/query-state'
 import { Records, Settled, Sub } from '@/components/records'
 import { RelativeTime, useNow } from '@/components/relative-time'
 import { StatTile } from '@/components/stat-tile'
-import { EmptyState, LoadingState } from '@/components/state-panels'
+import { EmptyState } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
 import { Band } from '@/components/band'
 import { Flag } from '@/features/settings/shared'
@@ -253,13 +253,13 @@ const freshness = (r: CachedRate) =>
 /** The /rates screen, for administrators: the cached exchange rates with provenance, rate date, retrieval time and freshness (ADR-0048, ADR-0109, D-FX-R). */
 export function RatesPage() {
   const me = useMe()
-  if (me.isPending)
+  if (!me.data)
     return (
-      <PageState back={SETTINGS_BACK} titleId="rates-title" title="Exchange rates" loading>
-        <LoadingState label="your permissions" />
+      <PageState back={SETTINGS_BACK} titleId="rates-title" title="Exchange rates" loading={me.isPending}>
+        <Unread query={me} label="your permissions" />
       </PageState>
     )
-  if (!holds(me.data?.grants, 'rates:read')) {
+  if (!holds(me.data.grants, 'rates:read')) {
     // The settings index is for people who may read settings; anyone else goes back to Home.
     return (
       <PageState back={holds(me.data?.grants, 'settings:read') ? SETTINGS_BACK : { to: '/', label: 'Home' }} titleId="rates-title" title="Exchange rates">

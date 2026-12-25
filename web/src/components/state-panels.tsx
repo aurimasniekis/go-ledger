@@ -73,7 +73,7 @@ export function EmptyState({
 
 function Retry({ onRetry, label = 'Try again' }: { onRetry: () => void; label?: string }) {
   return (
-    <Button variant="outline" size="sm" onClick={onRetry}>
+    <Button type="button" variant="outline" size="sm" onClick={onRetry}>
       <RefreshCw aria-hidden className="size-4" />
       {label}
     </Button>

@@ -239,6 +239,8 @@ function CategoryValue({ t }: { t: BankTransaction }) {
   const me = useMe()
   const canRead = holds(me.data?.grants, 'organisation:read')
   const q = useObjectOrganisation('transaction', t.id, canRead)
+  // Not known is not hidden: without /me the role cannot be told.
+  if (!me.data) return me.isPending ? <Skeleton className="ml-auto h-4 w-24" /> : <span className="text-status-error">Not loaded</span>
   if (!canRead)
     return (
       <span className="text-muted-foreground" title="Needs the organisation:read grant">

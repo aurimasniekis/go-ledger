@@ -14,9 +14,9 @@ import { Field } from '@/components/field'
 import { Mono } from '@/components/mono'
 import { PageHeader } from '@/components/page-header'
 import { NoAccess, PageState, type Back } from '@/components/page-state'
-import { QueryState, UpdatedStamp } from '@/components/query-state'
+import { QueryState, UpdatedStamp, Unread } from '@/components/query-state'
 import { SegmentedControl } from '@/components/segmented-control'
-import { EmptyState, LoadingState } from '@/components/state-panels'
+import { EmptyState } from '@/components/state-panels'
 import { useLoadAll } from '@/features/organisation/api'
 import { useRules, type ArchivedFilter } from './api'
 import type { MatchingRule } from './types'
@@ -61,10 +61,10 @@ export function RulesPage() {
   }, [focusTitle])
   const list = useRules(archived, deferred, holds(me.data?.grants, 'rules:read'))
   useLoadAll(list)
-  if (me.isPending)
+  if (!me.data)
     return (
-      <PageState title="Matching rules" loading>
-        <LoadingState label="your permissions" />
+      <PageState title="Matching rules" loading={me.isPending}>
+        <Unread query={me} label="your permissions" />
       </PageState>
     )
   if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess />
