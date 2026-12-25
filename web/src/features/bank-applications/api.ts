@@ -13,6 +13,8 @@ export function useManagedApplications() {
   })
 }
 
+export const applicationPath = (name: string) => `${base}/${encodeURIComponent(name)}`
+
 /** body may hold the write-only private key: it is only ever passed to the request. leaveTold: the save of the open form (lib/sheet-form). */
 export const createApplication = (body: Record<string, unknown>) => apiFetch<ManagedApplication>(base, { method: 'POST', json: body, leaveTold: true })
 

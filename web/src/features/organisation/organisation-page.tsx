@@ -661,6 +661,7 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
   const [unanswered] = useState(() => new Unanswered())
   const m = useSave({
     what: `The deletion of ${definition.name}`,
+    deletes: definition.name,
     late: (r) => (r.gone === 'already' ? goneToast(definition.name) : { title: `${definition.name} was deleted` }),
     mutationFn: () =>
       unanswered

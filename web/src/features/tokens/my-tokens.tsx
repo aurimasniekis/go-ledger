@@ -86,6 +86,8 @@ export function MyTokensPage() {
         title={`Revoke “${revoking?.name ?? ''}”?`}
         description="Anything using this token stops working at once. This cannot be undone; create a new token if you need one again."
         confirmLabel="Revoke token"
+        check="It is not known whether this token was revoked: check the list before you try again."
+        reread={refresh}
         onCloseAutoFocus={(e) => {
           // A revoked token has no Revoke button to go back to.
           if (!revoked.current) return

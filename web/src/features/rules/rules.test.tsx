@@ -316,7 +316,7 @@ describe('edit rule', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await screen.findByText(/Not confirmed/)
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
-    if ('priority' in theirs) expect(await screen.findByTestId('conflict')).toHaveTextContent('Your earlier save was stored, and this rule was changed elsewhere too: it is now at version 2')
+    if ('priority' in theirs) expect(await screen.findByTestId('conflict')).toHaveTextContent('Your earlier save was stored, and this rule has changed since too: it is now at version 2')
     else {
       expect(await screen.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
       expect(screen.queryByTestId('conflict')).toBeNull()
@@ -554,6 +554,20 @@ describe('dry run', () => {
     answer = { matched: false, error: 'decimal_cmp: the first argument is not a decimal amount' }
     await user.click(screen.getByRole('button', { name: 'Run on this pair' }))
     await waitFor(() => expect(screen.getByTestId('dry-run-result')).toHaveTextContent('Could not be judged for this pair: decimal_cmp'))
+  })
+
+  it.each([
+    ['Run on this pair', fail(403, 'forbidden', 'The server said no.'), 'Not checked: The server said no.'],
+    ['Run on this pair', fail(500, 'internal', 'boom'), 'Not checked: boom.'],
+    ['Check that it compiles', fail(500, 'internal', 'boom'), 'Not checked: boom.'],
+  ])('%s saves nothing, so a failure says nothing about a change', async (button, reply, said) => {
+    installApi(routes({ [URL1]: ok(rule()), 'POST /api/v1/rules/evaluate': reply }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: button }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(said)
+    expect(alert).not.toHaveTextContent(/changed|saved|confirmed|unknown/i)
   })
 
   it('puts a compile error of the dry run beside the expression, and checks an expression on its own', async () => {

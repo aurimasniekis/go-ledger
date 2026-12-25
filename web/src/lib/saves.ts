@@ -29,6 +29,32 @@ export class NotSent extends Error {}
  */
 export const mayBeSaved = (e: unknown) => (e instanceof ApiError ? answerUnknown(e) : !(e instanceof NotSent))
 
+/** A request whose answer did not come, or does not say what became of it. Another error is already in its thrower's words. */
+export const lostAnswer = (e: unknown) => (e instanceof ApiError || e instanceof NetworkError) && mayBeSaved(e)
+
+/**
+ * A refusal because the version moved or the thing is gone, also when a caller has put its own words around it. It may be
+ * the person's own change: of a try whose answer was lost, or of a request the browser sent twice. So nothing says who.
+ */
+export const movedOn = (e: unknown) =>
+  [e, e instanceof Error ? e.cause : undefined].some((x) => x instanceof ApiError && (x.code === 'version_conflict' || isGone(x)))
+
+/**
+ * What a confirmation finds when it reads again: the wanted state already stands, or what does, with the version that was
+ * read. Once that is said, the action may be pressed on that version.
+ */
+export type Standing = { done: string } | { changed: string; version: number }
+
+/** `not`: "Not disconnected". `what`: "this bank". */
+export const changedSince = (not: string, what: string, stands: string) => `${not}: ${what} changed since this page was read. ${stands}`
+
+/** A read for that: null when the thing is gone. */
+export const orGone = <T>(read: Promise<T>): Promise<T | null> =>
+  read.catch((e: unknown) => {
+    if (isGone(e)) return null
+    throw e
+  })
+
 /** What is said after such a failure, beside "Not confirmed": never that nothing was saved. */
 export const MAY_BE_SAVED = 'It may be saved: check before you try again.'
 
@@ -38,6 +64,9 @@ export const maybeSavedText = (said = 'The request failed.', open = MAY_BE_SAVED
 /** A save that got no answer, or a 5xx, as said beside its form. */
 export const notConfirmedText = (e: unknown, open = MAY_BE_SAVED) =>
   'Not confirmed: ' + (e instanceof NetworkError ? 'there is no connection to the server. ' + open : maybeSavedText(e instanceof Error ? e.message : undefined, open))
+
+/** What a confirmation dialog says about its action's error. `check` names what is not known, and where to look. */
+export const actionProblem = (e: unknown, check: string) => (lostAnswer(e) ? notConfirmedText(e, check) : e instanceof Error ? e.message : 'The action failed.')
 
 /** What a save writes, and the version it names. Never with a secret: the loaded object cannot show one. */
 export interface Sent<V = Record<string, unknown>> {
@@ -130,6 +159,8 @@ interface Words<T, V> {
    * a notice says that `what` was saved. Any other onSuccess and onError are for the open Sheet and do not run then.
    */
   late?: 'itself' | ((data: T, vars: V) => ToastInput)
+  /** For a save that deletes: the name of what it deletes, for the notices after closing that did not end well. */
+  deletes?: string
   /** The question's sentence where the usual one does not fit. */
   asks?: { sent: string; unanswered: string }
   /** The notice after closing over an answer that never came, or a 5xx, where the save cannot have changed anything. */
@@ -229,10 +260,14 @@ export class TrackedSave {
     out.forEach((r) => this.follow(r, toast))
   }
 
-  private unconfirmed = () => this.words.unconfirmed?.() ?? notConfirmed(this.words.what)
+  private unconfirmed = () => {
+    const { unconfirmed, deletes, what } = this.words
+    if (unconfirmed) return unconfirmed()
+    return deletes === undefined ? notConfirmed(what + ' is not confirmed as saved', MAY_BE_SAVED) : notConfirmed(deletes + ' is not confirmed as deleted', 'It may be deleted: check before you try again.')
+  }
 
   private follow(run: Run, toast: (t: ToastInput) => void) {
-    const { what, late } = this.words
+    const { what, late, deletes } = this.words
     const stop = this.cache().subscribe(() => {
       const { status, data, variables, error } = run.state
       if (status === 'pending') {
@@ -246,17 +281,17 @@ export class TrackedSave {
       if (status === 'success') {
         if (late !== 'itself') toast(late ? late(data as never, variables as never) : { title: what + ' was saved' })
       } else if (this.lost || mayBeSaved(error)) toast(this.unconfirmed())
-      else toast({ tone: 'error', title: what + ' was not saved', description: error?.message, duration: UNTIL_READ })
+      else toast({ tone: 'error', title: deletes === undefined ? what + ' was not saved' : deletes + ' was not deleted', description: error?.message, duration: UNTIL_READ })
     })
   }
 }
 
 /** Until it is dismissed (STICKY in components/toast, which this module must not load). */
 const UNTIL_READ = 2 ** 31 - 1
-const notConfirmed = (what: string): ToastInput => ({
+const notConfirmed = (title: string, description: string): ToastInput => ({
   tone: 'error',
-  title: what + ' is not confirmed as saved',
-  description: MAY_BE_SAVED,
+  title,
+  description,
   duration: UNTIL_READ,
 })
 
@@ -280,7 +315,7 @@ export function saveStateOf(saves: readonly TrackedSave[]): SheetState {
 export type SaveOptions<T, V, C> = Omit<UseMutationOptions<T, Error, V, C>, 'mutationFn' | 'mutationKey'> & Words<T, V> & { mutationFn: (vars: V) => Promise<T> }
 
 /** useMutation for what a form in a Sheet saves. Give `tracked` to the Sheet's guard (useSheetForm, GuardedSheet or useSheetUnsaved). */
-export function useSave<T, V = void, C = unknown>({ what, late, asks, unconfirmed, onDrop, sends, mutationFn, onSuccess, onError, ...options }: SaveOptions<T, V, C>): UseMutationResult<T, Error, V, C> & { tracked: TrackedSave } {
+export function useSave<T, V = void, C = unknown>({ what, late, deletes, asks, unconfirmed, onDrop, sends, mutationFn, onSuccess, onError, ...options }: SaveOptions<T, V, C>): UseMutationResult<T, Error, V, C> & { tracked: TrackedSave } {
   const client = useQueryClient()
   const [tracked] = useState(() => new TrackedSave(client))
   const m = useMutation<T, Error, V, C>({
@@ -291,6 +326,6 @@ export function useSave<T, V = void, C = unknown>({ what, late, asks, unconfirme
     onError: (...a) => (tracked.heard() ? onError?.(...a) : undefined),
   })
   const { reset } = m
-  useEffect(() => tracked.use({ what, late, asks, unconfirmed, onDrop, reset } as Words<never, never> & { reset: () => void }))
+  useEffect(() => tracked.use({ what, late, deletes, asks, unconfirmed, onDrop, reset } as Words<never, never> & { reset: () => void }))
   return { ...m, tracked }
 }

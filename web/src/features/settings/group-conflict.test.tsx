@@ -347,7 +347,7 @@ describe('Clear and Reset with a reload while their question is open', () => {
     change({ country: 'LV' })
     await reload()
     await user.click(within(dialog).getByRole('button', { name: confirm }))
-    expect(await within(dialog).findByText(/changed elsewhere. The latest values have been loaded/)).toBeInTheDocument()
+    expect(await within(dialog).findByText(/changed since this page was read/)).toBeInTheDocument()
     expect(sentAs(method).map((c) => c.headers['If-Match'])).toEqual(['"1"'])
     await user.click(within(dialog).getByRole('button', { name: confirm }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
