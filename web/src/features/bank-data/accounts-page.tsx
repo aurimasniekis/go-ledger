@@ -113,7 +113,7 @@ function PurposeTile({ label, rows, empty, note, gone }: { label: string; rows: 
       action={rows.length > 0 ? <FreshnessChip state={fresh.fetch} fetchedAt={fresh.fetch === 'stale' ? undefined : fresh.fetchedAt} bankDate={fresh.bankDate} /> : undefined}
       value={
         rows.length === 0 ? (
-          <p className="text-small text-muted-foreground">{gone ?? empty}</p>
+          <p className="text-small text-muted-foreground [overflow-wrap:anywhere]">{gone ?? empty}</p>
         ) : (
           <ul className="space-y-1">
             {rows.map((r, i) => (
@@ -142,7 +142,7 @@ function PurposeTile({ label, rows, empty, note, gone }: { label: string; rows: 
               <FreshnessLine state={fresh.fetch} fetchedAt={fresh.fetchedAt} bankDate={fresh.bankDate} oldest={rows.reduce((n, r) => n + r.accountCount, 0) > 1} withState={false} />
             </p>
             {note && <p>{note}</p>}
-            {gone && <p className="text-foreground">{gone}</p>}
+            {gone && <p className="text-foreground [overflow-wrap:anywhere]">{gone}</p>}
           </>
         ) : undefined
       }
@@ -175,14 +175,14 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
     <MoneyFitRow amounts={[...lines.map((l) => l.balance.amount), ...[...saved, ...owed].flatMap((r) => r.totals.map((m) => m.amount))]}>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="accounts-tiles">
       {lines.length === 0 ? (
-        <StatTile label="Balance" icon={Wallet} value={<p className="text-small text-muted-foreground">{gone ?? 'No counted account has reported a balance.'}</p>} />
+        <StatTile label="Balance" icon={Wallet} value={<p className="text-small text-muted-foreground [overflow-wrap:anywhere]">{gone ?? 'No counted account has reported a balance.'}</p>} />
       ) : (
         lines.map((l, i) => <BalanceTileView key={l.currency} line={l} caption={caption} converted={i === 0 ? converted : null} />)
       )}
       <PurposeTile label="Savings and emergency fund" rows={saved} empty="No account has the Savings or Emergency fund purpose." gone={leftOutNote(o, 'Not in this total', isSavings)} />
       <PurposeTile label="Owed" rows={owed} empty="No card or loan account." note="As your bank reports it · never in Balance" gone={leftOutNote(o, NOT_IN_OWED, isOwedPurpose)} />
       {gone && lines.length > 0 && (
-        <p data-testid="accounts-disconnected" className="text-small sm:col-span-2 xl:col-span-4">
+        <p data-testid="accounts-disconnected" className="text-small sm:col-span-2 xl:col-span-4 [overflow-wrap:anywhere]">
           {gone}
         </p>
       )}
@@ -289,7 +289,7 @@ function GroupCard({ g, outlook, bank }: { g: AccountGroup; outlook: Outlook | u
         </div>
       </header>
       {gone && (
-        <p data-testid={'group-disconnected-' + g.purpose} className="pt-3 text-small">
+        <p data-testid={'group-disconnected-' + g.purpose} className="pt-3 text-small [overflow-wrap:anywhere]">
           {gone}
         </p>
       )}

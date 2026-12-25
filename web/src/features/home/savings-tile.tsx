@@ -97,12 +97,12 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
       )}
       <div className="mt-auto space-y-2 pt-4 text-xs text-muted-foreground">
         {savedGone && (
-          <p data-testid="savings-disconnected" className="text-foreground">
+          <p data-testid="savings-disconnected" className="text-foreground [overflow-wrap:anywhere]">
             {savedGone}
           </p>
         )}
         {owedGone && (
-          <p data-testid="owed-disconnected" className="text-foreground">
+          <p data-testid="owed-disconnected" className="text-foreground [overflow-wrap:anywhere]">
             {owedGone}
           </p>
         )}

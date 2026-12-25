@@ -91,7 +91,7 @@ export function PurposesCard({ query, reporting, className }: { query: UseQueryR
         </ul>
       )}
       {gone.map((n) => (
-        <p key={n} data-testid="purposes-disconnected" className="mt-3 text-xs">
+        <p key={n} data-testid="purposes-disconnected" className="mt-3 text-xs [overflow-wrap:anywhere]">
           {n}
         </p>
       ))}

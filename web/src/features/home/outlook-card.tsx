@@ -147,7 +147,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
         {notes.map((n) => (
           <p key={n} className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <History aria-hidden className="mt-0.5 size-3.5 shrink-0 text-status-stale" />
-            <span>{n}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{n}</span>
           </p>
         ))}
       </div>

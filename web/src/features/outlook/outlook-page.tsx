@@ -328,7 +328,7 @@ function Disconnected({ data }: { data: Outlook }) {
   return (
     <div data-testid="outlook-disconnected" className="space-y-1 rounded-card border border-border-control bg-surface px-4 py-3 text-small">
       {notes.map((n) => (
-        <p key={n}>{n}</p>
+        <p key={n} className="[overflow-wrap:anywhere]">{n}</p>
       ))}
     </div>
   )

@@ -44,6 +44,29 @@ const SENTENCE = 'Not in Balance, bank reported no accounts: Pounds (North Bank)
 const EXAMPLE = 'Everyday account and Bills account (Example Bank).'
 const day = (p: string) => p === 'day_to_day'
 
+/** Only the connected bank's savings, emergency fund and card accounts, with no balance in any currency. */
+const savingsAndCards = () => {
+  const o = homeOutlook()
+  o.accounts = o.accounts.filter((a) => a.connection_id === 'conn-1' && a.purpose !== 'day_to_day')
+  o.currencies = []
+  return o
+}
+/** That bank reports none of its accounts. */
+const emptySavingsAndCards = () => {
+  const o = savingsAndCards()
+  return gone(o, o.accounts.map((a) => a.id))
+}
+/** The bank was empty, then disconnected: its accounts are out of every total for that reason. */
+const emptyThenDisconnected = () => {
+  const o = homeOutlook()
+  o.accounts = o.accounts
+    .filter((a) => a.connection_id === 'conn-1')
+    .map((a) => ({ ...a, counted: false, not_counted_reason: 'disconnected' as const, freshness: { ...a.freshness, state: 'disconnected' as const, stale: true } }))
+  o.currencies = []
+  return o
+}
+const NONE_COUNTED = 'None of your accounts with a balance counts here.'
+
 const routes = (outlook: () => Outlook) => ({
   ...signedIn(),
   'GET /api/v1/outlook': () => ok(outlook()),
@@ -114,6 +137,33 @@ describe('Home with a bank that reported no accounts', () => {
     expect(screen.getByTestId('savings-disconnected')).toHaveTextContent('Not in the savings totals, bank reported no accounts: Rainy-day savings, Holiday savings and Emergency fund (Example Bank).')
     expect(screen.queryByTestId('savings-empty')).toBeNull()
     expect(screen.getByTestId('owed-disconnected')).toHaveTextContent('You may owe more than shown. Not in the owed total, bank reported no accounts: Example card (Example Bank).')
+  })
+
+  it('says no balance is counted when only its savings or card accounts report one and it is empty', async () => {
+    installApi(routes(emptySavingsAndCards))
+    renderApp('/', makeQueryClient())
+    const empty = (await screen.findByText('No balance counted')).closest('section')!
+    expect(empty).toHaveTextContent(NONE_COUNTED)
+    expect(document.body).not.toHaveTextContent('has not reported a balance for any account yet')
+    expect(screen.getByTestId('savings-disconnected')).toHaveTextContent('Not in the savings totals, bank reported no accounts:')
+  })
+
+  it('says no balance is counted when a healthy bank has only savings and card accounts', async () => {
+    installApi(routes(savingsAndCards))
+    renderApp('/', makeQueryClient())
+    const empty = (await screen.findByText('No balance counted')).closest('section')!
+    expect(empty).toHaveTextContent(NONE_COUNTED)
+    expect(document.body).not.toHaveTextContent('has not reported a balance for any account yet')
+    expect(document.body).not.toHaveTextContent('reported no accounts')
+  })
+
+  it('names the disconnected bank when it was empty first, and never says it reported no accounts', async () => {
+    installApi(routes(emptyThenDisconnected))
+    renderApp('/', makeQueryClient())
+    const empty = (await screen.findByText('No balance counted')).closest('section')!
+    expect(empty).toHaveTextContent(`Not in Balance, bank disconnected: ${EXAMPLE}`)
+    expect(document.body).not.toHaveTextContent('reported no accounts')
+    expect(document.body).not.toHaveTextContent('has not reported a balance for any account yet')
   })
 
   it('drops the line when the outlook counts the accounts again', async () => {
