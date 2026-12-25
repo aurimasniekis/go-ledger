@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useOnPage } from '@/lib/on-page'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Undo2 } from 'lucide-react'
@@ -49,6 +50,8 @@ export function NewCommitmentPage() {
   const invalidate = useInvalidateCommitments()
   const announce = useAnnounce()
   const canWrite = holds(me.data?.grants, 'commitments:write')
+  // A create that is answered after the person left does not take them back.
+  const onPage = useOnPage()
   return (
     <section aria-labelledby="new-commitment-title">
       <Trail />
@@ -64,12 +67,12 @@ export function NewCommitmentPage() {
           mode="create"
           initial={emptyValues()}
           readOnly={!me.data}
-          onCancel={() => void nav({ to: '/commitments' })}
+          onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
           onSave={async (v) => {
             const c = await createCommitment(createBody(v))
             announce(`Commitment ${c.name} created.`)
             await invalidate()
-            await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true } })
+            if (onPage.current) await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true }, ignoreBlocker: true })
           }}
         />
       )}
@@ -283,7 +286,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
           setEnded(null)
           void invalidate()
         }}
-        onCancel={() => void nav({ to: '/commitments' })}
+        onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
         after={stopCard}
         onSave={async (v, on, lefts) => {
           const body: Record<string, unknown> = Object.assign({}, ...(lefts ?? []).map((l) => patchBody(on!, v, l)), patchBody(on!, v))
@@ -327,7 +330,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
           announce(`${c.name} deleted.`)
           qc.removeQueries({ queryKey: commitmentKey(id) })
           await invalidate()
-          await nav({ to: '/commitments' })
+          await nav({ to: '/commitments', ignoreBlocker: true })
         }}
       />}
     </section>
