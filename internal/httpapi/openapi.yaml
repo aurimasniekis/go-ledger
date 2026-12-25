@@ -3995,9 +3995,15 @@ paths:
         purpose). It needs connections:write. The purpose decides whether the
         account's balance is in the outlook's balance (ADR-0093). Returns the
         account, with purpose_version and the ETag.
+        A choice made again after a reset continues from the removed one's
+        version, so a version never names two choices of an account. To undo a
+        reset, name it in removed_version (the version the reset took away):
+        the choice is then made only while there is none and that was the last
+        removal (409 version_conflict otherwise).
       tags: [bank-data]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/RemovedVersion"
       requestBody:
         required: true
         content:
@@ -4494,11 +4500,16 @@ paths:
         A new mark needs no version; replacing one needs its version in
         If-Match or the body (428 without, 409 version_conflict when stale,
         404 when a version is given and there is no mark). The version
-        increases with every change. Audited as
+        increases with every change, and a mark set again after a removal
+        continues from the removed one's, so a version never names two marks
+        of a transaction. To undo a removal, name it in removed_version: the
+        mark is then set only while the transaction has none and that was the
+        last removal (409 version_conflict otherwise). Audited as
         transaction.transfer_mark_set (the mark and the one it replaced).
       tags: [cash-flow]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/RemovedVersion"
       requestBody:
         required: true
         content:
@@ -8222,6 +8233,19 @@ components:
       schema:
         type: string
         maxLength: 512
+    RemovedVersion:
+      name: removed_version
+      in: query
+      required: false
+      description: |
+        Undo of a removal: the version of the record that the removal took
+        away. The record is made again only while none exists and that was the
+        last removal, else 409 version_conflict and nothing changes. It takes
+        no If-Match or version (400). Without it the request works as before.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     IfMatch:
       name: If-Match
       in: header

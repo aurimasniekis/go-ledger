@@ -177,6 +177,10 @@ type AccountPurposeStore interface {
 	// the choice it replaces, 0 for a first choice. Setting the purpose the
 	// account already has is a no-op: no audit entry, no new version.
 	SetAccountPurpose(ctx context.Context, actor audit.Actor, id AccountID, purpose AccountPurpose, at time.Time, expected int64) error
+	// RestoreAccountPurpose makes the choice again, undoing its removal at
+	// version removed: only while the account has no choice and that was the
+	// last removal, else a *resource.RemovalSupersededError.
+	RestoreAccountPurpose(ctx context.Context, actor audit.Actor, id AccountID, purpose AccountPurpose, at time.Time, removed int64) error
 	// ResetAccountPurpose removes the choice at version expected, falling back
 	// to the default purpose; [ErrNoChoice] when the account has none.
 	ResetAccountPurpose(ctx context.Context, actor audit.Actor, id AccountID, at time.Time, expected int64) error

@@ -245,6 +245,21 @@ func (c *Client) SetBankAccountPurpose(ctx context.Context, id, purpose string, 
 	return &a, nil
 }
 
+// RestoreBankAccountPurpose undoes the reset of an account's purpose: it
+// chooses purpose only while the account has no choice and removedVersion, the
+// version the reset took away, names the last removal; otherwise it is a
+// version conflict and nothing changes.
+func (c *Client) RestoreBankAccountPurpose(ctx context.Context, id, purpose string, removedVersion int64) (*BankAccountEntry, error) {
+	var a BankAccountEntry
+	body := struct {
+		Purpose string `json:"purpose"`
+	}{purpose}
+	if err := c.do(ctx, request{op: opSetBankAccountPurpose, pathID: id, query: removedQuery(removedVersion), body: body}, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 // ResetBankAccountPurpose falls back to the default purpose; version is the
 // current choice's version (If-Match).
 func (c *Client) ResetBankAccountPurpose(ctx context.Context, id string, version int64) (*BankAccountEntry, error) {

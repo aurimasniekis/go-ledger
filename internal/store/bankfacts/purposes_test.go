@@ -371,8 +371,8 @@ func TestAccountPurposeVersions(t *testing.T) {
 	if err := e.facts.ResetAccountPurpose(e.ctx, purposeActor, id, e.clock.now, 2); err != nil || version() != 0 {
 		t.Fatalf("reset: %v", err)
 	}
-	// A new choice after a reset starts again at version 1.
-	if err := set(banking.PurposeLoan, 0); err != nil || version() != 1 {
+	// A new choice after a reset continues from the removed one's version.
+	if err := set(banking.PurposeLoan, 0); err != nil || version() != 3 {
 		t.Fatalf("after reset: %v version %d", err, version())
 	}
 }

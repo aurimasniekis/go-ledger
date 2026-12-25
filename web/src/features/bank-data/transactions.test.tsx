@@ -497,7 +497,7 @@ it('Undo after Remove mark puts the previous own-transfer mark back (PUT with no
     await waitClickable(undoButton)
     await user.click(undoButton)
     const failed = await screen.findByText('Could not undo', { selector: '[data-toast] *' })
-    expect(within(failed.closest('[data-toast]') as HTMLElement).getByText(/changed elsewhere; showing the latest\. This Undo did not change it\./)).toBeInTheDocument()
+    expect(within(failed.closest('[data-toast]') as HTMLElement).getByText(/changed elsewhere; showing the latest\. It is marked “Not a transfer” now\. This Undo did not change it\./)).toBeInTheDocument()
     // The latest mark was read again and is what the panel shows.
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length).toBeGreaterThan(markReads))
     await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Not a transfer (set by you)'))

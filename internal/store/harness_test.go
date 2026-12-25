@@ -131,6 +131,30 @@ func upgradeFixture(t *testing.T, fx fixture, known []Migration) *DB {
 // fixtureChecks holds data assertions for fixtures of the real schema, by
 // fixture file name. Add one whenever a migration moves or reshapes data.
 var fixtureChecks = map[string]func(t *testing.T, db *DB){
+	// Migration 0046 keeps the last version of a removed record: a mark made
+	// before it is kept, and made again after a removal it does not restart.
+	"0045_balance_latest_index.sql": func(t *testing.T, db *DB) {
+		err := db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			const id = "01JZ0000000000000000000013"
+			for _, q := range []string{
+				"CREATE TEMP TABLE kept AS SELECT * FROM transaction_transfer_marks",
+				"DELETE FROM transaction_transfer_marks",
+				"INSERT INTO transaction_transfer_marks (transaction_id, mark, decided_kind, decided_user, decided_via, decided_at) SELECT transaction_id, mark, decided_kind, decided_user, decided_via, decided_at FROM kept",
+				"DROP TABLE kept",
+			} {
+				if _, err := tx.ExecContext(ctx, q); err != nil {
+					return err
+				}
+			}
+			if v := queryInt(t, tx, "SELECT version FROM transaction_transfer_marks WHERE transaction_id = '"+id+"'"); v != 3 {
+				t.Errorf("version of the mark set again is %d, want 3", v)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 	// Migration 0045 adds the index of the latest balance snapshot per type:
 	// every snapshot is still there.
 	"0044_matching_rule_runs.sql": func(t *testing.T, db *DB) {

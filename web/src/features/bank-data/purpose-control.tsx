@@ -7,8 +7,8 @@ import { Section } from '@/components/card'
 import { CorrectionChip } from '@/components/chips'
 import { DateText, InstantText } from '@/components/formatted'
 import { Sheet, SheetContent } from '@/components/sheet'
-import { useToast } from '@/components/toast'
-import { apiFetch } from '@/lib/api'
+import { UndoUnconfirmed, useToast } from '@/components/toast'
+import { apiFetch, isGone } from '@/lib/api'
 import { useOnline } from '@/lib/connection'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { mayBeSaved, maybeSavedText } from '@/lib/saves'
@@ -24,7 +24,9 @@ import {
   bankTypeLong,
   isOwed,
   purposeLabel,
+  readAccountPurpose,
   resetAccountPurpose,
+  restoreAccountPurpose,
   setAccountPurpose,
   userSet,
   type AccountPurpose,
@@ -145,10 +147,27 @@ export function PurposeControl({
     mutationFn: (v) => (v.reset ? resetAccountPurpose(account.id, v.version!) : setAccountPurpose(account.id, v.purpose, v.version)),
     messages: { saved: () => '', failed: (e) => (isVersionConflict(e) ? PURPOSE_CONFLICT : mayBeSaved(e) ? `Purpose not confirmed: ${maybeSavedText(e.message)}` : `Purpose not saved: ${e.message}`) },
     onSaved: (a, v) => {
+      let unanswered = false
       const undo = async () => {
-        // Back to what it was: the previous choice (on the choice's new version), or no choice at all.
-        if (v.previous.user) await setAccountPurpose(account.id, v.previous.purpose, a.purpose_version)
-        else await resetAccountPurpose(account.id, a.purpose_version!)
+        // Back to what it was: the choice the reset took away, the previous choice (on the new version), or no choice at
+        // all. The server refuses each when the purpose was chosen or reset again since.
+        try {
+          if (v.reset) await restoreAccountPurpose(account.id, v.previous.purpose, v.version!)
+          else if (v.previous.user) await setAccountPurpose(account.id, v.previous.purpose, a.purpose_version)
+          else await resetAccountPurpose(account.id, a.purpose_version!)
+        } catch (e) {
+          if (mayBeSaved(e)) unanswered = true
+          await reload()
+          if (!isVersionConflict(e) && !isGone(e)) throw e
+          const now = await readAccountPurpose(account.id).catch(() => {
+            throw new UndoUnconfirmed()
+          })
+          const chosen = now.purpose_source === 'user'
+          if (chosen === v.previous.user && (!chosen || now.purpose === v.previous.purpose))
+            toast({ title: 'The purpose is as it was before', description: unanswered ? 'Undone, perhaps by your earlier try.' : 'This Undo had nothing to change.' })
+          else toast({ tone: 'error', title: 'Could not undo', description: `${PURPOSE_CONFLICT} It is ${purposeLabel(now.purpose)} now. This Undo did not change it.`, duration: 10000 })
+          return
+        }
         await reload()
       }
       toast({
