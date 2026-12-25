@@ -203,6 +203,25 @@ describe('organisation page', () => {
     expect(calls.filter((c) => c.method === 'POST').at(-1)!.body).toEqual({ name: 'Dining', parent_id: FOOD.id })
   })
 
+  it('adds a category while the list cannot be read, and the failed panel claims nothing about it', async () => {
+    const user = userEvent.setup()
+    installApi(
+      routes({
+        'GET /api/v1/categories': fail(400, 'list_failed', 'the list could not be read'),
+        'POST /api/v1/categories': ok(def('category', 'N00', 'Dining'), 201),
+      }),
+    )
+    renderApp('/organisation')
+    expect(await screen.findByText('Could not load categories')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add category' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Add a category' })
+    await user.type(within(dlg).getByLabelText('Name'), 'Dining')
+    await user.click(within(dlg).getByRole('button', { name: 'Add category' }))
+    expect(await screen.findByText('Dining was added.')).toBeInTheDocument()
+    expect(await screen.findByText('Could not load categories')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('Nothing was changed')
+  })
+
   it('renames with If-Match and a merge patch of only what changed; a stale version reloads and says nothing was changed', async () => {
     const user = userEvent.setup()
     let stale = true

@@ -9,7 +9,7 @@ import { formatInstant } from '@/lib/format'
 
 /**
  * The shared states of any screen that shows server data: loading, empty, stale, disconnected and failed.
- * Each says what happened, what is still true (for example that nothing was changed) and what to do next.
+ * Each says what happened and what to do next.
  * Status is a badge (icon plus words), never colour alone. Roles: loading and stale are "status" (polite),
  * failed and disconnected are "alert". None of them moves focus.
  *
@@ -84,7 +84,8 @@ function Retry({ onRetry, label = 'Try again' }: { onRetry: () => void; label?: 
 const asSentence = (s: string) => (/[.!?…]$/.test(s) ? s : s + '.')
 
 /**
- * A request that was answered with an error. Nothing is changed by a failed read; say so. Quiet (spec v2 2.4): the
+ * Something that could not be read. It never says that nothing was changed: the read changed nothing, but the panel can stand
+ * under "X was added." or after a save whose answer was lost (C-UI-FAILED-2). Quiet (spec v2 2.4): the
  * human title ("Balance not loaded") with the error icon leads at body size; the technical detail (the server's
  * message, the reference) is small and muted under it. `bare` drops the box when it already sits inside a card.
  */
@@ -94,15 +95,12 @@ export function FailedState({
   onRetry,
   children,
   bare = false,
-  claim = true,
 }: {
   title: string
   error?: Error | null
   onRetry?: () => void
   children?: ReactNode
   bare?: boolean
-  /** False where an earlier write may still change something, so "Nothing was changed" may not be said. */
-  claim?: boolean
 }) {
   const api = error instanceof ApiError ? error : null
   return (
@@ -115,7 +113,6 @@ export function FailedState({
       </p>
       {children && <p className="text-small text-muted-foreground">{children}</p>}
       <p className="text-xs break-words text-muted-foreground">
-        {claim && 'Nothing was changed. '}
         {asSentence(error?.message || 'The request failed.')}
         {api?.requestId ? (
           <>

@@ -330,7 +330,7 @@ function DefinitionSection({
             </p>
           )}
         </div>
-        <div className="px-4 pt-3 pb-1 sm:px-5">
+        <div className="px-4 pt-3 pb-1 has-[[role=alert]]:pb-4 sm:px-5">
           <QueryState bare query={list} label={names.many} stamp="none">
             {() =>
               items.length === 0 ? (

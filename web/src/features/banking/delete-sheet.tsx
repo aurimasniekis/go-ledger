@@ -756,7 +756,7 @@ export function DeleteBankSheet({ b, onClose, focusInstead }: { b: Bank; onClose
         top: (
           <>
             {changed && changedBand('The new figures are needed before you can confirm again.')}
-            <FailedState claim={false} title="What would be deleted is not loaded" error={q.error} onRetry={() => readAgain(false)} />
+            <FailedState title="What would be deleted is not loaded" error={q.error} onRetry={() => readAgain(false)} />
           </>
         ),
         children: <p className="text-small text-muted-foreground">Without it the bank cannot be deleted.</p>,

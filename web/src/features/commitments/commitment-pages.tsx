@@ -50,6 +50,7 @@ function Trail() {
 export function NewCommitmentPage() {
   const me = useMe()
   const nav = useNavigate()
+  const qc = useQueryClient()
   const invalidate = useInvalidateCommitments()
   const announce = useAnnounce()
   const canWrite = holds(me.data?.grants, 'commitments:write')
@@ -74,6 +75,8 @@ export function NewCommitmentPage() {
           onSave={async (v) => {
             const c = await createCommitment(createBody(v))
             announce(`Commitment ${c.name} created.`)
+            // So its page opens even when it cannot be read just now.
+            qc.setQueryData(commitmentKey(c.id), c)
             await invalidate()
             if (onPage.current) await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true }, ignoreBlocker: true })
           }}
@@ -151,7 +154,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
   if (!q.data) {
     if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
       return (
-        <PageState back={BACK} titleId="edit-commitment-title" title="Commitment not found" description="It may have been deleted. Nothing was changed.">
+        <PageState back={BACK} titleId="edit-commitment-title" title="Commitment not found" description="It may have been deleted.">
           <Link to="/commitments" className="underline">All commitments</Link>
         </PageState>
       )
@@ -161,7 +164,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         {!q.isError ? (
           <LoadingState label="the commitment" />
         ) : q.error instanceof NetworkError ? (
-          <DisconnectedState onRetry={() => void q.refetch()}>The commitment could not be loaded. Nothing was changed.</DisconnectedState>
+          <DisconnectedState onRetry={() => void q.refetch()}>The commitment could not be loaded.</DisconnectedState>
         ) : (
           <FailedState title="Could not load this commitment" error={q.error} onRetry={() => void q.refetch()} />
         )}

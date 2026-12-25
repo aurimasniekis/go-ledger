@@ -118,7 +118,7 @@ export function RulesPage() {
               </Field>
               <UpdatedStamp query={list} label="rules" className="ml-auto flex min-h-11 items-center max-md:hidden lg:min-h-9" />
             </div>
-            <div className="px-4 pt-3 pb-1 sm:px-5">
+            <div className="px-4 pt-3 pb-1 has-[[role=alert]]:pb-4 sm:px-5">
               <QueryState bare query={list} label="rules" stamp="none">
                 {() =>
                   items.length === 0 ? (
