@@ -94,6 +94,7 @@ export function SessionEndedNotice({ className }: { className?: string }) {
           Your session ended
         </p>
         {end.unsaved && <p>{UNSAVED[end.unsaved]} Copy what you need before you sign in again.</p>}
+        {end.sent && <p>{end.sent}</p>}
         {end.cleared && <p>Passwords and codes you typed were cleared.</p>}
         {end.removed && <p>{REMOVED[end.removed]}</p>}
       </div>

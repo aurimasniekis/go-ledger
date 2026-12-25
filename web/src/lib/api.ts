@@ -78,7 +78,20 @@ const NOT_A_SAVE = /\/(sign-in(\/second-factor)?|sign-out|reauthenticate|evaluat
 // When the server asks for a recent password check (403 reauthentication_required) the
 // handler prompts the user; true means the check passed and the request is retried once.
 // leaveTold says that the request's own page accounts for leaving to the identity provider with its edits unsaved.
-type ReauthHandler = (leaveTold: boolean) => Promise<boolean>
+type ReauthHandler = (leaveTold: boolean, words?: ReauthWords) => Promise<boolean>
+/** What the prompt says when it is about one action with a name, instead of its general words. */
+export interface ReauthWords {
+  /** With a password: what needs it, and what happens on confirming. */
+  text: string
+  confirm: string
+  /** The same for a trip to the identity provider. */
+  provider: string
+  destructive?: boolean
+  /** Called when the prompt opens for this request, and again when it has been answered. */
+  onAsk?: (open: boolean) => void
+  /** Aborted when the page that asked is left: the prompt gives this request up, and does not open for it any more. */
+  gone?: AbortSignal
+}
 let reauthHandler: ReauthHandler | null = null
 export function setReauthHandler(h: ReauthHandler | null) {
   reauthHandler = h
@@ -101,6 +114,8 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
    * browser to the identity provider without its leave prompt. Leave it out for every other request.
    */
   leaveTold?: boolean
+  /** The words of the re-authentication prompt for this request. */
+  reauth?: ReauthWords
   /** Set by apiFetch itself: the request was sent again after a password check. */
   reauthed?: boolean
   /** Set by apiFetch itself: the request was sent again with a newer CSRF token. */
@@ -127,6 +142,8 @@ export async function readSession(signal?: AbortSignal): Promise<CurrentSession>
 
 // The words for a write refused because the page's token is from an earlier sign-in, when resending did not settle it.
 const STALE_SIGN_IN = 'This page’s sign-in was out of date, so nothing was changed. Try again.'
+/** A refusal in words that claim nothing about what was changed, for where an earlier write's fate is not known. */
+export const withoutNoChangeClaim = (message: string) => message.replace(', so nothing was changed', '')
 
 function refreshSession(): Promise<CurrentSession> {
   // Not kept: a page whose session ended reads nothing, and this would never settle.
@@ -151,7 +168,7 @@ function sessionLost(err: ApiError) {
 /** Fetches `path` (which must start with /api/) and returns the parsed JSON body. */
 export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> {
   if (!path.startsWith('/api/')) throw new Error(`API paths start with /api/: ${path}`)
-  const { json, noReauth, leaveTold, reauthed, resent, sentFrom, ...rest } = init
+  const { json, noReauth, leaveTold, reauth, reauthed, resent, sentFrom, ...rest } = init
   // A page kept after its session ended sends nothing and loads nothing: the request never settles, so the page does not
   // change under the person either (ADR-0036).
   if (sessionEnd().over) return new Promise<T>(() => {})
@@ -195,7 +212,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
       anotherPersonSignedIn()
       return new Promise<T>(() => {})
     }
-    if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && !reauthed && (await reauthHandler(leaveTold === true))) {
+    if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && !reauthed && (await reauthHandler(leaveTold === true, reauth))) {
       return apiFetch<T>(path, { ...init, reauthed: true, sentFrom: saving?.from })
     }
     // The same person signed in again from another tab, so the page holds the token of the earlier session (ADR-0117,

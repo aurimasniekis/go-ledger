@@ -28,7 +28,9 @@ export function SheetContent({
   className,
   focusInstead,
   footer,
+  footerClassName,
   form,
+  locked,
   onEscapeKeyDown,
   ...props
 }: {
@@ -36,6 +38,9 @@ export function SheetContent({
   description?: ReactNode
   focusInstead?: () => boolean
   footer?: ReactNode
+  footerClassName?: string
+  /** No close button, while something runs that closing cannot stop. The owner ignores onOpenChange meanwhile. */
+  locked?: boolean
   form?: Omit<ComponentProps<'form'>, 'children' | 'className'>
 } & Omit<ComponentProps<typeof DialogPrimitive.Content>, 'title' | 'form'>) {
   const content = (
@@ -44,7 +49,10 @@ export function SheetContent({
       {footer && (
         <div
           data-sheet-footer
-          className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface-raised px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-lg:sticky max-lg:bottom-0 max-lg:*:flex-1 max-lg:*:px-2 sm:px-5"
+          className={cn(
+            'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface-raised px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-lg:sticky max-lg:bottom-0 max-lg:*:flex-1 max-lg:*:px-2 sm:px-5',
+            footerClassName,
+          )}
         >
           {footer}
         </div>
@@ -91,12 +99,14 @@ export function SheetContent({
               <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
             )}
           </div>
-          <DialogPrimitive.Close
-            aria-label="Close"
-            className="-mr-1 grid size-[44px] shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 lg:size-9"
-          >
-            <X aria-hidden className="size-4" />
-          </DialogPrimitive.Close>
+          {!locked && (
+            <DialogPrimitive.Close
+              aria-label="Close"
+              className="-mr-1 grid size-[44px] shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 lg:size-9"
+            >
+              <X aria-hidden className="size-4" />
+            </DialogPrimitive.Close>
+          )}
         </div>
         {form ? (
           <form noValidate {...form} className="flex min-h-0 flex-1 flex-col max-lg:flex-[1_0_auto]">
