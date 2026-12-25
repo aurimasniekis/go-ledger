@@ -96,7 +96,7 @@ export function AlertCard({ alert: a, grants, offline, onSaved, onFailed }: { al
         </Button>
       )}
       {a.state === 'open' && holds(grants, 'decisions:write') && <p className="text-xs text-muted-foreground">Dismissing is final: it cannot be undone from here. The alert stays in Closed alerts.</p>}
-      {a.state === 'open' && !holds(grants, 'decisions:write') && <p className="text-xs text-muted-foreground">Dismissing needs the decisions write grant.</p>}
+      {a.state === 'open' && grants && !holds(grants, 'decisions:write') && <p className="text-xs text-muted-foreground">Dismissing needs the decisions write grant.</p>}
       </div>
     </article>
   )

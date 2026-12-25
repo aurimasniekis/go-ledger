@@ -60,7 +60,8 @@ function categoryName(c: Definition, all: Definition[]) {
 export function choiceName(id: string, list: Definition[], names: Names, kind: 'category' | 'label'): string {
   const d = list.find((x) => x.id === id)
   if (d) return kind === 'category' ? categoryName(d, list) : d.name
-  return names.unavailable || names.complete ? `an archived or unknown ${kind} (${id})` : `a ${kind} (loading its name)`
+  if (names.unavailable) return `a ${kind} whose name was not read (${id})`
+  return names.complete ? `an archived or unknown ${kind} (${id})` : `a ${kind} (loading its name)`
 }
 
 export function ObjectRef({ type, id }: { type: string; id: string }) {
@@ -253,7 +254,7 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswer
               Reject
             </Button>
           )}
-          {!assign && !reject && <p className="text-xs text-muted-foreground">Your grants do not allow deciding suggestions.</p>}
+          {grants && !assign && !reject && <p className="text-xs text-muted-foreground">Your grants do not allow deciding suggestions.</p>}
           {!assign && reject && <p className="w-full text-xs text-muted-foreground">Accepting or correcting also needs the organisation write grant{s.object_type === 'merchant' ? ' and the merchants write grant' : ''}; you can reject only.</p>}
           {offline && <p className="w-full text-xs text-muted-foreground">You are offline: every action is off until the connection is back.</p>}
         </div>

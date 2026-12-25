@@ -64,11 +64,14 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
   const [organise, setOrganise] = useState<{ id: string; name: string; trigger: HTMLElement | null } | null>(null)
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT)
 
+  // GET /me answered without a reporting today (or failed): the split cannot be made, so every commitment is listed.
+  // isFetched and not isError: asking again keeps that answer until the next one, instead of going back to loading.
+  const noToday = !today && me.isFetched
   const facts: Facts = {
     today,
     next: nextDueBy(q.data),
     month: thisMonthBy(summary.data?.items),
-    monthState: summary.data ? 'ok' : summary.isError || (me.data && !today) ? 'error' : 'pending',
+    monthState: summary.data ? 'ok' : summary.isError || noToday ? 'error' : 'pending',
   }
   const all = q.data ?? []
   // This month's statuses, once known: an ended commitment that still owes is listed in Active too (C-UI-S8-3).
@@ -78,8 +81,6 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
   // once this month's statuses have an answer (Active counts the ended ones that still owe, C-UI-S8-3).
   const complete = q.data !== undefined && !q.hasNextPage
   const counts = complete && today && facts.monthState !== 'pending' ? showCounts(all, today, month) : undefined
-  // GET /me answered without a reporting today (or failed): the split cannot be made, so every commitment is listed.
-  const noToday = !today && (me.isError || !!me.data)
   // A failed list read (the first page, or a later one) shows its error and Try again; the counts then never come, so the
   // pills stop saying they are loading.
   const listFailed = q.data === undefined ? q.isError : q.isFetchNextPageError
@@ -123,6 +124,14 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
         {noToday && q.data && (
           <p role="alert" data-testid="commitments-no-today" className="text-small">
             Could not load the server's reporting date, so Active and Ended cannot be told apart: every commitment is listed.
+            {!me.data && (
+              <>
+                {' '}
+                <Button type="button" variant="outline" size="sm" onClick={() => void me.refetch()}>
+                  Try again
+                </Button>
+              </>
+            )}
           </p>
         )}
         {facts.monthState === 'error' && q.data && (

@@ -464,7 +464,7 @@ describe('bank applications', () => {
     expect(await within(await row('personal')).findByText('Disabled')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: /personal, stored here/ })).toHaveFocus())
     await choose(user, 'old', 'Enable')
-    expect(await screen.findByRole('alert')).toHaveTextContent('old was not enabled. This application was changed elsewhere')
+    expect(await screen.findByRole('alert')).toHaveTextContent('old was not enabled. This application changed since this page was read')
   })
 
   it('leads from the details to the change sheet, and back to the row', async () => {

@@ -22,6 +22,9 @@ export function confidenceText(permille: number): string {
   return `${Math.floor(permille / 10)}.${permille % 10}%`
 }
 
+/** There may be no merchant to reload: the transaction is where to look. */
+const DECISION_UNKNOWN = 'It may be saved: check the merchant on this transaction before you try again.'
+
 const WHY: Record<TransactionMerchant['state'], string> = {
   confirmed: 'You confirmed the name the source found.',
   corrected: 'You gave this name.',
@@ -135,7 +138,7 @@ function Panel({ m, sources, canWrite }: { m: TransactionMerchant; sources: Merc
       {e?.last_failed_at && <p className="text-xs text-muted-foreground">The last lookup failed at <DateText value={e.last_failed_at} />; the earlier answer is kept.</p>}
       {e?.retrieved_at && <p className="text-xs text-muted-foreground">Source answer from <DateText value={e.retrieved_at} />.</p>}
 
-      <FormError message={error ? merchantProblem(error) : undefined} />
+      <FormError message={error ? merchantProblem(error, DECISION_UNKNOWN) : undefined} />
       {saved && <p role="status" className="text-xs font-medium">{saved}</p>}
       {busy && <p role="status" className="text-xs text-muted-foreground">Saving… not confirmed until the server answers.</p>}
       {shown && m.merchant_id && <MerchantOrganise merchantId={m.merchant_id} name={m.name} />}
@@ -181,7 +184,7 @@ function CorrectForm({ m, onDone, onCancel }: { m: TransactionMerchant; onDone: 
         if (!l) mut.mutate()
       }}
     >
-      <FormError message={mut.error ? merchantProblem(mut.error) : undefined} />
+      <FormError message={mut.error ? merchantProblem(mut.error, DECISION_UNKNOWN) : undefined} />
       <Field label="Merchant name" name="correct_name" hint="A name that is already an alias of a merchant uses that merchant; otherwise a new merchant is created." error={local}>
         {(p) => <Input {...p} maxLength={200} value={name} disabled={!!pick || mut.isPending} onChange={(e) => setName(e.target.value)} />}
       </Field>

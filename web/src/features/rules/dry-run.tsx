@@ -8,7 +8,7 @@ import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { evaluateRule } from './api'
-import { ruleProblem } from './problems'
+import { checkProblem } from './problems'
 import type { RuleEvaluation, RuleSample } from './types'
 
 type Sample = Omit<RuleSample, 'expression'>
@@ -90,7 +90,7 @@ export function DryRun({ expression, canRun, onCompile }: { expression: string; 
         </fieldset>
         <Button type="submit" disabled={!canRun || run.isPending || expression.trim() === ''}>{run.isPending ? 'Running…' : 'Run on this pair'}</Button>
       </form>
-      {run.isError && !compileError && <FormError message={ruleProblem(run.error)} />}
+      {run.isError && !compileError && <FormError message={checkProblem(run.error)} />}
       {compileError && <p role="status" className="text-sm">The expression does not compile: see the error beside the expression.</p>}
       {run.data && (
         <div role="status" data-testid="dry-run-result" className="space-y-1 rounded-md border border-border bg-muted p-3 text-sm">

@@ -13,8 +13,10 @@ export function useSettingsList() {
   })
 }
 
+export const readGroup = (group: string, signal?: AbortSignal) => apiFetch<SettingsGroup>(api('/settings/' + group), { signal })
+
 export function useSettingsGroup(group: string, enabled = true) {
-  return useQuery({ enabled, queryKey: groupKey(group), queryFn: ({ signal }) => apiFetch<SettingsGroup>(api('/settings/' + group), { signal }) })
+  return useQuery({ enabled, queryKey: groupKey(group), queryFn: ({ signal }) => readGroup(group, signal) })
 }
 
 export function useDeploymentSettings() {

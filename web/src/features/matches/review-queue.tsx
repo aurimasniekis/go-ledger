@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, Globe, HandCoins, Landmark, OctagonX, Repeat, Server, Sparkles, TriangleAlert, Undo2, Unlink, Wrench, type LucideIcon } from 'lucide-react'
 import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
@@ -12,8 +12,8 @@ import { Money } from '@/components/money'
 import { RelativeTime } from '@/components/relative-time'
 import { StatusBadge } from '@/components/status-badge'
 import { STICKY, useToast } from '@/components/toast'
-import { ApiError } from '@/lib/api'
-import { kindOfUnsaved, mayBeSaved, maybeSavedText, useSave } from '@/lib/saves'
+import { apiFetch, ApiError } from '@/lib/api'
+import { changedSince, kindOfUnsaved, lostAnswer, mayBeSaved, maybeSavedText, useSave } from '@/lib/saves'
 import { useLeaveGuard } from '@/components/leave-guard'
 import { holds, useMe, useSession } from '@/lib/auth'
 import { formatAmount } from '@/lib/format'
@@ -27,7 +27,7 @@ import { recordPayment } from '@/features/month/api'
 import { paymentUndo } from '@/features/month/undo'
 import { monthLabel } from '@/features/month/month'
 import { actorPhrase, wasUnmatched } from './explain'
-import { GROUP_MAX, matchAction, matchesKey, refreshMatches, rejectGroup, useCommitmentLite, useCommitmentName, useDecidedMatch, useOccurrence } from './api'
+import { GROUP_MAX, matchAction, matchPath, matchQuery, matchesKey, refreshMatches, rejectGroup, useCommitmentLite, useCommitmentName, useDecidedMatch, useOccurrence } from './api'
 import { MatchCard, OFFLINE_NOTE_ID, shortRef, type MatchCardProps } from './match-card'
 import { replacedIds } from './replace-manual'
 import type { Decision } from './stable-queue'
@@ -334,7 +334,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
  * the queue, in the error tone, with its three ways out: look at the transaction, Unmatch (final, confirmed first), or
  * keep the occurrence paid with a manual record (the Monthly view's record-payment path, with Undo).
  */
-export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }: { match: PaymentMatch; offline: boolean; current: boolean; onFocus: () => void; onDecided?: (saved: PaymentMatch) => void }) {
+export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, onUnanswered }: { match: PaymentMatch; offline: boolean; current: boolean; onFocus: () => void; onDecided?: (saved: PaymentMatch) => void; /** An Unmatch from this card got no answer: the card that may replace it says so. */ onUnanswered?: () => void }) {
   const uid = useId()
   const qc = useQueryClient()
   const toast = useToast()
@@ -447,10 +447,21 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
           (replacedIds(m).length > 0 ? ' The manual records it replaced count again.' : '')
         }
         confirmLabel="Unmatch now"
+        check="It is not known whether this was unmatched: check the match and its occurrence before you try again."
+        version={m.version}
+        standing={async () => {
+          const now = await apiFetch<PaymentMatch>(matchPath(m.id))
+          invalidate()
+          if (wasUnmatched(now)) return { done: 'This match is already unmatched.' }
+          return { version: now.version, changed: changedSince('Not unmatched', 'this match', 'It is still ' + now.state + '. Check it before you try again.') }
+        }}
         onConfirm={async () => {
           try {
             const saved = await matchAction(m.id, { action: 'unmatch', version: m.version })
             onDecided?.(saved)
+          } catch (e) {
+            if (lostAnswer(e)) onUnanswered?.()
+            throw e
           } finally {
             invalidate()
           }
@@ -525,7 +536,7 @@ export function RecentlyDecided({ offline, occurrence }: { offline: boolean; occ
  * control, so a second press on the same spot hits nothing; Undo sits at the top, away from where Confirm and Reject
  * of the restored card come back. The toast announces the result, so nothing here is a live region.
  */
-export function DecidedCard({ matches, decision, offline, current, onFocus, others }: { matches: PaymentMatch[]; decision?: Decision; offline: boolean; current: boolean; onFocus: () => void; others: number }) {
+export function DecidedCard({ matches, decision, offline, current, onFocus, others, unanswered }: { matches: PaymentMatch[]; decision?: Decision; offline: boolean; current: boolean; onFocus: () => void; others: number; /** An Unmatch of it was sent from this view and got no answer. */ unanswered?: boolean }) {
   const uid = useId()
   const box = useRef<HTMLDivElement>(null)
   const first = matches[0]!
@@ -544,7 +555,10 @@ export function DecidedCard({ matches, decision, offline, current, onFocus, othe
     return () => clearTimeout(later)
   }, [])
   const saved = decision?.saved
-  const word = !decision ? 'No longer waiting' : decision.kind === 'confirmed' ? 'Confirmed' : saved && wasUnmatched(saved) ? 'Unmatched' : 'Rejected'
+  // The card that left the queue may have left by the person's own Unmatch: only the match itself says what stands.
+  const after = useQuery({ ...matchQuery(first.id), enabled: !decision && !!unanswered, staleTime: 0 })
+  const unmatched = !!after.data && wasUnmatched(after.data)
+  const word = !decision ? (unmatched ? 'Unmatched' : 'No longer waiting') : decision.kind === 'confirmed' ? 'Confirmed' : saved && wasUnmatched(saved) ? 'Unmatched' : 'Rejected'
   // "This is the payment I recorded" has its Undo in the notice above the card.
   const now = useDecidedMatch(decision?.replaced ? undefined : saved)
   return (
@@ -565,7 +579,16 @@ export function DecidedCard({ matches, decision, offline, current, onFocus, othe
               <Money amount={m.transaction!.amount.amount} currency={m.transaction!.amount.currency} size="inline" />
             </p>
           ))}
-          {!decision && <p>It was decided or changed elsewhere. Nothing was done from this card.</p>}
+          {!decision && !unanswered && <p>It was decided or changed elsewhere. Nothing was done from this card.</p>}
+          {!decision && unanswered && (
+            <p role="status">
+              {unmatched
+                ? 'Your Unmatch got no answer. The match is unmatched now, perhaps by it.'
+                : after.data
+                  ? 'Your Unmatch got no answer. The match changed since: it is ' + after.data.state + ' now. Check it and its occurrence.'
+                  : 'Your Unmatch got no answer, so it may be unmatched: check the match and its occurrence.'}
+            </p>
+          )}
           {others > 0 && <p>{others === 1 ? 'Another suggestion' : numberWord(others) + ' other suggestions'} for this payment {others === 1 ? 'is' : 'are'} further down the list.</p>}
           <p aria-hidden className="max-lg:hidden">
             <Kbd>J</Kbd> goes to the next card to decide.

@@ -236,6 +236,8 @@ export function Consents({ rows, canWrite, revokedRef, onRevoked, onStart }: { r
             </>
           }
           confirmLabel="Revoke consent"
+          check="It is not known whether the consent was revoked: treat it as still given until the list shows otherwise."
+          waiting={revoke.isPaused}
           onCloseAutoFocus={(e) => {
             if (revoked.current) {
               revoked.current = false
