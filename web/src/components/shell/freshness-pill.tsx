@@ -48,6 +48,12 @@ export function accountBankDate(a: BankAccount): string | undefined {
 }
 
 const oldest = (xs: string[]) => (xs.length ? [...xs].sort()[0] : undefined)
+
+/** The oldest fetch behind the pill's reading: over the banks and accounts it speaks of, or none when nothing was fetched. */
+export function oldestFetchOf(all: BankConnection[]): string | undefined {
+  const banks = all.filter((c) => c.status === 'active' || c.status === 'reconnect_required' || onlyApplicationOff(c))
+  return oldest(banks.flatMap((c) => counted(c).map((a) => a.freshness.last_success_at)).filter((t): t is string => parseFetchedAt(t ?? undefined) !== undefined))
+}
 const ofBanks = (n: number, total: number) => (total > 1 ? `${n} of ${total} banks` : 'Bank data')
 
 /**

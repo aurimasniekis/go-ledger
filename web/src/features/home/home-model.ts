@@ -2,7 +2,8 @@
 // says, and the calendar text. Money is never parsed or combined here; counts and calendar dates are.
 import type { FetchState } from '@/lib/freshness'
 import { OFF_FETCH, type BankOff } from '@/features/banking/application-off'
-import { shownFreshness } from '@/features/banking/diagnosis'
+import { diagnose, lastRefreshedAt, refreshRunning, shownFreshness } from '@/features/banking/diagnosis'
+import type { BankConnection } from '@/features/banking/types'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthTotals, Money } from '@/features/month/types'
 import type { AccountPurpose, FreshnessState, Outlook, OutlookCurrency } from '@/features/outlook/types'
@@ -294,17 +295,34 @@ export interface AttentionChip {
   since?: string
 }
 
-/** A bank whose fetch is stale, from the outlook's accounts (one chip per bank). */
+/** A bank whose data is behind: stale, or renewed and not fetched since. */
 export interface StaleBank {
+  id: string
   name: string
   fetchedAt?: string
+  /** Access was renewed and nothing was fetched since: figures from before the renewal, or none at all. */
+  renewed?: 'not fetched since renewal' | 'not fetched yet'
 }
 
-export function staleBanks(o: Outlook | undefined): StaleBank[] {
+/**
+ * One chip per bank, read as every screen reads it: a renewed bank first (from its connection, so also one whose
+ * accounts still carry the old failure), then a bank with a stale account in the outlook. A bank being refreshed (see
+ * refreshRunning) has none. `connections` is undefined while they are not all known: then only the accounts' own facts speak.
+ */
+export function staleBanks(o: Outlook | undefined, connections?: BankConnection[]): StaleBank[] {
   const byConnection = new Map<string, StaleBank>()
+  for (const c of connections ?? []) {
+    if (c.status !== 'active' || refreshRunning(c) || diagnose(c).kind !== 'reconnected') continue
+    byConnection.set(c.id, { id: c.id, name: c.institution.name || 'A bank', renewed: lastRefreshedAt(c) ? 'not fetched since renewal' : 'not fetched yet' })
+  }
   for (const a of o?.accounts ?? []) {
-    if (a.freshness.state !== 'stale' || byConnection.has(a.connection_id)) continue
-    byConnection.set(a.connection_id, { name: a.institution || 'A bank', fetchedAt: a.freshness.last_success_at ?? undefined })
+    const c = connections?.find((x) => x.id === a.connection_id)
+    if ((c && refreshRunning(c)) || byConnection.has(a.connection_id)) continue
+    // The connections have a newer fetch than the outlook on screen: its "stale" is out of date until it is read again.
+    const newer = c?.accounts.find((x) => x.id === a.id)?.freshness.last_success_at
+    if (newer && a.freshness.last_success_at && Date.parse(newer) > Date.parse(a.freshness.last_success_at)) continue
+    if (shownFreshness(a.freshness, a.freshness.last_error_kind, c) !== 'stale') continue
+    byConnection.set(a.connection_id, { id: a.connection_id, name: a.institution || 'A bank', fetchedAt: a.freshness.last_success_at ?? undefined })
   }
   return [...byConnection.values()]
 }
@@ -335,7 +353,8 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
   }
   if (a.connections) {
     for (const b of stale) {
-      out.push({ key: 'stale-' + b.name, kind: 'stale-bank', tone: 'stale', to: '/connections', text: b.fetchedAt ? `${b.name}: fetched` : `${b.name}: data is stale`, since: b.fetchedAt })
+      const text = b.renewed ? `${b.name}: ${b.renewed}` : b.fetchedAt ? `${b.name}: fetched` : `${b.name}: data is stale`
+      out.push({ key: 'stale-' + b.id, kind: 'stale-bank', tone: 'stale', to: '/connections', text, since: b.fetchedAt })
     }
   }
   if (a.connections && a.connections.consent_expiring > 0) {

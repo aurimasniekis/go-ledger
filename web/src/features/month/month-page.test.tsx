@@ -11,6 +11,8 @@ import { manualPaymentsKey } from './api'
 import { matchesKey } from '@/features/matches/api'
 import { bankPaidCount } from './month-model'
 import { item, payment, summary } from './fixtures'
+import { account, connection, outage, run } from '@/features/banking/fixtures'
+import type { BankAccount, BankConnection } from '@/features/banking/types'
 import type { MonthSummary } from './types'
 
 // jsdom has no pointer capture; Radix Toast and DropdownMenu call it on pointer events (as in home-page.test).
@@ -33,9 +35,12 @@ const PAY = '/api/v1/occurrences/a/manual-payments'
 const OVERRIDE = '/api/v1/occurrences/a/status-override'
 const saved = (version = 3, amount = '10.00') => json(201, { id: 'p1', occurrence_id: 'a', amount: { amount, currency: 'EUR' }, paid_on: '2026-11-21', version })
 
+let banks: Reply
 beforeEach(() => {
+  banks = json(200, { items: [], next_cursor: null })
   calls = installApi({
     ...signedIn(),
+    'GET /api/v1/bank-connections': () => banks,
     ['GET ' + MONTH]: (r) => responder(r),
     ['POST ' + PAY]: (r) => responder(r),
     ['DELETE ' + PAY + '/p1']: (r) => responder(r),
@@ -66,7 +71,7 @@ describe('Month page', () => {
     expect(calls.find((c) => c.path === MONTH)!.query.get('month')).toBe('2026-11')
     expect(screen.getByRole('heading', { level: 1, name: 'November 2026' })).toBeInTheDocument()
     expect(screen.getByText(/Statuses as of/)).toHaveTextContent('Statuses as of 2026-11-21')
-    expect(screen.getByTestId('month-bank-line')).toHaveTextContent('no bank connected')
+    await waitFor(() => expect(screen.getByTestId('month-bank-line')).toHaveTextContent('no bank connected'))
   })
 
   it('names the neighbouring months on the arrows, and offers Today only away from the current month', async () => {
@@ -296,27 +301,85 @@ describe('Month page: suggestion pointers', () => {
 })
 
 describe('Month page: the bank part of the description', () => {
-  const withBank = (state: string): MonthSummary => {
+  const withBank = (state: string, ...connections: BankConnection[]): MonthSummary => {
+    banks = json(200, { items: connections, next_cursor: null })
     const s = summary([item('a', { payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) })])
     return { ...s, freshness: { ...s.freshness, bank: { available: true, connections: 1, state: state as 'fresh', last_success_at: '2026-11-21T09:00:00Z', note: '' } } }
   }
-  it('says current only for a fresh fetch, with the fetch age and the bank matches', async () => {
-    responder = () => json(200, withBank('fresh'))
+  const fetched = (over: Partial<BankAccount['freshness']> = {}, balanceDate = '2026-11-20') =>
+    account({
+      freshness: { ...account().freshness, ...over },
+      balances: [{ type: 'booked', amount: { amount: '1.00', currency: 'EUR' }, reference_date: balanceDate, obtained_at: '2026-11-21T08:00:00Z' }],
+    })
+  const line = async (words: RegExp) => {
     open()
-    const line = await screen.findByTestId('month-bank-line')
-    expect(line).toHaveTextContent(/^bank data current, fetched/)
+    const el = await screen.findByTestId('month-bank-line')
+    await waitFor(() => expect(el).toHaveTextContent(words))
+    return el
+  }
+
+  it('says current only for a fresh fetch, with the fetch age and the bank matches', async () => {
+    const s = withBank('fresh', connection({ accounts: [fetched()] }))
+    responder = () => json(200, s)
+    await line(/^bank data current, fetched/)
     expect(screen.getByText('1 commitment paid by a bank match')).toBeInTheDocument()
   })
-  it('never calls a failed fetch current', async () => {
-    responder = () => json(200, withBank('failed'))
-    open()
-    expect(await screen.findByTestId('month-bank-line')).toHaveTextContent(/^latest bank fetch failed/)
+
+  // The server's summary says "fresh" or something older in each of these: the connections decide, as on Accounts.
+  const renewed = connection({
+    consent_granted_at: '2026-11-21T10:00:00Z',
+    freshness: 'failed',
+    accounts: [fetched({ state: 'failed', last_error: { kind: 'reconnect_required', code: 'EXPIRED_SESSION' } })],
+    last_refresh_run: run({ outcome: 'failed', error: { kind: 'reconnect_required', code: 'EXPIRED_SESSION' } }),
   })
+  it.each([
+    ['access that was renewed and not fetched since', 'failed', renewed, /^bank data stale, fetched/],
+    ['an old bank date', 'fresh', connection({ accounts: [fetched({}, '2026-11-01')] }), /^bank date 2026-11-01, fetched/],
+    ['an application that is off', 'disconnected', connection({ status: 'disconnected', schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 }, accounts: [fetched()] }), /^application off, fetched/],
+    ['ended access that the stored status does not say yet', 'failed', connection({ freshness: 'failed', last_error: { kind: 'reconnect_required', code: 'X' }, accounts: [fetched()] }), /^reconnect needed, fetched/],
+    ['a failed refresh', 'failed', outage({ accounts: [fetched({ state: 'failed' })] }), /^bank refresh failed, fetched/],
+    ['a bank that was never fetched', 'never_refreshed', connection({ freshness: 'never_refreshed', accounts: [fetched({ state: 'never_refreshed', last_success_at: null })] }), /^not fetched yet$/],
+    ['a bank you disconnected', 'disconnected', connection({ status: 'disconnected', freshness: 'disconnected' }), /^no bank is being fetched$/],
+  ])('reads %s as Accounts does', async (_, server, c, words) => {
+    const s = withBank(server, c)
+    responder = () => json(200, s)
+    await line(words)
+    expect(screen.queryByText(/bank data current/)).toBeNull()
+  })
+
+  // Of two banks, only some are affected: the line says how many, as the top bar does.
+  const other = { id: 'conn-2', institution: { id: 'n', name: 'North Bank', country: 'FI' } }
+  it.each([
+    ['renewed access', renewed, /^1 of 2 banks stale, fetched/],
+    ['a failed refresh', outage({ accounts: [fetched({ state: 'failed' })] }), /^bank refresh failed \(1 of 2 banks\), fetched/],
+    ['ended access', connection({ freshness: 'reconnect_required', status: 'reconnect_required', needs_reconnect: true, accounts: [fetched()] }), /^reconnect needed \(1 of 2 banks\), fetched/],
+    ['an application that is off', connection({ status: 'disconnected', schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 }, accounts: [fetched()] }), /^application off \(1 of 2 banks\), fetched/],
+  ])('counts the banks with %s', async (_, c, words) => {
+    const s = withBank('fresh', connection({ ...other, accounts: [fetched()] }), c)
+    responder = () => json(200, s)
+    await line(words)
+  })
+
+  it('reads the bank connections again on Refresh', async () => {
+    const s = withBank('fresh', connection({ accounts: [fetched()] }))
+    responder = () => json(200, s)
+    await line(/^bank data current, fetched/)
+    banks = json(200, { items: [outage({ accounts: [fetched({ state: 'failed' })] })], next_cursor: null })
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(screen.getByTestId('month-bank-line')).toHaveTextContent(/^bank refresh failed, fetched/))
+  })
+
   it('does not call unreadable connections "not connected"', async () => {
-    const s = summary([item('a')])
-    responder = () => json(200, { ...s, freshness: { ...s.freshness, bank: { available: false, connections: 0, state: 'unknown', last_success_at: null, note: '' } } })
-    open()
-    expect(await screen.findByTestId('month-bank-line')).toHaveTextContent('bank status unknown')
+    banks = json(400, { code: 'validation_failed', message: 'no', request_id: 'r' })
+    responder = () => json(200, summary([item('a')]))
+    await line(/^bank state not read$/)
+  })
+
+  it('keeps the server summary for a person who may not read the connections', async () => {
+    const s = withBank('failed')
+    calls = installApi({ ...signedIn(undefined, ['commitments:read']), ['GET ' + MONTH]: () => json(200, s) })
+    await line(/^bank refresh failed, fetched/)
+    expect(calls.some((c) => c.path === '/api/v1/bank-connections')).toBe(false)
   })
 })
 
