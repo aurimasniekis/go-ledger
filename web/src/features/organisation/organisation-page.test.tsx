@@ -332,6 +332,28 @@ describe('organisation page', () => {
     expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { name } })
   })
 
+  it('says that an Undo refused because the label changed since its notice so, and loads the list again', async () => {
+    const user = userEvent.setup()
+    let archived = false
+    installApi(
+      routes({
+        'GET /api/v1/labels': () => page([{ ...TAX, archived, version: archived ? 2 : 1 }]),
+        ['POST /api/v1/labels/' + TAX.id + '/archive']: () => {
+          archived = true
+          return ok({ ...TAX, archived: true, version: 2 })
+        },
+        ['POST /api/v1/labels/' + TAX.id + '/unarchive']: () => fail(409, 'version_conflict', 'changed'),
+      }),
+    )
+    renderApp('/organisation?kind=label')
+    await choose(user, 'Tax', 'Archive')
+    expect(await screen.findByText(/Tax is archived\. Everything assigned to it is kept/)).toBeInTheDocument()
+    const undoButton = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
+    expect(await screen.findByText('Tax has changed since that notice. The list is reloaded: check it and try again. Nothing was changed.')).toBeInTheDocument()
+  })
+
   it('archives without a confirmation, offers Undo, and shows nothing as done when the server refuses', async () => {
     const user = userEvent.setup()
     let archived = false

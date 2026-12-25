@@ -177,16 +177,22 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
     if (isConflict(e)) void qc.invalidateQueries({ queryKey: merchantKey(m.id) })
   }
   const archive = useMutation({
-    mutationFn: (v: { to: boolean }) => archiveMerchant(m, v.to),
+    mutationFn: (v: { to: boolean; undo?: boolean }) => archiveMerchant(m, v.to),
     onMutate: () => setRowError(undefined),
     onSuccess: async (r, v) => {
       await accepted(r)
       setNotice({
         text: v.to ? `${r.display_name} is archived. Everything that refers to it is kept; nothing new can be attached to it.` : `${r.display_name} is active again.`,
-        undo: () => archive.mutate({ to: !v.to }),
+        undo: () => archive.mutate({ to: !v.to, undo: true }),
       })
     },
-    onError: failed,
+    onError: (e, v) => {
+      if (!v.undo || !isConflict(e)) return failed(e)
+      // An Undo refused because the merchant changed since its notice: say so, and load it again.
+      setNotice(null)
+      setRowError(`${m.display_name} has changed since that notice. It is reloaded: check it and try again. Nothing was changed.`)
+      void qc.invalidateQueries({ queryKey: merchantKey(m.id) })
+    },
   })
   const alias = useSave<MerchantRecord, { add: string } | { remove: string; name: string }>({
     what: 'The alias',
