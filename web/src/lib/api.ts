@@ -59,6 +59,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Ledger's own "not found": what was asked for is not there, whoever removed it. Only its status and its code together
+ * say so. A 404 with another code, or with no error body (a proxy with no route to Ledger, say), tells nothing about that.
+ */
+export const isGone = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found'
+
+/** An answer that does not say what became of the request: a 5xx, or a 404 that is not Ledger's "not found". */
+export const answerUnknown = (e: ApiError) => e.status >= 500 || (e.status === 404 && !isGone(e))
+
 // The CSRF token of the signed-in session (ADR-0026 §6). It comes from sign-in and
 // GET /auth/session, lives only in memory and is sent with every state-changing request.
 let csrfToken: string | null = null
@@ -190,21 +199,25 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
   let res: Response
   try {
     res = await fetch(path, { ...rest, method, headers, body })
-    saving?.(res.ok ? 'saved' : res.status < 500 ? 'refused' : 'lost')
+    // A 404 is told apart once its body has been read.
+    if (res.status !== 404) saving?.(res.ok ? 'saved' : res.status < 500 ? 'refused' : 'lost')
   } catch (e) {
     // fetch rejects with a TypeError when the request could not be made; an abort is not a connection problem.
     if (e instanceof TypeError) throw new NetworkError(e)
     throw e
   }
-  // Somebody else signed in while it was out: neither data nor a refusal reaches the page.
-  if (!stillThisPersons()) return new Promise<T>(() => {})
+  let errBody: Partial<ErrorBody> = {}
   if (!res.ok) {
-    let errBody: Partial<ErrorBody> = {}
     try {
       errBody = (await res.json()) as Partial<ErrorBody>
     } catch {
       // A proxy or crash page: fall back to the status text.
     }
+    if (res.status === 404) saving?.(answerUnknown(new ApiError(res.status, errBody)) ? 'lost' : 'refused')
+  }
+  // Somebody else signed in while it was out: neither data nor a refusal reaches the page.
+  if (!stillThisPersons()) return new Promise<T>(() => {})
+  if (!res.ok) {
     const ra = Number(res.headers.get('Retry-After'))
     const err = new ApiError(res.status, errBody, Number.isFinite(ra) && ra > 0 ? ra : undefined)
     // Somebody else is signed in (ADR-0117): no data, no refusal and nothing about a save reaches this page.

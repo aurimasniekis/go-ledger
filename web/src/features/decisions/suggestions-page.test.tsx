@@ -46,6 +46,12 @@ afterEach(() => {
   setCsrfToken(null)
 })
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('suggestions review', () => {
   it('shows a pending suggestion with its provenance, the named choice and the state in words', async () => {
     start()
@@ -149,6 +155,22 @@ describe('suggestions review', () => {
     expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled()
   })
 
+  it.each(foreign)('does not call an answer refused after a 404 %s', async (_, reply) => {
+    const user = userEvent.setup()
+    extra['POST /api/v1/suggestions/sg-a/accept'] = reply
+    start()
+    await user.click(await screen.findByRole('button', { name: 'Accept' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Not confirmed: .*check before you try again/)
+  })
+
+  it('says Ledger’s own 404 for an answer as it is', async () => {
+    const user = userEvent.setup()
+    extra['POST /api/v1/suggestions/sg-a/accept'] = fail(404, 'not_found', 'no such suggestion')
+    start()
+    await user.click(await screen.findByRole('button', { name: 'Accept' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^no such suggestion$/)
+  })
+
   it('moves focus into the Give my own form and back to its button on Cancel', async () => {
     const user = userEvent.setup()
     start()
@@ -248,6 +270,18 @@ describe('alerts', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('already closed')
     await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
     expect(screen.getByRole('alert')).toHaveTextContent('already closed')
+  })
+
+  it.each([
+    ...foreign.map(([what, reply]) => [what, reply, /^Not confirmed: .*may be dismissed/] as const),
+    ['that is Ledger’s own', () => fail(404, 'not_found', 'no such alert'), /^no such alert/] as const,
+  ])('says what is known of a dismissal after a 404 %s', async (_, reply, words) => {
+    const user = userEvent.setup()
+    alerts = [alert('a')]
+    extra['POST /api/v1/alerts/al-a/dismiss'] = reply
+    start('/suggestions?tab=alerts')
+    await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(words)
   })
 
   it('hides Dismiss without decisions:write', async () => {

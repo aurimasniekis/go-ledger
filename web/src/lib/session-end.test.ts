@@ -1,7 +1,8 @@
 import { fireEvent } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { freezePage } from '@/lib/freeze'
-import { clearSecretFields, hasUnsaved, holdPage, markSessionOver, noteSave, resetSessionEnd, sessionEnd } from '@/lib/session-end'
+import { clearSecretFields, hasUnsaved, holdPage, markSessionOver, noteSave, resetSessionEnd, sessionEnd, withoutSecrets } from '@/lib/session-end'
+import secrets from './openapi-secrets.json'
 
 afterEach(() => void (document.body.innerHTML = ''))
 
@@ -127,6 +128,14 @@ describe('a refused save and another body to the same place', () => {
     const was = { name: 'a', password: 'old', private_key: 'PEM', client_secret: 's', api_key: 'k', creds: 'c', current_code: '1', current_recovery_code: '2' }
     const now = Object.fromEntries(Object.keys(was).map((k) => [k, k === 'name' ? 'a' : 'other']))
     expect(sent(JSON.stringify(was), JSON.stringify(now)).form).toBeDefined()
+  })
+
+  // The list is written from the OpenAPI document by a Go test (internal/httpapi/openapi_secrets_test.go).
+  it.each(secrets)('removes "%s", which the OpenAPI document marks as secret, also inside another object', (name) => {
+    expect(secrets).toContain('private_key')
+    const kept = withoutSecrets(JSON.stringify({ name: 'a', [name]: 'SECRET', nested: [{ [name]: 'SECRET' }] }))
+    expect(kept).toContain('"name":"a"')
+    expect(kept).not.toContain('SECRET')
   })
 
   it('takes the refused one’s form only for a save that says the same, or more', () => {

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentProps } from 'react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { ApiError } from '@/lib/api'
+import { mayBeSaved } from '@/lib/saves'
 import { useSentSaves, useWaitingSaves } from '@/lib/sign-out'
 
 const QUESTION = 'Sign out and discard what is not saved?'
@@ -13,12 +13,12 @@ const changes = (n: number) => (n === 1 ? '1 change' : `${n} changes`)
 const full = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`)
 
 /**
- * What became of the changes that no longer wait. A failed one is named: "sent" alone would read as saved. Only a 4xx says
- * the server refused it. After a lost answer or a 5xx it may have been saved, or never have arrived.
+ * What became of the changes that no longer wait. A failed one is named: "sent" alone would read as saved. Only a refusal
+ * says that it was not saved: after any other failure it may have been saved, or never have arrived (mayBeSaved).
  */
 function sentText(failed: Error[]) {
   if (failed.length === 0) return `${SENT} ${CHECK}`
-  const refused = failed.filter((e) => e instanceof ApiError && e.status < 500)
+  const refused = failed.filter((e) => !mayBeSaved(e))
   const unclear = failed.filter((e) => !refused.includes(e))
   const say = (errors: Error[], what: string) =>
     errors.length > 0 && `${changes(errors.length)} ${errors.length === 1 ? 'was' : 'were'} ${what}: ${[...new Set(errors.map((e) => full(e.message)))].join(' ')}`

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { STICKY, UndoRefused, useToast, type ToastInput } from '@/components/toast'
-import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { isGone, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { ApiError } from '@/lib/api'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { MATCH_DECISION, endsUndo, occurrenceChange } from '@/lib/undo-window'
@@ -51,21 +51,21 @@ const WORDS = {
     match_undo_not_decider: 'Only the person who confirmed this match can undo it. The match stays confirmed.',
     invalid_match_state: 'This match was not a suggestion before, so it cannot go back to one. Use Unmatch in the Confirmed list (final).',
     version_conflict: 'Something else changed this match since you saved it, so the undo was not applied and is no longer offered here. The match stays as it is now; reload the list to see its current state.',
-    forbidden: 'Your account may no longer change payment matches. The match stays confirmed.',
+    forbidden: 'Your account may no longer change payment matches, so this Undo was not applied.',
   },
   unreject: {
     match_undo_window_closed: 'You decided another match since, or this occurrence changed. It stays rejected.',
     match_undo_not_decider: 'Only the person who rejected this suggestion can undo it. It stays rejected.',
     invalid_match_state: 'This match is not a rejected suggestion any more, so there is nothing to undo. Reload the list to see its current state.',
     version_conflict: 'Something else changed this match since you rejected it, so the undo was not applied. Reload the list to see its current state.',
-    forbidden: 'Your account may no longer change payment matches. It stays rejected.',
+    forbidden: 'Your account may no longer change payment matches, so this Undo was not applied.',
   },
   unreject_group: {
     match_undo_window_closed: 'You decided another match since, or this occurrence changed. They stay rejected.',
     match_undo_not_decider: 'Only the person who rejected these suggestions can undo it. They stay rejected.',
     invalid_match_state: 'One of these matches is not a rejected suggestion any more, so none was brought back. Reload the list to see their current state.',
     version_conflict: 'Something else changed one of these matches since you rejected them, so none was brought back. Reload the list to see their current state.',
-    forbidden: 'Your account may no longer change payment matches. They stay rejected.',
+    forbidden: 'Your account may no longer change payment matches, so this Undo was not applied.',
   },
 } as const
 
@@ -73,18 +73,20 @@ const WORDS = {
  * Takes a decision back with the undo the server named for it (ADR-0045). A refusal that can never succeed is an
  * UndoRefused with the reason in plain words: whoever offers the Undo drops it. Anything else can be tried again.
  */
-export async function takeBack(m: Undoable): Promise<void> {
+export async function takeBack(m: Undoable, reason?: string): Promise<void> {
   const kind = m.undo === 'none' ? 'unreject' : m.undo
   try {
     if (kind === 'unreject_group') await unrejectGroup(m.undo_matches ?? [])
-    else await matchAction(m.id, { action: kind, version: m.version })
+    else await matchAction(m.id, { action: kind, version: m.version, ...(reason ? { reason } : {}) })
   } catch (e) {
     if (!(e instanceof ApiError)) throw e
+    // Nothing is known of what became of it, whatever else the answer says: it can be tried again.
+    if (mayBeSaved(e)) throw e
     // An earlier press was saved and only its answer was lost: the suggestion is back, which is what was asked for.
     if (isVersionConflict(e) && (e.reconciliation?.current as Partial<PaymentMatch> | undefined)?.state === 'suggested') return
     const words: Partial<Record<string, string>> = WORDS[kind]
     if (e.code === 'match_group_mismatch') throw new UndoRefused('These suggestions were not rejected together as this page has them, so none was brought back. Reload the list to see their current state.')
-    if (e.status === 404) throw new UndoRefused('This match no longer exists: its commitment or occurrence was removed elsewhere. There is nothing to undo.')
+    if (isGone(e)) throw new UndoRefused('This match no longer exists: its commitment or occurrence was removed elsewhere. There is nothing to undo.')
     const why = e.code ? words[e.code] : undefined
     if (why) throw new UndoRefused(why)
     throw e
@@ -116,6 +118,8 @@ export function useTakeBack() {
   const qc = useQueryClient()
   const toast = useToast()
   const running = useRef(false)
+  /** The match whose Undo once got no answer that says what became of it. */
+  const unsure = useRef<string | null>(null)
   const [undoing, setUndoing] = useState(false)
   const [refused, setRefused] = useState(false)
   const undo = async (m: Undoable, name?: string, where?: string) => {
@@ -132,9 +136,12 @@ export function useTakeBack() {
         endsUndo(occurrenceChange(m.occurrence_id))(undefined)
       }
       // It stays until dismissed and says which match: the card or row may be far away by the time it is read.
-      const unconfirmed = !(e instanceof UndoRefused) && mayBeSaved(e)
+      // After such a try, a later refusal does not say the decision stands: it may be taken back by it.
+      const unconfirmed = !(e instanceof UndoRefused) && (mayBeSaved(e) || unsure.current === m.id)
+      if (unconfirmed) unsure.current = m.id
       const why = e instanceof Error ? e.message : 'The request failed.'
-      toast({ title: (unconfirmed ? 'Undo not confirmed' : 'Not undone') + (where ? ': ' + where : ''), tone: 'error', duration: STICKY, description: unconfirmed ? maybeSavedText(why, 'The change may be undone: check before you try again.') : why })
+      const refusedTitle = unsure.current === m.id ? 'Undo no longer offered' : 'Not undone'
+      toast({ title: (unconfirmed ? 'Undo not confirmed' : refusedTitle) + (where ? ': ' + where : ''), tone: 'error', duration: STICKY, description: unconfirmed ? maybeSavedText(why, 'The change may be undone: check before you try again.') : why })
     } finally {
       await refreshMatches(qc)
       running.current = false
