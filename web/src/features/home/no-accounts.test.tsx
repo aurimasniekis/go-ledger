@@ -263,6 +263,16 @@ describe('empty totals while the accounts exist', () => {
     expect(document.body).not.toHaveTextContent('No account has reported a balance yet.')
   })
 
+  it('reads an account with no purpose as day-to-day, never as savings or owed', () => {
+    const o = homeOutlook()
+    o.accounts = [{ ...o.accounts[0]!, purpose: null as unknown as undefined, counted: false, not_counted_reason: 'disconnected' }]
+    expect(emptyTotal(o, day)?.title).toBe('No balance counted')
+    expect(emptyTotal(o, saver)).toBeNull()
+    expect(emptyTotal(o, (p) => p === 'credit_card' || p === 'loan')).toBeNull()
+    expect(leftOutNote(o, 'Not in Balance', day)).not.toBeNull()
+    expect(leftOutNote(o, 'Not in this total', saver)).toBeNull()
+  })
+
   it('counts a balance of a type Ledger does not read as reported', () => {
     const o = noBalanceYet()
     o.accounts = o.accounts.map((a) => (a.id === 'a4' ? { ...a, not_counted_reason: 'unsupported_balance_type' as const } : a))

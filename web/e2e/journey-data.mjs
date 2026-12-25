@@ -5,6 +5,8 @@
 export const LEDGER_PORT = 18081
 export const BANK_PORT = 18082
 export const JOURNEY_USER = 'journey'
+// The Home server's second person, with the read-only role (same password).
+export const HOME_READER = 'reader'
 // A fixed test value for a throwaway database: not a secret.
 export const JOURNEY_PASSWORD = 'journey-only-not-a-secret'
 

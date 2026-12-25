@@ -205,16 +205,13 @@ describe('while why a bank reads as disconnected is not known', { timeout: 30_00
 
   it('never says Fresh on the totals to someone who may not read the bank connections', async () => {
     const grants = ALL_GRANTS.filter((g) => !g.startsWith('connections:'))
-    // Home shows such a session no bank cards at all.
-    for (const [path, id] of [['/accounts', 'accounts-tiles'], ['/outlook', 'outlook-balance-meta-EUR']] as const) {
-      // Only a simulated server sends such a session balances at all; the real one also refuses the connections.
-      api(fail(403, 'forbidden', 'connections:read'), recent(), signedIn(undefined, grants))
-      const view = renderApp(path, makeQueryClient())
-      const el = await screen.findByTestId(id)
-      await waitFor(() => expect(el).toHaveTextContent('Bank state not read'))
-      expect(screen.getByRole('main')).not.toHaveTextContent(/\bFresh\b/)
-      view.unmount()
-    }
+    // Home and Accounts show such a session no bank cards at all.
+    // Only a simulated server sends such a session balances at all; the real one also refuses the connections.
+    api(fail(403, 'forbidden', 'connections:read'), recent(), signedIn(undefined, grants))
+    renderApp('/outlook', makeQueryClient())
+    const el = await screen.findByTestId('outlook-balance-meta-EUR')
+    await waitFor(() => expect(el).toHaveTextContent('Bank state not read'))
+    expect(screen.getByRole('main')).not.toHaveTextContent(/\bFresh\b/)
   })
 
   it('is not Fresh while a second page of connections is still loading', async () => {

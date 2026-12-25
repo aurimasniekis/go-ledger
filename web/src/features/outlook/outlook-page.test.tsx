@@ -217,10 +217,13 @@ describe('Outlook page', () => {
   })
 
   it('says balances are not shown without the grant', async () => {
+    calls = installApi({ ...signedIn(undefined, ['commitments:read']), ['GET ' + PATH]: (r) => responder(r) })
     responder = () => ({ status: 200, json: outlook({ balances: { shown: false, note: 'Bank balances are not shown: they need the connections:read grant.', stale_after_seconds: null }, accounts: [], converted: null,
       currencies: outlook().currencies.map((l) => ({ ...l, balance: null, balance_less_still_due: null, account_count: 0, stale_account_count: 0, oldest_balance_obtained_at: null, balance_as_of: null, payments_after_balance: null })) }) })
     renderApp('/outlook')
     expect(await screen.findByText(/need the connections:read grant/)).toBeInTheDocument()
+    // Said above the figures too, not only under "About these figures".
+    expect(screen.getByRole('note')).toHaveTextContent('You cannot read bank connections.')
     expect(within(screen.getByTestId('outlook-EUR')).getByText('Not shown')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: /^Accounts counted/ })).toBeNull()
     // Without balances there is nothing to draw against the commitments: no bars.

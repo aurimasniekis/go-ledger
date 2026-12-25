@@ -113,8 +113,9 @@ describe('a refresh refused for want of access', () => {
   })
 
   it('reads so also without connections:read, from the account alone', async () => {
-    open('/accounts', [], [failed], {}, ALL_GRANTS.filter((g) => !g.startsWith('connections:')))
-    expect(await screen.findByTestId('account-row')).toHaveTextContent('Reconnect needed')
+    // The account page: the list shows such a session nothing but the missing grant.
+    open('/accounts/a', [], [failed], {}, ALL_GRANTS.filter((g) => !g.startsWith('connections:')))
+    expect(await screen.findByTestId('account-tiles')).toHaveTextContent('Reconnect needed')
   })
 
   it('reads so on the totals', () => {

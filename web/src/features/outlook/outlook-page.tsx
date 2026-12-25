@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, CircleCheck, History, Info, RefreshCw, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
+import { NoReadBand } from '@/components/band'
 import { PageHeader } from '@/components/page-header'
 import { Section } from '@/components/card'
 import { Caveat } from '@/components/caveat'
@@ -153,6 +154,8 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
   const me = useMe()
   const grants = me.data?.grants
   const canReadOrganisation = holds(grants, 'organisation:read')
+  // Without connections:read the server leaves every balance and account out; the page says so above the figures.
+  const noBankRead = !!me.data && !holds(grants, 'connections:read')
   const buckets = useAllDefinitions('bucket', undefined, canReadOrganisation)
   // The rates page is administrator-only (D-FX-R): the totals above carry their own rates, so only the link depends on the grant.
   const canSeeRates = holds(grants, 'rates:read')
@@ -249,6 +252,11 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
         actions={actions}
       />
       <div className="space-y-4">
+        {noBankRead && (
+          <NoReadBand grant="connections:read" what="bank connections">
+            Bank balances and accounts are not shown.
+          </NoReadBand>
+        )}
         {q.status === 'pending' && <LoadingState label="the outlook" />}
         {q.status === 'error' && !data &&
           (isNetworkError(q.error) ? (
@@ -288,11 +296,16 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
             <Disconnected data={data} />
             {data.currencies.length === 0 ? (
               <EmptyState id="outlook-empty" level={2} title="Nothing to compare yet">
-                No commitment is still due in this window{data.balances.shown ? ' and no bank balance is counted' : ''}. Add commitments, or{' '}
-                <Link to="/connections" className="underline">
-                  connect a bank on the Connections page
-                </Link>
-                , to see the outlook.
+                No commitment is still due in this window{data.balances.shown ? ' and no bank balance is counted' : ''}. Add commitments{noBankRead ? '' : (
+                  <>
+                    , or{' '}
+                    <Link to="/connections" className="underline">
+                      connect a bank on the Connections page
+                    </Link>
+                    ,
+                  </>
+                )}{' '}
+                to see the outlook.
               </EmptyState>
             ) : beside ? (
               // One currency on a wide screen: the card and the accounts it counts side by side, so the card's right

@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Landmark, RefreshCw, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { NoReadBand } from '@/components/band'
 import { IconBox, Section, cardLinkClass } from '@/components/card'
 import { Chip, CorrectionChip, FreshnessChip, FreshnessLine } from '@/components/chips'
 import { DateText } from '@/components/formatted'
@@ -481,8 +482,33 @@ function CountsCard({ settings }: { settings: ReturnType<typeof usePurposeSettin
  * totals; then one card per purpose that has accounts (spec 4.1 order), each with whether it counts and its server
  * total per currency, and a row per account with its bank, the bank's type, your purpose change, a 30-day spark, the
  * balance and both clocks. Beside them the banks (freshness and consent) and what counts in Balance.
+ *
+ * Everything here is bank data. Without connections:read the page says so and asks for none of it: the outlook then
+ * lists no account, and an empty total would read as "No account".
  */
 export function AccountsPage() {
+  const me = useMe()
+  // The grants decide what is asked for, so nothing is until they are known. When they cannot be read, the page asks as
+  // before and each part says what failed.
+  if (!me.isPending && (!me.data || holds(me.data.grants, 'connections:read'))) return <Accounts />
+  return (
+    <div>
+      <PageHeader title="Accounts" description={`Grouped by what each account is for. ${NOT_SPENDABLE}`} />
+      {me.data ? (
+        <NoReadBand grant="connections:read" what="bank connections">
+          Accounts, balances and totals are not shown.
+        </NoReadBand>
+      ) : (
+        <div role="status">
+          <span className="sr-only">Loading accounts…</span>
+          <Skeleton className="h-48 w-full rounded-card" />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Accounts() {
   const me = useMe()
   const grants = me.data?.grants
   const canOutlook = holds(grants, 'commitments:read')

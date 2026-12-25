@@ -222,9 +222,10 @@ if (made.status !== 0) {
   console.error('could not create the journey user:', made.stderr)
   process.exit(1)
 }
-// A second person, for the specs that need one (another-person.spec.ts): same password, also an administrator.
+// A second person, for the specs that need one (another-person.spec.ts, home.spec.ts): same password, an administrator
+// unless JOURNEY_SECOND_ROLE says otherwise.
 if (process.env.JOURNEY_SECOND_USER) {
-  const second = spawnSync(bin, ['auth', 'set-password', '--create', 'administrator', process.env.JOURNEY_SECOND_USER], { env, input: JOURNEY_PASSWORD + '\n', encoding: 'utf8' })
+  const second = spawnSync(bin, ['auth', 'set-password', '--create', process.env.JOURNEY_SECOND_ROLE ?? 'administrator', process.env.JOURNEY_SECOND_USER], { env, input: JOURNEY_PASSWORD + '\n', encoding: 'utf8' })
   if (second.status !== 0) {
     console.error('could not create the second user:', second.stderr)
     process.exit(1)

@@ -393,6 +393,9 @@ describe('Home', () => {
     expect(screen.queryByRole('region', { name: 'Latest bank transactions' })).toBeNull()
     expect(screen.queryByText(/^Balance, /)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Record a payment' })).toBeNull()
+    // What is left out is said, not only missing.
+    expect(screen.getByRole('note')).toHaveTextContent('You cannot read bank connections.')
+    expect(screen.getByRole('note')).toHaveTextContent('needs the connections:read grant. Balances, accounts, money in and out and bank transactions are not shown.')
   })
 
   for (const [who, grants] of [
