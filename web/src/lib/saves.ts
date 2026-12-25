@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient, type Mutation, type QueryClient, type UseMutationOptions, type UseMutationResult } from '@tanstack/react-query'
 import { holdsSent } from '@/lib/same-value'
 import type { ToastInput } from '@/components/toast'
-import { ApiError } from '@/lib/api'
+import { ApiError, NetworkError } from '@/lib/api'
 import type { Unsaved } from '@/lib/session-end'
 
 // What became of a form's save, for the question before its Sheet closes (ADR-0116): a save that has not left the browser
@@ -26,6 +26,10 @@ export const MAY_BE_SAVED = 'It may be saved: check before you try again.'
 
 /** What the server or the browser said, as a sentence of its own, with what that leaves open behind it. */
 export const maybeSavedText = (said = 'The request failed.', open = MAY_BE_SAVED) => said.replace(/[.\s]+$/, '') + '. ' + open
+
+/** A save that got no answer, or a 5xx, as said beside its form. */
+export const notConfirmedText = (e: unknown, open = MAY_BE_SAVED) =>
+  'Not confirmed: ' + (e instanceof NetworkError ? 'there is no connection to the server. ' + open : maybeSavedText(e instanceof Error ? e.message : undefined, open))
 
 /** What a save writes, and the version it names. Never with a secret: the loaded object cannot show one. */
 export interface Sent<V = Record<string, unknown>> {
@@ -167,6 +171,9 @@ export class TrackedSave {
   }
   /** Whether the form is still there for the answer. */
   heard = () => !this.closed || this.words.late === 'itself'
+
+  /** Whether a run is under way. Asked on submit: a second press can come before the button is off. */
+  busy = () => this.running().length > 0
 
   /** The only way to the network: what was dropped is not in the cache any more and never gets past here. */
   async send<T>(request: () => Promise<T>, what?: Sent): Promise<T> {

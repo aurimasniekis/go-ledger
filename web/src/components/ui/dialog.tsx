@@ -60,7 +60,7 @@ export function DialogContent({
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={overlay} />
-      <ReturningContent className={cn(content, className)} focusInstead={focusInstead} {...props}>
+      <ReturningContent data-dialog className={cn(content, className)} focusInstead={focusInstead} {...props}>
         <SessionEndedNotice />
         <DialogPrimitive.Title className={titleClass}>{title}</DialogPrimitive.Title>
         {description ? (
