@@ -65,6 +65,11 @@ async function archiveTax(page: Page) {
   await page.getByRole('menuitem', { name: 'Archive' }).click()
 }
 
+async function disableAlice(page: Page) {
+  await page.getByRole('button', { name: 'Actions for alice' }).click()
+  await page.getByRole('menuitem', { name: 'Disable' }).click()
+}
+
 async function openMenuSignOut(page: Page) {
   await page.getByRole('button', { name: 'Account menu' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
@@ -169,22 +174,30 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
       await capture(page, 'sessions-sign-out-failed-after-sent')
     })
 
-    test('the question before disabling your own account, with a save waiting, after a failure and without one', async ({ page }) => {
+    /** Opens the question before disabling your own account on the Users page, against a server that cannot be reached. */
+    const askToDisableOwn = async (page: Page) => {
       await stub(page)
       await page.route('**/api/v1/users/u1', (r) => r.abort())
       await page.goto('/admin/users')
       await expect(page.getByRole('button', { name: 'Actions for alice' })).toBeVisible()
-      const disable = async (name: string) => {
-        await page.getByRole('button', { name: 'Actions for ' + name }).click()
-        await page.getByRole('menuitem', { name: 'Disable' }).click()
-      }
-      await disable('alice')
+      await disableAlice(page)
       const plain = page.getByRole('alertdialog', { name: 'Disable your own account?' })
       await expect(plain).toBeVisible()
+      return plain
+    }
+
+    test('the question before disabling your own account, without a save waiting, before and after a failure', async ({ page }) => {
+      const plain = await askToDisableOwn(page)
       await capture(page, 'disable-own')
       await plain.getByRole('button', { name: 'Disable my account' }).click()
       await expect(plain.getByRole('alert')).toContainText('Disabling failed: Cannot reach the server.')
       await capture(page, 'disable-own-failed')
+    })
+
+    test('the question before disabling your own account, with a save waiting, after a failure', async ({ page }) => {
+      const plain = await askToDisableOwn(page)
+      await plain.getByRole('button', { name: 'Disable my account' }).click()
+      await expect(plain.getByRole('alert')).toContainText('Disabling failed: Cannot reach the server.')
       await plain.getByRole('button', { name: 'Cancel' }).click()
       // A save waiting from another page: the Users page itself takes no second change while one of its own waits.
       await page.goto('/organisation?kind=label')
@@ -196,7 +209,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
       })
       await expect(page.getByRole('button', { name: 'Actions for alice' })).toBeVisible()
-      await disable('alice')
+      await disableAlice(page)
       const question = page.getByRole('alertdialog', { name: 'Disable your account and discard what is not saved?' })
       await expect(question).toContainText('1 change is not saved yet, waiting for the network. Disabling your account discards it.')
       await capture(page, 'disable-own-waiting')

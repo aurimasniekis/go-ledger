@@ -58,6 +58,8 @@ const modes: { name: string; theme: 'light' | 'dark'; reducedMotion?: boolean; v
   { name: '200% zoom, dark', theme: 'dark', viewport: { width: 640, height: 400 } },
 ]
 
+const parts = [0, 1, 2]
+
 async function audit(page: Page, label: string) {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze()
   const summary = results.violations.map((v) => v.id + ' (' + v.impact + '): ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 5).join(' | '))
@@ -163,31 +165,33 @@ for (const mode of modes) {
       if (mode.viewport.width <= 640) await noHorizontalScroll(page, 'sign-in, ' + mode.name)
     })
 
-    test('core journey screens, signed in', async ({ page }) => {
-      test.setTimeout(120_000)
-      await setUp(page, mode.theme)
-      await page.goto('/month')
-      await page.getByLabel('Username').fill(JOURNEY_USER)
-      await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
-      await page.getByRole('button', { name: 'Sign in' }).click()
-      await expect(page).toHaveURL(/\/month/)
-      for (const [name, path, data, heading] of screens) {
-        await test.step(name, async () => {
-          await page.goto(path)
-          await expect(page.getByRole('main')).toBeVisible()
-          await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible()
-          await expect(page.locator('html')).toHaveAttribute('data-theme', mode.theme)
-          // Let the page's queries settle: a skeleton or a loading line is not the screen to audit.
-          await page.waitForLoadState('networkidle')
-          await expect(data(page), name + ': the screen holds its data').toBeVisible()
-          if (heading) await expect(page.getByRole('main').getByRole('heading', { name: heading, exact: true }), name + ': heading').toBeVisible()
-          // The commitment form is read-only until the signed-in user has loaded: the name field must accept input.
-          if (name === 'new commitment') await expect(data(page), name + ': the form is editable').toBeEditable()
-          await checkMotion(page, !!mode.reducedMotion, name + ', ' + mode.name)
-          await audit(page, name + ', ' + mode.name)
-          if (mode.viewport.width <= 640) await noHorizontalScroll(page, name + ', ' + mode.name)
-        })
-      }
-    })
+    // The screens are shared out over several tests: all of them in one came close to the 30 s limit.
+    for (const part of parts) {
+      test('core journey screens, signed in, part ' + (part + 1) + ' of ' + parts.length, async ({ page }) => {
+        await setUp(page, mode.theme)
+        await page.goto('/month')
+        await page.getByLabel('Username').fill(JOURNEY_USER)
+        await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+        await page.getByRole('button', { name: 'Sign in' }).click()
+        await expect(page).toHaveURL(/\/month/)
+        for (const [name, path, data, heading] of screens.filter((_, i) => i % parts.length === part)) {
+          await test.step(name, async () => {
+            await page.goto(path)
+            await expect(page.getByRole('main')).toBeVisible()
+            await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible()
+            await expect(page.locator('html')).toHaveAttribute('data-theme', mode.theme)
+            // Let the page's queries settle: a skeleton or a loading line is not the screen to audit.
+            await page.waitForLoadState('networkidle')
+            await expect(data(page), name + ': the screen holds its data').toBeVisible()
+            if (heading) await expect(page.getByRole('main').getByRole('heading', { name: heading, exact: true }), name + ': heading').toBeVisible()
+            // The commitment form is read-only until the signed-in user has loaded: the name field must accept input.
+            if (name === 'new commitment') await expect(data(page), name + ': the form is editable').toBeEditable()
+            await checkMotion(page, !!mode.reducedMotion, name + ', ' + mode.name)
+            await audit(page, name + ', ' + mode.name)
+            if (mode.viewport.width <= 640) await noHorizontalScroll(page, name + ', ' + mode.name)
+          })
+        }
+      })
+    }
   })
 }
