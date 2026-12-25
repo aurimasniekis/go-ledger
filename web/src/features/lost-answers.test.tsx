@@ -351,6 +351,7 @@ describe('after a lost answer', () => {
     await p.confirm()
     expect(await screen.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
     expect(screen.queryByText(/This rule is archived/)).toBeNull()
+    expect(screen.getByRole('main', { hidden: true })).not.toHaveTextContent('It may be saved')
     await p.confirm()
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(p.sent()).toHaveLength(1)

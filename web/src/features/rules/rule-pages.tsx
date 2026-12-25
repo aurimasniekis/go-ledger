@@ -165,6 +165,8 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     setBase(latest)
     setDraft((d) => ({ ...d, ...Object.fromEntries(kept.map((k) => [k, now[k]])) }))
     setStored(true)
+    // The line about the try with no answer is answered too.
+    setRowError(undefined)
   }
 
   /** The rule as each of this form's saves without an answer would have left it. */
