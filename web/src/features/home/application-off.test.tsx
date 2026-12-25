@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import type { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Reply } from '@/test/fake-api'
+import { ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { makeQueryClient } from '@/lib/query'
 import { outlookKey } from '@/features/outlook/api'
 import type { Outlook } from '@/features/outlook/types'
@@ -215,6 +215,16 @@ describe('while why a bank reads as disconnected is not known', { timeout: 30_00
       expect(screen.getByRole('main')).not.toHaveTextContent(/\bFresh\b/)
       view.unmount()
     }
+  })
+
+  it('is not Fresh while a second page of connections is still loading', async () => {
+    // The first page has no switched-off bank; the second page (which may hold one) never arrives.
+    const page = (r: Req) => (r.query.get('cursor') ? never() : ok({ items: [other], next_cursor: 'p2' }))
+    api(page)
+    open('/')
+    const meta = await screen.findByTestId('savings-meta')
+    await waitFor(() => expect(meta).toHaveTextContent('Bank state loading'))
+    expect(screen.getByRole('main')).not.toHaveTextContent(/\bFresh\b/)
   })
 
   it('keeps the facts that are known: stale, a reconnect and an old bank date win', () => {
