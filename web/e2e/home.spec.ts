@@ -1027,3 +1027,70 @@ test('Home at 1440 with 200% text: Savings and December figures are no smaller t
   const small = stats.filter((s) => s.px < rowPx - 0.01).map((s) => s.text + ' at ' + s.px + 'px')
   expect(small, 'Home stat figures smaller than the Accounts rows at ' + rowPx + 'px').toEqual([])
 })
+
+// Sideways scrolling with 200% text between the phone and the widest desktop (not browser zoom, which narrows the viewport):
+// the rail and the desktop layouts are on screen there, while every rem-sized column is twice as wide. A table wider than
+// its card scrolls inside the card, is a named region that takes focus, and says so. WIDTH_SHOTS_DIR, when set, receives
+// the Outlook and Commitments at 1024 with 100% and 200% text, in both themes.
+test('no main page scrolls sideways at 768, 1024 and 1280 px with 200% text; a wide table scrolls inside its card', async ({ page }) => {
+  test.setTimeout(420_000)
+  const dir = process.env.WIDTH_SHOTS_DIR
+  await signIn(page)
+  const failures: string[] = []
+  const check = collector(failures)
+  const pages: [string, string][] = [
+    ...(await withAccount(page)),
+    ['/connections', 'connections'],
+    ['/suggestions', 'suggestions'],
+    ['/suggestions?tab=alerts', 'alerts'],
+    ['/admin/settings', 'settings'],
+    ['/admin/settings/purposes', 'purposes'],
+    ['/admin/bank-applications', 'bank-applications'],
+    ['/rates', 'rates'],
+    ['/settings/decisions', 'decision-settings'],
+    ['/admin/users', 'users'],
+    ['/admin/roles', 'roles'],
+    ['/admin/tokens', 'all-tokens'],
+    ['/account/security', 'security'],
+    ['/account/sessions', 'sessions'],
+    ['/account/tokens', 'tokens'],
+  ]
+  for (const width of [768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const [path, name] of pages) {
+      await settled(page, path)
+      await text200(page)
+      await check(() => expectNoSideways(page, name + ' at ' + width + ' px'))
+    }
+  }
+  await page.setViewportSize({ width: 1024, height: 900 })
+  for (const [path, name, region] of [
+    ['/outlook', 'outlook', 'Accounts counted, scrolls sideways'],
+    ['/commitments', 'commitments', 'Commitments, scrolls sideways'],
+  ] as const) {
+    await settled(page, path)
+    await text200(page)
+    const box = page.getByRole('region', { name: region })
+    await check(async () => {
+      await box.focus({ timeout: 5_000 })
+      await expect(box, name).toBeFocused()
+      // The last column can be brought into view.
+      await box.evaluate((el) => el.scrollTo(el.scrollWidth, 0))
+      await expect(box, name + ': at the end').not.toHaveAttribute('data-overflow', 'more')
+      const [cell, frame] = [await box.locator('tbody tr').first().locator('td').last().boundingBox(), await box.boundingBox()]
+      expect(cell!.x + cell!.width, name + ': the last column').toBeLessThanOrEqual(frame!.x + frame!.width + 1)
+    })
+  }
+  if (dir)
+    for (const theme of reflowThemes) {
+      await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+      for (const [path, name] of [['/outlook', 'outlook'], ['/commitments', 'commitments']] as const)
+        for (const size of [100, 200]) {
+          await settled(page, path)
+          if (size === 200) await text200(page)
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+          await page.screenshot({ path: dir + '/' + [name, 1024, size, theme].join('-') + '.png', fullPage: true })
+        }
+    }
+  expect(failures).toEqual([])
+})

@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/page-header'
 import { Section } from '@/components/card'
 import { Caveat } from '@/components/caveat'
 import { Money } from '@/components/money'
+import { SideScroll } from '@/components/side-scroll'
 import { SameScaleBars } from '@/components/charts'
 import { CorrectionChip, FreshnessLine } from '@/components/chips'
 import { supersededByRenewal, shownFreshness } from '@/features/banking/diagnosis'
@@ -858,49 +859,51 @@ function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceNa
       {n === 0 ? (
         <p className="text-small text-muted-foreground">{sliceName ? 'No bank account is in this bucket, so no balance is compared in this slice.' : 'No bank account is connected, so no balance is compared.'}</p>
       ) : desktop ? (
-        <table className="w-full text-left text-small">
-          <thead className="border-y border-border">
-            <tr className="text-label font-semibold tracking-wider text-muted-foreground uppercase">
-              <th scope="col" className="py-2 pr-3 pl-5 font-semibold">
-                Account
-              </th>
-              <th scope="col" className="px-3 py-2 font-semibold">
-                Purpose
-              </th>
-              <th scope="col" className="px-3 py-2 font-semibold">
-                Bank data
-              </th>
-              <th scope="col" className="px-3 py-2 text-right font-semibold">
-                Balance
-              </th>
-              <th scope="col" className="py-2 pr-5 pl-3 font-semibold">
-                In the balance above
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {data.accounts.map((a) => (
-              <tr key={a.id} data-testid={'account-' + a.id} className="align-top">
-                <td className="py-3 pr-3 pl-5">
-                  <span className="block font-medium break-words">{a.name || 'Unnamed account'}</span>
-                  <span className="block text-xs text-muted-foreground">{a.institution}</span>
-                </td>
-                <td className="px-3 py-3">
-                  <AccountPurposeCell a={a} />
-                </td>
-                <td className="px-3 py-3">
-                  <AccountFreshness a={a} bank={bank} />
-                </td>
-                <td className="px-3 py-3 text-right">
-                  <AccountBalances a={a} />
-                </td>
-                <td className="max-w-64 py-3 pr-5 pl-3">
-                  <CountedCell a={a} />
-                </td>
+        <SideScroll label={title} cue="Scroll sideways for every column" className="focus-visible:-outline-offset-2" cueClassName="px-5">
+          <table className="w-full text-left text-small">
+            <thead className="border-y border-border">
+              <tr className="text-label font-semibold tracking-wider text-muted-foreground uppercase">
+                <th scope="col" className="py-2 pr-3 pl-5 font-semibold">
+                  Account
+                </th>
+                <th scope="col" className="px-3 py-2 font-semibold">
+                  Purpose
+                </th>
+                <th scope="col" className="px-3 py-2 font-semibold">
+                  Bank data
+                </th>
+                <th scope="col" className="px-3 py-2 text-right font-semibold">
+                  Balance
+                </th>
+                <th scope="col" className="py-2 pr-5 pl-3 font-semibold">
+                  In the balance above
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {data.accounts.map((a) => (
+                <tr key={a.id} data-testid={'account-' + a.id} className="align-top">
+                  <td className="py-3 pr-3 pl-5">
+                    <span className="block font-medium break-words">{a.name || 'Unnamed account'}</span>
+                    <span className="block text-xs text-muted-foreground">{a.institution}</span>
+                  </td>
+                  <td className="px-3 py-3">
+                    <AccountPurposeCell a={a} />
+                  </td>
+                  <td className="px-3 py-3">
+                    <AccountFreshness a={a} bank={bank} />
+                  </td>
+                  <td className="px-3 py-3 text-right">
+                    <AccountBalances a={a} />
+                  </td>
+                  <td className="max-w-64 py-3 pr-5 pl-3">
+                    <CountedCell a={a} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </SideScroll>
       ) : (
         <ul className="divide-y divide-border border-t border-border">
           {data.accounts.map((a) => (
