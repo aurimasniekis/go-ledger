@@ -603,6 +603,15 @@ describe('freshness: two clocks', () => {
     render(<FreshnessChip state="fresh" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
     expect(screen.queryByText('Fresh')).not.toBeInTheDocument()
   })
+  it('an old bank date beside unknown connections says its age, not the unknown reason', () => {
+    const line = render(<FreshnessLine state="bank_unreadable" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
+    expect(line.container).toHaveTextContent('30 days old')
+    expect(line.container).not.toHaveTextContent('Bank state not read')
+    line.unmount()
+    const chip = render(<FreshnessChip state="bank_loading" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
+    expect(chip.container).toHaveTextContent('Old bank date')
+    expect(chip.container).not.toHaveTextContent('Bank state loading')
+  })
   it('a stale or failed fetch of an old bank date says the age as well as its state', () => {
     const stale = render(<FreshnessLine state="stale" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
     expect(stale.container.textContent).toMatch(/bank date 2026-10-19\s·\s30 days old\s·\sStale$/)
