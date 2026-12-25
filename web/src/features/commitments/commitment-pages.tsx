@@ -70,22 +70,26 @@ export function NewCommitmentPage() {
         <p role="status" className="text-small">{NO_WRITE}</p>
       ) : (
         <>
-        {/* The form is locked until the grants are known: say why when they cannot be read. */}
-        {!me.data && <Unread query={me} label="your permissions" />}
-        <CommitmentForm
-          mode="create"
-          initial={emptyValues()}
-          readOnly={!me.data}
-          onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
-          onSave={async (v) => {
-            const c = await createCommitment(createBody(v))
-            announce(`Commitment ${c.name} created.`)
-            // So its page opens even when it cannot be read just now.
-            qc.setQueryData(commitmentKey(c.id), c)
-            await invalidate()
-            if (onPage.current) await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true }, ignoreBlocker: true })
-          }}
-        />
+          {/* The form is locked until the grants are known: say why when they cannot be read. */}
+          {!me.data && (
+            <div className="mb-4">
+              <Unread query={me} label="your permissions" />
+            </div>
+          )}
+          <CommitmentForm
+            mode="create"
+            initial={emptyValues()}
+            readOnly={!me.data}
+            onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
+            onSave={async (v) => {
+              const c = await createCommitment(createBody(v))
+              announce(`Commitment ${c.name} created.`)
+              // So its page opens even when it cannot be read just now.
+              qc.setQueryData(commitmentKey(c.id), c)
+              await invalidate()
+              if (onPage.current) await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true }, ignoreBlocker: true })
+            }}
+          />
         </>
       )}
     </section>
