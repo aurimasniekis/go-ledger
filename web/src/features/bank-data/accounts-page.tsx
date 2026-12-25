@@ -25,7 +25,7 @@ import { OFF_FETCH, onlyApplicationOff, useApplicationOff, type OffReason } from
 import type { BankConnection } from '@/features/banking/types'
 import { accountBankDate } from '@/components/shell/freshness-pill'
 import { accessLeft } from '@/features/banking/answer'
-import { accessEnded, connectionFreshness, shownFreshness } from '@/features/banking/diagnosis'
+import { accessEnded, connectionFreshness, lastRefreshedAt, noAccounts, shownFreshness } from '@/features/banking/diagnosis'
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
 import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnectedAccounts, disconnectedCount, disconnectedNote, inATotal, isOwedPurpose, isSavings, NOT_IN_BALANCE, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
 import { useOutlook } from '@/features/outlook/api'
@@ -383,14 +383,21 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
             const fetchedAt = c.accounts.map((a) => a.freshness.last_success_at).filter((d): d is string => !!d).sort()[0]
             const soon = consentSoon(c, now)
             const end = consentEnd(c, now)
+            // Nothing is reported, so there is no balance to be current or old: only when the bank was last asked.
+            const empty = noAccounts(c)
+            const asked = c.last_refresh_run?.outcome === 'succeeded' ? (c.last_refresh_run.finished_at ?? undefined) : (lastRefreshedAt(c) ?? undefined)
             return (
               <li key={c.id} className="space-y-0.5 py-3 first:pt-0" data-testid="bank-row">
                 <p className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-small font-semibold">{c.institution.name}</span>
-                  <FreshnessChip state={bankFetch(c)} fetchedAt={bankFetch(c) === 'fresh' ? fetchedAt : undefined} bankDate={bankDate} />
+                  {empty ? <Chip>No accounts</Chip> : <FreshnessChip state={bankFetch(c)} fetchedAt={bankFetch(c) === 'fresh' ? fetchedAt : undefined} bankDate={bankDate} />}
                 </p>
                 <p className="text-label text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
-                  <FreshnessLine state={bankFetch(c)} fetchedAt={fetchedAt} bankDate={bankDate} oldest={c.accounts.length > 1} withState={false} />
+                  {empty ? (
+                    <FreshnessLine state="fresh" fetchedAt={asked} withState={false} />
+                  ) : (
+                    <FreshnessLine state={bankFetch(c)} fetchedAt={fetchedAt} bankDate={bankDate} oldest={c.accounts.length > 1} withState={false} />
+                  )}
                 </p>
                 {end && (
                   <p data-testid="bank-consent" data-soon={soon ? 'true' : 'false'} className={cn('text-label', soon ? 'font-semibold text-status-stale' : 'text-muted-foreground')}>

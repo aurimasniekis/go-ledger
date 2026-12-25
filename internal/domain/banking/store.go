@@ -458,6 +458,9 @@ type FactStore interface {
 
 	AddBalances(ctx context.Context, id AccountID, balances []Balance, obtainedAt time.Time) error
 	Balances(ctx context.Context, id AccountID) ([]StoredBalance, error)
+	// LatestBalances returns the newest snapshot of each balance type, at a
+	// cost that does not grow with the history.
+	LatestBalances(ctx context.Context, id AccountID) ([]StoredBalance, error)
 
 	UpsertTransactions(ctx context.Context, id AccountID, txs []KeyedTransaction, seenAt time.Time) ([]TransactionUpsert, error)
 	Transactions(ctx context.Context, id AccountID) ([]StoredTransaction, error)

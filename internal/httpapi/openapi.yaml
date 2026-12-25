@@ -9058,8 +9058,9 @@ components:
           required: [available, connections, state, last_success_at, note, reading, banks, banks_affected, accounts, bank_date, oldest_success_at]
           description: |
             What the bank data as a whole reads as, by the same rule as the web UI (ADR-0119). The banks counted are
-            those Ledger still fetches and those whose bank application is off; a bank you disconnected and a connection
-            that never completed are not counted. Read reading for the full answer; state is the same answer in the
+            those Ledger still fetches and those whose bank application is off; a bank you disconnected, a connection
+            that never completed and a bank that was fetched but reports no account (none, or none any more) are not
+            counted in banks, banks_affected or accounts. Read reading for the full answer; state is the same answer in the
             smaller set of values it had before.
           properties:
             available:
@@ -9072,8 +9073,8 @@ components:
               type: string
               enum: [none, unknown, fresh, stale, never_refreshed, failed, disconnected, reconnect_required]
               description: |
-                reading in fewer values: old_bank_date and bank_date_unknown are stale, application_off is disconnected,
-                and every other reading keeps its name. It is fresh only when reading is fresh.
+                reading in fewer values: old_bank_date and bank_date_unknown are stale, application_off and no_accounts
+                are disconnected, and every other reading keeps its name. It is fresh only when reading is fresh.
             last_success_at:
               type: [string, "null"]
               format: date-time
@@ -9083,10 +9084,11 @@ components:
               description: One sentence saying what reading means.
             reading:
               type: string
-              enum: [none, unknown, fresh, stale, old_bank_date, bank_date_unknown, never_refreshed, failed, application_off, disconnected, reconnect_required]
+              enum: [none, unknown, fresh, stale, old_bank_date, bank_date_unknown, never_refreshed, failed, application_off, disconnected, reconnect_required, no_accounts]
               description: |
                 The first of these that applies to a counted bank. none: no connection. unknown: the connections could
-                not be read. disconnected: there are connections and none is counted. reconnect_required: access ended or
+                not be read. no_accounts: no bank is counted, and a bank that was fetched reports no account. disconnected:
+                there are connections, none is counted and no_accounts does not apply. reconnect_required: access ended or
                 was withdrawn. failed: the latest refresh failed. application_off: the bank application is off. stale:
                 not fetched within the staleness limit, or not since access was renewed. old_bank_date: the bank's own
                 date for a balance is more than 3 days before the fetch, both dates in the reporting time zone.
@@ -9098,7 +9100,7 @@ components:
               description: How many banks are counted.
             banks_affected:
               type: integer
-              description: How many of the counted banks reading is about; 0 for none, unknown, disconnected and fresh.
+              description: How many of the counted banks reading is about; 0 for none, unknown, no_accounts, disconnected and fresh.
             accounts:
               type: integer
               description: How many accounts the banks Ledger still fetches report.
@@ -12206,7 +12208,7 @@ components:
         freshness:
           type: string
           enum: [fresh, stale, failed, reconnect_required, disconnected, never_refreshed]
-          description: The worst freshness among the connection's accounts, or the connection's own state when it has none.
+          description: The worst freshness among the accounts the bank still reports; never_refreshed when an active connection reports none (no account yet, or none any more), also after a successful fetch, which the web UI then names "No accounts" (freshness.bank.reading of the month summary calls it no_accounts); otherwise the connection's own state.
         consent_granted_at: {type: [string, "null"], format: date-time}
         consent_valid_until: {type: [string, "null"], format: date-time}
         consent_expires_soon: {type: boolean, description: An active consent ends within 14 days.}

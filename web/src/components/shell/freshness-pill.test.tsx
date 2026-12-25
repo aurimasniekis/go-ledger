@@ -86,7 +86,7 @@ describe('FreshnessPill', () => {
   })
 
   it('never: nothing fetched yet is neutral', () => {
-    const never = connection({ freshness: 'never_refreshed', accounts: [] })
+    const never = connection({ freshness: 'never_refreshed', last_refresh_run: null, accounts: [] })
     expect(pillReading([never], opts)).toMatchObject({ state: 'never', tone: 'neutral', short: 'Not fetched yet' })
   })
 

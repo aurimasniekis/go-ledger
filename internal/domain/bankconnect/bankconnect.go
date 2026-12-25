@@ -838,12 +838,12 @@ func (s *Service) view(ctx context.Context, c banking.Connection, sched map[bank
 		if err != nil {
 			return View{}, err
 		}
-		bals, err := s.Facts.Balances(ctx, a.ID)
+		bals, err := s.Facts.LatestBalances(ctx, a.ID)
 		if err != nil {
 			return View{}, err
 		}
 		av := AccountView{Account: a, Sync: sync, Freshness: banking.AccountFreshness(c.Status, sync, v.AsOf, s.staleAfter()),
-			Balances: latestBalances(bals), IDHint: idHint(a), NoLonger: !a.NoLongerReportedAt.IsZero()}
+			Balances: balanceViews(bals), IDHint: idHint(a), NoLonger: !a.NoLongerReportedAt.IsZero()}
 		v.Accounts = append(v.Accounts, av)
 	}
 	if runs, err := s.Facts.RefreshRuns(ctx, c.ID, 1); err != nil {
@@ -883,22 +883,16 @@ func scheduleFor(c banking.Connection, last *bankimport.ConnectionStatus, onlyAp
 	}
 }
 
-func latestBalances(all []banking.StoredBalance) []Balance {
-	latest := map[banking.BalanceType]banking.StoredBalance{}
-	for _, b := range all {
-		if cur, ok := latest[b.Type]; !ok || b.ObtainedAt.After(cur.ObtainedAt) {
-			latest[b.Type] = b
-		}
-	}
+// balanceViews shows the latest snapshot of each balance type, as
+// [banking.FactStore.LatestBalances] returns them.
+func balanceViews(latest []banking.StoredBalance) []Balance {
 	var out []Balance
-	for _, t := range []banking.BalanceType{banking.BalanceBooked, banking.BalanceAvailable, banking.BalanceExpected, banking.BalanceOther} {
-		if b, ok := latest[t]; ok {
-			ref := ""
-			if !b.ReferenceDate.IsZero() {
-				ref = b.ReferenceDate.String()
-			}
-			out = append(out, Balance{Type: t, Amount: b.Amount, ReferenceDate: ref, ObtainedAt: b.ObtainedAt})
+	for _, b := range latest {
+		ref := ""
+		if !b.ReferenceDate.IsZero() {
+			ref = b.ReferenceDate.String()
 		}
+		out = append(out, Balance{Type: b.Type, Amount: b.Amount, ReferenceDate: ref, ObtainedAt: b.ObtainedAt})
 	}
 	return out
 }

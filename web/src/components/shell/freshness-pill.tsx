@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import { Link } from '@tanstack/react-router'
-import { CircleCheck, CircleHelp, History, OctagonX, PowerOff, Unplug, WifiOff } from 'lucide-react'
+import { CircleCheck, CircleHelp, History, Landmark, OctagonX, PowerOff, Unplug, WifiOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
@@ -10,7 +10,7 @@ import { useReportingZone } from '@/lib/reporting-zone'
 import { useNow } from '@/components/relative-time'
 import { useConnections } from '@/features/banking/api'
 import { onlyApplicationOff } from '@/features/banking/application-off'
-import { connectionFreshness } from '@/features/banking/diagnosis'
+import { connectionFreshness, noAccounts } from '@/features/banking/diagnosis'
 import type { BankAccount, BankConnection, FreshnessState } from '@/features/banking/types'
 
 // The FreshnessPill (spec v2 3.3, C-UI-AUDIT-ANSWERS 1): the state of the bank data in the shell, worst first, with the
@@ -21,7 +21,7 @@ export type PillTone = 'fresh' | 'stale' | 'error' | 'neutral'
 
 export interface PillReading {
   /** Which rule chose the wording; tests and the data attribute use it. */
-  state: 'fresh' | 'stale' | 'old-bank-date' | 'bank-date-unknown' | 'failed' | 'reconnect' | 'app-off' | 'disconnected' | 'never' | 'offline' | 'none' | 'unknown'
+  state: 'fresh' | 'stale' | 'old-bank-date' | 'bank-date-unknown' | 'failed' | 'reconnect' | 'app-off' | 'disconnected' | 'never' | 'no-accounts' | 'offline' | 'none' | 'unknown'
   tone: PillTone
   /** The first clause: all a phone shows. */
   short: string
@@ -62,12 +62,13 @@ const ofBanks = (n: number, total: number) => (total > 1 ? `${n} of ${total} ban
  * that never finished connecting are not a fault of the bank data, so they never colour the pill (C-UI-CONN-1): with nothing
  * else it says that no bank is being fetched, as Bank connections does. A bank whose application is off (the server's
  * no_provider) still counts in Balance but no longer updates, so the pill must not read as fresh (C-UI-CONN-2).
+ * A bank that reports no account (see noAccounts) does not count either; with nothing else counted it says "No accounts".
  * Worst first: offline, then reconnect needed (reconnect_required), then a failed refresh, then an application off, then stale,
  * then a fresh fetch with a bank date more than 3 days behind it, then an account whose bank date is missing or cannot be
  * read (never fresh: it fails closed), then never fetched, then fresh.
  */
 export function pillReading(all: BankConnection[], { online, now, timeZone }: { online: boolean; now: number; timeZone: string }): PillReading {
-  const connections = all.filter((c) => c.status === 'active' || c.status === 'reconnect_required')
+  const connections = all.filter((c) => (c.status === 'active' || c.status === 'reconnect_required') && !noAccounts(c))
   const appOff = all.filter(onlyApplicationOff)
   const fetches = [...connections, ...appOff].flatMap((c) => counted(c).map((a) => a.freshness.last_success_at)).filter((t): t is string => parseFetchedAt(t ?? undefined) !== undefined)
   if (!online) {
@@ -78,6 +79,7 @@ export function pillReading(all: BankConnection[], { online, now, timeZone }: { 
   }
   const total = connections.length + appOff.length
   if (total === 0) {
+    if (all.some(noAccounts)) return { state: 'no-accounts', tone: 'neutral', short: 'No accounts', spoken: 'No accounts' }
     const short = all.length ? 'No bank is being fetched' : 'No bank connected'
     return { state: all.length ? 'disconnected' : 'none', tone: 'neutral', short, spoken: short }
   }
@@ -156,6 +158,7 @@ const ICON: Record<PillReading['state'], ComponentType<{ className?: string; 'ar
   'app-off': PowerOff,
   disconnected: Unplug,
   never: CircleHelp,
+  'no-accounts': Landmark,
   offline: WifiOff,
   none: CircleHelp,
   unknown: CircleHelp,

@@ -297,6 +297,9 @@ var bankState = map[bankconnect.ReadingState]banking.FreshnessState{
 	bankconnect.ReadingReconnectRequired: banking.FreshnessReconnectRequired,
 	bankconnect.ReadingApplicationOff:    banking.FreshnessDisconnected,
 	bankconnect.ReadingDisconnected:      banking.FreshnessDisconnected,
+	// As for a connection that never completed, which is not counted either:
+	// nothing is being fetched.
+	bankconnect.ReadingNoAccounts: banking.FreshnessDisconnected,
 }
 
 // bankNote says what a reading means for what the view shows.
@@ -310,6 +313,7 @@ var bankNote = map[bankconnect.ReadingState]string{
 	bankconnect.ReadingApplicationOff:    "A bank application is turned off; that bank's data is not being updated.",
 	bankconnect.ReadingDisconnected:      "No bank is being fetched; the bank data is not being updated.",
 	bankconnect.ReadingReconnectRequired: "A bank connection needs a new consent; its data is not being updated.",
+	bankconnect.ReadingNoAccounts:        "A connected bank reports no accounts, so no bank data is being updated.",
 }
 
 // toMonthSummaryJSON converts a month. Without bankText (the banking:read

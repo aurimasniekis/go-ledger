@@ -16,6 +16,7 @@ const SERVER_NAME: Partial<Record<PillReading['state'], string>> = {
   'old-bank-date': 'old_bank_date',
   'bank-date-unknown': 'bank_date_unknown',
   never: 'never_refreshed',
+  'no-accounts': 'no_accounts',
 }
 
 describe('the server reads the bank data as the screens do', () => {
