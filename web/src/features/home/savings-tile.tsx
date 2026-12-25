@@ -11,7 +11,8 @@ import { cn } from '@/lib/utils'
 import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
 import { PURPOSE_ICON } from './purpose-icons'
-import { leftOutNote, isOwedPurpose, isSavings, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, type PurposeRow } from './home-model'
+import { EmptyTotalWords } from './empty-total'
+import { emptyTotal, leftOutNote, isOwedPurpose, isSavings, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, type PurposeRow } from './home-model'
 import { useApplicationOff } from '@/features/banking/application-off'
 
 const accountsLink = (
@@ -59,6 +60,7 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
   const fresh = rowsFreshness(saved)
   const savedGone = leftOutNote(query.data, 'Not in the savings totals', isSavings)
   const owedGone = leftOutNote(query.data, NOT_IN_OWED, isOwedPurpose)
+  const empty = emptyTotal(query.data, isSavings, 'savings or emergency fund ')
   const counted = saved.filter((r) => r.counts)
   // Said once (design review of S1b, item 7): with nothing counted, the meta line speaks for the whole tile, owed included.
   const inBalance =
@@ -74,7 +76,7 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
     <>
       {saved.length === 0 && savedGone ? null : saved.length === 0 ? (
         <p data-testid="savings-empty" className="text-small text-muted-foreground">
-          No account has the Savings or Emergency fund purpose.{' '}
+          {empty ? <EmptyTotalWords empty={empty} /> : 'No account has the Savings or Emergency fund purpose.'}{' '}
           <Link to="/accounts" className="text-link underline underline-offset-4">
             Accounts
           </Link>
