@@ -44,7 +44,7 @@ const card = account('a7', { name: 'Example card', provider_account_type: 'CARD'
 const conn = (over: Partial<BankConnection> = {}): BankConnection => ({
   id: 'conn-1', provider: 'enable_banking', application: 'app', mode: 'app', environment: 'production', account_access: 'all', institution: { id: 'i1', name: 'Example Bank', country: 'FI' },
   status: 'active', needs_reconnect: false, freshness: 'fresh', consent_granted_at: fetched, consent_valid_until: '2027-03-01T10:00:00Z', consent_expires_soon: false, last_error: null,
-  accounts: [everyday], last_refresh_run: null, refresh_running: false, refresh_available_at: null, schedule: null, as_of: fetched, version: 1, created_at: fetched, updated_at: fetched, ...over,
+  accounts: [everyday], last_refresh_run: null, last_success_at: fetched, refresh_running: false, refresh_available_at: null, schedule: null, as_of: fetched, version: 1, created_at: fetched, updated_at: fetched, ...over,
 })
 
 function start(path: string, extra: Record<string, Handler> = {}, grants = ALL_GRANTS) {

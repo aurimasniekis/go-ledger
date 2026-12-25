@@ -177,6 +177,9 @@ type bankConnectionJSON struct {
 	LastError          *bankErrorJSON           `json:"last_error"`
 	Accounts           []bankAccountJSON        `json:"accounts"`
 	LastRun            *bankRunJSON             `json:"last_refresh_run"`
+	// LastSuccessAt is the last successful fetch (see bankconnect.View); null
+	// when none ever succeeded.
+	LastSuccessAt *time.Time `json:"last_success_at"`
 	// RefreshRunning: a refresh is still going on in the background (its last
 	// run is running, or a refresh just requested outlived the wait). Poll the
 	// connection until it is false.
@@ -267,6 +270,7 @@ func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 		out.LastRun = &bankRunJSON{ID: string(r.ID), StartedAt: r.StartedAt.UTC(), FinishedAt: timePtr(r.FinishedAt), Outcome: r.Outcome, Error: bankErr(r.ErrorKind, r.ErrorCode),
 			AccountsFailed: r.AccountsFailed, TransactionsInserted: r.TransactionsInserted, TransactionsRejected: r.TransactionsRejected}
 	}
+	out.LastSuccessAt = timePtr(v.LastSuccessAt)
 	out.RefreshRunning = v.RefreshRunning
 	out.RefreshAvailableAt = timePtr(v.RefreshAvailableAt)
 	if s := v.Schedule; s != nil {

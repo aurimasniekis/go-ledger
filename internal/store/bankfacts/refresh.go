@@ -140,6 +140,23 @@ func (s *Store) RefreshRuns(ctx context.Context, id banking.ConnectionID, limit 
 	return out, err
 }
 
+// LastFetchedRunAt implements [banking.FactStore]. It walks the connection's
+// runs from the newest and stops at the first that fetched something.
+func (s *Store) LastFetchedRunAt(ctx context.Context, id banking.ConnectionID) (time.Time, error) {
+	var finished sql.Null[store.Timestamp]
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := connectionTx(ctx, tx, "id = ?", id); err != nil {
+			return err
+		}
+		err := tx.QueryRowContext(ctx, "SELECT finished_at FROM bank_refresh_runs WHERE connection_id = ? AND outcome IN ('succeeded', 'partial') ORDER BY started_at DESC, rowid DESC LIMIT 1", id).Scan(&finished)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("bankfacts: read the last fetched run: %w", err)
+		}
+		return nil
+	})
+	return finished.V.Time, err
+}
+
 // idList encodes ids as a JSON array for json_each.
 func idList[T ~string](ids []T) (string, error) {
 	if ids == nil {
