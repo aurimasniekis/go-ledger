@@ -104,6 +104,15 @@ describe('deleting while the application is off', () => {
     const s = await open(env)
     expect(await within(s).findByText(WORDS)).toBeInTheDocument()
     expect(within(s).getByText(REST)).toBeInTheDocument()
+    // Under "cannot be undone", not above it (C-BANK-NOAPP-3).
+    expect(within(s).getByText('This cannot be undone in Ledger').compareDocumentPosition(within(s).getByText(WORDS)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('does not say it for an entry that never connected', async () => {
+    const env = setup({ 'GET /api/v1/bank-applications': ok({ items: [] }), [PREVIEW]: ok(preview(zero)) }, { banks: [bank({ consent_granted_at: null, accounts: [], last_refresh_run: null })] })
+    const s = await open(env, /^Delete entry/)
+    await within(s).findByText('This entry never connected, so no accounts or transactions are stored for it.')
+    expect(within(s).queryByText(WORDS)).toBeNull()
   })
 
   it('does not say it while the application is on', async () => {

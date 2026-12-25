@@ -731,7 +731,9 @@ type Disconnected struct {
 // is never told a consent was ended when it may still be live. While the bank
 // application is not in force (switched off, removed or not working) the
 // provider cannot be asked: the connection is disconnected all the same, and
-// the answer and the audit entry say that the session was not ended.
+// the answer and the audit entry say that the session was not ended, unless
+// its end date has passed. Only the disconnect that changes the status says
+// this: a second one says nothing about the session.
 func (s *Service) Disconnect(ctx context.Context, actor audit.Actor, id banking.ConnectionID, expected int64) (Disconnected, error) {
 	conn, err := s.Facts.Connection(ctx, id)
 	if err != nil {
@@ -747,12 +749,16 @@ func (s *Service) Disconnect(ctx context.Context, actor audit.Actor, id banking.
 	notEnded := false
 	if !conn.Session.IsZero() && conn.Status != banking.ConnectionDisconnected {
 		if p, perr := s.provider(conn.Application); perr != nil {
-			notEnded = true
-			ev = s.event(audit.BankConnectionDisconnected, actor, now, func(c banking.Connection) map[string]string {
-				d := appDetails(c)
-				d["session_not_ended"] = "true"
-				return d
-			})
+			// An access whose end date has passed has ended by itself, as a
+			// refresh treats it: there is nothing left to tell.
+			if conn.ConsentValidUntil.IsZero() || now.Before(conn.ConsentValidUntil) {
+				notEnded = true
+				ev = s.event(audit.BankConnectionDisconnected, actor, now, func(c banking.Connection) map[string]string {
+					d := appDetails(c)
+					d["session_not_ended"] = "true"
+					return d
+				})
+			}
 		} else if err := p.EndSession(ctx, conn.Session); err != nil && !errors.Is(err, banking.ErrReconnectRequired) {
 			return Disconnected{}, err
 		}

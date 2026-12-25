@@ -831,7 +831,9 @@ func (c *Client) RefreshBankConnection(ctx context.Context, id string) (*BankCon
 // version and ends its provider session. Stored accounts, balances and
 // transactions stay as history. Nothing changes if the provider cannot be
 // reached. While the bank application is not in force the session is not ended,
-// and SessionNotEnded says so.
+// and SessionNotEnded says so, unless the consent's end date has passed. Only
+// the disconnect that changes the status reports it: a missing flag on an
+// already disconnected connection says nothing about the session.
 func (c *Client) DisconnectBankConnection(ctx context.Context, id string, version int64) (*BankConnection, error) {
 	var b BankConnection
 	if err := c.do(ctx, request{op: opDisconnectBankConn, pathID: id, version: version, body: struct{}{}}, &b); err != nil {

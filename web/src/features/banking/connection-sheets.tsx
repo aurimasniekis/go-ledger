@@ -20,7 +20,7 @@ import { BALANCE_LABEL, type Bank } from './diagnosis'
 import { countryName } from './countries'
 import { Code, MODE, providerCode, WHY, When } from './words'
 import type { BankAccount, BankRefreshRun } from './types'
-import { WillNotEnd } from './access-not-ended'
+import { HowToEnd, WillNotEnd } from './access-not-ended'
 
 type Fact = [string, ReactNode]
 interface SheetProps {
@@ -44,7 +44,22 @@ export function BankDetails({ b, focusInstead, onClose }: { b: Bank } & SheetPro
   const r = c.last_refresh_run
   const access: Fact[] = [
     ['Approved', <When key="a" v={c.consent_granted_at} none="Never" />],
-    ['Until', c.status === 'disconnected' && !b.onlyAppOff && c.consent_granted_at ? 'Not used since it was disconnected' : <When key="u" v={c.consent_valid_until} none="No access yet" />],
+    [
+      'Until',
+      c.status === 'disconnected' && !b.onlyAppOff && c.consent_granted_at ? (
+        <>
+          Not used since it was disconnected.
+          {c.consent_valid_until && (
+            <>
+              {' '}
+              Approved until <When v={c.consent_valid_until} none="" />.
+            </>
+          )}
+        </>
+      ) : (
+        <When key="u" v={c.consent_valid_until} none="No access yet" />
+      ),
+    ],
     [
       'Bank application',
       <>
@@ -242,11 +257,13 @@ export function DisconnectDialog({ b, open, onOpenChange, onConfirm, onCloseAuto
       onConfirm={run}
       description={
         <>
+          {b.appOff && <WillNotEnd c={b.c} />}
           <Effects
-            stops={[b.appOff ? 'Ledger’s use of its access at the bank' : 'Ledger’s access at the bank', 'Fetching of new balances and transactions', 'Counting its accounts in Balance, the outlook and the savings and owed totals, until you reconnect']}
+            // Without its application nothing of the access is used and nothing is fetched now, so neither ends here.
+            stops={[...(b.appOff ? [] : ['Ledger’s access at the bank', 'Fetching of new balances and transactions']), 'Counting its accounts in Balance, the outlook and the savings and owed totals, until you reconnect']}
             stays={['Accounts, balances and transactions stored so far', 'Payments matched to them', 'Their last balances, marked as not counted']}
           />
-          {b.appOff && <WillNotEnd c={b.c} />}
+          {b.appOff && <HowToEnd c={b.c} />}
           <span className="mt-4 block">{b.appOff ? 'You can reconnect only when the bank application works again.' : 'You can reconnect later.'} That needs a new approval at your bank.</span>
         </>
       }

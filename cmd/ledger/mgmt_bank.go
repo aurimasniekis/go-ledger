@@ -207,9 +207,13 @@ func bankDisconnect(m *mgmt, _ context.Context, args []string) int {
 func sessionNotEndedText(b *ledgerclient.BankConnection) string {
 	until := ""
 	if t, err := time.Parse(time.RFC3339Nano, deref(b.ConsentValidUntil)); err == nil {
-		until = " until " + t.UTC().Format(time.DateOnly)
+		until = t.UTC().Format(time.DateOnly)
 	}
-	return b.Institution.Name + " is disconnected in Ledger. Ledger did not end the access at your bank. It can stay open" + until + ", unless you end it there."
+	open := "end it there."
+	if until != "" {
+		open = "it ends on " + until + " unless you end it there."
+	}
+	return b.Institution.Name + " is disconnected in Ledger. Ledger did not end the access at your bank. If it is still open, " + open
 }
 
 // consentStartText prints the consent page. The URL is the one thing the

@@ -146,9 +146,16 @@ func TestCLIBankConnectionJourney(t *testing.T) {
 	c.api.connections.Providers, c.api.connections.LiveProviders = nil, nil
 	rc, out, errb = run(adminToken, "bank", "disconnect", id)
 	c.api.connections.Providers, c.api.connections.LiveProviders = providers, live
-	const notEnded = "is disconnected in Ledger. Ledger did not end the access at your bank. It can stay open until "
-	if rc != 0 || !strings.Contains(out, notEnded) || !strings.Contains(out, ", unless you end it there.") {
+	const notEnded = "is disconnected in Ledger. Ledger did not end the access at your bank. If it is still open, it ends on "
+	if rc != 0 || !strings.Contains(out, notEnded) || !strings.Contains(out, " unless you end it there.") {
 		t.Fatalf("disconnect without the application: %d %s %s", rc, out, errb)
+	}
+
+	// Without a stored end date the sentence names none.
+	bare := &ledgerclient.BankConnection{}
+	bare.Institution.Name = "Example Bank"
+	if got, want := sessionNotEndedText(bare), "Example Bank is disconnected in Ledger. Ledger did not end the access at your bank. If it is still open, end it there."; got != want {
+		t.Errorf("without a date: %q", got)
 	}
 
 	// Grants: connections are administrator-only, whatever the token holds.

@@ -146,8 +146,8 @@ with the same backup file:
 If the panel says **Not confirmed**, the answer was lost and the bank may or may not be deleted: choose **Check now**. It
 deletes nothing. If it says that this has to be done on the host, nothing was deleted; the panel shows the commands. A bank
 whose application is turned off, removed or not working has to be disconnected first: choose **Disconnect** in the bank's ⋯
-menu, then delete it. **Ledger does not end the access at your bank then**, and does not try again later. It can stay open
-until its end date, unless you end it at your bank. If you can turn the application on again, do that before you
+menu, then delete it. **Ledger does not end the access at your bank then**, and does not try again later. If it is still open, it ends on its end date
+unless you end it at your bank. If you can turn the application on again, do that before you
 disconnect, so that Ledger can end the access.
 
 ### Through the Management API

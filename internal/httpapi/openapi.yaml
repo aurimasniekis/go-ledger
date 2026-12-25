@@ -3557,9 +3557,12 @@ paths:
         changes and the error says so. While the bank application is not in force
         (switched off, removed or not working) the provider is not asked: the
         connection is disconnected, the access at the bank is not ended and is not
-        tried again later, and the answer carries session_not_ended. Requires the
-        connection's version in If-Match or the body. Audited as
-        bank_connection.disconnected.
+        tried again later, and the answer carries session_not_ended. An access
+        whose consent_valid_until has passed counts as ended and is not reported.
+        Only the disconnect that changes the status reports this: a second one of
+        a disconnected connection carries no flag, which says nothing about the
+        session. Requires the connection's version in If-Match or the body.
+        Audited as bank_connection.disconnected.
       tags: [bank-connections]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -12215,7 +12218,7 @@ components:
         consent_valid_until: {type: [string, "null"], format: date-time}
         consent_expires_soon: {type: boolean, description: An active consent ends within 14 days.}
         previous_session_end_failed: {type: boolean, description: "Only in the answer of completeBankConnection, and only when true: the reconnect replaced a provider session that could not be ended, so it may still be live at the bank (audited as bank_connection.session_end_failed)."}
-        session_not_ended: {type: boolean, description: "Only in the answer of disconnectBankConnection, and only when true: the bank application is not in force, so the stored provider session was not ended and the access at the bank may still be open until consent_valid_until (also recorded on bank_connection.disconnected in the audit log)."}
+        session_not_ended: {type: boolean, description: "Only in the answer of disconnectBankConnection, and only when true: the bank application is not in force, so the stored provider session was not ended and the access at the bank may still be open until consent_valid_until (also recorded on bank_connection.disconnected in the audit log). Never set once consent_valid_until has passed. Only the disconnect that changes the status sets it: its absence on an already disconnected connection says nothing about the session."}
         last_error:
           oneOf:
             - $ref: "#/components/schemas/BankError"

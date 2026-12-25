@@ -629,10 +629,15 @@ func TestDisconnectSaysWhetherTheSessionWasEnded(t *testing.T) {
 		name            string
 		session, appOff bool
 		want            bool
+		// left is how long before its end date the access is asked about.
+		left *time.Duration
 	}{
-		{"application gone", true, true, true},
-		{"application in force", true, false, false},
-		{"no stored session", false, true, false},
+		{name: "application gone", session: true, appOff: true, want: true},
+		{name: "a moment before the end date", session: true, appOff: true, want: true, left: ptr(time.Nanosecond)},
+		{name: "at the end date", session: true, appOff: true, left: ptr(time.Duration(0))},
+		{name: "after the end date, the same day", session: true, appOff: true, left: ptr(-time.Nanosecond)},
+		{name: "application in force", session: true},
+		{name: "no stored session", appOff: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newSvcEnv(t)
@@ -644,6 +649,9 @@ func TestDisconnectSaysWhetherTheSessionWasEnded(t *testing.T) {
 			}
 			if c.appOff {
 				e.svc.Providers = nil
+			}
+			if c.left != nil {
+				e.now = e.conn(id).ConsentValidUntil.Add(-*c.left)
 			}
 			done, err := e.svc.Disconnect(e.ctx, svcAlice, id, e.conn(id).Version)
 			if err != nil || done.Status != banking.ConnectionDisconnected || done.SessionNotEnded != c.want {

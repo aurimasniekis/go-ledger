@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installApi, ok, renderApp, signedIn, ALL_GRANTS } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
+import { makeQueryClient } from '@/lib/query'
+import { connectionsKey } from './api'
 import { application, connection } from './fixtures'
 import type { BankConnection } from './types'
 
@@ -42,7 +44,9 @@ const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
   return screen.findByRole('alertdialog', { name: 'Disconnect Fake Bank?' })
 }
 const confirm = (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) => user.click(within(dialog).getByRole('button', { name: 'Disconnect bank' }))
-const NOTICE = 'Ledger did not end the access at your bank. It can stay open until 2027-03-30, unless you end it there.'
+const NOTICE = 'Ledger did not end the access at your bank. If it is still open, it ends on 2027-03-30 unless you end it there.'
+const WHERE = 'To end it, look in your online bank for the list of services that may read your accounts. If your bank has no such list, use Enable Banking’s page: enablebanking.com/data-sharing-consents'
+const said = () => document.querySelector('[data-announcer="polite"]')!.textContent!.trim()
 const text = (e: HTMLElement) => e.textContent!.replace(/\s+/g, ' ')
 
 describe('a bank whose application is off', () => {
@@ -52,16 +56,25 @@ describe('a bank whose application is off', () => {
     expect(await screen.findByRole('menuitem', { name: /Delete bank and data.*Only a disconnected bank can be deleted\. Disconnect it first\./ })).toHaveAttribute('aria-disabled', 'true')
     await user.keyboard('{Escape}')
     const dialog = await openDialog(user)
-    const said = text(dialog)
-    expect(said).toContain('Ledger will not end the access at your bank. That needs the bank application fake-app, which is turned off, removed or not working. The access can stay open until 2027-03-30.')
-    expect(said).toContain('To end it yourself, look in your online bank for the list of services that may read your accounts. If your bank has no such list, use Enable Banking’s page: enablebanking.com/data-sharing-consents')
-    expect(said).toContain('If you can still turn the application on, do that first. Ledger can then end the access when you disconnect. If you disconnect now, it will not try again later.')
-    expect(said).toContain('You can reconnect only when the bank application works again. That needs a new approval at your bank.')
+    const words = text(dialog)
+    const order = [
+      'Ledger will not end the access at your bank. That needs the bank application fake-app, which is turned off, removed or not working. The access can stay open until 2027-03-30.',
+      'If you can still turn the application on, do that first. Ledger can then end the access when you disconnect. If you disconnect now, it will not try again later.',
+      'What ends',
+      'What stays',
+      'To end it yourself, look in your online bank for the list of services that may read your accounts. If your bank has no such list, use Enable Banking’s page: enablebanking.com/data-sharing-consents',
+      'You can reconnect only when the bank application works again. That needs a new approval at your bank.',
+    ].map((w) => words.indexOf(w))
+    expect(order).not.toContain(-1)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(within(within(dialog).getByRole('list', { name: 'What ends' })).getAllByRole('listitem').map(text)).toEqual(['Counting its accounts in Balance, the outlook and the savings and owed totals, until you reconnect'])
     expect(within(dialog).getByRole('link', { name: 'enablebanking.com/data-sharing-consents' })).toHaveAttribute('href', 'https://enablebanking.com/data-sharing-consents')
     expect(screen.queryByText('Fake Bank is disconnected in Ledger.')).toBeNull()
     await confirm(user, dialog)
     const notice = (await screen.findByText('Fake Bank is disconnected in Ledger.')).closest<HTMLElement>('[role="note"]')!
     expect(text(notice)).toContain(NOTICE)
+    expect(text(notice)).toContain(WHERE)
+    await vi.waitFor(() => expect(said()).toBe('Fake Bank is disconnected in Ledger. ' + NOTICE))
     expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/disconnect'))).toHaveLength(1)
   })
 
@@ -75,7 +88,58 @@ describe('a bank whose application is off', () => {
     expect(within(dialog).queryByRole('link')).toBeNull()
     await confirm(user, dialog)
     const notice = (await screen.findByText('Fake Bank is disconnected in Ledger.')).closest<HTMLElement>('[role="note"]')!
-    expect(text(notice)).toContain('It can stay open, unless you end it there.')
+    expect(text(notice)).toContain('If it is still open, end it there.')
+    expect(text(notice)).not.toContain('Enable Banking')
+    await vi.waitFor(() => expect(said()).toBe('Fake Bank is disconnected in Ledger. Ledger did not end the access at your bank. If it is still open, end it there.'))
+  })
+
+  const ran = { consent_valid_until: '2026-01-05T08:00:00Z' }
+  const ended = { status: 'reconnect_required' as const, needs_reconnect: true, freshness: 'reconnect_required' as const, schedule: null }
+  it.each([
+    ['has ended', connection({ provider: 'enablebanking', ...ended }), 'The access at your bank has already ended, as far as Ledger knows. Ledger cannot check this, because the bank application fake-app is turned off, removed or not working.'],
+    ['has ended and its date has passed', connection({ provider: 'enablebanking', ...ended, ...ran }), 'The access at your bank has already ended, as far as Ledger knows.'],
+    ['ran out', appOff(ran), 'The access at your bank ran out on 2026-01-05. Ledger cannot check this, because the bank application fake-app is turned off, removed or not working.'],
+    // The moment counts, not the day.
+    ['ran out a second ago', appOff({ consent_valid_until: new Date(Date.now() - 1000).toISOString() }), 'The access at your bank ran out on '],
+  ])('does not call access open that %s', async (_, before, words) => {
+    const { user } = setup(before, gone())
+    const dialog = await openDialog(user)
+    const all = text(dialog)
+    expect(all).toContain(words)
+    expect(all).toContain('To be sure, look in your online bank')
+    expect(all).not.toContain('will not end the access')
+    expect(all).not.toContain('can stay open')
+    expect(all).not.toContain('turn the application on')
+    expect(within(dialog).getByRole('link', { name: 'enablebanking.com/data-sharing-consents' })).toBeInTheDocument()
+  })
+
+  it('keeps the notice only while the bank is not connected again', async () => {
+    let now = appOff()
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/bank-applications': ok({ items: [] }),
+      'GET /api/v1/bank-connections': () => ok({ items: [now] }),
+      [DISCONNECT]: () => {
+        now = gone()
+        return ok(gone({ session_not_ended: true }))
+      },
+    })
+    const client = makeQueryClient()
+    renderApp('/connections', client)
+    const user = userEvent.setup()
+    await confirm(user, await openDialog(user))
+    expect(await screen.findByText('Fake Bank is disconnected in Ledger.')).toBeInTheDocument()
+    now = connection({ provider: 'enablebanking', version: 5 })
+    await client.invalidateQueries({ queryKey: connectionsKey })
+    await vi.waitFor(() => expect(screen.queryByText('Fake Bank is disconnected in Ledger.')).toBeNull())
+  })
+
+  it('keeps the date in Connection details after the notice is gone', async () => {
+    const { user } = setup(gone(), gone())
+    await menu(user)
+    await user.click(await screen.findByRole('menuitem', { name: 'Connection details' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(text(sheet)).toContain('Not used since it was disconnected. Approved until 2027-03-30 08:00 UTC.')
   })
 
   it('says nothing afterwards when the server ended the session after all', async () => {

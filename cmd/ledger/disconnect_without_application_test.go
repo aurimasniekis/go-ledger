@@ -58,3 +58,30 @@ VALUES (?, 'enablebanking', ?, 'app', 'production', 'all', 'Example Bank', 'Exam
 		})
 	}
 }
+
+// Reconnect needed does not prove that the session is closed, so it is still
+// said; an end date that has passed does (C-BANK-NOAPP-3).
+func TestDisconnectWithoutApplicationByAccessState(t *testing.T) {
+	const id = "01JD3Y4C8V9M2Q7W5R6T0XZC0D"
+	for _, c := range []struct {
+		name, status, until string
+		want                bool
+	}{
+		{"reconnect needed", "reconnect_required", "2099-01-01T00:00:00.000000000Z", true},
+		{"end date passed", "active", "2026-02-05T03:04:05.000000000Z", false},
+		{"reconnect needed and end date passed", "reconnect_required", "2026-02-05T03:04:05.000000000Z", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newAppsRig(t, nil)
+			r.exec(t, `INSERT INTO bank_connections (id, provider, application, mode, environment, account_access, institution_id, institution_name, institution_country, status, session_reference, consent_expires_at, consent_granted_at, created_at, updated_at)
+VALUES (?, 'enablebanking', 'gone', 'app', 'production', 'all', 'Example Bank', 'Example Bank', 'FI', ?, 'synthetic-session', ?, '2026-02-04T03:04:05.000000000Z', '2026-02-04T03:04:05.000000000Z', '2026-02-04T03:04:05.000000000Z')`, id, c.status, c.until)
+			code, body, raw := r.settingsCall("POST", "/api/v1/bank-connections/"+id+"/disconnect", "", "1", r.admin())
+			if code != 200 || body["status"] != "disconnected" || (body["session_not_ended"] == true) != c.want {
+				t.Fatalf("disconnect: %d %s", code, raw)
+			}
+			if d := r.text(t, "SELECT details FROM audit_log WHERE action = 'bank_connection.disconnected'"); strings.Contains(d, "session_not_ended") != c.want {
+				t.Errorf("audit details: %s", d)
+			}
+		})
+	}
+}
