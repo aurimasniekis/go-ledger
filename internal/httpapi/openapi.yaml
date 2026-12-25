@@ -12206,7 +12206,7 @@ components:
         freshness:
           type: string
           enum: [fresh, stale, failed, reconnect_required, disconnected, never_refreshed]
-          description: The worst freshness among the connection's accounts, or the connection's own state when it has none.
+          description: The worst freshness among the accounts the bank still reports; never_refreshed when an active connection reports none (no account yet, or none any more); otherwise the connection's own state.
         consent_granted_at: {type: [string, "null"], format: date-time}
         consent_valid_until: {type: [string, "null"], format: date-time}
         consent_expires_soon: {type: boolean, description: An active consent ends within 14 days.}

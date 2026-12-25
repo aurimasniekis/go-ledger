@@ -75,7 +75,9 @@ var freshnessRank = map[banking.FreshnessState]int{
 
 // Freshness is the connection's own summary (the freshness member of a bank
 // connection): the worst state of the accounts an active connection still
-// reports, and otherwise what its status alone says.
+// reports, never_refreshed when it reports none (no account yet, or all of them
+// closed: nothing current comes from it), and otherwise what its status alone
+// says.
 func (v View) Freshness() banking.FreshnessState {
 	switch v.Connection.Status {
 	case banking.ConnectionReconnectRequired:
@@ -86,12 +88,13 @@ func (v View) Freshness() banking.FreshnessState {
 	default:
 		return banking.FreshnessDisconnected
 	}
-	if len(v.Accounts) == 0 {
+	live := reported(v)
+	if len(live) == 0 {
 		return banking.FreshnessNeverRefreshed
 	}
 	worst := banking.FreshnessFresh
-	for _, a := range v.Accounts {
-		if !a.NoLonger && freshnessRank[a.Freshness.State] < freshnessRank[worst] {
+	for _, a := range live {
+		if freshnessRank[a.Freshness.State] < freshnessRank[worst] {
 			worst = a.Freshness.State
 		}
 	}

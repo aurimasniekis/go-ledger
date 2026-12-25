@@ -8,6 +8,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking/bankingtest"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 )
 
 func imported(t *testing.T) (*env, banking.Connection) {
@@ -134,6 +135,56 @@ func TestListTransactionsOrdersPagesAndFilters(t *testing.T) {
 	}
 	if _, err := e.facts.TransactionRecord(e.ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV"); !errors.Is(err, banking.ErrNotFound) {
 		t.Fatalf("unknown transaction: %v", err)
+	}
+}
+
+// The latest snapshot of each type is the newest one, also of a type the bank
+// reported only in an older fetch; of two fetched at the same time, the first
+// stored.
+func TestLatestBalances(t *testing.T) {
+	e, conn := imported(t)
+	acc := e.eurAccount(conn)
+	bal := func(typ banking.BalanceType, amount string) banking.Balance {
+		return banking.Balance{Type: typ, ProviderType: "X", Amount: money.MustParse(amount, "EUR")}
+	}
+	add := func(after time.Duration, bals ...banking.Balance) {
+		t.Helper()
+		if err := e.facts.AddBalances(e.ctx, acc.ID, bals, t0.Add(after)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(24*time.Hour, bal(banking.BalanceExpected, "1.00"), bal(banking.BalanceBooked, "2.00"))
+	add(48*time.Hour, bal(banking.BalanceBooked, "3.00"), bal(banking.BalanceBooked, "4.00"), bal(banking.BalanceOther, "5.00"))
+	// Stored later, observed earlier.
+	add(36*time.Hour, bal(banking.BalanceBooked, "6.00"), bal(banking.BalanceExpected, "7.00"))
+
+	all, err := e.facts.Balances(e.ctx, acc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[banking.BalanceType]banking.StoredBalance{}
+	for _, b := range all {
+		if cur, ok := want[b.Type]; !ok || b.ObtainedAt.After(cur.ObtainedAt) {
+			want[b.Type] = b
+		}
+	}
+	got, err := e.facts.LatestBalances(e.ctx, acc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) || len(got) != 4 {
+		t.Fatalf("latest: %d types, want %d", len(got), len(want))
+	}
+	for _, b := range got {
+		if w := want[b.Type]; b.ID != w.ID || b.Amount.String() != w.Amount.String() || !b.ObtainedAt.Equal(w.ObtainedAt) {
+			t.Errorf("latest %s: %+v, want %+v", b.Type, b, want[b.Type])
+		}
+	}
+	if got[0].Type != banking.BalanceBooked || got[0].Amount.String() != money.MustParse("3.00", "EUR").String() {
+		t.Errorf("first of the same fetch: %s %s", got[0].Type, got[0].Amount)
+	}
+	if _, err := e.facts.LatestBalances(e.ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV"); !errors.Is(err, banking.ErrNotFound) {
+		t.Errorf("unknown account: %v", err)
 	}
 }
 

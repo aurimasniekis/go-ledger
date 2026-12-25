@@ -17,6 +17,7 @@ The screens read the bank connections with a rule of their own (renewed access, 
    - `reconnect_required` also covers a refused refresh while the stored status is still active (before: `failed`).
    - `failed` no longer covers a connection that never completed.
 5. `last_success_at` keeps its meaning (the newest fetch of any account).
+6. A bank whose accounts are all no longer reported is `never_refreshed`, as a bank with no account yet is: nothing current comes from it, so it is never `fresh`. This is the connection's `freshness`, which the screens show, so both sides follow. Bank connections still names such a bank "No accounts" after a successful refresh.
 
 ## Consequences
 
