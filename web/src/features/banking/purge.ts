@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { ApiError, apiFetch, type ReauthWords } from '@/lib/api'
+import { ApiError, apiFetch, type ReauthWords, answerUnknown, isGone } from '@/lib/api'
 import { methodsQuery } from '@/lib/oidc'
 import type { Page } from '@/lib/types'
 import { connectionPath, connectionsKey } from './api'
@@ -78,7 +78,7 @@ export async function deleteNoted(qc: QueryClient, shown: PurgePreview, reauth: 
       one.unknown.clear()
     } else if (endedEarlier(answer.refused.code)) one.unknown.clear()
     // A bank that is gone leaves the question of the earlier request open: it may be the one that deleted it.
-    else if (!(earlier && answer.refused.code === 'not_found')) one.unknown.delete(mine)
+    else if (!(earlier && isGone(answer.refused))) one.unknown.delete(mine)
     return answer
   } catch (e) {
     one.unknown.set(mine, e instanceof ApiError ? 'error' : 'broke')
@@ -91,8 +91,8 @@ export async function deleteNoted(qc: QueryClient, shown: PurgePreview, reauth: 
  * of time, which is the only thing dependency_unavailable means here.
  */
 const NOT_DONE = ['purge_backup_failed', 'dependency_unavailable']
-/** Only Ledger's own words are a refusal: a proxy's 4xx or 503 has no code, and the request may have gone through. */
-const refusal = (e: unknown): e is ApiError => e instanceof ApiError && e.code !== 'unknown' && (e.status < 500 || (e.status === 503 && NOT_DONE.includes(e.code)))
+/** Only Ledger's own words are a refusal: a proxy's 4xx, 404 or 503 says nothing, and the request may have gone through. */
+const refusal = (e: unknown): e is ApiError => e instanceof ApiError && e.code !== 'unknown' && (!answerUnknown(e) || (e.status === 503 && NOT_DONE.includes(e.code)))
 
 /** Deletes what `shown` says, or nothing. It throws when it is not known whether the bank was deleted. */
 async function deleteBank(shown: PurgePreview, reauth: ReauthWords): Promise<PurgeAnswer> {

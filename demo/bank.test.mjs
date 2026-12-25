@@ -104,12 +104,23 @@ test('month ends and leap days', () => {
   const dates = (build, today, id) => payments(build, today).filter((p) => p.ref.includes(`:${id}:`)).map((p) => p.date);
   assert.deepEqual(dates('2028-02-01', '2028-04-30', 'server').slice(-4), ['2028-01-31', '2028-02-29', '2028-03-31', '2028-04-30']);
   assert.deepEqual(dates('2027-02-01', '2027-02-28', 'streaming').slice(-2), ['2027-01-29', '2027-02-28']);
-  assert.equal(dates('2028-02-29', '2028-02-29', 'salary').at(-1), '2028-02-29');
+  assert.equal(dates('2028-02-29', '2028-02-29', 'server').at(-1), '2028-02-29');
   // Built on a leap day, run a year later.
-  assert.equal(dates('2028-02-29', '2029-02-28', 'salary').at(-1), '2029-02-28');
+  assert.equal(dates('2028-02-29', '2029-02-28', 'server').at(-1), '2029-02-28');
   // Every monthly item appears exactly once a month.
   const months = dates('2027-12-01', '2028-12-31', 'server').map((d) => d.slice(0, 7));
   assert.equal(new Set(months).size, months.length);
+});
+
+test('the salary comes on the first of the month, and payments carry bank texts', () => {
+  const list = payments('2026-12-23', '2026-12-23');
+  assert.deepEqual(list.filter((p) => p.ref.includes(':salary:')).map((p) => p.date), ['2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01']);
+  const text = (ref) => list.find((p) => p.ref === ref).text;
+  assert.equal(text('everyday:salary:2026-12-01'), 'SALARY 12/2026');
+  assert.equal(text('everyday:groceries-1:2026-12-04'), 'CARD PURCHASE 04.12.2026');
+  for (const p of list) assert.ok(p.text && p.text !== p.party && !p.text.includes('{'), p.ref);
+  // Every payee has a category: only transfers between the demo's own accounts have none.
+  for (const x of [...data.income, ...data.spending]) assert.match(x.category ?? '', /^Demo /, x.id);
 });
 
 test('balances equal the opening balance and the booked payments, and do not drift', () => {

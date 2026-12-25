@@ -12,6 +12,12 @@ afterEach(() => {
 const A = '01JD3Y4C8V9M2Q7W5R6T0XZB01'
 const B = '01JD3Y4C8V9M2Q7W5R6T0XZB02'
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('sessions', () => {
   it('says when a session ends: when idle, and at the latest', async () => {
     installApi({ ...signedIn(), 'GET /api/v1/auth/sessions': ok({ items: [sess({ id: A, current: true, idle_expires_at: '2026-11-30T12:30:00Z', expires_at: '2026-11-30T17:01:00Z' })] }) })
@@ -133,6 +139,17 @@ describe('sessions', () => {
     await user.click(within(ask).getByRole('button', { name: 'Cancel' }))
     // The button that asked went with the row.
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Sessions' })).toHaveFocus())
+  })
+
+  it.each(foreign)('does not take a session for ended on a 404 %s', async (_, reply) => {
+    const user = userEvent.setup()
+    const calls = installApi({ ...signedIn(), 'GET /api/v1/auth/sessions': ok({ items: [sess({ id: B, user_agent: 'Other/2' })] }), ['DELETE /api/v1/auth/sessions/' + B]: reply })
+    renderApp('/account/sessions')
+    await user.click(await screen.findByRole('button', { name: /End the session on/ }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'End session' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByTitle('Other/2')).toBeInTheDocument()
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/auth/sessions')).toHaveLength(1)
   })
 
   it('shows a failed end-session without removing the row', async () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, CircleDashed, CloudOff, EyeOff, History, KeyRound, Landmark, LoaderCircle, OctagonX, RefreshCw, type LucideIcon } from 'lucide-react'
-import { ApiError } from '@/lib/api'
+import { ApiError, answerUnknown } from '@/lib/api'
 import { isNetworkError } from '@/lib/connection'
 import { SEP } from '@/lib/format'
 import { useReportingZone } from '@/lib/reporting-zone'
@@ -204,7 +204,7 @@ export function ConsentCallbackPage({ redirect }: { redirect: Redirect }) {
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/\.?$/, '.')
 
 /** The answer was lost, or the server failed in a way that does not say how far it got. */
-const unclear = (e: unknown) => isNetworkError(e) || (e instanceof ApiError && e.status >= 500 && e.code !== 'bank_unavailable')
+const unclear = (e: unknown) => isNetworkError(e) || (e instanceof ApiError && answerUnknown(e) && e.code !== 'bank_unavailable')
 
 /** An error code from the address is anyone's text: only the shape of a code is shown. */
 const safeCode = (code: string | undefined) => (code && /^[A-Za-z0-9_.-]{1,40}$/.test(code) ? code : undefined)
@@ -224,7 +224,7 @@ function failure(e: Error, { redirectError, lost, retry }: { redirectError?: str
       tone: 'stale',
       icon: History,
       title: 'Ledger cannot tell whether this finished',
-      text: (api ? `Ledger answered with an error: ${api.message.replace(/\.$/, '')}.` : 'The connection to Ledger broke before it answered.') + ' Try again: the approval counts once, so nothing is connected twice.',
+      text: (api?.status === 404 ? 'The answer did not come from Ledger.' : api ? `Ledger answered with an error: ${api.message.replace(/\.$/, '')}.` : 'The connection to Ledger broke before it answered.') + ' Try again: the approval counts once, so nothing is connected twice.',
       steps: [approved, 'unknown', 'todo'],
       actions: (
         <>

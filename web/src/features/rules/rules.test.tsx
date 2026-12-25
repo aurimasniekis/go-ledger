@@ -34,6 +34,12 @@ const routes = (over: Record<string, Handler> = {}, grants = GRANTS): Record<str
 const URL1 = 'GET /api/v1/rules/01JD3Y4C8V9M2Q7W5R6T0XZR01'
 const ID1 = '01JD3Y4C8V9M2Q7W5R6T0XZR01'
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('helpers', () => {
   it('reads the position of a compile error and maps it to an offset', () => {
     expect(compilePosition('unexpected token EOF (line 2, column 14)')).toEqual({ line: 2, column: 14 })
@@ -492,6 +498,13 @@ describe('edit rule', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete rule' }))
     expect((await screen.findAllByText(rule().name + ' was already deleted'))[0]).toBeInTheDocument()
     expect(await screen.findByText('No rules yet')).toBeInTheDocument()
+  })
+
+  it.each(foreign)('does not call a rule not found on a 404 %s', async (_, reply) => {
+    installApi(routes({ [URL1]: reply }))
+    renderApp('/admin/rules/' + ID1)
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Rule not found' })).not.toBeInTheDocument()
   })
 
   it('says so when the rule does not exist, and is read-only without rules:write', async () => {

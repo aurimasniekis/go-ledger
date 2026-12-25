@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
+import { isGone } from '@/lib/saves'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Laptop, LogOut, Smartphone } from 'lucide-react'
-import { ApiError, apiFetch, setCsrfToken } from '@/lib/api'
+import { apiFetch, setCsrfToken } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import type { Page, Session } from '@/lib/types'
@@ -165,7 +166,7 @@ export function SessionsPage() {
             else await send()
           } catch (e) {
             // It had already ended: the question says so, and the list behind it must not show it any longer.
-            if (e instanceof ApiError && e.status === 404) {
+            if (isGone(e)) {
               ended.current = true
               void qc.invalidateQueries({ queryKey: ['sessions'] })
             }

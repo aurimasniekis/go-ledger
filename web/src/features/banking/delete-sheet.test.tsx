@@ -75,6 +75,12 @@ const start = async (routes: Record<string, Handler>, opts?: Parameters<typeof s
   return env
 }
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('the entry in the menu', () => {
   it('is not there without connections:write', async () => {
     const { user } = setup({}, { grants: ALL_GRANTS.filter((g) => g !== 'connections:write') })
@@ -323,6 +329,19 @@ describe('the answer to a deletion', () => {
     expect(within(s).getByRole('heading', { name: BANK + ' is no longer in Ledger' })).toHaveFocus()
     expect(s).not.toHaveTextContent(/somewhere else|from here/)
     expect(env.client.getQueryData([...bankDataKey, 'accounts'])).toBeUndefined()
+  })
+
+  it.each(foreign)('a 404 %s does not say that the bank is gone: the deletion is not confirmed', async (_, reply) => {
+    await start({ [PURGE]: reply })
+    expect(await screen.findByRole('dialog', { name: 'Not confirmed' })).toBeInTheDocument()
+    expect(screen.queryByText(/no longer in Ledger/)).not.toBeInTheDocument()
+  })
+
+  it.each(foreign)('a 404 %s for the preview does not say that the bank is gone', async (_, reply) => {
+    const env = setup({ [PREVIEW]: reply })
+    await open(env)
+    expect(await within(sheet()).findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByText(/no longer in Ledger/)).not.toBeInTheDocument()
   })
 
   it.each([

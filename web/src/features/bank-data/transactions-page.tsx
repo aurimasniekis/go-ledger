@@ -17,7 +17,7 @@ import { EmptyState } from '@/components/state-panels'
 import { QueryState } from '@/components/query-state'
 import { StatusBadge } from '@/components/status-badge'
 import { useToastPlacement } from '@/components/toast'
-import { ApiError, apiFetch } from '@/lib/api'
+import { apiFetch, isGone } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
@@ -220,7 +220,7 @@ interface MerchantFilter {
 }
 function useMerchantFilter(id: string | undefined): MerchantFilter {
   const m = useMerchant(id ?? '', !!id)
-  const notFound = m.error instanceof ApiError && m.error.status === 404
+  const notFound = isGone(m.error)
   const failed = m.isError && !notFound
   const label = m.data?.display_name
   return { label, name: label ?? (notFound ? 'not found' : failed ? 'could not be loaded' : 'loading…'), notFound, failed, retry: () => void m.refetch() }

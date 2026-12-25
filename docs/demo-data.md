@@ -287,6 +287,11 @@ After any of them, check that Ledger answers and that a refresh of *Demo Bank* w
 - The number depends on the build day. Built on the 11th to 14th there are six, because that month's phone bill is not
   paid until the 15th; built on the 10th, that bill also shows as due that day. Early in a month, some of the overdue
   bills fall in the month before. The banks, accounts, 18 commitments and three payments to review do not depend on it.
+- Payments to and from the regular payees have a category, and the commitments have the kind that fits them
+  (subscription, server, domain, debt repayment or service). Transfers between the demo's own accounts have no
+  category. Payments the demo bank adds after the build have none either: Ledger has no rule that gives a
+  payment one, so they show "—" until you choose.
+- The salary arrives on the 1st of each month.
 - Suggestions stay empty unless you switch an AI provider on.
 - Bank applications you had before are still listed under settings, next to `demo-bank`. Delete them if you no
   longer want them.
@@ -307,6 +312,9 @@ the demo.** Keep the copy of `before-demo.db` off the server and outside any rot
 last real backup.
 
 ### Building again
+
+**Do not put a newer `demo/` folder under a running demo.** The demo bank would report its payments with other dates
+and texts than the ones Ledger has imported. To move to a newer one, build again as below.
 
 As time passes, the demo bank adds payments every month. The late phone bill adds one item to review each month, and
 the single unpaid bills of the coming months run out after three. To start fresh, do not reuse anything: in step 2 take

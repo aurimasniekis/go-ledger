@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bot, CircleCheck, CircleX, FolderTree, History, Tags, Undo2 } from 'lucide-react'
@@ -167,7 +168,10 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswer
               : `Corrected: your own answer was assigned instead. The suggestion (${s.provenance}) is recorded as rejected.`
       setResult({ text, refused: false, closed: true })
     },
-    onError: (e) => setResult({ text: e instanceof ApiError ? (ACTION_ERRORS[e.code] ?? e.message) : 'Could not reach the server, so this is not confirmed. It may be saved: check before you try again.', refused: true, closed: e instanceof ApiError && e.code === 'suggestion_not_pending' }),
+    onError: (e) => {
+      const text = !(e instanceof ApiError) ? 'Could not reach the server, so this is not confirmed. It may be saved: check before you try again.' : mayBeSaved(e) ? 'Not confirmed: ' + maybeSavedText(e.message) : (ACTION_ERRORS[e.code] ?? e.message)
+      setResult({ text, refused: true, closed: e instanceof ApiError && e.code === 'suggestion_not_pending' && !mayBeSaved(e) })
+    },
     // Whatever the outcome, the server's list is the truth: reload it.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: decisionsKey })

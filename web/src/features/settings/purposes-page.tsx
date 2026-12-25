@@ -78,8 +78,11 @@ export function PurposesSettingsPage() {
         title: `${PURPOSES[s.purpose].label} ${s.counts_toward_balance ? 'now counts' : 'no longer counts'} in Balance`,
         description: 'Balance and the outlook show the server’s new figures.',
         undo: async () => {
-          await setPurposeCounting(v.purpose, v.previous, s.version)
-          await Promise.all(PURPOSE_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })))
+          try {
+            await setPurposeCounting(v.purpose, v.previous, s.version)
+          } finally {
+            await Promise.all([purposeSettingsKey, ...PURPOSE_KEYS].map((queryKey) => qc.invalidateQueries({ queryKey })))
+          }
         },
       })
     },

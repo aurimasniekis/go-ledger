@@ -16,7 +16,8 @@ import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { formatAmount } from '@/lib/format'
 import { useOutlook } from '@/features/outlook/api'
-import { useMonthSummary, deletePayment, manualPaymentsKey } from '@/features/month/api'
+import { useMonthSummary, manualPaymentsKey } from '@/features/month/api'
+import { paymentUndo } from '@/features/month/undo'
 import { PaymentPanel } from '@/features/month/payment-panel'
 import { useWaitingSuggestions } from '@/features/matches/api'
 import type { ManualPayment, MonthItem } from '@/features/month/types'
@@ -107,10 +108,6 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
   const unpaid = [...overdueRows(summary.data?.items, summary.data?.carried_in), ...(summary.data?.items ?? []).filter(isNotYetDue), ...nextDue(range.data, 50)].filter(
     (i, n, all) => all.findIndex((x) => x.id === i.id) === n,
   )
-  const undo = async (payment: ManualPayment) => {
-    await deletePayment(payment)
-    await Promise.all([...PAYMENT_KEYS, manualPaymentsKey(payment.occurrence_id)].map((queryKey) => qc.invalidateQueries({ queryKey })))
-  }
   const saved = (payment: ManualPayment, item: MonthItem) => {
     // It can be answered after its Sheet was closed (ADR-0116): it then leaves the one that is open now alone.
     setSheet((now) => (now === sheet ? null : now))
@@ -124,7 +121,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
           paid on <DateText value={payment.paid_on} />. Home shows it now.
         </>
       ),
-      undo: () => undo(payment),
+      undo: paymentUndo(payment, () => Promise.all([...PAYMENT_KEYS, manualPaymentsKey(payment.occurrence_id)].map((queryKey) => qc.invalidateQueries({ queryKey }))), toast),
     })
   }
 

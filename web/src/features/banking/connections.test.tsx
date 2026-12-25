@@ -38,6 +38,12 @@ const choose = async (user: ReturnType<typeof userEvent.setup>, bank: string, it
   await user.click(await screen.findByRole('menuitem', { name: item }))
 }
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('bank connections page', () => {
   it('answers first whether the bank data is current, then lists the banks with their dates', async () => {
     installApi({ ...signedIn(), ...list() })
@@ -773,6 +779,21 @@ describe('consent callback', () => {
     renderApp('/connections/callback')
     expect(await screen.findByRole('heading', { name: 'Nothing to finish here' })).toBeInTheDocument()
     expect(calls.some((x) => x.path.endsWith('/complete'))).toBe(false)
+  })
+
+  it.each(foreign)('says that it cannot tell after a 404 %s', async (_, reply) => {
+    installApi({ ...signedIn(), 'POST /api/v1/bank-connections/complete': reply })
+    renderApp('/connections/callback?state=s1&code=c1')
+    expect(await screen.findByRole('heading', { name: 'Ledger cannot tell whether this finished' })).toBeInTheDocument()
+    expect(screen.getByText(/The answer did not come from Ledger/)).toBeInTheDocument()
+  })
+
+  it('takes Ledger’s own 404 for a refusal', async () => {
+    installApi({ ...signedIn(), 'POST /api/v1/bank-connections/complete': fail(404, 'not_found', 'no such resource') })
+    renderApp('/connections/callback?state=s1&code=c1')
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Finishing with your bank…' })).not.toBeInTheDocument())
+    expect(screen.queryByRole('heading', { name: 'Ledger cannot tell whether this finished' })).not.toBeInTheDocument()
   })
 
   it('says that it cannot tell when the answer is lost, and does not call a later "already used" a failure', async () => {

@@ -562,11 +562,13 @@ describe('what the notice says after a password check', () => {
   const retries: [string, Handler][] = [
     ['got no answer', lost],
     ['got a 5xx', fail(503, 'unavailable', 'try later')],
+    ['got a 404 without an error body', () => ({ status: 404, json: {} })],
+    ['got a 404 with another code', fail(404, 'route_not_found', 'no route')],
     ['is still out', () => new Promise<never>(() => {})],
   ]
   const afterCheck = (reply: Handler): Handler => {
     let n = 0
-    return (req) => (n++ === 0 ? fail(403, 'reauthentication_required', 'Confirm your password.') : (reply as (r: Req) => ReturnType<typeof ok>)(req))
+    return (req) => (n++ === 0 ? fail(403, 'reauthentication_required', 'Confirm your password.') : typeof reply === 'function' ? reply(req) : reply)
   }
   const confirm = async (user: ReturnType<typeof userEvent.setup>) => {
     const prompt = await screen.findByRole('dialog', { name: /Confirm/ })
@@ -589,6 +591,21 @@ describe('what the notice says after a password check', () => {
     api.end()
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
     expect(await held()).toHaveTextContent(SENT)
+  })
+
+  it('does not say that a save Ledger answered "not found" may be saved', async () => {
+    const api = server({ ...signedIn(), ...banking, ...check, 'PATCH /api/v1/settings/banking': afterCheck(fail(404, 'not_found', 'no such resource')) })
+    const { client, user } = open('/admin/settings/banking')
+    const field = await screen.findByLabelText('Consent lifetime')
+    await waitFor(() => expect(field).toBeEnabled())
+    await user.type(field, '0m')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await confirm(user)
+    await sends(api, '/api/v1/settings/banking')
+    await settle()
+    api.end()
+    await act(() => client.invalidateQueries({ queryKey: ['session'] }))
+    expect(await held()).not.toHaveTextContent(/not confirmed/)
   })
 
   it.each(retries)('says a token in a Sheet that %s is not confirmed', async (_, reply) => {

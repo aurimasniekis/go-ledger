@@ -28,6 +28,12 @@ async function fillNew(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('Start date'), '2026-11-01')
 }
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('create a commitment', () => {
   it('sends the exact decimal text and shows the created commitment', async () => {
     const user = userEvent.setup()
@@ -224,6 +230,13 @@ describe('edit a commitment', () => {
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'End commitment' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Delete commitment' })).toBeNull()
+  })
+
+  it.each(foreign)('does not call a commitment not found on a 404 %s', async (_, reply) => {
+    installApi({ ...signedIn(), 'GET /api/v1/commitments/c-rent': reply })
+    renderApp('/commitments/c-rent')
+    expect(await screen.findByText('Could not load this commitment')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Commitment not found' })).not.toBeInTheDocument()
   })
 
   it('says so when the commitment does not exist', async () => {

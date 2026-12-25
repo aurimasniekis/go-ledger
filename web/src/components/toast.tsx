@@ -74,6 +74,9 @@ const ToastContext = createContext<Show>(() => {})
  */
 export class UndoRefused extends Error {}
 
+/** Thrown by an undo that could not find out how things stand: the toast says "not confirmed" and claims nothing. */
+export class UndoUnconfirmed extends Error {}
+
 /**
  * Where the toasts go while a screen asks for it: `right` (px from the window's right edge, from lg up) keeps them
  * off a side panel; `top` (px from the top of the window, below lg) puts them near the top of the screen, off the
@@ -223,6 +226,8 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
   const root = useRef<HTMLLIElement>(null)
   // Where the toast stood when its action was pressed: a new toast may have moved it by the time it closes.
   const pressedAt = useRef<DOMRect | null>(null)
+  /** An earlier press of this Undo got no answer that says what became of it. */
+  const unsure = useRef(false)
   const guards = () => {
     if (!item.undo && !item.retry && !item.failed) return
     const now = root.current?.getBoundingClientRect()
@@ -314,12 +319,15 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
                 pressedAt.current = null
                 // A final refusal: the toast says why and no longer offers an Undo that cannot work.
                 if (err instanceof UndoRefused) {
-                  update(item.id, { undo: undefined, failed: { title: 'Not undone.', description: err.message } })
+                  update(item.id, { undo: undefined, failed: { title: unsure.current ? 'Undo no longer offered.' : 'Not undone.', description: err.message } })
                   refocus.current = true
                 }
                 // With no answer the undo may be done. Either way this toast says so, keeps its Undo, and is no longer evicted or timed out.
-                else if (mayBeSaved(err)) update(item.id, { failed: { title: 'Undo not confirmed.', description: 'The change may be undone: check before you try again.' } })
-                else update(item.id, { failed: { title: 'Could not undo.', description: 'The change still stands. Try Undo again.' } })
+                // After such a try, a later refusal does not say either: that change may be gone by it.
+                else if (unsure.current || err instanceof UndoUnconfirmed || mayBeSaved(err)) {
+                  unsure.current = true
+                  update(item.id, { failed: { title: 'Undo not confirmed.', description: 'The change may be undone: check before you try again.' } })
+                } else update(item.id, { failed: { title: 'Could not undo.', description: 'The change still stands. Try Undo again.' } })
               } finally {
                 setBusy(false)
                 update(item.id, { undoing: false })

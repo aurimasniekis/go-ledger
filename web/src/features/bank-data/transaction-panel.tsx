@@ -12,8 +12,8 @@ import { SheetContent } from '@/components/sheet'
 import { GuardedSheet } from '@/components/sheet-guard'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
-import { useToast } from '@/components/toast'
-import { ApiError } from '@/lib/api'
+import { UndoUnconfirmed, useToast } from '@/components/toast'
+import { ApiError, isGone } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
@@ -26,7 +26,7 @@ import { REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from 
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
 import { useObjectOrganisation } from '@/features/organisation/api'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
-import { bankDataKey, deleteTransferMark, putTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
+import { bankDataKey, deleteTransferMark, putTransferMark, readTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
 import { accountTitle } from './accounts-page'
 import { useApplicationOff } from '@/features/banking/application-off'
 import { accountSuperseded, shownFreshness } from '@/features/banking/diagnosis'
@@ -99,11 +99,15 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
           if (v.previous) await putTransferMark(t.id, v.previous, m?.version ?? null)
           else if (m) await deleteTransferMark(t.id, m.version)
         } catch (e) {
-          if (!isVersionConflict(e)) throw e
-          // The mark changed elsewhere after this save: the version this Toast holds is stale and is never sent again.
-          // Read the latest and say that nothing was undone (this Toast closes; its Undo is gone).
+          // The version this Toast holds is stale and is never sent again. The mark is read, to say how it stands: an
+          // earlier try that went through shows as the previous mark (this Toast then closes; its Undo is gone).
           await reload()
-          toast({ tone: 'error', title: 'Could not undo', description: MARK_CONFLICT + ' Nothing was undone.', duration: 10000 })
+          if (!isVersionConflict(e) && !isGone(e)) throw e
+          const now = await readTransferMark(t.id).catch(() => {
+            throw new UndoUnconfirmed()
+          })
+          if ((now?.mark ?? null) === v.previous) toast({ title: 'The transfer mark is as it was before', description: 'Undone, perhaps by an earlier try.' })
+          else toast({ tone: 'error', title: 'Could not undo', description: MARK_CONFLICT + ' This Undo did not change it.', duration: 10000 })
           return
         }
         await reload()

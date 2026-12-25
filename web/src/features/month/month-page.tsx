@@ -14,7 +14,8 @@ import { Money } from '@/components/money'
 import { SEP } from '@/lib/format'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
-import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { isGone, mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { isVersionConflict } from '@/lib/optimistic-save'
 import { PAYMENT_KEYS } from '@/features/home/api'
 import { connectionsKey } from '@/features/banking/api'
 import { useSuggestionsByOccurrence } from '@/features/matches/api'
@@ -26,7 +27,8 @@ import { PlanForm } from '@/features/deferrals/plan-form'
 import { PlanSummary } from '@/features/deferrals/plan-summary'
 import { getPlan, undoPlan, useRefreshAfterPlanChange } from '@/features/deferrals/api'
 import { effectText } from '@/features/deferrals/deferral'
-import { deletePayment, manualPaymentsKey, setStatusOverride, undoStatusOverride, useMonthSummary } from './api'
+import { manualPaymentsKey, undoStatusOverride, useMonthSummary } from './api'
+import { markPaidUndo, overrideAgain, paymentUndo } from './undo'
 import { monthLabel, monthOf, shiftMonth } from './month'
 import { MonthBoard, OccurrenceFacts, OFFLINE_NOTE_ID, SuggestionPointer, type RowAction } from './month-board'
 import { useBankLine } from './bank-line'
@@ -95,6 +97,8 @@ export function MonthPage({ month }: { month: string }) {
   const [sheet, setSheet] = useState<SheetState | null>(null)
   /** What a failed undo of a plan left to say, since its Sheet was opened. `found`: the plan was read, and is undone. */
   const [failedUndo, setFailedUndo] = useState<{ item: string; plan: string; ours: boolean; found: boolean } | null>(null)
+  /** Occurrences whose "Undo override" once got no answer: a later refusal does not say their status is as it was. */
+  const unanswered = useRef(new Set<string>())
   const headerButton = useRef<HTMLButtonElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const current = me.data?.reporting?.today?.slice(0, 7) ?? monthOf(new Date())
@@ -134,10 +138,7 @@ export function MonthPage({ month }: { month: string }) {
           on <DateText value={payment.paid_on} />
         </>
       ),
-      undo: async () => {
-        await deletePayment(payment)
-        await Promise.all([refetchChanged(), qc.invalidateQueries({ queryKey: manualPaymentsKey(payment.occurrence_id) })])
-      },
+      undo: paymentUndo(payment, () => Promise.all([refetchChanged(), qc.invalidateQueries({ queryKey: manualPaymentsKey(payment.occurrence_id) })]), toast),
     })
   }
 
@@ -165,7 +166,10 @@ export function MonthPage({ month }: { month: string }) {
       // The plan may have changed since (a fee, a revision elsewhere): undo reads the version the server holds now.
       undo: async () => {
         try {
-          await undoPlan(await getPlan(c.plan.id), null)
+          const now = await getPlan(c.plan.id)
+          // An earlier try that went through, or somebody else: there is nothing left to send.
+          if (now.state === 'undone') toast({ title: 'Plan undone', description: 'It is undone already, perhaps by an earlier try.' })
+          else await undoPlan(now, null)
         } finally {
           await refreshPlan(c.plan.id)
         }
@@ -181,10 +185,7 @@ export function MonthPage({ month }: { month: string }) {
     toast({
       title: 'Marked ' + name + ' as paid',
       description: 'Set by you. The payments behind it stay as they are.',
-      undo: async () => {
-        await undoStatusOverride(item.id, version)
-        await refetchChanged()
-      },
+      undo: markPaidUndo(item.id, version, refetchChanged, toast),
     })
   }
 
@@ -199,20 +200,17 @@ export function MonthPage({ month }: { month: string }) {
       toast({
         title: 'Override undone for ' + name,
         description: 'The status follows the payments and dates again.',
-        undo: before
-          ? async () => {
-              await setStatusOverride(item.id, after.version, { status: before.status, reason: before.reason })
-              await refetchChanged()
-            }
-          : undefined,
+        undo: before ? overrideAgain(item.id, after.version, before, refetchChanged, toast) : undefined,
       })
     } catch (e) {
       await refetchChanged()
       const why = e instanceof Error ? e.message : 'The request failed.'
+      if (mayBeSaved(e)) unanswered.current.add(item.id)
       toast(
-        mayBeSaved(e)
+        unanswered.current.has(item.id)
           ? { tone: 'error', title: 'Override undo not confirmed', description: maybeSavedText(why, 'The override may be undone: check the status before you try again.') }
-          : { tone: 'error', title: 'Override not undone', description: why + ' The status is as it was.' },
+          : // A refused version or a missing override says the row was old, not that the status is as it was.
+            { tone: 'error', title: 'Override not undone', description: why + (isVersionConflict(e) || isGone(e) ? ' The status has been read again: check it on the row.' : ' The status is as it was.') },
       )
     }
   }

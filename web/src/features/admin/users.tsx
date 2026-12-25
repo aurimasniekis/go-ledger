@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, Plus } from 'lucide-react'
@@ -103,7 +104,12 @@ export function UsersPage() {
       setNotice({ text: u.disabled ? `${u.username} is disabled; their sessions and tokens stopped working.` : `${u.username} is enabled again.`, changed: u })
     },
     onError: (e, u) => {
-      setProblem(`${u.username} was not ${u.disabled ? 'enabled' : 'disabled'}. ${isVersionConflict(e) ? 'That user was changed elsewhere. The list is refreshed; check it and try again.' : refusal(e)}`)
+      const what = u.disabled ? 'enabled' : 'disabled'
+      setProblem(
+        mayBeSaved(e)
+          ? `Not confirmed that ${u.username} was ${what}. ${maybeSavedText(refusal(e), 'Check the list before you try again.')}`
+          : `${u.username} was not ${what}. ${isVersionConflict(e) ? 'That user was changed elsewhere. The list is refreshed; check it and try again.' : refusal(e)}`,
+      )
       void refresh()
     },
   })
