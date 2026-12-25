@@ -78,6 +78,9 @@ export async function explained<T>(action: Promise<T>): Promise<T> {
   }
 }
 
+/** Whether nothing of a provider or task is stored here: what a reset leaves. */
+export const atDefaults = (s: SettingsMeta) => !Object.values(s.sources).includes('api')
+
 export const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean)
 export const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 /** Same members, whatever the order (the order of a field list means nothing). */

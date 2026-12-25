@@ -599,7 +599,7 @@ it('says of an end with a lost answer that it is not confirmed', async () => {
   const s = app('/commitments/c-rent', { 'PATCH /api/v1/commitments/c-rent': lost })
   const [d] = await form('end a commitment').open(s.user)
   await submit(s.user, d, 'End commitment')
-  expect(await within(d).findByText('Not confirmed: there is no connection to the server. It may be saved: check before you try again.')).toBeInTheDocument()
+  expect(await within(d).findByText('Not confirmed: there is no connection to the server. It may be saved: check the end date on this page before you try again.')).toBeInTheDocument()
 })
 
 it('says of a label added again that the earlier try may have stored it, at the name field', async () => {

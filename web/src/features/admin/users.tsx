@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { lostAnswer, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, Plus } from 'lucide-react'
@@ -262,6 +262,7 @@ export function UsersPage() {
         title="Disable your own account?"
         description={DISABLE_OWN}
         confirmLabel="Disable my account"
+        check="It is not known whether your account was disabled: reload the page to check."
         waitingTitle="Disable your account and discard what is not saved?"
         waitingLabel="Disable and discard"
         consequence={DISABLE_OWN}
@@ -275,7 +276,9 @@ export function UsersPage() {
             unsaved = await signOut(() => setDisabled(shown, true))
           } catch (e) {
             void refresh()
-            const why = isVersionConflict(e) ? 'Your account was changed elsewhere. The list is refreshed; try again.' : refusal(e)
+            // A lost answer is the dialog's to word.
+            if (lostAnswer(e)) throw e
+            const why = isVersionConflict(e) ? 'Your account changed since this page was read. The list is refreshed; try again.' : refusal(e)
             throw new Error(`Disabling failed: ${why}`, { cause: e })
           }
           setCsrfToken(null)

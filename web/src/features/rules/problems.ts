@@ -2,7 +2,8 @@ import { ApiError, NetworkError } from '@/lib/api'
 import { mayBeSaved, notConfirmedText } from '@/lib/saves'
 import type { MatchingRule } from './types'
 
-const UNKNOWN = 'The result is unknown: reload the rule to check before trying again.'
+// The same instruction as the confirmation dialog's: the page reads the rule again by itself.
+const UNKNOWN = 'It may be saved: check the rule before you try again.'
 
 /** Why a rule change was not saved, in words: nothing is shown as saved until the server accepted it. */
 export function ruleProblem(e: unknown): string {

@@ -32,6 +32,26 @@ export const mayBeSaved = (e: unknown) => (e instanceof ApiError ? answerUnknown
 /** A request whose answer did not come, or does not say what became of it. Another error is already in its thrower's words. */
 export const lostAnswer = (e: unknown) => (e instanceof ApiError || e instanceof NetworkError) && mayBeSaved(e)
 
+/**
+ * A refusal because the version moved or the thing is gone, also when a caller has put its own words around it. It may be
+ * the person's own change: of a try whose answer was lost, or of a request the browser sent twice. So nothing says who.
+ */
+export const movedOn = (e: unknown) =>
+  [e, e instanceof Error ? e.cause : undefined].some((x) => x instanceof ApiError && (x.code === 'version_conflict' || isGone(x)))
+
+/** What a confirmation finds when it reads again after such a refusal: the wanted state already stands, or what does. */
+export type Standing = { done: string } | { changed: string }
+
+/** `not`: "Not disconnected". `what`: "this bank". */
+export const changedSince = (not: string, what: string, stands: string) => `${not}: ${what} changed since this page was read. ${stands}`
+
+/** A read for that: null when the thing is gone. */
+export const orGone = <T>(read: Promise<T>): Promise<T | null> =>
+  read.catch((e: unknown) => {
+    if (isGone(e)) return null
+    throw e
+  })
+
 /** What is said after such a failure, beside "Not confirmed": never that nothing was saved. */
 export const MAY_BE_SAVED = 'It may be saved: check before you try again.'
 

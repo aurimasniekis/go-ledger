@@ -1,4 +1,7 @@
 import { useId, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/api'
+import { changedSince, type Standing } from '@/lib/saves'
 import { CircleOff, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { ActionsMenu, backTo } from '@/components/actions-menu'
 import { useAnnounce } from '@/components/announcer'
@@ -16,9 +19,9 @@ import { formatCount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { sameDecimal, sameDuration, type Same } from '@/lib/same-value'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
-import { usePatchDecisionObject, useResetDecisionObject } from './api'
+import { decisionObjectPath, decisionSettingsKey, usePatchDecisionObject, useResetDecisionObject } from './api'
 import { NameCell } from './name-cell'
-import { explained, fieldNames, isPinned, lines, LockedMember, memberErrors, NEVER_SENT, Origins, PROVIDER_NAME, providerName, sameList, sameSet, SENDABLE_FIELDS, TASK_NAME, TASK_TEXT } from './shared'
+import { atDefaults, explained, fieldNames, isPinned, lines, LockedMember, memberErrors, NEVER_SENT, Origins, PROVIDER_NAME, providerName, sameList, sameSet, SENDABLE_FIELDS, TASK_NAME, TASK_TEXT } from './shared'
 import { PROVIDERS, type DecisionConsent, type DecisionTaskSettings, type TaskName } from './types'
 
 type Row = { name: TaskName; s: DecisionTaskSettings }
@@ -178,6 +181,12 @@ export function Tasks({ rows, consents, canWrite }: { rows: Row[]; consents: Con
 function ResetDialog({ row: { name, s }, open, onClose, onCloseAutoFocus }: { row: Row; open: boolean; onClose: () => void; onCloseAutoFocus: (e: Event) => void }) {
   const reset = useResetDecisionObject('decision-tasks', name)
   const announce = useAnnounce()
+  const qc = useQueryClient()
+  const standing = async (): Promise<Standing> => {
+    const now = await apiFetch<DecisionTaskSettings>(decisionObjectPath('decision-tasks', name))
+    void qc.invalidateQueries({ queryKey: decisionSettingsKey })
+    return atDefaults(now) ? { done: TASK_NAME[name] + ' is already at its defaults.' } : { changed: changedSince('Not reset', 'this task', 'It still holds values stored here. Check them before you try again.') }
+  }
   return (
     <ConfirmDialog
       open={open}
@@ -188,6 +197,8 @@ function ResetDialog({ row: { name, s }, open, onClose, onCloseAutoFocus }: { ro
       confirmLabel="Reset"
       check="It is not known whether the task was reset: check it before you try again."
       waiting={reset.isPaused}
+      standing={standing}
+      version={s.version}
       onConfirm={async () => {
         await explained(reset.mutateAsync(s.version))
         announce(TASK_NAME[name] + ' reset to its defaults.')

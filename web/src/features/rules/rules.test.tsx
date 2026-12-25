@@ -316,7 +316,7 @@ describe('edit rule', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await screen.findByText(/Not confirmed/)
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
-    if ('priority' in theirs) expect(await screen.findByTestId('conflict')).toHaveTextContent('Your earlier save was stored, and this rule was changed elsewhere too: it is now at version 2')
+    if ('priority' in theirs) expect(await screen.findByTestId('conflict')).toHaveTextContent('Your earlier save was stored, and this rule has changed since too: it is now at version 2')
     else {
       expect(await screen.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
       expect(screen.queryByTestId('conflict')).toBeNull()

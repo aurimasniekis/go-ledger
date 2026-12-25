@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLeaveGuard } from '@/components/leave-guard'
 import { useOnPage } from '@/lib/on-page'
-import { ApiError, splitErrors } from '@/lib/api'
+import { apiFetch, ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,12 +18,12 @@ import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { Switch } from '@/components/switch'
 import { useAnnounce } from '@/components/announcer'
 import { Badge } from '@/features/merchants/merchants-page'
-import { archiveRule, createRule, deleteRule, patchRule, ruleKey, rulesKey, useRule, evaluateRule } from './api'
+import { archiveRule, createRule, deleteRule, patchRule, ruleKey, rulePath, rulesKey, useRule, evaluateRule } from './api'
 import { DryRun } from './dry-run'
 import { compilePosition, isConflict, isSensitive, offsetOf, ruleProblem, checkProblem } from './problems'
 import { NoRulesAccess, RULES_DESCRIPTION } from './rules-page'
 import { MAX_EXPRESSION, MAX_NAME, MAX_PRIORITY, type MatchingRule } from './types'
-import { goneToast, isGone, maybeOwnText, storedText, Unanswered, useSave, lostAnswer } from '@/lib/saves'
+import { changedSince, goneToast, isGone, maybeOwnText, storedText, Unanswered, useSave, lostAnswer, type Standing } from '@/lib/saves'
 import { useToast } from '@/components/toast'
 import { holdsSent } from '@/lib/same-value'
 import { RuleLastRun } from './last-run'
@@ -132,6 +132,8 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   const [local, setLocal] = useState<Record<string, string>>({})
   const [exprProblem, setExprProblem] = useState<string>()
   const [exprOk, setExprOk] = useState(false)
+  /** The question as it was opened: the page may take the save over while it is open. */
+  const [asking, setAsking] = useState<'make' | 'change'>()
   const [confirmingOn, setConfirmingOn] = useState(false)
   const [unarchiving, setUnarchiving] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -159,7 +161,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   // Nothing but this form's own save: the draft is now made on it, and keeps what was typed since.
   if (own && holdsSent({ name: base!.name, expression: base!.expression, confirming: base!.confirming, enabled: base!.enabled, priority: base!.priority, archived: base!.archived, ...own }, latest!)) {
     const now = toDraft(latest)
-    const kept = (Object.keys(own) as (keyof Draft)[]).filter((k) => String(draft[k]).trim() === String(now[k]).trim())
+    const kept = (Object.keys(own) as (keyof Draft)[]).filter((k) => k in now && String(draft[k]).trim() === String(now[k]).trim())
     setBase(latest)
     setDraft((d) => ({ ...d, ...Object.fromEntries(kept.map((k) => [k, now[k]])) }))
     setStored(true)
@@ -232,8 +234,9 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     setNotice(undefined)
     if (!validate()) return
     // Every sensitive edit asks first, not only making a rule confirming.
-    if (sensitive) setConfirmingOn(true)
-    else save.mutate()
+    if (!sensitive) return save.mutate()
+    setAsking(becomingConfirming ? 'make' : 'change')
+    setConfirmingOn(true)
   }
 
   const check = useMutation({
@@ -251,7 +254,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   })
 
   const archive = useMutation({
-    mutationFn: (to: boolean) => archiveRule(base!, to),
+    mutationFn: (to: boolean) => unanswered.send({ version: base!.version, values: { archived: to } }, () => archiveRule(base!, to)),
     onMutate: () => setRowError(undefined),
     onSuccess: async (r, to) => {
       qc.setQueryData(ruleKey(r.id), r)
@@ -263,9 +266,31 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     },
     onError: (e) => {
       setRowError(ruleProblem(e))
-      if (isConflict(e)) void qc.invalidateQueries({ queryKey: ruleKey(base!.id) })
+      if (isConflict(e) || lostAnswer(e)) void qc.invalidateQueries({ queryKey: ruleKey(base!.id) })
     },
   })
+
+  const rereadRule = () => qc.invalidateQueries({ queryKey: ruleKey(base!.id) })
+  /** The page takes the rule over, as after a save of its own. */
+  const takeOn = (r: MatchingRule) => {
+    qc.setQueryData(ruleKey(r.id), r)
+    void qc.invalidateQueries({ queryKey: rulesKey })
+    setBase(r)
+    setDraft(toDraft(r))
+    setStored(false)
+    save.reset()
+    setRowError(undefined)
+  }
+  /** What stands after a change to this rule was refused for a newer version. `sent`: what the action would have written. */
+  const standing = async (not: string, sent: Partial<MatchingRule>, done: string): Promise<Standing> => {
+    const now = await apiFetch<MatchingRule>(rulePath(base!.id))
+    if (holdsSent(sent, now)) {
+      takeOn(now)
+      return { done }
+    }
+    qc.setQueryData(ruleKey(now.id), now)
+    return { changed: changedSince(not, 'this rule', `It is ${now.archived ? 'archived' : now.confirming ? 'confirming' : 'not confirming'} now. Close this and load the current version before you try again.`) }
+  }
 
   const goTo = () => {
     const ta = area.current
@@ -324,7 +349,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         {conflicted && (
           <div role="alert" data-testid="conflict" className="space-y-2 rounded-xl border border-status-error bg-status-error-bg p-3 text-sm text-status-error">
             <p>
-              {own ? 'Your earlier save was stored, and this rule was changed elsewhere too' : 'This rule was changed elsewhere'}: it is now at version {latest!.version}, and your edits were made on version {base!.version}. {!own && 'Nothing was saved. '}Your edits are kept below; load the current version to see what changed and
+              {own ? 'Your earlier save was stored, and this rule has changed since too' : 'This rule has changed since you opened it'}: it is now at version {latest!.version}, and your edits were made on version {base!.version}. {!own && 'Nothing was saved. '}Your edits are kept below; load the current version to see what changed and
               decide again.
             </p>
             <Button
@@ -488,14 +513,23 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
       <ConfirmDialog
         open={confirmingOn}
         onOpenChange={setConfirmingOn}
-        title={becomingConfirming ? 'Make this rule confirming?' : 'Change this confirming rule?'}
+        title={asking === 'make' ? 'Make this rule confirming?' : 'Change this confirming rule?'}
         description={
-          becomingConfirming
+          asking === 'make'
             ? 'A confirming rule lets Ledger confirm the payment matches that this rule made, without you, whenever every safeguard passes: same currency, exact amount, a booked transaction, a date within 3 days, one candidate on each side and nothing already assigned. A description is never proof of a payment. This is a sensitive change and may ask for your password.'
             : 'This rule confirms the payment matches it made without you, whenever every safeguard passes. Changing its expression or priority, or enabling it, changes which payments it can confirm that way. A description is never proof of a payment. This is a sensitive change and may ask for your password.'
         }
-        confirmLabel={becomingConfirming ? 'Make it confirming' : 'Save the change'}
+        confirmLabel={asking === 'make' ? 'Make it confirming' : 'Save the change'}
         check="It is not known whether the change was saved: check the rule before you try again."
+        reread={rereadRule}
+        standing={() =>
+          standing(
+            'Not saved',
+            { name: draft.name.trim(), expression: draft.expression, confirming: draft.confirming, enabled: draft.enabled, priority: priorityNum },
+            asking === 'make' ? 'This rule is already confirming.' : 'These changes are already saved.',
+          )
+        }
+        version={base?.version}
         waiting={save.isPaused}
         onConfirm={() => save.mutateAsync()}
       />
@@ -506,6 +540,9 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         description="This rule confirms the payment matches it made without you, whenever every safeguard passes. Unarchiving it makes it evaluate again, so it can confirm payments that way. A description is never proof of a payment. This is a sensitive change and may ask for your password."
         confirmLabel="Unarchive the rule"
         check="It is not known whether the rule was unarchived: check it before you try again."
+        reread={rereadRule}
+        standing={() => standing('Not unarchived', { archived: false }, 'This rule is already unarchived.')}
+        version={base?.version}
         waiting={archive.isPaused}
         onConfirm={() => archive.mutateAsync(false)}
       />
@@ -528,7 +565,10 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
             await deleteRule(base!)
           } catch (e) {
             if (!isGone(e)) {
-              if (isConflict(e)) void qc.invalidateQueries({ queryKey: ruleKey(base!.id) })
+              if (isConflict(e)) {
+                void rereadRule()
+                throw new Error(changedSince('Not deleted', 'this rule', 'It is still there. Close this and load the current version before you try again.'), { cause: e })
+              }
               throw lostAnswer(e) ? e : new Error(ruleProblem(e), { cause: e })
             }
             gone = true

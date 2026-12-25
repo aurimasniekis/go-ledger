@@ -236,6 +236,7 @@ describe('what counts as a lost answer in a confirmation', () => {
   it.each<[string, Handler, string]>([
     ['no answer', () => Promise.reject(new TypeError('the connection was reset')), `${lost}there is no connection to the server. ${c.check}`],
     ['a 404 that is not Ledger\'s', { status: 404, json: {} }, `${lost}The request failed. ${c.check}`],
+    ['an answer cut off half way', { cut: true }, `${lost}there is no connection to the server. ${c.check}`],
     ['a refusal', fail(409, 'conflict', 'The server said no.'), 'The server said no.'],
   ])('%s', async (_, reply, said) => {
     const user = userEvent.setup()
@@ -247,5 +248,179 @@ describe('what counts as a lost answer in a confirmation', () => {
     const alert = await within(dialog).findByRole('alert')
     expect(alert).toHaveTextContent(said)
     if (!said.startsWith(lost)) expect(alert).not.toHaveTextContent('Not confirmed')
+  })
+})
+
+// A second press, or a request the browser sent twice, meets a newer version that may be the person's own doing.
+
+const byName = (dialog: string) => CASES.find((c) => c.dialog === dialog)!
+const MOVED = fail(409, 'version_conflict', 'the object was changed by another request')
+const off = { api_key_set: false, api_key_source: undefined, api_key_state: undefined, sources: {} }
+const gone = { ...bank, status: 'disconnected', version: bank.version + 1 }
+const unmatched = { ...confirmed, state: 'rejected', needs_review: false, version: confirmed.version + 1, history: [{ ...confirmed.history[0], action: 'unmatched' }] }
+const BANK = `GET /api/v1/bank-connections/${bank.id}`
+
+/** The reads that show the wanted state, and what is then said. */
+const STANDS: { dialog: string; read: Record<string, Handler>; said: string }[] = [
+  { dialog: 'disconnect a bank', read: { [BANK]: ok(gone) }, said: 'This bank is already disconnected.' },
+  { dialog: 'clear a secret', read: { 'GET /api/v1/settings/merchant_enrichment': ok({ ...secrets, ...off, version: 2 }) }, said: 'The API key is already cleared.' },
+  { dialog: 'reset settings', read: { 'GET /api/v1/settings/merchant_enrichment': ok({ ...secrets, ...off, version: 2 }) }, said: 'These settings already hold no values stored here.' },
+  { dialog: 'clear a provider key', read: { 'GET /api/v1/decision-providers/openai': ok(provider({ ...off, version: 2 })) }, said: 'The OpenAI key is already cleared.' },
+  { dialog: 'reset a provider', read: { 'GET /api/v1/decision-providers/openai': ok(provider({ ...off, version: 2 })) }, said: 'OpenAI is already at its defaults.' },
+  { dialog: 'reset a task', read: { 'GET /api/v1/decision-tasks/alerts': ok(task({ sources: {}, version: 2 })) }, said: 'Alert wording is already at its defaults.' },
+  { dialog: 'disable a bank application', read: { 'GET /api/v1/bank-applications/personal': ok({ ...app, enabled: false, version: 3 }) }, said: 'personal is already disabled.' },
+  { dialog: 'delete a bank application', read: { 'GET /api/v1/bank-applications/personal': fail(404, 'not_found', 'no such application') }, said: 'There is no bank application called personal any more. It was deleted or renamed: check the list.' },
+  { dialog: 'make a rule confirming', read: { 'GET /api/v1/rules/r1': ok(rule({ confirming: true, version: 2 })) }, said: 'This rule is already confirming.' },
+  { dialog: 'unarchive a confirming rule', read: { 'GET /api/v1/rules/r1': ok(rule({ confirming: true, version: 2 })) }, said: 'This rule is already unarchived.' },
+  { dialog: 'unmatch', read: { 'GET /api/v1/payment-matches/a': ok(unmatched) }, said: 'This match is already unmatched.' },
+]
+
+/** The same, with nothing changed that was asked for. */
+const UNCHANGED: Record<string, Record<string, Handler>> = { 'disconnect a bank': { [BANK]: ok(bank) }, 'disable a bank application': { 'GET /api/v1/bank-applications/personal': ok(app) } }
+
+async function pressConfirm(c: Case, routes: Record<string, Handler>) {
+  const user = userEvent.setup()
+  const calls = installApi({ ...signedIn(undefined, c.grants), ...c.routes, ...routes })
+  renderApp(c.path)
+  await c.open(user)
+  const dialog = await screen.findByRole('alertdialog')
+  const confirm = () => user.click(within(dialog).getByRole('button', { name: c.confirm }))
+  return { user, dialog, confirm, sent: () => calls.filter((x) => `${x.method} ${x.path}` === c.action) }
+}
+
+describe('a confirmation refused for a newer version', () => {
+  // The first press can meet it: a browser sends a request again when a reused connection is reset.
+  it.each(STANDS)('$dialog: says that the wanted state already stands, and ends the question', async ({ dialog, read, said }) => {
+    const c = byName(dialog)
+    let moved = false
+    const after = Object.fromEntries(
+      Object.entries(read).map(([k, v]): [string, Handler] => [k, (r) => {
+        const h = (moved ? v : c.routes[k]) ?? fail(404, 'not_found', k)
+        return typeof h === 'function' ? h(r) : h
+      }]),
+    )
+    const p = await pressConfirm(c, { ...after, [c.action]: () => ((moved = true), MOVED) })
+    await p.confirm()
+    expect(await screen.findByText(said)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(p.sent()).toHaveLength(1)
+  })
+
+  it.each(STANDS.filter((s) => !s.dialog.startsWith('delete')))('$dialog: otherwise says what stands, blaming nobody', async ({ dialog }) => {
+    const c = byName(dialog)
+    const p = await pressConfirm(c, { ...UNCHANGED[dialog], [c.action]: MOVED })
+    await p.confirm()
+    const alert = await within(p.dialog).findByRole('alert')
+    expect(alert).toHaveTextContent(/^Not [a-z ]+: .+ changed since this page was read\. /)
+    expect(alert).not.toHaveTextContent(/someone|elsewhere/i)
+    expect(p.sent()).toHaveLength(1)
+  })
+
+  it('says "Not confirmed" when what stands cannot be read', async () => {
+    const c = byName('disconnect a bank')
+    const p = await pressConfirm(c, { [BANK]: fail(500, 'internal', 'boom'), [c.action]: MOVED })
+    await p.confirm()
+    expect(await within(p.dialog).findByRole('alert')).toHaveTextContent(`Not confirmed: the latest state could not be read. ${c.check}`)
+  })
+
+  it('reads before it sends a version that moved since a try with no answer', async () => {
+    const c = byName('disconnect a bank')
+    let stored = false
+    const p = await pressConfirm(c, {
+      'GET /api/v1/bank-connections': () => page([stored ? gone : bank]),
+      [BANK]: () => ok(stored ? gone : bank),
+      [c.action]: () => ((stored = true), { cut: true }),
+    })
+    await p.confirm()
+    await within(p.dialog).findByRole('alert')
+    await p.confirm()
+    expect(await screen.findByText('This bank is already disconnected.')).toBeInTheDocument()
+    expect(p.sent()).toHaveLength(1)
+  })
+})
+
+describe('after a lost answer', () => {
+  it.each(['make a rule confirming', 'unarchive a confirming rule'])('%s: the rule is read again, and the page shows it', async (name) => {
+    const c = byName(name)
+    let stored = false
+    const before = c.routes['GET /api/v1/rules/r1']!
+    const p = await pressConfirm(c, {
+      'GET /api/v1/rules/r1': () => (stored ? ok(rule({ confirming: true, version: 2 })) : (before as ReturnType<typeof ok>)),
+      [c.action]: () => ((stored = true), fail(502, 'bad_gateway', 'boom')),
+    })
+    await p.confirm()
+    expect(await screen.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
+    expect(screen.queryByText(/This rule is archived/)).toBeNull()
+    await p.confirm()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(p.sent()).toHaveLength(1)
+  })
+
+  it('a rule page gives the dialog\'s instruction, not another', async () => {
+    const c = byName('unarchive a confirming rule')
+    const p = await pressConfirm(c, { [c.action]: fail(502, 'bad_gateway', 'boom') })
+    await p.confirm()
+    await within(p.dialog).findByRole('alert')
+    expect(screen.getByRole('main', { hidden: true })).not.toHaveTextContent('reload the rule')
+  })
+
+  it('unmatch: the card that replaces the match says that it was unmatched', async () => {
+    const c = byName('unmatch')
+    let stored = false
+    const list = c.routes['GET /api/v1/payment-matches'] as Extract<Handler, (...a: never[]) => unknown>
+    const p = await pressConfirm(c, {
+      'GET /api/v1/payment-matches': (r) => (stored ? page([]) : list(r)),
+      'GET /api/v1/payment-matches/a': () => ok(stored ? unmatched : confirmed),
+      [c.action]: () => ((stored = true), { cut: true }),
+    })
+    await p.confirm()
+    expect(await screen.findByText('Your Unmatch got no answer. The match is unmatched now, perhaps by it.')).toBeInTheDocument()
+    expect(screen.getByRole('main')).not.toHaveTextContent(/elsewhere|Nothing was done/)
+  })
+
+  it('delete a bank application: keeps the name, and the focus goes to the heading', async () => {
+    const c = byName('delete a bank application')
+    let stored = false
+    const p = await pressConfirm(c, { 'GET /api/v1/bank-applications': () => ok({ items: stored ? [] : [app] }), [c.action]: () => ((stored = true), { cut: true }) })
+    await p.confirm()
+    await within(p.dialog).findByRole('alert')
+    await waitFor(() => expect(screen.queryByRole('button', { name: /personal, stored here/, hidden: true })).toBeNull())
+    expect(p.dialog).toHaveAccessibleName('Delete personal?')
+    await p.user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Bank applications' })).toHaveFocus())
+  })
+
+  // The page holds its version while something is typed: an edit must not ride on a version nobody has looked at.
+  it('a settings form with unsaved edits still meets its conflict', async () => {
+    const c = byName('clear a secret')
+    let stored = false
+    const later = { ...secrets, ...off, version: 3, url: 'https://theirs.example', sources: { url: 'api' } }
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/settings/merchant_enrichment': () => ok(stored ? later : secrets), 'PATCH /api/v1/settings/merchant_enrichment': () => ((stored = true), MOVED) })
+    renderApp(c.path)
+    await user.type(await screen.findByRole('textbox', { name: /Country/ }), 'LV')
+    await c.open(user)
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: c.confirm }))
+    expect(await screen.findByText('The API key is already cleared.')).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Changed elsewhere' })).toHaveTextContent('https://theirs.example')
+    expect(screen.getByRole('textbox', { name: /Country/ })).toHaveValue('LV')
+  })
+
+  it('end a commitment that already ends on the date asked for: says so', async () => {
+    const user = userEvent.setup()
+    let stored = false
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/commitments/c-rent': () => ok(commitment(stored ? { end_date: '2099-01-31', version: commitment().version + 1 } : {})),
+      'PATCH /api/v1/commitments/c-rent': () => ((stored = true), MOVED),
+    })
+    renderApp('/commitments/c-rent')
+    await press(user, 'End commitment')
+    const dialog = await screen.findByRole('dialog')
+    await user.clear(within(dialog).getByLabelText('End date'))
+    await user.type(within(dialog).getByLabelText('End date'), '2099-01-31')
+    await user.click(within(dialog).getByRole('button', { name: 'End commitment' }))
+    expect(await screen.findByText(`${commitment().name} already ends on 2099-01-31.`)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 })

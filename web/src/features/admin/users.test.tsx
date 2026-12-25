@@ -242,7 +242,7 @@ describe('users', () => {
     const ask = await screen.findByRole('alertdialog')
     const disable = within(ask).getByRole('button', { name: 'Disable my account' })
     await user.click(disable)
-    expect(await within(ask).findByRole('alert')).toHaveTextContent('Your account was changed elsewhere. The list is refreshed; try again.')
+    expect(await within(ask).findByRole('alert')).toHaveTextContent('Your account changed since this page was read. The list is refreshed; try again.')
     await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/users')).toHaveLength(2))
     reply = fail(409, 'conflict', LAST)
     await user.click(disable)

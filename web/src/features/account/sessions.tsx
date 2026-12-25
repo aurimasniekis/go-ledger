@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { isGone } from '@/lib/saves'
+import { lostAnswer, isGone } from '@/lib/saves'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Laptop, LogOut, Smartphone } from 'lucide-react'
@@ -172,7 +172,7 @@ export function SessionsPage() {
               ended.current = true
               void qc.invalidateQueries({ queryKey: ['sessions'] })
             }
-            if (current && e instanceof Error) throw new Error(`Sign-out failed: ${e.message}`, { cause: e })
+            if (current && e instanceof Error && !lostAnswer(e)) throw new Error(`Sign-out failed: ${e.message}`, { cause: e })
             throw e
           }
           if (unsaved) {

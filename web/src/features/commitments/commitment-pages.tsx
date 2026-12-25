@@ -33,7 +33,7 @@ import { PageState } from '@/components/page-state'
 import { Section } from '@/components/card'
 import { cn } from '@/lib/utils'
 import { useToast } from '@/components/toast'
-import { goneToast, isGone, mayBeSaved, NotSent, maybeSavedText, notConfirmedText, storedText, Unanswered, useSave } from '@/lib/saves'
+import { changedSince, goneToast, isGone, mayBeSaved, NotSent, maybeSavedText, notConfirmedText, storedText, Unanswered, useSave } from '@/lib/saves'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
@@ -359,7 +359,7 @@ function Changes({ changes, using, pending, onChoose }: { changes: Change<Draft>
   return <ChangedElsewhere since="you opened this" changes={changes} label={(k) => MEMBERS[k].label} using={using} pending={pending} onChoose={onChoose} />
 }
 
-const WAITING = 'This commitment was changed elsewhere. The latest values have not loaded yet; try again.'
+const WAITING = 'This commitment changed since this page was read. The latest values have not loaded yet; try again.'
 
 /** Deleting what the person was looking at when they asked: after a change elsewhere it lists it and asks again. */
 function DeleteDialog({ onOpenChange, commitment, onDelete }: { onOpenChange: (o: boolean) => void; commitment: Commitment; onDelete: (held: Commitment) => Promise<void> }) {
@@ -380,7 +380,7 @@ function DeleteDialog({ onOpenChange, commitment, onDelete }: { onOpenChange: (o
         try {
           await onDelete(h.held)
         } catch (e) {
-          if (h.refused(e)) throw new Error('Not deleted: this commitment was changed elsewhere. Look it over before deleting it.', { cause: e })
+          if (h.refused(e)) throw new Error(changedSince('Not deleted', 'this commitment', 'It is still there. Look it over before deleting it.'), { cause: e })
           throw e
         }
       }}
@@ -420,13 +420,19 @@ function EndForm({ commitment: latest, ownOf, onCancel, onEnd, onDone }: { commi
   const [pending, setPending] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [confirmMissing, setConfirmMissing] = useState(false)
-  const h = useHeldCommitment(latest, latest, typed === undefined ? {} : { endDate: typed }, (kept, was, _now, own) => {
+  const toast = useToast()
+  const h = useHeldCommitment(latest, latest, typed === undefined ? {} : { endDate: typed }, (kept, was, now, own) => {
+    // The date that was asked for stands, whoever wrote it: the browser may have sent the request twice.
+    if (!own && now.end_date === typed?.trim() && was.end_date !== now.end_date) {
+      toast({ tone: 'info', title: `${now.name} already ends on ${now.end_date}.` })
+      return onDone()
+    }
     setTyped(kept.endDate)
     if (was.end_date) setRemoved(true)
     setConfirmed(false)
     setConfirmMissing(false)
     setStored(!!own)
-    setError(own ? undefined : 'Not ended: this commitment was changed elsewhere. The latest values have been loaded; review them and end it again.')
+    setError(own ? undefined : changedSince('Not ended', 'this commitment', `${now.end_date ? 'It ends on ' + now.end_date : 'It has no end date'} now. Review it and end it again.`))
   }, ownOf)
   const commitment = h.held
   const on = typed ?? commitment.end_date ?? (removed ? '' : today)
@@ -458,7 +464,7 @@ function EndForm({ commitment: latest, ownOf, onCancel, onEnd, onDone }: { commi
         } catch (err) {
           if (h.refused(err)) setError(undefined)
           else if (err instanceof ApiError && err.errors.some((x) => x.field === 'end_date')) setFieldError(err.errors.find((x) => x.field === 'end_date')!.message)
-          else if (mayBeSaved(err)) setError(notConfirmedText(err))
+          else if (mayBeSaved(err)) setError(notConfirmedText(err, 'It may be saved: check the end date on this page before you try again.'))
           else setError(err instanceof Error ? err.message : 'The end date was not saved.')
           setPending(false)
         } finally {

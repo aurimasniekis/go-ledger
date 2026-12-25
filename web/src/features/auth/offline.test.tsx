@@ -78,6 +78,8 @@ function save(client: ReturnType<typeof makeQueryClient>, meta?: { readOnly: boo
 }
 const question = () => screen.findByRole('alertdialog', { name: 'Sign out and discard what is not saved?' })
 
+const SIGNED_OUT_UNKNOWN = 'Not confirmed: there is no connection to the server. It is not known whether you were signed out: reload the page to check.'
+
 describe('offline', () => {
   it('opens a page: the session is checked and its data read', async () => {
     online(false)
@@ -134,7 +136,7 @@ describe('offline', () => {
     await loaded()
     online(false)
     await pressSignOut(user)
-    expect(await screen.findByText('Sign-out failed: Cannot reach the server.')).toHaveAttribute('role', 'alert')
+    expect(await screen.findByText(SIGNED_OUT_UNKNOWN)).toHaveAttribute('role', 'alert')
     expect(screen.queryByText('You signed out.')).toBeNull()
     expect(history.location.pathname).toBe('/account/tokens')
   })
@@ -198,7 +200,7 @@ describe('signing out while a change waits to be sent', () => {
     await pressSignOut(user)
     const q = await question()
     await user.click(within(q).getByRole('button', { name: 'Sign out and discard' }))
-    expect(await within(q).findByText('Sign-out failed: Cannot reach the server.')).toBeInTheDocument()
+    expect(await within(q).findByText(SIGNED_OUT_UNKNOWN)).toBeInTheDocument()
     expect(screen.queryByText('You signed out.')).toBeNull()
     online(true)
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
@@ -256,7 +258,7 @@ const PLACES = [
     late: LATE,
     request: SIGN_OUT,
     accepted: ok(undefined, 204),
-    failure: 'Sign-out failed: Cannot reach the server.',
+    failure: SIGNED_OUT_UNKNOWN,
     ask: async (u: ReturnType<typeof userEvent.setup>) => {
       await loaded()
       return () => pressSignOut(u)
@@ -274,7 +276,7 @@ const PLACES = [
     late: LATE,
     request: `DELETE /api/v1/auth/sessions/${current.id}`,
     accepted: ok(undefined, 204),
-    failure: 'Sign-out failed: Cannot reach the server.',
+    failure: SIGNED_OUT_UNKNOWN,
     ask: async (u: ReturnType<typeof userEvent.setup>) => {
       const button = await screen.findByRole('button', { name: 'Sign out of this session' })
       return () => u.click(button)
@@ -291,7 +293,7 @@ const PLACES = [
     plainConfirm: 'Disable my account',
     request: `PATCH /api/v1/users/${ME.id}`,
     accepted: ok({ ...ME, disabled: true, version: 2 }),
-    failure: 'Disabling failed: Cannot reach the server.',
+    failure: 'Not confirmed: there is no connection to the server. It is not known whether your account was disabled: reload the page to check.',
     late: LATE_DISABLED,
     ask: async (u: ReturnType<typeof userEvent.setup>) => {
       const trigger = await screen.findByRole('button', { name: 'Actions for alice' })
@@ -502,14 +504,14 @@ describe('a failed sign-out in the account menu', () => {
     const { user, client } = open('/account/tokens', { [SIGN_OUT]: down })
     await loaded()
     await pressSignOut(user)
-    await screen.findByText('Sign-out failed: Cannot reach the server.')
+    await screen.findByText(SIGNED_OUT_UNKNOWN)
     online(false)
     save(client)
     await user.click(screen.getByRole('button', { name: 'Sign out' }))
     await question()
     await user.keyboard('{Enter}')
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    expect(screen.queryByText('Sign-out failed: Cannot reach the server.')).toBeNull()
+    expect(screen.queryByText(SIGNED_OUT_UNKNOWN)).toBeNull()
   })
 })
 

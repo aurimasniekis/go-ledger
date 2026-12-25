@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LogOut, Monitor, Moon, Search, Sun } from 'lucide-react'
-import { SignOutDialog } from '@/components/sign-out-dialog'
+import { SIGN_OUT_UNKNOWN, SignOutDialog } from '@/components/sign-out-dialog'
+import { lostAnswer, notConfirmedText } from '@/lib/saves'
 import { askBeforeLeaving } from '@/components/leave-guard'
 import { releasePerson } from '@/lib/page-person'
 import { keepLateSaves, useSignOutRequest, useWaitingSaves } from '@/lib/sign-out'
@@ -230,7 +231,7 @@ export function AccountMenu({ className }: { className?: string }) {
           </button>
           {out.isError && (
             <p role="alert" className="px-2 text-xs text-status-error">
-              Sign-out failed: {out.error.message}
+              {lostAnswer(out.error) ? notConfirmedText(out.error, SIGN_OUT_UNKNOWN) : `Sign-out failed: ${out.error.message}`}
             </p>
           )}
         </div>
@@ -243,6 +244,8 @@ export function AccountMenu({ className }: { className?: string }) {
         closeWhenNothingWaits
         onConfirm={() =>
           out.mutateAsync().catch((e: Error) => {
+            // A lost answer is the dialog's to word.
+            if (lostAnswer(e)) throw e
             throw new Error(`Sign-out failed: ${e.message}`, { cause: e })
           })
         }

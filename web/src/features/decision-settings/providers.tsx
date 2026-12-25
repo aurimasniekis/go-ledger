@@ -1,4 +1,7 @@
 import { useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/api'
+import { changedSince, type Standing } from '@/lib/saves'
 import { CircleOff, KeyRound } from 'lucide-react'
 import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
 import { useAnnounce } from '@/components/announcer'
@@ -14,8 +17,8 @@ import { Facts } from '@/components/facts'
 import { Flag, SourceChip } from '@/features/settings/shared'
 import { formatInstant } from '@/lib/format'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
-import { usePatchDecisionObject, useResetDecisionObject, type Loaded } from './api'
-import { explained, isPinned, lines, LockedMember, memberErrors, Origins, PROVIDER_NAME, sameList, taskName } from './shared'
+import { decisionObjectPath, decisionSettingsKey, usePatchDecisionObject, useResetDecisionObject, type Loaded } from './api'
+import { atDefaults, explained, isPinned, lines, LockedMember, memberErrors, Origins, PROVIDER_NAME, sameList, taskName } from './shared'
 import type { DecisionProviderSettings, ProviderName, TaskName } from './types'
 import { NameCell } from './name-cell'
 
@@ -132,6 +135,14 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
   const reset = useResetDecisionObject('decision-providers', name)
   const announce = useAnnounce()
   const label = PROVIDER_NAME[name]
+  const qc = useQueryClient()
+  const standing = async (action: 'clear' | 'reset'): Promise<Standing> => {
+    const now = await apiFetch<DecisionProviderSettings>(decisionObjectPath('decision-providers', name))
+    void qc.invalidateQueries({ queryKey: decisionSettingsKey })
+    if (action === 'clear')
+      return now.api_key_set && now.api_key_source === 'api' ? { changed: changedSince('Not cleared', label, 'The key is still stored. Check it before you try again.') } : { done: 'The ' + label + ' key is already cleared.' }
+    return atDefaults(now) ? { done: label + ' is already at its defaults.' } : { changed: changedSince('Not reset', label, 'It still holds values stored here. Check them before you try again.') }
+  }
   return (
     <>
       <ConfirmDialog
@@ -143,6 +154,8 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
         confirmLabel="Clear key"
         check="It is not known whether the key was cleared: check the provider's key before you try again."
         waiting={patch.isPaused}
+        standing={() => standing('clear')}
+        version={s.version}
         destructive
         onConfirm={async () => {
           await explained(patch.mutateAsync({ version: s.version, patch: { api_key: null } }))
@@ -158,6 +171,8 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
         confirmLabel="Reset"
         check="It is not known whether the provider was reset: check it before you try again."
         waiting={reset.isPaused}
+        standing={() => standing('reset')}
+        version={s.version}
         onConfirm={async () => {
           await explained(reset.mutateAsync(s.version))
           announce(label + ' reset to its defaults.')
