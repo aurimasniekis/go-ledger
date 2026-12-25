@@ -133,7 +133,7 @@ describe('Home with a bank that reported no accounts', () => {
     renderApp('/', makeQueryClient())
     const empty = (await within(await screen.findByRole('region', { name: 'Balance' })).findByText('No balance counted')).closest('section')!
     expect(empty).toHaveTextContent(`Not in Balance, bank reported no accounts: ${EXAMPLE}`)
-    expect(document.body).not.toHaveTextContent('has not reported a balance for any account yet')
+    expect(document.body).not.toHaveTextContent('has no balance it can use for any account yet')
     expect(screen.getByTestId('savings-disconnected')).toHaveTextContent('Not in the savings totals, bank reported no accounts: Rainy-day savings, Holiday savings and Emergency fund (Example Bank).')
     expect(screen.queryByTestId('savings-empty')).toBeNull()
     expect(screen.getByTestId('owed-disconnected')).toHaveTextContent('You may owe more than shown. Not in the owed total, bank reported no accounts: Example card (Example Bank).')
@@ -144,7 +144,7 @@ describe('Home with a bank that reported no accounts', () => {
     renderApp('/', makeQueryClient())
     const empty = (await within(await screen.findByRole('region', { name: 'Balance' })).findByText('No balance counted')).closest('section')!
     expect(empty).toHaveTextContent(NONE_COUNTED)
-    expect(document.body).not.toHaveTextContent('has not reported a balance for any account yet')
+    expect(document.body).not.toHaveTextContent('has no balance it can use for any account yet')
     expect(screen.getByTestId('savings-disconnected')).toHaveTextContent('Not in the savings totals, bank reported no accounts:')
   })
 
@@ -153,7 +153,7 @@ describe('Home with a bank that reported no accounts', () => {
     renderApp('/', makeQueryClient())
     const empty = (await within(await screen.findByRole('region', { name: 'Balance' })).findByText('No balance counted')).closest('section')!
     expect(empty).toHaveTextContent(NONE_COUNTED)
-    expect(document.body).not.toHaveTextContent('has not reported a balance for any account yet')
+    expect(document.body).not.toHaveTextContent('has no balance it can use for any account yet')
     expect(document.body).not.toHaveTextContent('reported no accounts')
   })
 
@@ -164,7 +164,7 @@ describe('Home with a bank that reported no accounts', () => {
     expect(empty).toHaveTextContent(NONE_COUNTED)
     expect(document.body).not.toHaveTextContent('reported no accounts')
     expect(document.body).not.toHaveTextContent('bank disconnected')
-    expect(document.body).not.toHaveTextContent('has not reported a balance for any account yet')
+    expect(document.body).not.toHaveTextContent('has no balance it can use for any account yet')
   })
 
   it('drops the line when the outlook counts the accounts again', async () => {
@@ -222,7 +222,7 @@ describe('empty totals while the accounts exist', () => {
   it.each([
     ['empty, then disconnected', emptyThenDisconnected, SAVINGS_NOT_COUNTED, OWED_NOT_COUNTED],
     ['the savings and card accounts dropped', dropped, SAVINGS_NOT_COUNTED, OWED_NOT_COUNTED],
-    ['no balance yet', noBalanceYet, 'The bank has not reported a balance for any savings or emergency fund account yet.', 'The bank has not reported a balance for any card or loan account yet.'],
+    ['no balance yet', noBalanceYet, 'Ledger has no balance it can use for any savings or emergency fund account yet.', 'Ledger has no balance it can use for any card or loan account yet.'],
     ['no such account', dayToDayOnly, SAVINGS_NONE, OWED_NONE],
   ])('%s: Home and Accounts say what is true', async (_, outlook, savings, owed) => {
     installApi(accountsRoutes(outlook))
@@ -271,6 +271,11 @@ describe('empty totals while the accounts exist', () => {
     expect(emptyTotal(o, (p) => p === 'credit_card' || p === 'loan')).toBeNull()
     expect(leftOutNote(o, 'Not in Balance', day)).not.toBeNull()
     expect(leftOutNote(o, 'Not in this total', saver)).toBeNull()
+  })
+
+  it('claims nothing about what the bank reported while Ledger has no balance to use', () => {
+    const o = noBalanceYet()
+    expect(emptyTotal(o, saver, 'savings or emergency fund ')).toEqual({ title: 'No usable balance yet', text: 'Ledger has no balance it can use for any savings or emergency fund account yet.' })
   })
 
   it('counts a balance of a type Ledger does not read as reported', () => {

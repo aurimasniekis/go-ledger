@@ -32,6 +32,7 @@ import { ConsentCallbackPage } from '@/features/banking/callback-page'
 import { AccountsPage } from '@/features/bank-data/accounts-page'
 import { AccountDetailPage } from '@/features/bank-data/account-detail'
 import { TransactionsPage } from '@/features/bank-data/transactions-page'
+import { BankReadGate } from '@/features/bank-data/bank-read-gate'
 import { isIsoDate } from '@/lib/format'
 import { isULID } from '@/lib/ulid'
 import { lazyPage } from '@/lib/lazy-page'
@@ -193,7 +194,12 @@ const transactionsRoute = createRoute({
   }),
   component: function TransactionsRoute() {
     const params = useParams({ strict: false }) as { id?: string }
-    return <TransactionsPage search={transactionsRoute.useSearch()} id={params.id} />
+    const search = transactionsRoute.useSearch()
+    return (
+      <BankReadGate title="Transactions" description="Exactly as each bank reported them, in their own currency." hidden="Transactions are not shown.">
+        <TransactionsPage search={search} id={params.id} />
+      </BankReadGate>
+    )
   },
 })
 const transactionsIndexRoute = createRoute({ getParentRoute: () => transactionsRoute, path: '/', component: () => null })
