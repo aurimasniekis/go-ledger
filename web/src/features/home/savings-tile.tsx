@@ -82,14 +82,13 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
           </Link>
         </p>
       ) : (
-        // A size container: below 15rem (a phone at 200 % text) a row's label wraps instead of being cut; wider, it stays
-        // on one line as before.
-        <ul className="-my-1 divide-y divide-border @container" data-testid="savings-rows">
+        // A label that has no room beside its amount wraps; it is never cut.
+        <ul className="-my-1 divide-y divide-border" data-testid="savings-rows">
           {saved.map((r) => (
             <li key={r.purpose} data-testid={'savings-' + r.purpose} className="flex min-h-13 flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
               <IconBox icon={PURPOSE_ICON[r.purpose]} />
               <div className="min-w-[min(5rem,100%)] flex-1">
-                <p className="truncate text-small font-semibold @max-[15rem]:overflow-visible @max-[15rem]:break-words @max-[15rem]:whitespace-normal">{r.label}</p>
+                <p className="text-small font-semibold break-words">{r.label}</p>
                 <p className="text-label text-muted-foreground">{plural(r.accountCount, 'account')}</p>
               </div>
               <Totals row={r} size="stat" />

@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+import { expectNoSideways, expectNoticeButtonClear, reflowSetUp, reflowThemes } from './reflow'
 import { axe, checkScreens, expectWholeWords, expectWordsInside, type Screen } from './settings-screens'
 
 // Deleting a disconnected bank (ADR-0111): every state of the sheet with the API stubbed in the browser and the clock
@@ -153,9 +153,14 @@ const SCREENS: Screen[] = [
   sheet('session-ended', {}, /^The deletion of Sample Savings Bank was sent/, async (p) => {
     await confirm(p)
     await expect(p.getByRole('heading', { name: 'Backup first, then the deletion' })).toBeVisible()
+    await expect(p.getByText(/^Keep this page open/)).toBeVisible()
     await p.route('**/api/v1/auth/session', (r) => error(r, 401, 'unauthenticated', 'Sign in.'))
     await p.clock.setFixedTime(new Date(Date.parse(now) + 3_600_000))
     await p.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    // The notice says to sign in again: nothing beside it says to stay.
+    await expect(p.getByRole('dialog').getByRole('button', { name: 'Sign in again' })).toBeVisible()
+    await expect(p.getByText(/^Keep this page open/)).toHaveCount(0)
+    await expectNoticeButtonClear(p, 'the notice in the sheet')
   }),
   sheet('done', { purge: [(r) => reply(r, purged())] }, 'The backup file still holds this data', confirm),
   sheet('done-entry', { preview: [(r) => reply(r, preview(ZERO))], purge: [(r) => reply(r, purged(ZERO))] }, 'Ledger wrote a backup file', async (p) => p.getByRole('button', { name: 'Delete entry' }).click(), 'Placeholder Bank'),

@@ -62,6 +62,7 @@ const uiPairs: [string, string][] = ['border-control', 'ring', ...CHART].flatMap
 const exempt: Record<string, string> = {
   border: 'decorative divider; a control boundary uses border-control',
   'chart-track': 'decorative track behind chart fills; every chart carries its values as text',
+  skeleton: 'loading blocks, always with the loading words; checked below to be seen on every surface',
   'manual-bg': 'tint, checked as the background of manual',
   scrim: 'backdrop behind a dialog or sheet, never behind text of its own; checked below to darken the page',
   secondary: 'fill, checked as the secondary-foreground pair',
@@ -140,6 +141,13 @@ describe('theme tokens meet WCAG 2.2 AA', () => {
         expect(lum(sheet), s).toBeLessThan(lum(t[s]!))
         expect(lum(over(sheet, 0.5)), s).toBeLessThan(lum(sheet))
       }
+    })
+  }
+
+  // Loading blocks were filled with muted, which is nearly the colour of a dark sheet (1.02:1) and of the light page.
+  for (const [name, t] of Object.entries(themes)) {
+    it(`${name}: a loading block is seen on every surface`, () => {
+      for (const s of SURFACES) expect(ratio(t.skeleton!, t[s]!), s).toBeGreaterThanOrEqual(1.15)
     })
   }
 

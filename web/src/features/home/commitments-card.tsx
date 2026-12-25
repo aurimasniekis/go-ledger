@@ -164,36 +164,39 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
           Also {others.join('; ')}. Currencies are never added together.
         </p>
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <RowList
-          title="Overdue"
-          testId="overdue-list"
-          rows={overdue}
-          tone="overdue"
-          {...p}
-          empty={o && !earlier.length ? 'Nothing overdue.' : null}
-          after={
-            <>
-              {earlier.map((e) => (
-                <RemainderRow key={e.month} r={e} />
-              ))}
-              {/* Without the outlook, overdue occurrences of earlier months may be missing from the rows above: say so. */}
-              {!o && (
-                <li data-testid="overdue-unchecked" className="rounded-xl bg-muted px-3 py-3 text-small text-muted-foreground">
-                  {outlookPending ? 'Checking earlier months…' : 'Earlier months not checked: the outlook did not load.'}
-                </li>
-              )}
-            </>
-          }
-        />
-        <RowList
-          title="Next due"
-          testId="next-due-list"
-          rows={next}
-          tone="upcoming"
-          {...p}
-          empty={p.range.isPending ? 'Loading…' : p.range.isError ? 'Could not load the next due dates.' : 'Nothing else due this month or next.'}
-        />
+      {/* Beside each other only where a row has room for its words: with large text the lists go under each other. */}
+      <div className="@container">
+        <div className="grid gap-4 sm:@min-[24rem]:grid-cols-2">
+          <RowList
+            title="Overdue"
+            testId="overdue-list"
+            rows={overdue}
+            tone="overdue"
+            {...p}
+            empty={o && !earlier.length ? 'Nothing overdue.' : null}
+            after={
+              <>
+                {earlier.map((e) => (
+                  <RemainderRow key={e.month} r={e} />
+                ))}
+                {/* Without the outlook, overdue occurrences of earlier months may be missing from the rows above: say so. */}
+                {!o && (
+                  <li data-testid="overdue-unchecked" className="rounded-xl bg-muted px-3 py-3 text-small text-muted-foreground">
+                    {outlookPending ? 'Checking earlier months…' : 'Earlier months not checked: the outlook did not load.'}
+                  </li>
+                )}
+              </>
+            }
+          />
+          <RowList
+            title="Next due"
+            testId="next-due-list"
+            rows={next}
+            tone="upcoming"
+            {...p}
+            empty={p.range.isPending ? 'Loading…' : p.range.isError ? 'Could not load the next due dates.' : 'Nothing else due this month or next.'}
+          />
+        </div>
       </div>
     </Section>
   )

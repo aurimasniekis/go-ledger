@@ -14,6 +14,7 @@ export const TOKEN_GROUPS: { id: string; title: string; tokens: TokenInfo[] }[] 
       { name: 'surface', swatch: 'bg-surface', note: 'Panels and cards' },
       { name: 'surface-raised', swatch: 'bg-surface-raised', note: 'Popovers, raised panels' },
       { name: 'muted', swatch: 'bg-muted', note: 'Subtle fills' },
+      { name: 'skeleton', swatch: 'bg-skeleton', note: 'Loading blocks, seen on every surface' },
       { name: 'foreground', swatch: 'bg-foreground', note: 'Body text' },
       { name: 'muted-foreground', swatch: 'bg-muted-foreground', note: 'Secondary text' },
       { name: 'scrim', swatch: 'bg-scrim', note: 'Backdrop of dialogs and sheets, at 40 to 50 %' },
