@@ -31,6 +31,7 @@ import { Breadcrumb } from '@/components/breadcrumb'
 import { StoredNote } from '@/components/stored-note'
 import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
+import { PageState } from '@/components/page-state'
 
 const SENSITIVE =
   'This change is sensitive. A rule that confirms can pay an occurrence without you (still only through every safeguard), so making a rule confirming, changing a confirming rule\'s expression or priority, enabling it and unarchiving it need a recent sign-in: you will be asked for your password if you have not signed in lately. An API token needs the root token instead.'
@@ -51,17 +52,28 @@ const toDraft = (r: MatchingRule | null): Draft => ({
 })
 const byteLength = (s: string) => new TextEncoder().encode(s).length
 
+const BACK = { to: '/admin/rules', label: 'Matching rules' }
+
 function Back() {
   return (
     <Breadcrumb>
-      <Link to="/admin/rules">Matching rules</Link>
+      <Link to={BACK.to}>{BACK.label}</Link>
     </Breadcrumb>
+  )
+}
+
+/** While the permissions are read, before anything of the page is known. */
+function Checking({ title }: { title: string }) {
+  return (
+    <PageState back={BACK} titleId="rule-title" title={title}>
+      <LoadingState label="your permissions" />
+    </PageState>
   )
 }
 
 export function NewRulePage() {
   const me = useMe()
-  if (me.isPending) return <LoadingState label="your permissions" />
+  if (me.isPending) return <Checking title="New matching rule" />
   if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess />
   return (
     <section aria-labelledby="rule-title">
@@ -82,7 +94,7 @@ export function EditRuleRoutePage() {
 export function EditRulePage({ id, created }: { id: string; created?: boolean }) {
   const me = useMe()
   const q = useRule(id)
-  if (me.isPending) return <LoadingState label="your permissions" />
+  if (me.isPending) return <Checking title="Matching rule" />
   if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess />
   if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
     return (
@@ -95,7 +107,7 @@ export function EditRulePage({ id, created }: { id: string; created?: boolean })
   return (
     <section aria-labelledby="rule-title">
       <Back />
-      <QueryState query={q} label="the rule" stamp="none">
+      <QueryState query={q} label="the rule" stamp="none" head={<PageHeader titleId="rule-title" title="Matching rule" />}>
         {(r) => <RuleForm rule={r} created={created} canWrite={holds(me.data?.grants, 'rules:write')} stamp={<UpdatedStamp query={q} label="the rule" inline />} />}
       </QueryState>
     </section>

@@ -1,6 +1,8 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory } from '@tanstack/react-router'
+import { App } from '@/App'
 import { setCsrfToken } from '@/lib/api'
 import { ALL_GRANTS, fail, installApi, ok, renderApp, sess, session, signedIn, type Handler } from '@/test/fake-api'
 
@@ -162,6 +164,28 @@ describe('shell while signed in', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull())
     await waitFor(() => expect(more).toHaveFocus())
     expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('keeps focus on the heading when the loaded page replaces the one over its loading state', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/occurrences/summary': summary,
+      'GET /api/v1/merchants/m1': async () => {
+        await held
+        return fail(404, 'not_found', 'no such merchant')
+      },
+    })
+    const history = createMemoryHistory({ initialEntries: ['/month'] })
+    render(<App history={history} />)
+    await screen.findByRole('heading', { level: 1 })
+    act(() => history.push('/merchants/m1'))
+    const loading = await screen.findByRole('heading', { level: 1, name: 'Merchant' })
+    await waitFor(() => expect(loading).toHaveFocus())
+    release()
+    const loaded = await screen.findByRole('heading', { level: 1, name: 'Merchant not found' })
+    await waitFor(() => expect(loaded).toHaveFocus())
   })
 
   it('moves focus to the new page\'s h1 after a navigation, and sets its title', async () => {

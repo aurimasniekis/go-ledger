@@ -141,14 +141,23 @@ function usePageTitleAndFocus(signedIn: boolean) {
     }
     const main = document.getElementById('main')
     if (!main) return
+    // The heading focus was given to. A page's heading may be replaced (the one over its loading state by the loaded
+    // page's): focus that went with it goes on to the new one.
+    let heading: HTMLElement | undefined
+    let obs: MutationObserver | undefined
     const tryFocus = () => {
       const h1 = main.querySelector('h1')
-      if (!h1) return false
+      if (!h1) return
       const active = document.activeElement
       // Focus the page put inside itself stays; focus on the shell's own links under the title (the area's pages row,
       // the pill) does not count: they persist across pages, so the new page's h1 takes it (S2b code review).
-      if (active && active !== main && main.contains(active) && !active.closest('[data-shell-after-title]')) return true
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return true
+      const kept =
+        (active && active !== main && main.contains(active) && !active.closest('[data-shell-after-title]')) ||
+        document.querySelector('[role="dialog"], [role="alertdialog"]')
+      if (kept) {
+        if (active !== heading) obs?.disconnect()
+        return
+      }
       if (!h1.hasAttribute('tabindex')) {
         h1.setAttribute('tabindex', '-1')
         h1.setAttribute('data-route-focus', '')
@@ -156,18 +165,19 @@ function usePageTitleAndFocus(signedIn: boolean) {
       // Focus without scrolling. On a real navigation the router has already taken the page to the top. On Back, the page has
       // restored its own position (the phone's feed), and the heading may be off screen: focusing it must not move that position.
       h1.focus({ preventScroll: true })
-      return true
+      heading = h1
     }
-    let obs: MutationObserver | undefined
+    let stop: ReturnType<typeof setTimeout> | undefined
     // After the frame, so a closing sheet or menu has given focus back first.
     const frame = requestAnimationFrame(() => {
-      if (tryFocus()) return
       obs = new MutationObserver(() => {
-        if (tryFocus()) obs?.disconnect()
+        if (!heading || (!heading.isConnected && document.activeElement === document.body)) tryFocus()
       })
       obs.observe(main, { childList: true, subtree: true })
+      // A page that never shows a heading is not watched for ever.
+      stop = setTimeout(() => !heading && obs?.disconnect(), 5000)
+      tryFocus()
     })
-    const stop = setTimeout(() => obs?.disconnect(), 5000)
     return () => {
       cancelAnimationFrame(frame)
       clearTimeout(stop)

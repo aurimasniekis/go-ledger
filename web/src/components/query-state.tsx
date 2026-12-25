@@ -16,23 +16,33 @@ export function QueryState<T>({
   label,
   children,
   stamp = 'line',
+  head,
 }: {
   query: Pick<UseQueryResult<T>, 'data' | 'error' | 'isError' | 'isPending' | 'isFetching' | 'dataUpdatedAt' | 'refetch'>
   label: string
   children: (data: T) => ReactNode
   /** 'none': the caller shows the "Updated …" stamp itself (UpdatedStamp, in a header row or a description line). A failed refresh still shows its StaleNotice here. */
   stamp?: 'line' | 'none'
+  /** The page's heading, shown while there is nothing to show: for a page whose heading is inside `children`. */
+  head?: ReactNode
 }) {
-  if (query.isPending) return <LoadingState label={label} />
   if (query.data === undefined) {
-    if (isNetworkError(query.error)) return <DisconnectedState onRetry={() => void query.refetch()}>Could not load {label}: there is no connection to the server. Nothing is shown because nothing has loaded yet.</DisconnectedState>
     return (
-      <div className="space-y-2">
-        <FormError message={`Could not load ${label}: ${query.error?.message ?? 'unknown error'}`} />
-        <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-          Try again
-        </Button>
-      </div>
+      <>
+        {head}
+        {query.isPending ? (
+          <LoadingState label={label} />
+        ) : isNetworkError(query.error) ? (
+          <DisconnectedState onRetry={() => void query.refetch()}>Could not load {label}: there is no connection to the server. Nothing is shown because nothing has loaded yet.</DisconnectedState>
+        ) : (
+          <div data-state-panel className="clear-both space-y-2">
+            <FormError message={`Could not load ${label}: ${query.error?.message ?? 'unknown error'}`} />
+            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+              Try again
+            </Button>
+          </div>
+        )}
+      </>
     )
   }
   return (

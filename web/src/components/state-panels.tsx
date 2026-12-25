@@ -12,11 +12,14 @@ import { formatInstant } from '@/lib/format'
  * Each says what happened, what is still true (for example that nothing was changed) and what to do next.
  * Status is a badge (icon plus words), never colour alone. Roles: loading and stale are "status" (polite),
  * failed and disconnected are "alert". None of them moves focus.
+ *
+ * A panel with a box of its own starts below the shell's floated top bar (`clear-both`), so the bar never lies on it,
+ * however tall the bar is (large text). A page that shows one in place of itself puts its heading over it (PageState).
  */
 
 export function LoadingState({ label, className = '' }: { label: string; className?: string }) {
   return (
-    <div role="status" aria-busy="true" className={`space-y-2 rounded-md border border-border bg-surface p-4 ${className}`}>
+    <div data-state-panel role="status" aria-busy="true" className={`clear-both space-y-2 rounded-md border border-border bg-surface p-4 ${className}`}>
       <p className="text-muted-foreground">Loading {label}…</p>
       <div aria-hidden className="h-4 w-2/3 rounded-sm bg-muted" />
       <div aria-hidden className="h-4 w-1/2 rounded-sm bg-muted" />
@@ -49,10 +52,11 @@ export function EmptyState({
   const H = level === 2 ? 'h2' : 'h3'
   return (
     <section
+      data-state-panel={bare ? undefined : true}
       aria-labelledby={id}
       className={cn(
         'flex flex-col items-center px-4 py-8 text-center',
-        !bare && 'rounded-card border border-border bg-surface shadow-card',
+        !bare && 'clear-both rounded-card border border-border bg-surface shadow-card',
       )}
     >
       <span aria-hidden className="mb-3 grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
@@ -76,6 +80,9 @@ function Retry({ onRetry, label = 'Try again' }: { onRetry: () => void; label?: 
   )
 }
 
+/** A server's message with its full stop, so what follows it (the reference) does not run into it. */
+const asSentence = (s: string) => (/[.!?…]$/.test(s) ? s : s + '.')
+
 /**
  * A request that was answered with an error. Nothing is changed by a failed read; say so. Quiet (spec v2 2.4): the
  * human title ("Balance not loaded") with the error icon leads at body size; the technical detail (the server's
@@ -96,17 +103,16 @@ export function FailedState({
 }) {
   const api = error instanceof ApiError ? error : null
   return (
-    <div role="alert" className={cn('space-y-2', !bare && 'rounded-xl border border-border bg-surface p-4')}>
+    <div data-state-panel={bare ? undefined : true} role="alert" className={cn('space-y-2', !bare && 'clear-both rounded-xl border border-border bg-surface p-4')}>
       {/* Never narrower than its longest word, so no word is broken: where the word does not fit beside the icon (320 px at
-          200 % text) the title goes under it, and where the panel starts beside the floated top bar (a page without a
-          title, on a wide window with large text) the title moves below the bar. */}
+          200 % text) the title goes under it. */}
       <p className="flex min-w-min flex-wrap items-center gap-2 text-sm font-semibold">
         <OctagonX aria-hidden className="size-4 shrink-0 text-status-error" />
         <span className="flex-1 basis-[min-content] font-semibold">{title}</span>
       </p>
       {children && <p className="text-small text-muted-foreground">{children}</p>}
       <p className="text-xs break-words text-muted-foreground">
-        Nothing was changed. {error?.message ?? 'The request failed.'}
+        Nothing was changed. {asSentence(error?.message || 'The request failed.')}
         {api?.requestId ? (
           <>
             {' '}
@@ -130,7 +136,7 @@ export function DisconnectedState({
   onRetry?: () => void
 }) {
   return (
-    <div role="alert" className="space-y-2 rounded-md border border-border-control bg-surface p-4">
+    <div data-state-panel role="alert" className="clear-both space-y-2 rounded-md border border-border-control bg-surface p-4">
       <StatusBadge status="disconnected" />
       <p className="text-sm font-medium">Cannot reach {what}.</p>
       <p className="text-sm">

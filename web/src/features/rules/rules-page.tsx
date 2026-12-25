@@ -14,6 +14,7 @@ import { Field } from '@/components/field'
 import { Mono } from '@/components/mono'
 import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
+import { PageState } from '@/components/page-state'
 import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { SegmentedControl } from '@/components/segmented-control'
 import { EmptyState, LoadingState } from '@/components/state-panels'
@@ -62,7 +63,12 @@ export function RulesPage() {
   }, [focusTitle])
   const list = useRules(archived, deferred, holds(me.data?.grants, 'rules:read'))
   useLoadAll(list)
-  if (me.isPending) return <LoadingState label="your permissions" />
+  if (me.isPending)
+    return (
+      <PageState title="Matching rules">
+        <LoadingState label="your permissions" />
+      </PageState>
+    )
   if (!holds(me.data?.grants, 'rules:read')) return <NoRulesAccess />
   // Rules run in ascending priority, then by identifier (docs/rules.md): the list shows that order for what has loaded.
   const items = [...(list.data ?? [])].sort((a, b) => a.priority - b.priority || (a.id < b.id ? -1 : 1))

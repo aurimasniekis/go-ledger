@@ -37,6 +37,15 @@ describe('state panels', () => {
     expect(retry).toHaveBeenCalledOnce()
   })
 
+  it('ends the server message with a full stop before the reference, without doubling one', () => {
+    const failed = (message: string) => <FailedState title="Could not load" error={new ApiError(500, { message, code: 'internal', request_id: 'req_1' })} />
+    const { rerender } = render(failed('The server could not answer'))
+    expect(screen.getByRole('alert')).toHaveTextContent('The server could not answer. Reference req_1.')
+    rerender(failed('The server could not answer.'))
+    expect(screen.getByRole('alert')).toHaveTextContent('The server could not answer. Reference req_1.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('..')
+  })
+
   it('disconnected says what is still on screen and that nothing can be saved', async () => {
     const retry = vi.fn()
     render(<DisconnectedState onRetry={retry} />)

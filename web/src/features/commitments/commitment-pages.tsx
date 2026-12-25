@@ -27,8 +27,8 @@ import { MEMBERS, same, useHeldCommitment, type Draft } from './conflict'
 import { commitmentKey, createCommitment, deleteCommitment, getCommitment, patchCommitment, useCommitment, useInvalidateCommitments } from './api'
 import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, type FormValues } from './form-model'
 import { kindLabel, type Commitment } from './types'
-import { AfterTitle } from '@/components/shell/header-slots'
 import { PageHeader } from '@/components/page-header'
+import { PageState } from '@/components/page-state'
 import { Section } from '@/components/card'
 import { cn } from '@/lib/utils'
 import { mayBeSaved, NotSent, maybeSavedText, storedText, Unanswered } from '@/lib/saves'
@@ -36,10 +36,12 @@ import { mayBeSaved, NotSent, maybeSavedText, storedText, Unanswered } from '@/l
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
 
+const BACK = { to: '/commitments', label: 'Commitments' }
+
 function Trail() {
   return (
     <Breadcrumb>
-      <Link to="/commitments">Commitments</Link>
+      <Link to={BACK.to}>{BACK.label}</Link>
     </Breadcrumb>
   )
 }
@@ -145,25 +147,27 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
     if (restored) focusNotice(RESTORED_ID)
   }, [restored])
 
-  if (q.isPending) return <LoadingState label="the commitment" />
-  if (q.isError && !q.data) {
-    if (q.error instanceof ApiError && q.error.status === 404) {
+  if (!q.data) {
+    if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
       return (
-        <section className="space-y-3">
-          <h1 className="text-2xl font-semibold">Commitment not found</h1>
-          <p className="text-muted-foreground">It may have been deleted. Nothing was changed.</p>
-          <AfterTitle />
+        <PageState back={BACK} titleId="edit-commitment-title" title="Commitment not found" description="It may have been deleted. Nothing was changed.">
           <Link to="/commitments" className="underline">All commitments</Link>
-        </section>
+        </PageState>
       )
     }
-    return q.error instanceof NetworkError ? (
-      <DisconnectedState onRetry={() => void q.refetch()}>The commitment could not be loaded. Nothing was changed.</DisconnectedState>
-    ) : (
-      <FailedState title="Could not load this commitment" error={q.error} onRetry={() => void q.refetch()} />
+    return (
+      <PageState back={BACK} titleId="edit-commitment-title" title="Commitment">
+        {!q.isError ? (
+          <LoadingState label="the commitment" />
+        ) : q.error instanceof NetworkError ? (
+          <DisconnectedState onRetry={() => void q.refetch()}>The commitment could not be loaded. Nothing was changed.</DisconnectedState>
+        ) : (
+          <FailedState title="Could not load this commitment" error={q.error} onRetry={() => void q.refetch()} />
+        )}
+      </PageState>
     )
   }
-  const c = q.data!
+  const c = q.data
 
   const apply = async (updated: Commitment) => {
     qc.setQueryData(commitmentKey(id), updated)

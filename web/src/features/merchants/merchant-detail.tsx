@@ -67,7 +67,7 @@ export function MerchantDetailPage({ id }: { id: string }) {
         <Link to="/merchants">Merchants</Link>
       </Breadcrumb>
       {/* The "updated" stamp sits in the record's description line, not between the breadcrumb and the name. */}
-      <QueryState query={q} label="the merchant" stamp="none">
+      <QueryState query={q} label="the merchant" stamp="none" head={<PageHeader titleId="merchant-title" title="Merchant" />}>
         {(m) => <Detail m={m} canWrite={canWrite} stamp={<UpdatedStamp query={q} label="the merchant" inline />} />}
       </QueryState>
     </section>

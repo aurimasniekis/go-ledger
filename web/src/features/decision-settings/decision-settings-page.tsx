@@ -44,7 +44,13 @@ export function DecisionSettingsPage() {
   const me = useMe()
   const search = useSearch({ strict: false }).tab
   const tab: DecisionTab = TABS.find((t) => t.key === search)?.key ?? 'providers'
-  if (me.isPending) return <LoadingState label="your permissions" />
+  if (me.isPending)
+    return (
+      <section aria-labelledby="decision-settings-title">
+        <Header />
+        <LoadingState label="your permissions" />
+      </section>
+    )
   return (
     <section aria-labelledby="decision-settings-title">
       <Header />

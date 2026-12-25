@@ -12,6 +12,7 @@ import { Section } from '@/components/card'
 import { DateText, InstantText } from '@/components/formatted'
 import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
+import { PageState } from '@/components/page-state'
 import { QueryState } from '@/components/query-state'
 import { Records, Settled, Sub } from '@/components/records'
 import { RelativeTime, useNow } from '@/components/relative-time'
@@ -252,7 +253,12 @@ const freshness = (r: CachedRate) =>
 /** The /rates screen, for administrators: the cached exchange rates with provenance, rate date, retrieval time and freshness (ADR-0048, ADR-0109, D-FX-R). */
 export function RatesPage() {
   const me = useMe()
-  if (me.isPending) return <LoadingState label="your permissions" />
+  if (me.isPending)
+    return (
+      <PageState title="Exchange rates">
+        <LoadingState label="your permissions" />
+      </PageState>
+    )
   if (!holds(me.data?.grants, 'rates:read')) {
     return (
       <section aria-labelledby="rates-title">
