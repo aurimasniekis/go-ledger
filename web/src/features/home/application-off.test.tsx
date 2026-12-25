@@ -219,10 +219,18 @@ describe('while why a bank reads as disconnected is not known', { timeout: 30_00
 
   it('is not Fresh while a second page of connections is still loading', async () => {
     // The first page has no switched-off bank; the second page (which may hold one) never arrives.
-    const page = (r: Req) => (r.query.get('cursor') ? never() : ok({ items: [other], next_cursor: 'p2' }))
+    let cursorAsked = false
+    const page = (r: Req) => {
+      if (r.query.get('cursor')) {
+        cursorAsked = true
+        return never()
+      }
+      return ok({ items: [other], next_cursor: 'p2' })
+    }
     api(page)
     open('/')
     const meta = await screen.findByTestId('savings-meta')
+    await waitFor(() => expect(cursorAsked).toBe(true))
     await waitFor(() => expect(meta).toHaveTextContent('Bank state loading'))
     expect(screen.getByRole('main')).not.toHaveTextContent(/\bFresh\b/)
   })

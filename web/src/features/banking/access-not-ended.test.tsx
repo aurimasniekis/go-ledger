@@ -115,10 +115,12 @@ describe('a bank whose application is off', () => {
 
   it('keeps the notice only while the bank is not connected again', async () => {
     let now = appOff()
+    // A second bank stays disconnected, so the Not connected list is still there after the first bank is connected again.
+    const other = gone({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC02', institution: { id: 'Other Bank', name: 'Other Bank', country: 'FI' } })
     installApi({
       ...signedIn(),
       'GET /api/v1/bank-applications': ok({ items: [] }),
-      'GET /api/v1/bank-connections': () => ok({ items: [now] }),
+      'GET /api/v1/bank-connections': () => ok({ items: [now, other] }),
       [DISCONNECT]: () => {
         now = gone()
         return ok(gone({ session_not_ended: true }))

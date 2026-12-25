@@ -133,6 +133,15 @@ describe('bank connections page', () => {
     expect(within(row).getByText('Refresh failed')).toBeInTheDocument()
   })
 
+  it('says when a bank was fetched, though all its accounts are gone and the latest refresh failed', async () => {
+    const gone = account({ no_longer_reported: true })
+    installApi({ ...signedIn(), ...list([outage({ accounts: [gone] })]) })
+    renderApp('/connections')
+    const c = await card('Fake Bank')
+    expect(fact(c, 'Fetched')).not.toHaveTextContent('Not yet')
+    expect(fact(c, 'Fetched')).toHaveTextContent(/\S/)
+  })
+
   it('keeps the last good data visible with its age when access is gone', async () => {
     installApi({ ...signedIn(), ...list([reconnectRequired()]) })
     renderApp('/connections')
