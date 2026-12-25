@@ -373,6 +373,10 @@ describe('StatTile, Section and PageHeader', () => {
     const { container } = render(<Skeleton className="h-4" />)
     expect(container.firstElementChild).toHaveAttribute('aria-hidden', 'true')
     expect(container.firstElementChild!.className).toMatch(/motion-safe:animate-pulse/)
+    // Its own token: muted is nearly the colour of a sheet. contrast.test.ts checks the token on every surface.
+    expect(container.firstElementChild).toHaveClass('bg-skeleton')
+    const { container: card } = render(<Skeleton className="rounded-card" />)
+    expect(card.firstElementChild).not.toHaveClass('rounded-md')
   })
 })
 

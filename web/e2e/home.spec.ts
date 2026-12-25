@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectRowMenuInReach, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectNothingCut, expectRowMenuInReach, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectWholeWords } from './settings-screens'
 import { HOME_LEDGER_PORT, HOME_READER, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
@@ -969,6 +970,33 @@ test('Bento type scale: captures of every page', async ({ page }) => {
       await page.screenshot({ path: dir + '/' + name + '-1440-200-' + theme + '.png', fullPage: true })
     }
   }
+})
+
+// LABEL_SHOTS_DIR, when set, receives each page at each size in both themes.
+test('no label of Ledger’s own is cut on Home, Accounts and Outlook, at 100% and 200% text', async ({ page }) => {
+  test.setTimeout(240_000)
+  const dir = process.env.LABEL_SHOTS_DIR
+  await signIn(page)
+  const failures: string[] = []
+  const check = collector(failures)
+  for (const theme of dir ? reflowThemes : (['light'] as const)) {
+    await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+    for (const [path, name] of [['/', 'home'], ['/accounts', 'accounts'], ['/outlook', 'outlook']] as const)
+      for (const width of [320, 390, 1024, 1440])
+        for (const size of [100, 200]) {
+          await page.setViewportSize({ width, height: width < 1024 ? 844 : 900 })
+          await settled(page, path)
+          if (size === 200) await text200(page)
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+          const label = name + ' at ' + width + ' px, ' + size + '%'
+          // The payee of a transaction is the bank's text.
+          await check(() => expectNothingCut(page, label, '[data-testid="latest-transactions"] a'))
+          await check(() => expectWholeWords(page, label))
+          await check(() => expectChipOutlines(page, label))
+          if (dir) await page.screenshot({ path: dir + '/' + [name, width, size, theme].join('-') + '.png', fullPage: true })
+        }
+  }
+  expect(failures).toEqual([])
 })
 
 test('Home at 1440 with 200% text: Savings and December figures are no smaller than the Accounts rows', async ({ page }) => {
