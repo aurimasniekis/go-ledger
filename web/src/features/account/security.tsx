@@ -196,6 +196,8 @@ function TwoFactor({ onCodes, toTitle }: { onCodes: (codes: string[]) => void; t
         title="Turn off two-factor authentication?"
         description="Signing in will no longer ask for a code, and your recovery codes stop working. You can set it up again at any time."
         confirmLabel="Turn off"
+        check="It is not known whether two-factor was turned off: check this page before you try again."
+        reread={refresh}
         onConfirm={async (factor) => {
           await apiFetch(api('/auth/two-factor'), { method: 'DELETE', json: factorBody(factor) })
           turnedOff.current = true
@@ -215,6 +217,8 @@ function TwoFactor({ onCodes, toTitle }: { onCodes: (codes: string[]) => void; t
         title="Replace your recovery codes?"
         description="You get ten new codes, shown once. Every earlier code stops working at once."
         confirmLabel="Replace codes"
+        check="It is not known whether your codes were replaced, and new ones cannot be shown again. Replace them again before you rely on a recovery code."
+        reread={refresh}
         onConfirm={async (factor) => {
           const r = await apiFetch<RecoveryCodes>(api('/auth/two-factor/recovery-codes'), { method: 'POST', json: factorBody(factor) })
           onCodes(r.recovery_codes)
@@ -364,6 +368,8 @@ function SingleSignOn({ toTitle }: { toTitle: () => void }) {
         title="Unlink single sign-on?"
         description="You will no longer be able to sign in through the identity provider. You need another sign-in method."
         confirmLabel="Unlink"
+        check="It is not known whether single sign-on was unlinked: check this page before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: ['oidc-link'] })}
         onCloseAutoFocus={(e) => {
           // The Unlink button is gone with the link.
           if (!unlinked.current) return

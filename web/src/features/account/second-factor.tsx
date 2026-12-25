@@ -8,6 +8,7 @@ import { cardLinkClass } from '@/components/card'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { focusFirstInvalid } from '@/components/form-parts'
+import { lostAnswer, notConfirmedText } from '@/lib/saves'
 import { emptyFactor, FACTOR_FIELDS, factorMissing, type CurrentFactor } from './current-factor'
 
 /**
@@ -59,6 +60,8 @@ export function SecondFactorDialog({
   description,
   confirmLabel,
   onConfirm,
+  check,
+  reread,
   onCloseAutoFocus,
 }: {
   open: boolean
@@ -67,6 +70,9 @@ export function SecondFactorDialog({
   description: string
   confirmLabel: string
   onConfirm: (factor: CurrentFactor) => Promise<unknown>
+  /** As in ConfirmDialog. */
+  check: string
+  reread?: () => unknown
   /** Runs as the dialog closes; preventDefault when the opener is gone. */
   onCloseAutoFocus?: (e: Event) => void
 }) {
@@ -113,13 +119,14 @@ export function SecondFactorDialog({
               onOpenChange(false)
             } catch (err) {
               setError(err)
+              if (lostAnswer(err)) void reread?.()
               setRefusals((n) => n + 1)
             } finally {
               setPending(false)
             }
           }}
         >
-          <FormError message={fieldError ? undefined : form} />
+          <FormError message={fieldError ? undefined : lostAnswer(error) ? notConfirmedText(error, check) : form} />
           <CurrentFactorField value={factor} onChange={setFactor} error={fieldError} />
           <div className="flex flex-wrap justify-end gap-2">
             <AlertDialogCancel asChild>

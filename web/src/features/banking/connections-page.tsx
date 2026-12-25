@@ -3,6 +3,8 @@ import { Link } from '@tanstack/react-router'
 import { useMutationState, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, CircleCheck, CircleHelp, History, Landmark, Link2Off, LoaderCircle, OctagonX, Plus, Unplug, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { apiFetch } from '@/lib/api'
+import { changedSince, orGone } from '@/lib/saves'
 import { holds, useMe } from '@/lib/auth'
 import { isNetworkError, useOnline } from '@/lib/connection'
 import { useReportingZone } from '@/lib/reporting-zone'
@@ -23,7 +25,7 @@ import { Button } from '@/components/ui/button'
 import { bankDataKey } from '@/features/bank-data/api'
 import { accessLeft, answer, type AnswerKind } from './answer'
 import { NotEndedNotice, notEndedWords } from './access-not-ended'
-import { connectionsKey, disconnect, refreshKey, useApplications, useConnections } from './api'
+import { connectionPath, connectionsKey, disconnect, refreshKey, useApplications, useConnections } from './api'
 import { ConnectSheet } from './connect-sheet'
 import { ConnectionCard, LEAD, NOT_CONNECTED, NotConnected } from './connection-card'
 import { DisconnectDialog } from './connection-sheets'
@@ -137,6 +139,12 @@ export function ConnectionsPage() {
   )
 
   const askToDisconnect = (b: Bank, trigger: HTMLElement | null) => setAsk({ b, trigger, open: true })
+  // Balances and totals read before may no longer count. Marked stale they would still be shown as fresh until the new
+  // answer is there, so they are dropped: Home, Accounts and Outlook show that they are loading.
+  const dropBankData = () => {
+    void qc.resetQueries({ queryKey: ['outlook'] })
+    void qc.resetQueries({ queryKey: bankDataKey })
+  }
   // An older list (its reload failed) keeps the notice; a bank that is deleted or connected again takes it away.
   const notices = notEnded.filter((n) => list.data?.some((c) => c.id === n.id && (c.version < n.version || c.status === 'disconnected')))
 
@@ -250,8 +258,23 @@ export function ConnectionsPage() {
           b={ask.b}
           open={ask.open}
           onOpenChange={(open) => setAsk((x) => x && { ...x, open })}
+          version={(list.data?.find((c) => c.id === ask.b.c.id) ?? ask.b.c).version}
+          standing={async () => {
+            const now = await orGone(apiFetch<BankConnection>(connectionPath(ask.b.c.id)))
+            const unfinished = ask.b.need === 'unfinished'
+            if (now && now.status !== 'disconnected')
+            {
+              // The card behind the question shows what is said.
+              void qc.invalidateQueries({ queryKey: connectionsKey })
+              return { version: now.version, changed: unfinished ? changedSince('Not removed', 'this entry', 'It is still listed. Check it before you try again.') : changedSince('Not disconnected', 'this bank', 'It is still connected. Check it before you try again.') }
+            }
+            setAsk((x) => x && { ...x, done: true })
+            dropBankData()
+            void qc.invalidateQueries({ queryKey: connectionsKey })
+            return { done: unfinished ? 'This entry is already removed.' : 'This bank is already disconnected.' }
+          }}
           onConfirm={async () => {
-            // The version on the page now: a refresh behind the dialog moves it on.
+            // The version on the page now. The dialog sends it only if it is the one it was asked about or has read and said.
             const latest = list.data?.find((c) => c.id === ask.b.c.id) ?? ask.b.c
             try {
               const answered = await disconnect(latest)
@@ -264,10 +287,7 @@ export function ConnectionsPage() {
                 announce(`${ask.b.c.institution.name} ${ask.b.need === 'unfinished' ? 'removed' : 'disconnected'}. It is under Not connected.`)
               }
             } finally {
-              // Balances and totals read before may no longer count. Marked stale they would still be shown as fresh until the new
-              // answer is there, so they are dropped: Home, Accounts and Outlook show that they are loading.
-              void qc.resetQueries({ queryKey: ['outlook'] })
-              void qc.resetQueries({ queryKey: bankDataKey })
+              dropBankData()
               await qc.invalidateQueries({ queryKey: connectionsKey })
             }
           }}

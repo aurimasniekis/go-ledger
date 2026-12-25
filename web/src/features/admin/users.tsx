@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { changedSince, lostAnswer, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, Plus } from 'lucide-react'
@@ -262,11 +262,20 @@ export function UsersPage() {
         title="Disable your own account?"
         description={DISABLE_OWN}
         confirmLabel="Disable my account"
+        check="It is not known whether your account was disabled: reload the page to check."
         waitingTitle="Disable your account and discard what is not saved?"
         waitingLabel="Disable and discard"
         consequence={DISABLE_OWN}
         discards="Disabling your account discards"
         destructive
+        version={shown?.version}
+        standing={async () => {
+          if (open?.what !== 'disable-own') throw new Error('No account is asked about.')
+          const now = await apiFetch<User>(api('/users/' + open.id))
+          void refresh()
+          if (now.disabled) return { done: 'Your account is already disabled.' }
+          return { version: now.version, changed: changedSince('Not disabled', 'your account', 'It is still enabled. Check it before you try again.') }
+        }}
         onCloseAutoFocus={(e) => back() && e.preventDefault()}
         onConfirm={async () => {
           if (!shown) throw new Error('This user is no longer listed.')
@@ -275,8 +284,10 @@ export function UsersPage() {
             unsaved = await signOut(() => setDisabled(shown, true))
           } catch (e) {
             void refresh()
-            const why = isVersionConflict(e) ? 'Your account was changed elsewhere. The list is refreshed; try again.' : refusal(e)
-            throw new Error(`Disabling failed: ${why}`, { cause: e })
+            // A lost answer is the dialog's to word.
+            if (lostAnswer(e)) throw e
+            // A refusal for a newer version is read again by the dialog, through the cause.
+            throw new Error(`Disabling failed: ${refusal(e)}`, { cause: e })
           }
           setCsrfToken(null)
           releasePerson()

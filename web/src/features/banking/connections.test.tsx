@@ -494,11 +494,11 @@ describe('bank connections page', () => {
   })
 
   it.each([
-    [409, 'version_conflict', 'the object was changed by another request', /changed in the meantime/],
+    [409, 'version_conflict', 'the object was changed by another request', /^Not disconnected: this bank changed since this page was read\. It is still connected/],
     [503, 'bank_unavailable', 'the bank or provider is not available right now (ASPSP_ERROR); try again later', /\(ASPSP_ERROR\), so access at the bank may still be open\. Nothing changed/],
   ])('keeps the dialog and the bank as they were when the disconnect is refused (%s %s)', async (status, code, message, words) => {
     const user = userEvent.setup()
-    installApi({ ...signedIn(), ...list(), [`POST ${ONE}/disconnect`]: fail(status, code, message) })
+    installApi({ ...signedIn(), ...list(), [`GET ${ONE}`]: ok(connection({ version: 4 })), [`POST ${ONE}/disconnect`]: fail(status, code, message) })
     renderApp('/connections')
     await card('Fake Bank')
     await choose(user, 'Fake Bank', 'Disconnect')

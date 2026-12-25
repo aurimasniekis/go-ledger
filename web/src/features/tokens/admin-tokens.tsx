@@ -88,6 +88,8 @@ export function AdminTokensPage() {
         title={`Revoke “${revoking?.name ?? ''}”?`}
         description={`Anything using this token stops working at once, whoever owns it${revoking ? ` (${names.get(revoking.owner_id) ?? revoking.owner_id})` : ''}. This cannot be undone.`}
         confirmLabel="Revoke token"
+        check="It is not known whether this token was revoked: check the list before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: ['all-tokens'] })}
         onCloseAutoFocus={(e) => {
           // A revoked token has no Revoke button to go back to.
           if (!revoked.current) return

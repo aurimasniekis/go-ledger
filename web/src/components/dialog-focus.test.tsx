@@ -20,6 +20,7 @@ function Controlled({ removeOpener = false }: { removeOpener?: boolean }) {
         title="Delete it?"
         description="This cannot be undone."
         confirmLabel="Delete"
+        check="It is not known."
         onConfirm={async () => {
           if (removeOpener) setGone(true)
         }}

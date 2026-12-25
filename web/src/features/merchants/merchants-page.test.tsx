@@ -484,7 +484,7 @@ describe('merchant record', () => {
     await choose(user, 'Delete')
     const dlg = await screen.findByRole('alertdialog')
     await user.click(within(dlg).getByRole('button', { name: 'Delete Lidl' }))
-    expect(await within(dlg).findByText(/The result is unknown: reload the merchant to check/)).toBeInTheDocument()
+    expect(await within(dlg).findByText('Not confirmed: boom. It is not known whether the merchant was deleted: check the list of merchants before you try again.')).toBeInTheDocument()
     expect(within(dlg).queryByText(/Nothing was changed/)).toBeNull()
   })
 

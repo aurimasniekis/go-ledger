@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { isGone } from '@/lib/saves'
+import { lostAnswer, isGone } from '@/lib/saves'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Laptop, LogOut, Smartphone } from 'lucide-react'
@@ -156,6 +156,8 @@ export function SessionsPage() {
             : 'The browser using it is signed out on its next request. This cannot be undone; it would sign in again.'
         }
         confirmLabel={one?.current ? 'Sign out' : 'End session'}
+        check={one?.current ? undefined : 'It is not known whether this session was ended: check the list before you try again.'}
+        reread={() => qc.invalidateQueries({ queryKey: ['sessions'] })}
         onCloseAutoFocus={toTitle}
         onConfirm={async () => {
           const { id, current } = one!
@@ -170,7 +172,7 @@ export function SessionsPage() {
               ended.current = true
               void qc.invalidateQueries({ queryKey: ['sessions'] })
             }
-            if (current && e instanceof Error) throw new Error(`Sign-out failed: ${e.message}`, { cause: e })
+            if (current && e instanceof Error && !lostAnswer(e)) throw new Error(`Sign-out failed: ${e.message}`, { cause: e })
             throw e
           }
           if (unsaved) {
@@ -191,6 +193,8 @@ export function SessionsPage() {
         title="End all other sessions?"
         description="Every other browser you are signed in on is signed out on its next request. This one stays signed in. Your API tokens are not sessions: they keep working until you revoke them."
         confirmLabel="End other sessions"
+        check="It is not known whether the other sessions were ended: check the list before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: ['sessions'] })}
         onCloseAutoFocus={toTitle}
         onConfirm={async () => {
           const { sessions_ended: n } = await apiFetch<{ sessions_ended: number }>(api('/auth/sessions/end-others'), { method: 'POST' })

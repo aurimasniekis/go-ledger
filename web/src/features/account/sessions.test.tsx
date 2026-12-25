@@ -75,7 +75,7 @@ describe('sessions', () => {
     await user.click(await screen.findByRole('button', { name: 'End all other sessions' }))
     await user.click(await screen.findByRole('button', { name: 'End other sessions' }))
     expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toHaveTextContent('database is busy')
-    expect(screen.queryByText(/were ended/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/sessions were ended\./)).not.toBeInTheDocument()
   })
 
   it('lists sessions, marks the current one and ends another after confirmation', async () => {
@@ -147,9 +147,10 @@ describe('sessions', () => {
     renderApp('/account/sessions')
     await user.click(await screen.findByRole('button', { name: /End the session on/ }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'End session' }))
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not confirmed')
+    // The list is read again, to be checked; the row is still in it.
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/auth/sessions')).toHaveLength(2))
     expect(screen.getByTitle('Other/2')).toBeInTheDocument()
-    expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/auth/sessions')).toHaveLength(1)
   })
 
   it('shows a failed end-session without removing the row', async () => {

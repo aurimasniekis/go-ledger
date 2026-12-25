@@ -9,6 +9,7 @@ export const decisionSettingsKey = ['decision-settings'] as const
 
 const enc = encodeURIComponent
 const path = (kind: ObjectKind, name: string) => `/api/v1/${kind}/${enc(name)}`
+export const decisionObjectPath = path
 
 type SettingsFor<K extends ObjectKind> = K extends 'decision-providers' ? DecisionProviderSettings : DecisionTaskSettings
 
