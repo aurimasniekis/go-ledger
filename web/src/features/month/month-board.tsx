@@ -27,7 +27,7 @@ import { kindIcon } from '@/features/commitments/kind-icon'
 export const OFFLINE_NOTE_ID = 'record-offline-note'
 
 /**
- * How old fetched data may get before the view calls it stale. A placeholder:
+ * How old the page's data may get before the view calls it stale. A placeholder:
  * the freshness thresholds are an unresolved product decision.
  */
 export const STALE_AFTER_MS = 5 * 60 * 1000
@@ -42,7 +42,7 @@ export interface MonthBoardProps {
   data?: MonthSummary
   error?: Error | null
   isFetching: boolean
-  /** When the data was fetched (ms since epoch). */
+  /** When the page last read the data (ms since epoch). */
   dataUpdatedAt: number
   now: number
   onRetry: () => void
@@ -119,7 +119,7 @@ export function MonthBoard(p: MonthBoardProps) {
  * failed data does not turn saving off: only offline does (C-UI-STALE-SAVE-1, ADR-0095).
  */
 function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
-  const fetchedAge = ageLabel(p.dataUpdatedAt, p.now)
+  const age = ageLabel(p.dataUpdatedAt, p.now)
   const failedRefresh = p.status === 'error'
   const stale = !failedRefresh && p.now - p.dataUpdatedAt > STALE_AFTER_MS
   if (!p.offline && !failedRefresh && !stale && !p.isFetching) return null
@@ -133,13 +133,13 @@ function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
         ) : failedRefresh ? (
           <StatusBadge status="error" label="Refresh failed" />
         ) : stale ? (
-          <StatusBadge status="stale" label={'Stale, fetched ' + fetchedAge} />
+          <StatusBadge status="stale" label={'Stale, updated ' + age} />
         ) : null}
         {p.isFetching && <span role="status">Refreshing…</span>}
       </div>
       {failedRefresh && (
         <p role="alert">
-          The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, fetched {fetchedAge}; it may be out of date.
+          The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, updated {age}; it may be out of date.
         </p>
       )}
     </section>

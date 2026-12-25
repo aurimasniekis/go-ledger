@@ -1,8 +1,9 @@
-import { screen, within, waitFor } from '@testing-library/react'
+import { act, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { connection, reconnectRequired, run } from '@/features/banking/fixtures'
 import type { BankConnection } from '@/features/banking/types'
+import { STALE_AFTER_MS } from '@/features/month/month-board'
 import { installApi, ok, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
 import type { FreshnessState, Outlook, OutlookAccount } from './types'
 
@@ -64,11 +65,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Outlook page', () => {
-  it('the fetched text carries the exact UTC instant as title and in the accessible name', async () => {
+  it('says when the page read the outlook as "updated", with the exact UTC instant as title and in the accessible name', async () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')
-    // The header says when the page fetched the outlook (spec v2 6.6); the freshness strip appears only when something is off.
-    const section = await screen.findByTestId('outlook-fetched')
+    // The header says when the page read the outlook (spec v2 6.6); the freshness strip appears only when something is off.
+    // It is not a fetch from a bank, so it does not say "fetched".
+    const section = await screen.findByTestId('outlook-updated')
+    expect(section).toHaveTextContent(/^updated just now/)
     const time = section.querySelector('time[title$=" UTC"]')!
     expect(time).not.toBeNull()
     const iso = time.getAttribute('dateTime')!
@@ -430,6 +433,37 @@ describe('Outlook page', () => {
     expect(row.parentElement).toHaveTextContent(/This difference may be too high\. 2 payments \(35\.00/)
     // The GBP line has no payments after its balance, so its row has no caveat.
     expect(within(screen.getByTestId('outlook-GBP')).queryByRole('note')).toBeNull()
+  })
+
+  it('says "updated", not "fetched", for the page\'s own time when it is offline, stale or could not refresh', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let n = 0
+      responder = () => (n++ === 0 ? { status: 200, json: outlook() } : { status: 400, json: { code: 'invalid', message: 'boom', request_id: 'r' } })
+      renderApp('/outlook')
+      await screen.findByTestId('outlook-EUR')
+      await act(() => vi.advanceTimersByTimeAsync(STALE_AFTER_MS + 60_000))
+      const strip = screen.getByRole('region', { name: 'Data freshness' })
+      expect(strip).toHaveTextContent(/Stale, updated \d+ min ago/)
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      act(() => void window.dispatchEvent(new Event('offline')))
+      expect(strip).toHaveTextContent(/Showing the outlook updated \d+ min ago/)
+      onLine.mockRestore()
+      act(() => void window.dispatchEvent(new Event('online')))
+      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Refresh' }))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/last data received, updated \d+ min ago/))
+      expect(strip).not.toHaveTextContent('fetched')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('offers no bank to connect in the empty state when the outlook shows no balances, whatever /me says', async () => {
+    // As for the read-only role before /me has arrived: only the outlook's own answer is there.
+    responder = () => ({ status: 200, json: outlook({ currencies: [], converted: null, accounts: [], balances: { shown: false, note: 'Bank balances are not shown.', stale_after_seconds: null } }) })
+    renderApp('/outlook')
+    expect(await screen.findByRole('heading', { name: 'Nothing to compare yet' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /connect a bank/ })).toBeNull()
   })
 
   it('points the empty state at the Connections page', async () => {

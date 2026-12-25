@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useOnPage } from '@/lib/on-page'
+import { Unread, useUnread } from '@/components/query-state'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Undo2 } from 'lucide-react'
@@ -38,6 +39,8 @@ import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
 
+const HELD_FORM = 'The form cannot be changed until they load.'
+
 const BACK = { to: '/commitments', label: 'Commitments' }
 
 function Trail() {
@@ -50,6 +53,7 @@ function Trail() {
 
 export function NewCommitmentPage() {
   const me = useMe()
+  const unread = useUnread(me, 'your permissions')
   const nav = useNavigate()
   const qc = useQueryClient()
   const invalidate = useInvalidateCommitments()
@@ -68,20 +72,29 @@ export function NewCommitmentPage() {
       {me.data && !canWrite ? (
         <p role="status" className="text-small">{NO_WRITE}</p>
       ) : (
-        <CommitmentForm
-          mode="create"
-          initial={emptyValues()}
-          readOnly={!me.data}
-          onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
-          onSave={async (v) => {
-            const c = await createCommitment(createBody(v))
-            announce(`Commitment ${c.name} created.`)
-            // So its page opens even when it cannot be read just now.
-            qc.setQueryData(commitmentKey(c.id), c)
-            await invalidate()
-            if (onPage.current) await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true }, ignoreBlocker: true })
-          }}
-        />
+        <>
+          {/* The form is locked until the grants are known: say why when they cannot be read. */}
+          {/* Not while /me is first on its way, unless it is slow: a panel that comes and goes would move the form. */}
+          {unread && (
+            <div className="mb-4">
+              <Unread query={me} label="your permissions" held={HELD_FORM} />
+            </div>
+          )}
+          <CommitmentForm
+            mode="create"
+            initial={emptyValues()}
+            readOnly={!me.data}
+            onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
+            onSave={async (v) => {
+              const c = await createCommitment(createBody(v))
+              announce(`Commitment ${c.name} created.`)
+              // So its page opens even when it cannot be read just now.
+              qc.setQueryData(commitmentKey(c.id), c)
+              await invalidate()
+              if (onPage.current) await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true }, ignoreBlocker: true })
+            }}
+          />
+        </>
       )}
     </section>
   )
@@ -124,6 +137,7 @@ function focusNotice(id: string): boolean {
 
 export function EditCommitmentPage({ id, created }: { id: string; created?: boolean }) {
   const me = useMe()
+  const unread = useUnread(me, 'your permissions')
   const q = useCommitment(id)
   const qc = useQueryClient()
   const nav = useNavigate()
@@ -263,8 +277,9 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
     >
       <CommitmentForm
         before={
-          q.isError || saved || (me.data && !canWrite) ? (
+          q.isError || saved || unread || (me.data && !canWrite) ? (
             <>
+              {unread && <Unread query={me} label="your permissions" held={HELD_FORM} />}
               {q.isError && <StatusBadge status="stale" label="Could not refresh; showing the last loaded version" />}
               {saved && <SavedNote>{saved}</SavedNote>}
               {saved === 'Commitment created.' && (

@@ -14,7 +14,7 @@ import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { EmptyState } from '@/components/state-panels'
-import { QueryState } from '@/components/query-state'
+import { QueryState, Unread } from '@/components/query-state'
 import { StatusBadge } from '@/components/status-badge'
 import { useToastPlacement } from '@/components/toast'
 import { apiFetch, isGone } from '@/lib/api'
@@ -760,12 +760,15 @@ function PhoneDetail({ id, search, accounts, accountsUnknown }: { id: string; se
   // back link, so the way back stays in reach while it is open.
   const back = useRef<HTMLAnchorElement>(null)
   useToastPlacement({ top: useCallback(() => below(back.current), []) })
+  const me = useMe()
   return (
     <div className="space-y-4">
       <Link ref={back} to="/transactions" search={search} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-small font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <ArrowLeft aria-hidden className="size-4" />
         Transactions
       </Link>
+      {/* The list, which says this on the desktop, is not drawn here. */}
+      {me.isFetched && !me.data && <Unread query={me} label="your permissions" held="The category, merchant and transfer mark cannot be changed until they load." />}
       <Card className="p-4">
         <TransactionPanel id={id} accounts={accounts} accountsUnknown={accountsUnknown} level={1} />
       </Card>
@@ -942,7 +945,8 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
         <div className="@container min-w-0 space-y-3">
           {/* Above the list it describes; the DetailPanel says its own account's freshness, so the panel starts level with the list. */}
           {accounts.data && <FreshnessSummary accounts={accounts.data} scope={search.account} complete={!accounts.hasNextPage} />}
-          <Listed query={list}>
+          {/* Without /me no filter of the address can be applied (each needs a grant), so there is no list to show. */}
+          {!me.data ? <Unread query={me} label="transactions" /> : <Listed query={list}>
             {(items) =>
               items.length === 0 ? (
                 <Card className="p-2">
@@ -1001,7 +1005,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
                 </>
               )
             }
-          </Listed>
+          </Listed>}
         </div>
         {desktop && (
           <aside
