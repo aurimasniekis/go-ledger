@@ -26,7 +26,7 @@ import { REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from 
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
 import { useObjectOrganisation } from '@/features/organisation/api'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
-import { bankDataKey, deleteTransferMark, putTransferMark, readTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
+import { bankDataKey, deleteTransferMark, putTransferMark, readTransferMark, restoreTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
 import { accountTitle } from './accounts-page'
 import { useApplicationOff } from '@/features/banking/application-off'
 import { accountSuperseded, shownFreshness } from '@/features/banking/diagnosis'
@@ -39,6 +39,8 @@ export const TEXT_HIDDEN = 'Bank text hidden'
 export const TEXT_HIDDEN_WHY = 'Bank text hidden: needs banking:read'
 export const MATCH_HIDDEN = 'Hidden: needs commitments:read'
 export const MARK_CONFLICT = 'This transfer mark changed elsewhere; showing the latest.'
+/** What a refused Undo says: Ledger knows only that the mark changed since the notice, not who changed it. */
+const MARK_UNDO_CHANGED = 'This transfer mark has changed since this notice.'
 
 /** The words for a booking status. */
 export function bookingLabel(t: Pick<BankTransaction, 'booking_status' | 'provider_status'>): string {
@@ -93,21 +95,29 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
       failed: (e) => (isVersionConflict(e) ? MARK_CONFLICT : mayBeSaved(e) ? `Transfer mark not confirmed: ${maybeSavedText(e.message)}` : `Transfer mark not saved: ${e.message}`),
     },
     onSaved: (m, v) => {
+      let unanswered = false
       const undo = async () => {
-        // Back to what it was: the previous mark on the version this save made, or no mark at all.
+        // Back to what it was: the previous mark in place of the removal this save made, or the removal of the very mark
+        // it made. The server refuses either when the transaction was marked or unmarked again since.
         try {
-          if (v.previous) await putTransferMark(t.id, v.previous, m?.version ?? null)
+          if (v.previous && v.next === null) await restoreTransferMark(t.id, v.previous, v.version!)
+          else if (v.previous) await putTransferMark(t.id, v.previous, m?.version ?? null)
           else if (m) await deleteTransferMark(t.id, m.version)
         } catch (e) {
-          // The version this Toast holds is stale and is never sent again. The mark is read, to say how it stands: an
-          // earlier try that went through shows as the previous mark (this Toast then closes; its Undo is gone).
+          if (mayBeSaved(e)) unanswered = true
+          // The mark is read, to say how it stands: an earlier try that went through shows as the previous mark. This Toast
+          // then closes, and its Undo with it.
           await reload()
           if (!isVersionConflict(e) && !isGone(e)) throw e
           const now = await readTransferMark(t.id).catch(() => {
             throw new UndoUnconfirmed()
           })
-          if ((now?.mark ?? null) === v.previous) toast({ title: 'The transfer mark is as it was before', description: 'Undone, perhaps by an earlier try.' })
-          else toast({ tone: 'error', title: 'Could not undo', description: MARK_CONFLICT + ' This Undo did not change it.', duration: 10000 })
+          if ((now?.mark ?? null) === v.previous)
+            toast({ title: 'The transfer mark is as it was before', description: unanswered ? 'Undone, perhaps by your earlier try.' : 'This Undo had nothing to change.' })
+          else {
+            const stands = now ? `It is marked “${MARK_WORDS[now.mark].chip}” now.` : 'It is not marked now.'
+            toast({ tone: 'error', title: 'Could not undo', description: `${MARK_UNDO_CHANGED} ${stands} Nothing was undone.`, duration: 10000 })
+          }
           return
         }
         await reload()

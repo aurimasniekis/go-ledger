@@ -389,6 +389,23 @@ describe('merchant record', () => {
     await waitFor(() => expect(document.activeElement).toBe(notice))
   })
 
+  it('says that an Undo refused because the merchant changed since its notice so', async () => {
+    const user = userEvent.setup()
+    installApi(
+      routes({
+        ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL),
+        ['POST /api/v1/merchants/' + LIDL.id + '/archive']: ok(rec({ archived: true, archived_at: '2026-11-22T10:00:00Z', version: 2 })),
+        ['POST /api/v1/merchants/' + LIDL.id + '/unarchive']: fail(409, 'version_conflict', 'changed'),
+      }),
+    )
+    renderApp('/merchants/' + LIDL.id)
+    await choose(user, 'Archive')
+    const undoButton = await screen.findByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
+    expect(await screen.findByText(/has changed since that notice\. It is reloaded: check it and try again\. Nothing was changed\./)).toBeInTheDocument()
+  })
+
   it('moves focus to the problem when an Undo is refused', async () => {
     const user = userEvent.setup()
     installApi(

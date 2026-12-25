@@ -649,10 +649,10 @@ describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
   })
 
   it.each([
-    [409, 'match_undo_window_closed', /You decided another match since, or this occurrence changed\. It stays rejected\./],
+    [409, 'match_undo_window_closed', /Another match was decided or corrected since, or this occurrence changed\. It stays rejected\./],
     [403, 'match_undo_not_decider', /Only the person who rejected this suggestion can undo it/],
     [409, 'invalid_match_state', /not a rejected suggestion any more/],
-    [409, 'version_conflict', /Something else changed this match since you rejected it/],
+    [409, 'version_conflict', /This match has changed since you rejected it, so nothing was undone/],
     [404, 'not_found', /This match no longer exists/],
     [403, 'forbidden', /Your account may no longer change payment matches/],
   ])('a refused undo (%i %s) says why in plain words and drops its Undo', async (status, code, words) => {
@@ -1898,7 +1898,7 @@ describe('Undo after a refusal, and the Closed card wording', () => {
 
   it('a version conflict shows our own message, not the server text, and stops offering the stale Undo', async () => {
     const alert = await confirmThenUndo('version_conflict')
-    expect(alert).toHaveTextContent('Something else changed this match since you saved it')
+    expect(alert).toHaveTextContent('This match has changed since you saved it')
     expect(alert).toHaveTextContent('no longer offered here')
     expect(alert).not.toHaveTextContent('raw server text')
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()

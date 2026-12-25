@@ -79,7 +79,7 @@ var (
 	opListBankInstitutions            = operation{ID: "listBankInstitutions", Method: http.MethodGet, Path: "/bank-applications/{application}/institutions", Query: []string{"country"}}
 	opListBankAccounts                = operation{ID: "listBankAccounts", Method: http.MethodGet, Path: "/bank-accounts", Query: []string{"limit", "cursor", "connection_id", "provider", "currency", "purpose", "no_longer_reported"}}
 	opGetBankAccount                  = operation{ID: "getBankAccount", Method: http.MethodGet, Path: "/bank-accounts/{id}"}
-	opSetBankAccountPurpose           = operation{ID: "setBankAccountPurpose", Method: http.MethodPut, Path: "/bank-accounts/{id}/purpose"}
+	opSetBankAccountPurpose           = operation{ID: "setBankAccountPurpose", Method: http.MethodPut, Path: "/bank-accounts/{id}/purpose", Query: []string{"removed_version"}}
 	opGetBankAccountPurpose           = operation{ID: "getBankAccountPurpose", Method: http.MethodGet, Path: "/bank-accounts/{id}/purpose"}
 	opListBankAccountPurposes         = operation{ID: "listBankAccountPurposes", Method: http.MethodGet, Path: "/bank-account-purposes"}
 	opSetBankAccountPurposeCounting   = operation{ID: "setBankAccountPurposeCounting", Method: http.MethodPut, Path: "/bank-account-purposes/{purpose}"}
@@ -163,7 +163,7 @@ var (
 	// Cash flow and own-transfer marks (task B6a, ADR-0088).
 	opGetCashFlow       = operation{ID: "getCashFlow", Method: http.MethodGet, Path: "/cash-flow", Query: []string{"month"}}
 	opGetTransferMark   = operation{ID: "getTransactionTransferMark", Method: http.MethodGet, Path: "/transactions/{id}/transfer-mark"}
-	opSetTransferMark   = operation{ID: "setTransactionTransferMark", Method: http.MethodPut, Path: "/transactions/{id}/transfer-mark"}
+	opSetTransferMark   = operation{ID: "setTransactionTransferMark", Method: http.MethodPut, Path: "/transactions/{id}/transfer-mark", Query: []string{"removed_version"}}
 	opClearTransferMark = operation{ID: "clearTransactionTransferMark", Method: http.MethodDelete, Path: "/transactions/{id}/transfer-mark"}
 
 	// Decision tasks (task L6c, ADR-0065).

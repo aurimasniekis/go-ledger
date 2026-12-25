@@ -226,18 +226,19 @@ function DefinitionSection({
   // Archiving is reversible, so it needs no confirmation: it says what happened and offers Undo. The notice appears only
   // after the server has accepted the change.
   const archive = useMutation({
-    mutationFn: (v: { d: Definition; archive: boolean }) => archiveDefinition(kind, v.d, v.archive),
+    mutationFn: (v: { d: Definition; archive: boolean; undo?: boolean }) => archiveDefinition(kind, v.d, v.archive),
     onMutate: () => setRowError(undefined),
     onSuccess: async (d, v) => {
       await refresh()
       setNotice({
         text: v.archive ? `${d.name} is archived. Everything assigned to it is kept and says archived; nothing new can use it.` : `${d.name} is active again.`,
-        undo: () => archive.mutate({ d, archive: !v.archive }),
+        undo: () => archive.mutate({ d, archive: !v.archive, undo: true }),
       })
     },
-    onError: (e) => {
+    onError: (e, v) => {
       setNotice(null)
-      setRowError(problemText(e))
+      // An Undo refused because the definition changed since its notice: say so, not that it changed elsewhere.
+      setRowError(v.undo && e instanceof ApiError && e.code === 'version_conflict' ? `${v.d.name} has changed since that notice. The list is reloaded: check it and try again. Nothing was changed.` : problemText(e))
       void refresh()
     },
   })

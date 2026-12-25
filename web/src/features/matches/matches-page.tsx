@@ -68,13 +68,13 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
           await matchAction(saved.id, { action: 'correct', version: saved.version, amount: before.amount.amount, currency: before.amount.currency })
         } catch (e) {
           if (e instanceof ApiError && e.code === 'invalid_match_state') throw new UndoRefused('This match is no longer confirmed, so its amount cannot be put back. Reload the list to see its current state.')
-          if (isGone(e)) throw new UndoRefused('This match no longer exists: its commitment or occurrence was removed elsewhere. There is nothing to undo.')
+          if (isGone(e)) throw new UndoRefused('This match no longer exists: its commitment or occurrence was removed. There is nothing to undo.')
           if (!isVersionConflict(e)) throw e
           // The conflict carries the match as it is: an earlier try that went through shows as the old amount.
           const now = e.reconciliation?.current as Partial<PaymentMatch> | undefined
           const counts = now?.state === 'confirmed' ? now.amount : undefined
           if (!counts || counts.amount !== before.amount.amount || counts.currency !== before.amount.currency)
-            throw new UndoRefused('Something else changed this match since you saved it, so this Undo was not applied and is no longer offered here. ' + (counts ? 'It counts ' + amountText(counts) + ' now.' : 'Reload the list to see its current state.'))
+            throw new UndoRefused('This match has changed since you saved it, so this Undo was not applied and is no longer offered here. ' + (counts ? 'It counts ' + amountText(counts) + ' now.' : 'Reload the list to see its current state.'))
         } finally {
           reload()
         }

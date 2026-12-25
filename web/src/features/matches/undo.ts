@@ -47,24 +47,24 @@ export function undoneToast(m: Undoable, name = 'the match', where?: string): To
 
 const WORDS = {
   unconfirm: {
-    match_undo_window_closed: 'Undo is no longer possible: something else changed this match or occurrence since. The match stays confirmed; Unmatch in the Confirmed list is final.',
+    match_undo_window_closed: 'Undo is no longer possible: another match was decided or corrected since, or this match or occurrence has changed. The match stays confirmed; Unmatch in the Confirmed list is final.',
     match_undo_not_decider: 'Only the person who confirmed this match can undo it. The match stays confirmed.',
     invalid_match_state: 'This match was not a suggestion before, so it cannot go back to one. Use Unmatch in the Confirmed list (final).',
-    version_conflict: 'Something else changed this match since you saved it, so the undo was not applied and is no longer offered here. The match stays as it is now; reload the list to see its current state.',
+    version_conflict: 'This match has changed since you saved it, so the undo was not applied and is no longer offered here. The match stays as it is now; reload the list to see its current state.',
     forbidden: 'Your account may no longer change payment matches, so this Undo was not applied.',
   },
   unreject: {
-    match_undo_window_closed: 'You decided another match since, or this occurrence changed. It stays rejected.',
+    match_undo_window_closed: 'Another match was decided or corrected since, or this occurrence changed. It stays rejected.',
     match_undo_not_decider: 'Only the person who rejected this suggestion can undo it. It stays rejected.',
     invalid_match_state: 'This match is not a rejected suggestion any more, so there is nothing to undo. Reload the list to see its current state.',
-    version_conflict: 'Something else changed this match since you rejected it, so the undo was not applied. Reload the list to see its current state.',
+    version_conflict: 'This match has changed since you rejected it, so nothing was undone. Reload the list to see its current state.',
     forbidden: 'Your account may no longer change payment matches, so this Undo was not applied.',
   },
   unreject_group: {
-    match_undo_window_closed: 'You decided another match since, or this occurrence changed. They stay rejected.',
+    match_undo_window_closed: 'Another match was decided or corrected since, or this occurrence changed. They stay rejected.',
     match_undo_not_decider: 'Only the person who rejected these suggestions can undo it. They stay rejected.',
     invalid_match_state: 'One of these matches is not a rejected suggestion any more, so none was brought back. Reload the list to see their current state.',
-    version_conflict: 'Something else changed one of these matches since you rejected them, so none was brought back. Reload the list to see their current state.',
+    version_conflict: 'One of these matches has changed since you rejected them, so none was brought back. Reload the list to see their current state.',
     forbidden: 'Your account may no longer change payment matches, so this Undo was not applied.',
   },
 } as const
@@ -86,7 +86,7 @@ export async function takeBack(m: Undoable, reason?: string): Promise<void> {
     if (isVersionConflict(e) && (e.reconciliation?.current as Partial<PaymentMatch> | undefined)?.state === 'suggested') return
     const words: Partial<Record<string, string>> = WORDS[kind]
     if (e.code === 'match_group_mismatch') throw new UndoRefused('These suggestions were not rejected together as this page has them, so none was brought back. Reload the list to see their current state.')
-    if (isGone(e)) throw new UndoRefused('This match no longer exists: its commitment or occurrence was removed elsewhere. There is nothing to undo.')
+    if (isGone(e)) throw new UndoRefused('This match no longer exists: its commitment or occurrence was removed. There is nothing to undo.')
     const why = e.code ? words[e.code] : undefined
     if (why) throw new UndoRefused(why)
     throw e

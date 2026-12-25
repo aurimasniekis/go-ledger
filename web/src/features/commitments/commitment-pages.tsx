@@ -577,10 +577,10 @@ function EndedNotice({ ended, commitment, blocked, onUndo, ownOf, onUndone, onDi
           {h.waiting
             ? WAITING
             : theirs
-              ? 'The end date was changed elsewhere. Choose below which one you mean before undoing.'
+              ? 'The end date has changed since this notice. Choose below which one you mean before undoing.'
               : h.changes.length > 0
-                ? 'This commitment was changed elsewhere. Review what changed before undoing.'
-                : 'This commitment was changed elsewhere and now reads as you last saw it. You can undo again.'}
+                ? 'This commitment has changed since this notice. Review what changed before undoing.'
+                : 'This commitment has changed since this notice and now reads as you last saw it. You can undo again.'}
         </p>
       )}
       {error && (
