@@ -112,14 +112,22 @@ type MonthFreshness struct {
 	Bank                 MonthBank `json:"bank"`
 }
 
-// MonthBank is what the monthly view knows about bank data: State is the
-// worst freshness among the connections, never reported fresher than it is.
+// MonthBank is what the monthly view knows about bank data. Reading is what
+// the web UI says about the banks as a whole (ADR-0119); State is the same in
+// fewer values and is fresh only when Reading is. LastSuccessAt is the newest
+// fetch of any account, OldestSuccessAt the oldest over the banks counted.
 type MonthBank struct {
-	Available     bool    `json:"available"`
-	Connections   int     `json:"connections"`
-	State         string  `json:"state"`
-	LastSuccessAt *string `json:"last_success_at"`
-	Note          string  `json:"note"`
+	Available       bool    `json:"available"`
+	Connections     int     `json:"connections"`
+	State           string  `json:"state"`
+	LastSuccessAt   *string `json:"last_success_at"`
+	Note            string  `json:"note"`
+	Reading         string  `json:"reading"`
+	Banks           int     `json:"banks"`
+	BanksAffected   int     `json:"banks_affected"`
+	Accounts        int     `json:"accounts"`
+	BankDate        *string `json:"bank_date"`
+	OldestSuccessAt *string `json:"oldest_success_at"`
 }
 
 // MonthFilter echoes the category and label filters of a restricted month.

@@ -131,9 +131,18 @@ export interface MonthSummary {
 export interface MonthBankFreshness {
   available: boolean
   connections: number
+  /** The same reading as `reading` in the smaller set of values API clients had first. */
   state: 'none' | 'unknown' | 'fresh' | 'stale' | 'never_refreshed' | 'failed' | 'disconnected' | 'reconnect_required'
   last_success_at: string | null
   note: string
+  /** What the screens say about the banks as a whole (the server's copy of the rule in diagnosis.ts and pillReading). */
+  reading: MonthBankFreshness['state'] | 'application_off' | 'old_bank_date' | 'bank_date_unknown'
+  /** The banks counted, and how many of them the reading is about. */
+  banks: number
+  banks_affected: number
+  accounts: number
+  bank_date: string | null
+  oldest_success_at: string | null
 }
 
 export interface ManualPayment {
