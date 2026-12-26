@@ -106,7 +106,7 @@ export function pillCounts(c: PaymentMatchCounts | undefined, filtered: boolean)
 }
 
 /** Asks the engine to run now. Its automatic confirmations follow the safeguards of ADR-0039; each can be corrected or unmatched from the Confirmed list. */
-function RunMatching({ offline, onResult, onFailed }: { offline?: boolean; onResult: (r: MatchingRunResult | null) => void; onFailed: (e: Error | null, retry: () => void) => void }) {
+function RunMatching({ offline, noted, onResult, onFailed }: { offline?: boolean; /** The page's offline note is there to point to. */ noted?: boolean; onResult: (r: MatchingRunResult | null) => void; onFailed: (e: Error | null, retry: () => void) => void }) {
   const save = useOptimisticSave<void, MatchingRunResult>({
     queryKey: matchesKey,
     mutationFn: () => runMatching(),
@@ -119,7 +119,7 @@ function RunMatching({ offline, onResult, onFailed }: { offline?: boolean; onRes
   useEffect(() => onFailed(failed ? (error ?? new Error('The request failed.')) : null, () => run()), [failed, error, run, onFailed])
   return (
     <>
-      <Button variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal bg-surface py-1 text-left font-semibold aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:size-11 max-sm:p-0" aria-disabled={pending || undefined} disabled={!!offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
+      <Button variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal bg-surface py-1 text-left font-semibold aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:size-11 max-sm:p-0" aria-disabled={pending || undefined} disabled={!!offline} aria-describedby={noted ? OFFLINE_NOTE_ID : undefined}
         onClick={() => { if (pending) return; onResult(null); save.save() }}>
         <RefreshCw aria-hidden className={cn('size-4', pending && 'motion-safe:animate-spin')} />
         {/* An icon button beside the pills on a phone (design review R1); the name stays the words. */}
@@ -239,6 +239,9 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
     for (const m of rejected) decide(m.id, { kind: 'rejected', version: m.version, saved: m })
   }, [decide])
   const offline = !online
+  // The offline note speaks of the matches on the page: with none loaded, the app's "Not available offline" box says it all.
+  const [closedLoaded, setClosedLoaded] = useState(false)
+  const offlineNote = offline && (state === 'closed' ? closedLoaded : q.data !== undefined)
 
   // The review queue: J/K/C/X, the focused card is current, and focus stays in the queue when a decided card leaves it.
   const queue = useRef<HTMLDivElement>(null)
@@ -309,7 +312,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
             <ViewPills state={state} set={setState} counts={counts} />
             <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-3">
               {reviewing && <KeyHints />}
-              {state !== 'closed' && <RunMatching offline={offline} onResult={setRunResult} onFailed={onRunFailed} />}
+              {state !== 'closed' && <RunMatching offline={offline} noted={offlineNote} onResult={setRunResult} onFailed={onRunFailed} />}
             </div>
           </div>
         </div>
@@ -337,7 +340,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                 Showing only matches whose bank transaction has {orgFilters.describe}. Categories and labels group transactions; they do not change what counts as payment.
               </p>
             )}
-            {offline && (
+            {offlineNote && (
               <p id={OFFLINE_NOTE_ID} className="text-small text-muted-foreground">
                 You are offline. The matches below are the last ones that loaded; every action is off until the connection is back.
               </p>
@@ -354,7 +357,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
             )}
           </div>
           {state === 'closed' ? (
-            <ClosedList offline={offline} occurrence={occurrence} />
+            <ClosedList offline={offline} occurrence={occurrence} onLoaded={setClosedLoaded} />
           ) : (
             <QueryState query={q} label="payment matches">
               {(items) => {
