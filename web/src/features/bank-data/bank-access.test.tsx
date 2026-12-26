@@ -1,7 +1,8 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeQueryClient } from '@/lib/query'
 import { ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
+import { askedThenQuiet } from '@/test/me-quiet'
 import { pillReading } from '@/components/shell/freshness-pill'
 import { connectionFreshness, shownFreshness } from '@/features/banking/diagnosis'
 import { connection, reconnectRequired, run } from '@/features/banking/fixtures'
@@ -277,15 +278,7 @@ describe.each([
     const client = makeQueryClient()
     client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
     open(path, [bank()], [entry('a1', 'fresh')], { 'GET /api/v1/me': me }, ALL_GRANTS, client)
-    // The page asks once for each step in which it mounts something that reads /me, and on a busy machine those steps
-    // come late. So wait for quiet, counted in turns of the event loop and not in milliseconds: nothing being fetched
-    // and no new ask for 30 turns in a row. A page that asks again and again passes the limit first.
-    for (let quiet = 0, seen = 0; quiet < 30; ) {
-      await act(() => new Promise((r) => setTimeout(r, 10)))
-      expect(asked).toBeLessThanOrEqual(3)
-      quiet = asked > 0 && asked === seen && client.isFetching() === 0 ? quiet + 1 : 0
-      seen = asked
-    }
+    await askedThenQuiet(() => asked, client)
     expect(await screen.findAllByText(shown)).not.toHaveLength(0)
   })
 })
