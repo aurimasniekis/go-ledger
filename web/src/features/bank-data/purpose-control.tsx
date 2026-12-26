@@ -144,6 +144,7 @@ export function PurposeControl({
 
   const reload = () => Promise.all(PURPOSE_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })))
   const save = useOptimisticSave<Vars, BankAccountEntry>({
+    what: 'The account’s purpose',
     queryKey: [...bankDataKey, 'account', account.id],
     alsoInvalidate: PURPOSE_KEYS,
     mutationFn: (v) => (v.reset ? resetAccountPurpose(account.id, v.version!) : setAccountPurpose(account.id, v.purpose, v.version)),

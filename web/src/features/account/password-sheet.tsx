@@ -13,10 +13,11 @@ import { Sheet, SheetContent } from '@/components/sheet'
 /** Changes the person's own password, or sets the first one. It lives in this sheet's state only. */
 export function OwnPasswordSheet({ first, onClose, onDone }: { first: boolean; onClose: () => void; onDone: (sessionsEnded: number) => void }) {
   const [mismatch, setMismatch] = useState<string>()
-  const mut = useSave({
+  // The password is read at the press: a save that waits for the network sends what was checked then.
+  const mut = useSave<{ sessions_ended: number }, string>({
     what: 'The password',
     gcTime: 0,
-    mutationFn: (): Promise<{ sessions_ended: number }> => apiFetch(api('/auth/password'), { method: 'PUT', json: { password: f.v.password }, leaveTold: true }),
+    mutationFn: (password) => apiFetch(api('/auth/password'), { method: 'PUT', json: { password }, leaveTold: true }),
     onSuccess: (r) => onDone(r.sessions_ended),
   })
   const f = useSheetForm<object, { password: string; again: string }>({
@@ -47,7 +48,7 @@ export function OwnPasswordSheet({ first, onClose, onDone }: { first: boolean; o
               return f.refused()
             }
             setMismatch(undefined)
-            mut.mutate()
+            mut.mutate(password)
           },
         }}
         footer={
@@ -70,6 +71,7 @@ export function OwnPasswordSheet({ first, onClose, onDone }: { first: boolean; o
                 type="password"
                 autoComplete="new-password"
                 data-autofocus=""
+                readOnly={mut.isPending}
                 value={password}
                 onChange={(e) => {
                   f.set({ password: e.target.value })
@@ -84,6 +86,7 @@ export function OwnPasswordSheet({ first, onClose, onDone }: { first: boolean; o
                 {...p}
                 type="password"
                 autoComplete="new-password"
+                readOnly={mut.isPending}
                 value={again}
                 onChange={(e) => {
                   f.set({ again: e.target.value })

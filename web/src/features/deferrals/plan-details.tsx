@@ -66,6 +66,8 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged, onUndoUna
   const busy = act.isPending
   useSheetUnsaved(false, act.tracked)
   const planned = hasPlannedFee(plan)
+  // The server refuses any new or changed plan for it (deferrals.CheckOccurrence); undo and fees work.
+  const notRecorded = item.payment.timing === 'not_recorded'
   const name = item.commitment_name || item.commitment_id
 
   if (view === 'revise') {
@@ -113,9 +115,11 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged, onUndoUna
         />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setView('revise')} disabled={busy || offline}>
-            Change plan
-          </Button>
+          {!notRecorded && (
+            <Button variant="outline" size="sm" onClick={() => setView('revise')} disabled={busy || offline}>
+              Change plan
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -355,7 +359,8 @@ function UndoForm({ plan, item, offline, onCancel, onUndone, onUnanswered, onFou
     >
       <p className="text-sm break-words">
         Undo this plan? {item.commitment_name || item.commitment_id} is planned in {monthLabel(item.month)} again, on its original due date,{' '}
-        <DateText value={item.due_date} />. Nothing is marked paid and the history of the plan is kept. You can plan a later date again afterwards.
+        <DateText value={item.due_date} />. Nothing is marked paid and the history of the plan is kept.{' '}
+        {item.payment.timing === 'not_recorded' ? 'A new plan cannot be made for it afterwards, as it is not recorded.' : 'You can plan a later date again afterwards.'}
       </p>
       <label className="grid gap-1 text-sm">
         Reason (optional)

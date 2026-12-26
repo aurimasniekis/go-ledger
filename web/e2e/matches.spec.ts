@@ -1832,6 +1832,39 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
         })
       }
 
+      for (const by of ['this person', 'another person']) {
+        test('Correct amount tried again after a lost answer, corrected by ' + by + ', ' + theme, async ({ page }) => {
+          const { state } = await open(page)
+          const amount = { amount: '7.50', currency: 'EUR' }
+          const actor = by === 'this person' ? me : { ...me, user_id: 'u-other' }
+          let tries = 0
+          await page.route(/payment-matches\/e\/correct$/, async (r) => {
+            if (++tries === 1) {
+              // Stored by this press, or somebody else's correction while it got no answer.
+              state.matches = state.matches.map((m) => (m.id === 'e' ? { ...m, amount, version: m.version + 1, history: [...m.history, { action: 'corrected', state: m.state, amount, by: actor, reason: null, at: now }] } : m))
+              return r.abort('connectionreset')
+            }
+            const current = state.matches.find((m) => m.id === 'e')!
+            return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'version_conflict', message: 'the object was changed', request_id: 'req_e2e', reconciliation: { current_version: current.version, current } }) })
+          })
+          const electricity = card(page, /Electricity/)
+          await electricity.getByRole('button', { name: 'Correct amount' }).click()
+          await electricity.getByLabel(/Allocated amount/).fill('7.5')
+          await electricity.getByRole('button', { name: 'Save correction' }).click()
+          await electricity.getByRole('button', { name: 'Try again' }).click()
+          const alert = electricity.getByRole('alert')
+          if (by === 'this person') {
+            await expect(alert).toContainText(/Your first try was not confirmed as saved, and it may have been stored: the amount is 7\.50 EUR.* now\./)
+            await expect(alert).not.toContainText('elsewhere')
+          } else {
+            await expect(alert).toContainText('This match changed elsewhere')
+            await expect(alert).toContainText('Your first try was not confirmed as saved.')
+          }
+          await check(page, alert, 'lost-correction-' + by.replace(' ', '-') + '-' + tag)
+          expect(tries).toBe(2)
+        })
+      }
+
       const rejectBoth = async (hosting: Locator) => {
         await hosting.getByRole('button', { name: 'Reject both…' }).click()
         await hosting.getByRole('button', { name: 'Reject both now' }).click()

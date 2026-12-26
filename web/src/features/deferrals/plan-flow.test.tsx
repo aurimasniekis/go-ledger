@@ -129,6 +129,46 @@ describe('Planning a later payment date', () => {
   })
 })
 
+describe('A plan of an occurrence that is not recorded', () => {
+  const notRecorded = () => withPlan(plan(), { payment: payment({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded', outstanding_amount: eur('10.00') }) })
+  const sheetOf = async () => {
+    open()
+    await choose('Rent a', 'Manage plan')
+    return screen.findByRole('dialog', { name: 'Manage the plan' })
+  }
+
+  it('offers no change of the plan and says nothing is owed or can be planned again, while fees and undo stay', async () => {
+    notRecorded()
+    const sheet = await sheetOf()
+    expect(await within(sheet).findByRole('button', { name: 'Undo plan' })).toBeEnabled()
+    expect(within(sheet).getByRole('button', { name: 'Record a fee or interest' })).toBeEnabled()
+    expect(within(sheet).queryByRole('button', { name: 'Change plan' })).toBeNull()
+    expect(within(sheet).getByTestId('plan-summary')).toHaveTextContent('Not recorded: it was due before this commitment was created, so it is not counted as outstanding and the plan cannot be changed.')
+    expect(sheet).not.toHaveTextContent(/still owed/i)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Undo plan' }))
+    const undo = within(sheet).getByRole('group', { name: 'Undo this plan' })
+    expect(undo).toHaveTextContent('A new plan cannot be made for it afterwards, as it is not recorded.')
+    expect(undo).not.toHaveTextContent('plan a later date again')
+    routes['undo'] = () => json(200, plan({ state: 'undone', version: 2 }))
+    await userEvent.click(within(undo).getByRole('button', { name: 'Undo plan' }))
+    expect(await toast('Plan undone')).toHaveTextContent('Nothing was marked paid')
+  })
+
+  it('offers no form for a new plan after an undo whose answer was lost', async () => {
+    notRecorded()
+    routes['undo'] = () => {
+      month = summary([item('a', { due_date: '2026-11-05', payment: payment({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded' }) })])
+      throw new TypeError('connection lost')
+    }
+    const panel = await sheetOf()
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Undo plan' }))
+    await userEvent.click(within(within(panel).getByRole('group', { name: 'Undo this plan' })).getByRole('button', { name: 'Undo plan' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Plan a later date' })
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('The plan was undone, perhaps by your earlier try.')
+    expect(within(sheet).queryByRole('form', { name: 'Plan a later payment date' })).toBeNull()
+  })
+})
+
 describe('A plan on the month view', () => {
   it('keeps original due date, overdue, planned date and documented grace as separate labelled facts', async () => {
     withPlan(plan({ plan_type: 'documented_grace', planned_date: '2026-11-28', planned_month: '2026-11', grace_until: '2026-11-28', within_grace: true }))

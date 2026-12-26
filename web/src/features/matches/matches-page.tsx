@@ -108,6 +108,7 @@ export function pillCounts(c: PaymentMatchCounts | undefined, filtered: boolean)
 /** Asks the engine to run now. Its automatic confirmations follow the safeguards of ADR-0039; each can be corrected or unmatched from the Confirmed list. */
 function RunMatching({ offline, noted, onResult, onFailed }: { offline?: boolean; /** The page's offline note is there to point to. */ noted?: boolean; onResult: (r: MatchingRunResult | null) => void; onFailed: (e: Error | null, retry: () => void) => void }) {
   const save = useOptimisticSave<void, MatchingRunResult>({
+    what: 'The matching run',
     queryKey: matchesKey,
     mutationFn: () => runMatching(),
     onSaved: (r) => onResult(r),
