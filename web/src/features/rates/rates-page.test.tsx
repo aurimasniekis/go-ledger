@@ -20,6 +20,12 @@ const status = (over: Partial<RatesStatus> = {}): RatesStatus => ({
 /** The tile with this label. */
 const tile = (name: string) => screen.getByRole('region', { name })
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('rates page', () => {
   it('lists exact rates with provenance, ISO rate date and retrieval time, and marks a stale rate', async () => {
     installApi({
@@ -293,6 +299,29 @@ describe('rates page', () => {
       renderApp('/rates')
       await userEvent.click(await screen.findByRole('button', { name: 'Refresh now' }))
       expect(await screen.findByRole('alert')).toHaveTextContent(/cannot be refreshed right now.*Nothing changed/)
+    })
+
+    it('after a bare 503 says the refresh may have run', async () => {
+      page({ 'POST /api/v1/rates/refreshes': fail(503, 'unavailable', 'try later') })
+      renderApp('/rates')
+      await userEvent.click(await screen.findByRole('button', { name: 'Refresh now' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('The refresh is not confirmed')
+      expect(screen.getByRole('alert')).not.toHaveTextContent('Nothing changed')
+    })
+
+    it.each(foreign)('after a 404 %s says the refresh may have run, not that nothing changed', async (_, reply) => {
+      page({ 'POST /api/v1/rates/refreshes': reply })
+      renderApp('/rates')
+      await userEvent.click(await screen.findByRole('button', { name: 'Refresh now' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('The refresh is not confirmed')
+      expect(screen.getByRole('alert')).not.toHaveTextContent('Nothing changed')
+    })
+
+    it('after Ledger’s own 404 says it was not started', async () => {
+      page({ 'POST /api/v1/rates/refreshes': fail(404, 'not_found', 'no such resource') })
+      renderApp('/rates')
+      await userEvent.click(await screen.findByRole('button', { name: 'Refresh now' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/could not be started.*Nothing changed/)
     })
 
     it('is disabled with the reason when no refresh can run', async () => {

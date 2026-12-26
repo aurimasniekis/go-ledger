@@ -575,6 +575,53 @@ func (s *Store) AddBalances(ctx context.Context, id banking.AccountID, balances 
 	})
 }
 
+// LatestBalances implements [banking.FactStore]: the newest snapshot of each
+// balance type, however long the history is. Of snapshots of one type fetched
+// at the same time, the first stored one is the latest, as in [Store.Balances].
+func (s *Store) LatestBalances(ctx context.Context, id banking.AccountID) ([]banking.StoredBalance, error) {
+	var out []banking.StoredBalance
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := accountProvider(ctx, tx, id); err != nil {
+			return err
+		}
+		for _, t := range []banking.BalanceType{banking.BalanceBooked, banking.BalanceAvailable, banking.BalanceExpected, banking.BalanceOther} {
+			b, err := scanBalance(tx.QueryRowContext(ctx, latestBalanceQuery, id, t, id, t))
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("bankfacts: read latest balance: %w", err)
+			}
+			out = append(out, b)
+		}
+		return nil
+	})
+	return out, err
+}
+
+const balanceColumns = "id, account_id, balance_type, provider_type, amount, currency, reference_date, obtained_at"
+
+// Both reads are seeks on the bank_balance_snapshots_latest index.
+const latestBalanceQuery = "SELECT " + balanceColumns + " FROM bank_balance_snapshots WHERE account_id = ? AND balance_type = ? AND obtained_at = " +
+	"(SELECT max(obtained_at) FROM bank_balance_snapshots WHERE account_id = ? AND balance_type = ?) ORDER BY rowid LIMIT 1"
+
+func scanBalance(r rowScanner) (banking.StoredBalance, error) {
+	var b banking.StoredBalance
+	var amt sqlvalue.Amount
+	var cur sqlvalue.Currency
+	var ref sql.Null[sqlvalue.Date]
+	var obtained store.Timestamp
+	if err := r.Scan(&b.ID, &b.AccountID, &b.Type, &b.ProviderType, &amt, &cur, &ref, &obtained); err != nil {
+		return banking.StoredBalance{}, err
+	}
+	m, err := sqlvalue.Money(amt, cur)
+	if err != nil {
+		return banking.StoredBalance{}, err
+	}
+	b.Amount, b.ReferenceDate, b.ObtainedAt = m, ref.V.Date, obtained.Time
+	return b, nil
+}
+
 // Balances implements [banking.FactStore], oldest observation first.
 func (s *Store) Balances(ctx context.Context, id banking.AccountID) ([]banking.StoredBalance, error) {
 	var out []banking.StoredBalance
@@ -582,25 +629,16 @@ func (s *Store) Balances(ctx context.Context, id banking.AccountID) ([]banking.S
 		if _, err := accountProvider(ctx, tx, id); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT id, account_id, balance_type, provider_type, amount, currency, reference_date, obtained_at FROM bank_balance_snapshots WHERE account_id = ? ORDER BY obtained_at, rowid", id)
+		rows, err := tx.QueryContext(ctx, "SELECT "+balanceColumns+" FROM bank_balance_snapshots WHERE account_id = ? ORDER BY obtained_at, rowid", id)
 		if err != nil {
 			return fmt.Errorf("bankfacts: list balances: %w", err)
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			var b banking.StoredBalance
-			var amt sqlvalue.Amount
-			var cur sqlvalue.Currency
-			var ref sql.Null[sqlvalue.Date]
-			var obtained store.Timestamp
-			if err := rows.Scan(&b.ID, &b.AccountID, &b.Type, &b.ProviderType, &amt, &cur, &ref, &obtained); err != nil {
+			b, err := scanBalance(rows)
+			if err != nil {
 				return fmt.Errorf("bankfacts: read balance: %w", err)
 			}
-			m, err := sqlvalue.Money(amt, cur)
-			if err != nil {
-				return err
-			}
-			b.Amount, b.ReferenceDate, b.ObtainedAt = m, ref.V.Date, obtained.Time
 			out = append(out, b)
 		}
 		return rows.Err()

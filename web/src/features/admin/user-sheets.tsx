@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiFetch, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { sentence } from '@/lib/format'
 import { isVersionConflict } from '@/lib/optimistic-save'
+import { useSave, type Sent } from '@/lib/saves'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import type { ListedUser, Role, User } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -12,7 +13,7 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { Notice } from '@/components/notice'
 import { Sheet, SheetContent } from '@/components/sheet'
-import { Facts } from '@/features/settings/shared'
+import { Facts } from '@/components/facts'
 import { roleName } from './areas'
 import { CONFIRM, LastSignIn, SingleSignOn, TwoFactor } from './user-facts'
 
@@ -22,6 +23,13 @@ interface UserDraft {
   username: string
   display_name: string
   role: Role
+}
+/** What one press sends, all read at the press: a save that waits for the network takes nothing changed after it. */
+interface Press {
+  u: ListedUser | undefined
+  patch: Record<string, unknown>
+  /** For a new user. */
+  body: Record<string, unknown>
 }
 const draftOf = (u?: ListedUser): UserDraft => ({ username: u?.username ?? '', display_name: u?.display_name ?? '', role: u?.role ?? 'read-only' })
 const MEMBERS: FormMembers<ListedUser, UserDraft> = {
@@ -66,24 +74,24 @@ export function UserSheet({
 }) {
   const qc = useQueryClient()
   const [local, setLocal] = useState<string>()
-  const mut = useMutation({
-    mutationFn: (): Promise<User> =>
+  const mut = useSave<User, Press>({
+    what: 'The user',
+    sends: ({ u, patch }): Sent | undefined => (u ? { version: u.version, values: patch } : undefined),
+    mutationFn: ({ u, patch, body }) =>
       u
-        ? apiFetch<User>(api('/users/' + u.id), { method: 'PATCH', headers: { 'If-Match': `"${u.version}"` }, json: patchOf(u, d), leaveTold: true })
-        : apiFetch<User>(api('/users'), {
-            method: 'POST',
-            json: { username: d.username.trim(), role: d.role, ...(d.display_name.trim() ? { display_name: d.display_name.trim() } : {}) },
-            leaveTold: true,
-          }),
+        ? apiFetch<User>(api('/users/' + u.id), { method: 'PATCH', headers: { 'If-Match': `"${u.version}"` }, json: patch, leaveTold: true })
+        : apiFetch<User>(api('/users'), { method: 'POST', json: body, leaveTold: true }),
     onSuccess: (saved) => onDone(saved),
     onError: (e) => {
       if (isVersionConflict(e)) void qc.invalidateQueries({ queryKey: ['users'] })
     },
   })
-  const f = useSheetForm<ListedUser, UserDraft>({ latest, draftOf, members: MEMBERS, error: mut.error, pending: mut.isPending, onClose })
+  const f = useSheetForm<ListedUser, UserDraft>({ latest, draftOf, members: MEMBERS, error: mut.error, pending: mut.isPending, save: mut.tracked, onClose })
   const u = f.s
   const d = f.v
-  const unchanged = u !== undefined && Object.keys(patchOf(u, d)).length === 0
+  // With what a save without an answer would have changed: putting that back is a change to save.
+  const patch: Record<string, unknown> = u ? Object.assign({}, ...[...mut.tracked.unanswered.lefts(u.version, u), u].map((x) => patchOf(x, d))) : {}
+  const unchanged = u !== undefined && Object.keys(patch).length === 0
   const { fields, form } = splitErrors(mut.error, ['username', 'display_name', 'role'])
   const demotes = u?.role === 'administrator' && d.role !== 'administrator'
   const submit = () => {
@@ -92,7 +100,7 @@ export function UserSheet({
       setLocal('Enter a username.')
       return f.refused()
     }
-    mut.mutate()
+    mut.mutate({ u, patch, body: { username: d.username.trim(), role: d.role, ...(d.display_name.trim() ? { display_name: d.display_name.trim() } : {}) } })
   }
   return (
     <Sheet open onOpenChange={f.onOpenChange}>
@@ -110,7 +118,7 @@ export function UserSheet({
         }}
         footer={
           <>
-            <Button type="button" variant="outline" disabled={mut.isPending} onClick={onClose}>
+            <Button type="button" variant="outline" onClick={f.cancel}>
               Cancel
             </Button>
             <Button type="submit" disabled={mut.isPending || unchanged}>
@@ -131,6 +139,7 @@ export function UserSheet({
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={64}
+                readOnly={mut.isPending}
                 value={d.username}
                 onChange={(e) => {
                   setLocal(undefined)
@@ -140,7 +149,7 @@ export function UserSheet({
             )}
           </Field>
           <Field label="Display name (optional)" name="display_name" error={fields.display_name}>
-            {(p) => <Input {...p} autoComplete="off" maxLength={100} value={d.display_name} onChange={(e) => f.set({ display_name: e.target.value })} />}
+            {(p) => <Input {...p} autoComplete="off" maxLength={100} readOnly={mut.isPending} value={d.display_name} onChange={(e) => f.set({ display_name: e.target.value })} />}
           </Field>
           <Field
             label="Role"
@@ -149,7 +158,7 @@ export function UserSheet({
             hint={only ? 'This is the only enabled administrator. Ledger refuses another role until someone else is one.' : 'Read-only can see commitments and how things are organised, and change nothing but its own account.'}
           >
             {(p) => (
-              <Select {...p} value={d.role} onChange={(e) => f.set({ role: e.target.value as Role })}>
+              <Select {...p} value={d.role} disabled={mut.isPending} onChange={(e) => f.set({ role: e.target.value as Role })}>
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
                     {roleName(r)}
@@ -176,7 +185,7 @@ export function UserSheet({
           )}
           {mut.isPending && (
             <p role="status" className="text-small text-muted-foreground">
-              Not saved yet
+              Not confirmed yet
             </p>
           )}
         </div>
@@ -187,9 +196,10 @@ export function UserSheet({
 
 /** Sets a user's password. It lives in this sheet's state only and is sent once. */
 export function PasswordSheet({ user, own, focusInstead, onClose, onDone }: { user: User; own: boolean; focusInstead?: () => boolean; onClose: () => void; onDone: (sessionsEnded: number) => void }) {
-  const mut = useMutation({
+  const mut = useSave<{ sessions_ended: number }, string>({
+    what: 'The password of ' + user.username,
     gcTime: 0,
-    mutationFn: (): Promise<{ sessions_ended: number }> => apiFetch(api(`/users/${user.id}/password`), { method: 'PUT', json: { password: f.v.password }, leaveTold: true }),
+    mutationFn: (password) => apiFetch(api(`/users/${user.id}/password`), { method: 'PUT', json: { password }, leaveTold: true }),
     onSuccess: (r) => onDone(r.sessions_ended),
   })
   const f = useSheetForm<User, { password: string }>({
@@ -198,6 +208,7 @@ export function PasswordSheet({ user, own, focusInstead, onClose, onDone }: { us
     members: { password: { label: 'New password', written: () => undefined } },
     error: mut.error,
     pending: mut.isPending,
+    save: mut.tracked,
     onClose,
   })
   const { fields, form } = splitErrors(mut.error, ['password'])
@@ -212,12 +223,12 @@ export function PasswordSheet({ user, own, focusInstead, onClose, onDone }: { us
           ...f.form,
           onSubmit: (e) => {
             e.preventDefault()
-            if (!mut.isPending && f.v.password !== '') mut.mutate()
+            if (!mut.isPending && f.v.password !== '') mut.mutate(f.v.password)
           },
         }}
         footer={
           <>
-            <Button type="button" variant="outline" disabled={mut.isPending} onClick={onClose}>
+            <Button type="button" variant="outline" onClick={f.cancel}>
               Cancel
             </Button>
             <Button type="submit" disabled={mut.isPending || f.v.password === ''}>
@@ -229,7 +240,7 @@ export function PasswordSheet({ user, own, focusInstead, onClose, onDone }: { us
         <div className="space-y-4">
           <FormError message={form && sentence(form)} />
           <Field label="New password" name="password" error={fields.password && sentence(fields.password)}>
-            {(p) => <Input {...p} type="password" autoComplete="new-password" data-autofocus="" value={f.v.password} onChange={(e) => f.set({ password: e.target.value })} />}
+            {(p) => <Input {...p} type="password" autoComplete="new-password" data-autofocus="" readOnly={mut.isPending} value={f.v.password} onChange={(e) => f.set({ password: e.target.value })} />}
           </Field>
         </div>
       </SheetContent>

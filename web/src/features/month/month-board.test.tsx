@@ -142,7 +142,7 @@ describe('MonthBoard states', () => {
 
   it('stale: data older than the threshold is labelled with text, an icon and its age', () => {
     board({ data: summary([item('a')]), dataUpdatedAt: T0 - STALE_AFTER_MS - 60_000 })
-    expect(screen.getByText(/^Stale, fetched/)).toBeInTheDocument()
+    expect(screen.getByText(/^Stale, updated/)).toBeInTheDocument()
   })
 
   it('failed with nothing to show: an alert with the server message and a retry', async () => {
@@ -157,6 +157,7 @@ describe('MonthBoard states', () => {
     board({ status: 'error', data: summary([item('a')]), error: new Error('server unavailable') })
     expect(screen.getByText('Refresh failed')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('server unavailable')
+    expect(screen.getByRole('alert')).toHaveTextContent(/last data received, updated /)
     expect(screen.getByText('Rent a')).toBeInTheDocument()
   })
 

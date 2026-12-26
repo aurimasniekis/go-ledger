@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import type { CDPSession, Locator, Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
@@ -92,7 +93,7 @@ async function finger(page: Page) {
 
 // The card is inside the screen and wholly above the bar's top edge, and never covers the bar.
 async function expectPlaced(page: Page, label: string) {
-  const [v, b] = await Promise.all([viewer(page).boundingBox(), bar(page).boundingBox()])
+  const [v, b] = await boxesTogether(page, viewer(page), bar(page))
   const width = page.viewportSize()!.width
   expect(v!.x, label + ': left edge on screen').toBeGreaterThanOrEqual(0)
   expect(v!.x + v!.width, label + ': right edge on screen').toBeLessThanOrEqual(width)

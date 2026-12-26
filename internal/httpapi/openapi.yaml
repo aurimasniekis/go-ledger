@@ -58,6 +58,17 @@ info:
       end after an idle and an absolute timeout, on sign-out, when ended from
       another session, and (other sessions) when the password changes; the
       next request with an ended session is 401.
+    - **The user a session request is meant for** (ADR-0117). The cookie
+      belongs to the browser, so another user may have signed in since a
+      page loaded. A request made with the cookie may name the user it
+      expects in `X-Ledger-User` (the `user_id` of `GET /auth/session`).
+      Any other value than the session's user, also an empty, malformed or
+      repeated one, is 409 `signed_in_user_changed` on every operation
+      that needs credentials, reads included, and nothing is read or
+      changed. That includes `POST /auth/sign-out`: it then signs nobody
+      out. `GET /auth/session` ignores the header, as do the public
+      operations. The header grants nothing. Without it, and with an API
+      token, requests work as before.
     - **Known browsers** (ADR-0026 amendment, decision D23-1b). A complete
       password sign-in also sets the `__Host-ledger_device` cookie (same
       attributes, expiring after `auth.sign_in.device_cookie_ttl`). While
@@ -928,6 +939,7 @@ paths:
                   maxLength: 128
                 code:
                   type: string
+                  format: password
                   description: The 6-digit code from the authenticator.
                   examples: ["123456"]
                 recovery_code:
@@ -1400,6 +1412,7 @@ paths:
               properties:
                 token:
                   type: string
+                  format: password
                   maxLength: 128
       responses:
         "303":
@@ -1520,13 +1533,16 @@ paths:
               properties:
                 code:
                   type: string
+                  format: password
                   description: A code from the authenticator being enrolled.
                   examples: ["123456"]
                 current_code:
                   type: string
+                  format: password
                   description: Replacing only; a code from the enabled authenticator.
                 current_recovery_code:
                   type: string
+                  format: password
                   description: Replacing only; an unused recovery code, instead of current_code.
       responses:
         "200":
@@ -1824,7 +1840,8 @@ paths:
         reduce it); upcoming the rest. balance is the sum of the counted
         balance of every account in that currency (the newest fetch, booked
         before expected before available; "other" balances, accounts without
-        balances and accounts no longer reported are not counted) and
+        balances, accounts no longer reported and the accounts of a disconnected
+        bank are not counted) and
         balance_less_still_due is balance minus still_due; both are null
         when no account has a balance in the currency.
 
@@ -2357,6 +2374,8 @@ paths:
         break by ID in the same direction, and paging is by keyset, so a
         walk neither skips nor repeats a match that is not itself changed
         meanwhile. A cursor is valid only with the same order and filters.
+        The answer is Cache-Control: no-store (undo depends on who asks and
+        on later decisions).
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -2485,7 +2504,8 @@ paths:
         review is in to_review and in confirmed. closed counts the rejected
         and reversed matches. Gated like GET /payment-matches. Takes no
         parameters. The counts say what to look at; they are not amounts and
-        never a statement of money that is safe to spend.
+        never a statement of money that is safe to spend. The answer is
+        Cache-Control: no-store.
       tags: [payment-matches]
       responses:
         "200":
@@ -2494,6 +2514,79 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaymentMatchCounts"
+        default:
+          $ref: "#/components/responses/Error"
+  /payment-matches/reject-group:
+    post:
+      operationId: rejectPaymentMatchGroup
+      x-ledger-access: commitments:write
+      summary: Reject several suggestions of one occurrence together
+      description: |
+        Rejects 2 to 20 suggested matches of one occurrence as one decision
+        (decision D-REJECT-UNDO, ADR-0045 second amendment), in one write:
+        all of them or none. Each match is rejected as by reject, with its own
+        history entry and its own payment_match.rejected audit entry; the
+        occurrence's version increases once. The matches then report undo
+        unreject_group, and unreject-group takes them all back while the undo
+        window is open.
+
+        Every match needs the version the change is based on: a missing one is
+        428, a stale one 409 version_conflict with that match's current
+        representation. A match that is not suggested is 409
+        invalid_match_state, and one of another occurrence 409
+        match_group_mismatch. field names the refused match (matches[1]). A
+        repeated request is refused as version_conflict and changes nothing.
+      tags: [payment-matches]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentMatchGroupInput"
+      responses:
+        "200":
+          description: Every named match after the change, in the order given.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatchGroup"
+        default:
+          $ref: "#/components/responses/Error"
+  /payment-matches/unreject-group:
+    post:
+      operationId: unrejectPaymentMatchGroup
+      x-ledger-access: commitments:write
+      summary: Take back a rejection of several matches (undo)
+      description: |
+        Undo of reject-group: every match becomes the suggestion it was, in
+        one write, all of them or none. The rules are those of unreject, held
+        once for the group as one decision: only the person who rejected them
+        (403 match_undo_not_decider), and only while it is still their latest
+        match decision and nothing else has changed the occurrence or any of
+        the matches since, the purge of a match's bank evidence included (409
+        match_undo_window_closed: the rejections are final).
+
+        The server knows from its own history which matches were rejected
+        together. The request must name exactly those, each with its version
+        (undo_matches of any of them is that list); otherwise 409
+        match_group_mismatch. Missing and stale versions are answered as by
+        reject-group. Each match gets its own history entry (unrejected) and
+        payment_match.unrejected audit entry; the occurrence's version
+        increases once.
+      tags: [payment-matches]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentMatchGroupInput"
+      responses:
+        "200":
+          description: Every named match after the change, in the order given.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatchGroup"
         default:
           $ref: "#/components/responses/Error"
   /payment-matches/{id}:
@@ -2507,6 +2600,9 @@ paths:
       operationId: getPaymentMatch
       x-ledger-access: commitments:read
       summary: Get a payment match
+      description: |
+        The answer is Cache-Control: no-store: undo depends on who asks and
+        can change while the version (ETag) does not.
       tags: [payment-matches]
       responses:
         "200":
@@ -2839,7 +2935,10 @@ paths:
         same pair, a manual payment, a status override, a terms change).
         Otherwise 409 match_undo_window_closed: the rejection is final. An
         unmatched confirmation is also rejected but stays final: 409
-        invalid_match_state, as for a match that is not rejected.
+        invalid_match_state, as for a match that is not rejected. A match
+        rejected together with others (reject-group) is 409
+        match_group_mismatch while the window is open: unreject-group takes
+        that decision back whole.
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -3295,6 +3394,7 @@ paths:
                   maxLength: 256
                 code:
                   type: string
+                  format: password
                   maxLength: 4096
                 error:
                   type: string
@@ -3460,8 +3560,15 @@ paths:
         Ends the provider session and marks the connection disconnected. Accounts,
         balances and transactions stay as history. A session the provider no
         longer knows counts as ended; if the provider cannot be reached nothing
-        changes and the error says so. Requires the connection's version in
-        If-Match or the body. Audited as bank_connection.disconnected.
+        changes and the error says so. While the bank application is not in force
+        (switched off, removed or not working) the provider is not asked: the
+        connection is disconnected, the access at the bank is not ended and is not
+        tried again later, and the answer carries session_not_ended. An access
+        whose consent_valid_until has passed counts as ended and is not reported.
+        Only the disconnect that changes the status reports this: a second one of
+        a disconnected connection carries no flag, which says nothing about the
+        session. Requires the connection's version in If-Match or the body.
+        Audited as bank_connection.disconnected.
       tags: [bank-connections]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -3485,6 +3592,106 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BankConnection"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-connections/{id}/purge-preview:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: previewBankConnectionPurge
+      x-ledger-access: connections:read
+      summary: Preview deleting a disconnected bank and its stored data
+      description: |
+        What purgeBankConnection would delete, remove, keep and change, as
+        counts (ADR-0111). Nothing is written. Paid history stays paid: a
+        payment match a person decided or that counts as evidence is kept with
+        a snapshot (amount, currency, booking date, provider), and commitments,
+        occurrences and manual payments are not touched. can_purge is false,
+        with the reasons in refusals and confirmation null, while the
+        connection is not disconnected (connection_not_disconnected) or a
+        refresh of it runs (refresh_in_progress). confirmation identifies
+        exactly this preview: any change to what would be deleted or kept makes
+        it invalid.
+      tags: [bank-connections]
+      responses:
+        "200":
+          description: The preview, with the connection's version as ETag.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankConnectionPurgePreview"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-connections/{id}/purge:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: purgeBankConnection
+      x-ledger-access: connections:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Delete a disconnected bank and its stored data
+      description: |
+        Deletes the connection with its accounts, balances, transactions and
+        refresh history, for good (ADR-0111, ADR-0082). It needs the
+        confirmation of a preview (previewBankConnectionPurge) and the
+        connection's version in If-Match or the body, and does exactly what
+        that preview showed: 409 purge_preview_changed when it no longer holds,
+        409 connection_not_disconnected unless the bank was disconnected first,
+        409 refresh_in_progress while a refresh runs. A verified backup is
+        written next to the database first (503 purge_backup_failed when it
+        cannot be); it still holds the deleted data, so delete the file once
+        you no longer need the way back. Everything then happens in one
+        transaction. When the time a request has is not enough, 503
+        dependency_unavailable: nothing was deleted, use the host command.
+        A sensitive write (ADR-0066 point 19): a session needs a recent
+        sign-in, a token must be the root token of the root account, and MCP
+        cannot make it. There is no DELETE on a connection. Audited as
+        bank_connection.purged with counts only.
+      tags: [bank-connections]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmation]
+              properties:
+                confirmation:
+                  type: string
+                  maxLength: 128
+                  description: The confirmation of the preview the person confirmed.
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The connection is gone; what was deleted, removed, kept and changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankConnectionPurge"
+        "503":
+          description: |
+            purge_backup_failed or dependency_unavailable (out of time). Nothing
+            was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
   /mcp:
@@ -3788,9 +3995,15 @@ paths:
         purpose). It needs connections:write. The purpose decides whether the
         account's balance is in the outlook's balance (ADR-0093). Returns the
         account, with purpose_version and the ETag.
+        A choice made again after a reset continues from the removed one's
+        version, so a version never names two choices of an account. To undo a
+        reset, name it in removed_version (the version the reset took away):
+        the choice is then made only while there is none and that was the last
+        removal (409 version_conflict otherwise).
       tags: [bank-data]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/RemovedVersion"
       requestBody:
         required: true
         content:
@@ -4287,11 +4500,16 @@ paths:
         A new mark needs no version; replacing one needs its version in
         If-Match or the body (428 without, 409 version_conflict when stale,
         404 when a version is given and there is no mark). The version
-        increases with every change. Audited as
+        increases with every change, and a mark set again after a removal
+        continues from the removed one's, so a version never names two marks
+        of a transaction. To undo a removal, name it in removed_version: the
+        mark is then set only while the transaction has none and that was the
+        last removal (409 version_conflict otherwise). Audited as
         transaction.transfer_mark_set (the mark and the one it replaced).
       tags: [cash-flow]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/RemovedVersion"
       requestBody:
         required: true
         content:
@@ -4697,6 +4915,11 @@ paths:
         with merged_into set to this one; merchants merged into it earlier now point here. This
         merchant must be active (409 merchant_archived) and at the If-Match version; the other may be
         archived but not merged (409 merchant_archived). Merging a merchant into itself is a 400.
+        With merchant_version, the other merchant must also be at that version: otherwise 409
+        version_conflict with field merchant_version and, in reconciliation, that merchant's current
+        version and representation (not this one's), and nothing is merged. The ETag header of that
+        answer is still this merchant's, as at every version conflict. Without it the other
+        merchant is merged as it is now. A stale If-Match is reported first.
         Audited (merchant.merged with merged_from and the counts: aliases, decisions, enrichments,
         categories, labels, kept, and replaced automatic assignments).
       tags: [merchants]
@@ -4713,6 +4936,11 @@ paths:
               properties:
                 merchant_id:
                   $ref: "#/components/schemas/ID"
+                merchant_version:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  description: The version of the merchant named by merchant_id that the merge is based on.
       responses:
         "200":
           description: The remaining merchant and what moved.
@@ -7889,7 +8117,7 @@ components:
       type: apiKey
       in: cookie
       name: __Host-ledger_session
-      description: The browser session cookie set by sign-in. State-changing requests made with it also send X-CSRF-Token.
+      description: The browser session cookie set by sign-in. State-changing requests made with it also send X-CSRF-Token, and any request made with it may send X-Ledger-User (409 signed_in_user_changed when that is not the session's user).
   parameters:
     TransactionAccountID:
       name: account_id
@@ -8015,6 +8243,19 @@ components:
       schema:
         type: string
         maxLength: 512
+    RemovedVersion:
+      name: removed_version
+      in: query
+      required: false
+      description: |
+        Undo of a removal: the version of the record that the removal took
+        away. The record is made again only while none exists and that was the
+        last removal, else 409 version_conflict and nothing changes. It takes
+        no If-Match or version (400). Without it the request works as before.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     IfMatch:
       name: If-Match
       in: header
@@ -8861,24 +9102,64 @@ components:
         bank:
           type: object
           additionalProperties: false
-          required: [available, connections, state, last_success_at, note]
+          required: [available, connections, state, last_success_at, note, reading, banks, banks_affected, accounts, bank_date, oldest_success_at]
+          description: |
+            What the bank data as a whole reads as, by the same rule as the web UI (ADR-0119). The banks counted are
+            those Ledger still fetches and those whose bank application is off; a bank you disconnected, a connection
+            that never completed and a bank that was fetched but reports no account (none, or none any more) are not
+            counted in banks, banks_affected or accounts. Read reading for the full answer; state is the same answer in the
+            smaller set of values it had before.
           properties:
             available:
               type: boolean
               description: True when at least one bank connection exists, whatever its state. False when there is none (state none) and also when the connections could not be read (state unknown); read state to tell the two apart.
             connections:
               type: integer
-              description: How many bank connections exist.
+              description: How many bank connections exist, counted or not.
             state:
               type: string
               enum: [none, unknown, fresh, stale, never_refreshed, failed, disconnected, reconnect_required]
-              description: The worst freshness among the connections' accounts (a connection without accounts counts by its status). none without a connection; unknown when the connections could not be read.
+              description: |
+                reading in fewer values: old_bank_date and bank_date_unknown are stale, application_off and no_accounts
+                are disconnected, and every other reading keeps its name. It is fresh only when reading is fresh.
             last_success_at:
               type: [string, "null"]
               format: date-time
-              description: The newest successful bank fetch of any account; null when none succeeded.
+              description: The newest successful bank fetch of any account of any connection; null when none succeeded. It does not say that the data is current.
             note:
               type: string
+              description: One sentence saying what reading means.
+            reading:
+              type: string
+              enum: [none, unknown, fresh, stale, old_bank_date, bank_date_unknown, never_refreshed, failed, application_off, disconnected, reconnect_required, no_accounts]
+              description: |
+                The first of these that applies to a counted bank. none: no connection. unknown: the connections could
+                not be read. no_accounts: no bank is counted, and a bank that was fetched reports no account. disconnected:
+                there are connections, none is counted and no_accounts does not apply. reconnect_required: access ended or
+                was withdrawn. failed: the latest refresh failed. application_off: the bank application is off. stale:
+                not fetched within the staleness limit, or not since access was renewed. old_bank_date: the bank's own
+                date for a balance is more than 3 days before the fetch, both dates in the reporting time zone.
+                bank_date_unknown: a fetched account has no bank date. never_refreshed: nothing was fetched yet from some
+                or all banks. fresh: none of these. A refresh that is still running or was interrupted says nothing new:
+                after a renewal the bank keeps reading stale or never_refreshed until another run finishes.
+            banks:
+              type: integer
+              description: How many banks are counted.
+            banks_affected:
+              type: integer
+              description: How many of the counted banks reading is about; 0 for none, unknown, no_accounts, disconnected and fresh.
+            accounts:
+              type: integer
+              description: How many accounts the banks Ledger still fetches report.
+            bank_date:
+              oneOf:
+                - $ref: "#/components/schemas/Date"
+                - type: "null"
+              description: The oldest bank date behind a stale or old_bank_date reading; null otherwise.
+            oldest_success_at:
+              type: [string, "null"]
+              format: date-time
+              description: The oldest of the counted accounts' last successful fetches, which is the time the web UI shows; null when none succeeded.
     SignedMoney:
       type: object
       description: An exact amount with its currency that may be negative (a balance, or a difference). It is never converted.
@@ -9160,7 +9441,8 @@ components:
             The usable balances of this currency grouped by account purpose, one group per purpose that has one, in
             display order (ADR-0093). The groups with counts_toward_balance add up exactly to balance; the others
             (savings, emergency fund, investment, other when they do not count, and owed) are shown beside it, never
-            in it. An account with no usable balance (no_balance, no_longer_reported, unsupported_balance_type) is in
+            in it. An account with no usable balance (no_balance, no_longer_reported, unsupported_balance_type) or of a
+            disconnected bank (disconnected) is in
             no group. A currency line can exist for its groups alone: its balance is then null and nothing is due.
             Empty when balances are not shown.
           items:
@@ -9274,8 +9556,8 @@ components:
           description: True when the account's balances are in the currency's balance.
         not_counted_reason:
           type: [string, "null"]
-          description: Why counted is false. purpose_not_counted (the purpose's counting setting is off) and owed (credit_card or loan) still put the balance in its by_purpose group; the other reasons leave the account out of every total.
-          enum: [no_balance, no_longer_reported, unsupported_balance_type, purpose_not_counted, owed, null]
+          description: Why counted is false. purpose_not_counted (the purpose's counting setting is off) and owed (credit_card or loan) still put the balance in its by_purpose group; the other reasons leave the account out of every total. disconnected means the person disconnected the account's bank (the connection's stored status; a connection shown as disconnected only because its bank application is switched off still counts); balances keeps the last figures, and reconnecting counts them again (ADR-0112).
+          enum: [no_balance, no_longer_reported, unsupported_balance_type, disconnected, purpose_not_counted, owed, null]
         freshness:
           type: object
           additionalProperties: false
@@ -10092,6 +10374,45 @@ components:
           format: int64
           minimum: 1
           description: Counts the decisions made about this transaction.
+    PaymentMatchRef:
+      type: object
+      description: A payment match and the version a change of it is based on.
+      additionalProperties: false
+      required: [id, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        version:
+          $ref: "#/components/schemas/Version"
+    PaymentMatchGroupInput:
+      type: object
+      additionalProperties: false
+      required: [matches]
+      properties:
+        matches:
+          type: array
+          description: The matches, each once, all of one occurrence.
+          minItems: 2
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/PaymentMatchRef"
+        reason:
+          $ref: "#/components/schemas/MatchReason"
+    PaymentMatchGroup:
+      type: object
+      description: The matches of a group decision after it.
+      required: [occurrence_id, occurrence_version, matches]
+      properties:
+        occurrence_id:
+          $ref: "#/components/schemas/ID"
+        occurrence_version:
+          type: integer
+          format: int64
+          description: The occurrence's new version; it increased once for the whole group.
+        matches:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentMatch"
     PaymentMatch:
       type: object
       description: |
@@ -10103,8 +10424,34 @@ components:
         transaction was purged (ADR-0082), transaction_id and transaction are
         null and purged_evidence holds a minimal snapshot instead; such a
         match never changes again (every action answers 409 match_state).
-      required: [id, occurrence_id, transaction_id, amount, origin, state, counts_as_evidence, needs_review, bank_text_redacted, created_by, decided_by, decided_at, reason, transaction, purged_evidence, history, version, created_at, updated_at]
+      required: [id, occurrence_id, transaction_id, amount, origin, state, counts_as_evidence, needs_review, bank_text_redacted, created_by, decided_by, decided_at, reason, transaction, purged_evidence, history, undo, undo_matches, version, created_at, updated_at]
       properties:
+        undo:
+          type: string
+          readOnly: true
+          enum: [none, unconfirm, unreject, unreject_group]
+          description: |
+            The undo the server would accept from this caller now, computed by
+            the check the action runs: unconfirm, unreject or, for a match
+            rejected together with others, unreject_group (POST
+            /payment-matches/unreject-group with undo_matches). none when the
+            window has closed, when somebody else or automation made the
+            decision, when there is nothing to undo, or when the caller lacks
+            commitments:write. It depends on later decisions and on the
+            occurrence, so it can change while version does not: read the
+            match again rather than keep it, and expect the action to refuse
+            when something changed since the read.
+        undo_matches:
+          readOnly: true
+          description: |
+            For undo unreject_group, all the matches rejected together, this
+            one included, with their current versions: the matches member of
+            the unreject-group request. null otherwise.
+          oneOf:
+            - type: array
+              items:
+                $ref: "#/components/schemas/PaymentMatchRef"
+            - type: "null"
         id:
           $ref: "#/components/schemas/ID"
         occurrence_id:
@@ -10145,8 +10492,8 @@ components:
           format: int64
           description: |
             The occurrence's new version. Present on the responses of create
-            and of the confirm, reject, unmatch, correct, reverse, unconfirm, unreject and confirm-replacing actions;
-            absent on reads.
+            and of the confirm, reject, unmatch, correct, reverse, unconfirm, unreject and confirm-replacing actions,
+            and on the matches of a group action; absent on reads.
         created_by:
           $ref: "#/components/schemas/MatchActor"
         decided_by:
@@ -11454,9 +11801,11 @@ components:
       properties:
         current_code:
           type: string
+          format: password
           examples: ["123456"]
         current_recovery_code:
           type: string
+          format: password
           examples: ["ABCD-EFGH-JKMN-PQRS"]
     NewApiToken:
       type: object
@@ -11884,7 +12233,7 @@ components:
               obtained_at: {type: string, format: date-time}
     BankConnection:
       type: object
-      required: [id, provider, application, mode, environment, account_access, institution, status, needs_reconnect, freshness, consent_granted_at, consent_valid_until, consent_expires_soon, last_error, accounts, last_refresh_run, refresh_running, refresh_available_at, schedule, as_of, version, created_at, updated_at]
+      required: [id, provider, application, mode, environment, account_access, institution, status, needs_reconnect, freshness, consent_granted_at, consent_valid_until, consent_expires_soon, last_error, accounts, last_refresh_run, last_success_at, refresh_running, refresh_available_at, schedule, as_of, version, created_at, updated_at]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         provider: {type: string}
@@ -11908,11 +12257,12 @@ components:
         freshness:
           type: string
           enum: [fresh, stale, failed, reconnect_required, disconnected, never_refreshed]
-          description: The worst freshness among the connection's accounts, or the connection's own state when it has none.
+          description: The worst freshness among the accounts the bank still reports; never_refreshed when an active connection reports none (no account yet, or none any more), also after a successful fetch, which the web UI then names "No accounts" (freshness.bank.reading of the month summary calls it no_accounts); otherwise the connection's own state.
         consent_granted_at: {type: [string, "null"], format: date-time}
         consent_valid_until: {type: [string, "null"], format: date-time}
         consent_expires_soon: {type: boolean, description: An active consent ends within 14 days.}
         previous_session_end_failed: {type: boolean, description: "Only in the answer of completeBankConnection, and only when true: the reconnect replaced a provider session that could not be ended, so it may still be live at the bank (audited as bank_connection.session_end_failed)."}
+        session_not_ended: {type: boolean, description: "Only in the answer of disconnectBankConnection, and only when true: the bank application is not in force, so the stored provider session was not ended and the access at the bank may still be open until consent_valid_until (also recorded on bank_connection.disconnected in the audit log). Never set once consent_valid_until has passed. Only the disconnect that changes the status sets it: its absence on an already disconnected connection says nothing about the session."}
         last_error:
           oneOf:
             - $ref: "#/components/schemas/BankError"
@@ -11924,6 +12274,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/BankRefreshRun"
             - type: "null"
+        last_success_at:
+          type: [string, "null"]
+          format: date-time
+          description: "The connection's last successful fetch; null when none ever succeeded. It is the newer of: the end of its latest refresh run with outcome succeeded (also one in which the bank returned no account) or partial, and the latest success of any of its accounts, also one the bank no longer reports. A failed, interrupted or running refresh does not count by itself, only through an account it did fetch. It does not say that the data is current: see freshness."
         refresh_running:
           type: boolean
           description: True while a refresh is still going on in the background (the last run is running, or a refresh just requested outlived the wait). Poll the connection until it is false.
@@ -11934,7 +12288,7 @@ components:
               format: date-time
             - type: "null"
         schedule:
-          description: The background scheduler's view; null when background refresh is off or has not seen the connection yet.
+          description: "The background scheduler's view; null when background refresh is off or has not seen the connection yet. One state does not come from the scheduler: no_provider is reported at once, also with background refresh off, exactly when the connection reads as disconnected only because its bank application is not in force (its stored status is still active; its balances still count)."
           oneOf:
             - type: object
               required: [state, next_attempt_at, consecutive_failures]
@@ -11964,6 +12318,189 @@ components:
         accounts_failed: {type: integer}
         transactions_inserted: {type: integer}
         transactions_rejected: {type: integer}
+    BankPurgeDeleted:
+      type: object
+      description: Bank facts and derived rows deleted for good.
+      required: [accounts, balances, transactions, refresh_runs, merchant_enrichments, derived_assignments, derived_matches]
+      properties:
+        accounts:
+          type: integer
+          minimum: 0
+          description: Imported accounts.
+        balances:
+          type: integer
+          minimum: 0
+          description: Balance snapshots.
+        transactions:
+          type: integer
+          minimum: 0
+          description: Bank transactions.
+        refresh_runs:
+          type: integer
+          minimum: 0
+          description: Refresh history entries.
+        merchant_enrichments:
+          type: integer
+          minimum: 0
+          description: Merchant lookups of the transactions.
+        derived_assignments:
+          type: integer
+          minimum: 0
+          description: Categories and labels a rule or model set.
+        derived_matches:
+          type: integer
+          minimum: 0
+          description: Payment-match suggestions only automation touched.
+    BankPurgeRemovedDecisions:
+      type: object
+      description: The person's own decisions on the deleted data, removed with it.
+      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes]
+      properties:
+        merchant_decisions:
+          type: integer
+          minimum: 0
+          description: Merchant confirmations, corrections and rejections.
+        assignments:
+          type: integer
+          minimum: 0
+          description: Categories and labels a person set or removed.
+        bucket_members:
+          type: integer
+          minimum: 0
+          description: Accounts in buckets.
+        transfer_marks:
+          type: integer
+          minimum: 0
+          description: Own-transfer marks.
+        account_purposes:
+          type: integer
+          minimum: 0
+          description: Account purposes a person chose.
+    BankPurgeKeptMatches:
+      type: object
+      description: Payment matches kept as history with an evidence snapshot. They can no longer be changed.
+      required: [paid_evidence, within_tolerance, replacing_manual_payments, other_history, closed_suggestions, occurrences]
+      properties:
+        paid_evidence:
+          type: integer
+          minimum: 0
+          description: Confirmed matches that count as paid; their occurrences stay paid.
+        within_tolerance:
+          type: integer
+          minimum: 0
+          description: Of paid_evidence, those confirmed within a tolerance.
+        replacing_manual_payments:
+          type: integer
+          minimum: 0
+          description: Of paid_evidence, those replacing a manual payment.
+        other_history:
+          type: integer
+          minimum: 0
+          description: Reversed and rejected matches, and confirmed ones that did not count.
+        closed_suggestions:
+          type: integer
+          minimum: 0
+          description: Suggestions a person had made or acted on, closed as rejected.
+        occurrences:
+          type: integer
+          minimum: 0
+          description: Occurrences these matches belong to; their payment state does not change.
+    BankPurgeChanged:
+      type: object
+      description: Other rows that change and stay as history.
+      required: [suggestions_superseded, alerts_resolved]
+      properties:
+        suggestions_superseded:
+          type: integer
+          minimum: 0
+          description: Pending model suggestions about the deleted data, superseded.
+        alerts_resolved:
+          type: integer
+          minimum: 0
+          description: Open alerts about the connection, resolved.
+    BankConnectionPurgePreview:
+      type: object
+      description: What deleting a bank connection would do, as counts (ADR-0111).
+      required: [connection_id, provider, application, institution, status, can_purge, refusals, confirmation, deleted, removed_decisions, kept_matches, changed, as_of, version]
+      properties:
+        connection_id:
+          $ref: "#/components/schemas/ID"
+        provider:
+          type: string
+        application:
+          type: string
+        institution:
+          type: object
+          required: [id, name, country]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            country:
+              type: string
+        status:
+          type: string
+          enum: [pending, active, reconnect_required, disconnected, failed]
+        can_purge:
+          type: boolean
+        refusals:
+          type: array
+          description: Why the deletion would be refused now, as the error codes it would answer with; empty when can_purge.
+          items:
+            type: string
+            enum: [connection_not_disconnected, refresh_in_progress]
+        confirmation:
+          type: [string, "null"]
+          description: Identifies exactly this preview; purgeBankConnection needs it. Null while can_purge is false.
+        deleted:
+          $ref: "#/components/schemas/BankPurgeDeleted"
+        removed_decisions:
+          $ref: "#/components/schemas/BankPurgeRemovedDecisions"
+        kept_matches:
+          $ref: "#/components/schemas/BankPurgeKeptMatches"
+        changed:
+          $ref: "#/components/schemas/BankPurgeChanged"
+        as_of:
+          type: string
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    BankConnectionPurge:
+      type: object
+      description: A bank connection that was deleted, and what went with it (ADR-0111).
+      required: [connection_id, provider, application, institution, purged_at, backup_file, deleted, removed_decisions, kept_matches, changed]
+      properties:
+        connection_id:
+          $ref: "#/components/schemas/ID"
+        provider:
+          type: string
+        application:
+          type: string
+        institution:
+          type: object
+          required: [id, name, country]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            country:
+              type: string
+        purged_at:
+          type: string
+          format: date-time
+        backup_file:
+          type: string
+          description: Name of the backup written before the deletion, in the database's directory. It still holds the deleted data.
+        deleted:
+          $ref: "#/components/schemas/BankPurgeDeleted"
+        removed_decisions:
+          $ref: "#/components/schemas/BankPurgeRemovedDecisions"
+        kept_matches:
+          $ref: "#/components/schemas/BankPurgeKeptMatches"
+        changed:
+          $ref: "#/components/schemas/BankPurgeChanged"
     BankConsentStart:
       type: object
       required: [connection, authorization_url]
@@ -11999,6 +12536,7 @@ components:
             - dependency_unavailable
             - invalid_credentials
             - csrf_failed
+            - signed_in_user_changed
             - reauthentication_required
             - root_token_required
             - pending_terms_change
@@ -12018,11 +12556,15 @@ components:
             - refresh_cooldown
             - consent_not_found
             - bank_connect_unavailable
+            - connection_not_disconnected
+            - purge_preview_changed
+            - purge_backup_failed
             - occurrence_overpaid
             - duplicate_match
             - invalid_match_state
             - match_undo_not_decider
             - match_undo_window_closed
+            - match_group_mismatch
             - manual_payment_other_occurrence
             - manual_payment_not_replaceable
             - nothing_to_confirm

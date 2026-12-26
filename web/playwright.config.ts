@@ -2,6 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
+import { HOME_READER } from './e2e/journey-data.mjs'
 
 // E2E scaffold (F7). It drives a real `ledger serve` with the embedded UI, so build
 // the frontend and the binary first (`make build-full`). Tests are offline.
@@ -107,6 +108,9 @@ export default defineConfig({
         JOURNEY_BALANCE_DATE: process.env.E2E_HOME_BALANCE_DATE,
         // Six accounts in two currencies, transfers and a pending payment (S1b: savings, money in and out, purposes).
         JOURNEY_SCENARIO: 'home',
+        // A member with the read-only role, which may not read bank connections.
+        JOURNEY_SECOND_USER: HOME_READER,
+        JOURNEY_SECOND_ROLE: 'read-only',
         TMPDIR: process.env.E2E_HOME_TMP,
       },
       url: `http://127.0.0.1:${homePort}/`,

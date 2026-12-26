@@ -11,6 +11,7 @@ const routes: Record<string, string> = {
   'oidc.md': '/security/oidc',
   'operations.md': '/operators/operations',
   'backup-restore.md': '/operators/backup-restore',
+  'demo-data.md': '/operators/demo-data',
   'enable-banking.md': '/guide/enable-banking',
   'mcp.md': '/reference/mcp',
 }
@@ -94,6 +95,7 @@ export default defineConfig({
         items: [
           { text: 'Operations, metrics and health', link: '/operators/operations' },
           { text: 'Backup and restore', link: '/operators/backup-restore' },
+          { text: 'Demo data', link: '/operators/demo-data' },
         ],
       },
       {

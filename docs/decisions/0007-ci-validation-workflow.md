@@ -1,6 +1,6 @@
 # ADR-0007: CI validation workflow
 
-Status: Accepted (2026-11-20); rule 5 is amended for the release workflow by [ADR-0018](0018-release-workflow.md)
+Status: Accepted (2026-11-20); rule 1 is amended below (2026-12-24); rule 5 is amended for the release workflow by [ADR-0018](0018-release-workflow.md)
 
 ## Context
 
@@ -34,3 +34,13 @@ ADR-0002 left the checks to developers' machines until the CI validation workflo
 - The dependency-review job needs the repository's dependency graph enabled. If it is disabled, the action fails with a 403 (its documentation says so).
 - Required status checks are a repository setting that a repository owner must configure. This ADR does not configure them.
 - The release workflow (F10, [ADR-0018](0018-release-workflow.md)) is the only file allowed a write scope, and only at job level for a tag push. The validation workflow still publishes nothing.
+
+## Amendment (2026-12-24): events, and jobs in parts
+
+- `ci.yml` runs on every pull request, and on pushes only for `main` and `work`, so a branch with a pull request runs the set once. No other workflow or repository rule used the push run of another branch. A branch without a pull request gets no CI, and neither does a pull request that conflicts with its base until the conflict is resolved.
+- `go test (race)` and `end-to-end (Playwright, offline)` took about 24 and 21 minutes. Each is now a matrix of parts, followed by one job under the old name that fails unless every part succeeded. It uses `always()`, because a skipped job counts as passed to a branch rule.
+- Go packages are divided by measured time in `scripts/ci/go-test-part.sh`. The last part is every package that no other part names, so a new package cannot be left out. `internal/store` is longer than one part, so one part runs only its migration harness and another everything else in it.
+- Browser specs are divided by Playwright's `--shard`, which takes every spec.
+- `make ci-split-check` (part of `make check`, and run by the workflow lint job) runs each Go part with a stand-in for `go` that only records what it was given. It fails unless every package, and every top-level test of a package run in several parts, is run by exactly one part, and unless each matrix agrees with the count its job splits by.
+- The parts still run `make test` and `make e2e`, narrowed by `TEST_PKGS`, `TEST_FLAGS` and `E2E_ARGS`. Without them the targets run everything, as `make check` does.
+- When a part comes close to 10 minutes, move packages between the parts or raise the number of parts (`PARTS` in the script and the matrix list).

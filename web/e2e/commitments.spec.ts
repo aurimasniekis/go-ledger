@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectChipOutlines, expectNoAmountOverlap, expectRowsInside, expectNoSideways } from './reflow'
-import { COMMITMENTS_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates } from './journey-data.mjs'
+import { expectFocusRing } from './focus-ring'
+import { expectAmountsInside, expectChipOutlines, expectNoAmountOverlap, expectRowMenuInReach, expectRowsInside, expectNoSideways, reflowSetUp } from './reflow'
+import { COMMITMENTS_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates, journeyDates } from './journey-data.mjs'
 
 // The commitment forms (CM-UI): the real ledger binary with its embedded UI and a throwaway database (journey-server.mjs,
 // commitments scenario). A commitment is created in the UI, its occurrence is read on the monthly view, the commitment is
@@ -108,19 +109,19 @@ test('create a commitment in the UI, see its occurrence, edit, end with undo and
     await page.getByRole('button', { name: 'End commitment' }).click()
     const dialog = page.getByRole('dialog', { name: 'End Web hosting' })
     await dialog.getByLabel('End date').fill(d.month + '-10')
-    await dialog.getByRole('button', { name: 'End commitment' }).click()
+    await dialog.getByRole('button', { name: 'End commitment' }).press('Enter')
     // The notice and its Undo appear where End was pressed (the Stop card), in view and focused.
     const notice = page.getByRole('region', { name: 'Stop this commitment' }).getByRole('status').filter({ hasText: /now ends on/ })
     await expect(notice).toBeVisible()
     await expect(notice).toBeInViewport()
-    await expect(notice).toBeFocused()
+    await expectFocusRing(page, notice, 'commitment-ended')
     // The occurrence on the 25th falls after the new end date, so the server removed it.
     const occurrences = async () => ((await (await page.request.get('/api/v1/occurrences?month=' + d.month)).json()) as { items: unknown[] }).items.length
     expect(await occurrences()).toBe(0)
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await page.getByRole('button', { name: /Undo/ }).press('Enter')
     const restored = page.getByRole('region', { name: 'Stop this commitment' }).getByRole('status').filter({ hasText: 'End date restored.' })
     await expect(restored).toBeInViewport()
-    await expect(restored).toBeFocused()
+    await expectFocusRing(page, restored, 'commitment-restored')
     expect(await occurrences()).toBe(1)
     await page.goto('/month?month=' + d.month)
     await expect(monthRow()).toBeVisible()
@@ -393,4 +394,23 @@ test('a tolerance typed for the new currency is kept in a conflict when it is th
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByText('Changes saved.').first()).toBeVisible()
   expect(await c.stored()).toMatchObject({ amount: sek('9100.00'), match_tolerance: sek('1.00') })
+})
+
+test.describe('row menu', () => {
+  test.use({ hasTouch: true })
+  test('every entry can be reached on a small screen with large text', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await page.goto('/month')
+    await page.getByLabel('Username').fill(JOURNEY_USER)
+    await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page).toHaveURL(/\/month/)
+    const csrf = ((await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string }).csrf_token
+    const data = { name: 'Menu check', kind: 'service', amount: { amount: '5.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 9 }, start_date: journeyDates(new Date()).day(1), end_date: null }
+    const res = await page.request.post('/api/v1/commitments', { headers: { 'X-CSRF-Token': csrf }, data })
+    expect(res.status(), await res.text()).toBe(201)
+    await page.goto('/commitments?show=all')
+    // The list is a feed on a small screen and a table on a wide one: the button is found by its name in whichever is shown.
+    await expectRowMenuInReach(page, page.getByRole('button', { name: 'Actions for Menu check' }).filter({ visible: true }), ['Edit', 'Monthly view', 'Organise'], 'Commitments')
+  })
 })

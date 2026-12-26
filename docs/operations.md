@@ -4,7 +4,7 @@ How Ledger behaves when its data is old, when something it depends on is down, a
 
 **Ledger never tells you money is safe to spend.** The month view shows what is paid, upcoming and overdue among the commitments you recorded. The outlook compares recorded commitments still due with the bank balances Ledger last fetched. Both are only as good as their freshness, which is why every figure carries it. Neither is advice or a guarantee.
 
-Related pages: [configuration and runtime settings](settings.md), [backup and restore](backup-restore.md), [Enable Banking setup](enable-banking.md), [Pulse events](events.md), [authentication](auth.md), [release](release.md), [MCP](mcp.md), [TypeSafe](typesafe.md). Background: ADR [0009](decisions/0009-metrics-and-health.md) (metrics and health), [0028](decisions/0028-background-refresh-scheduler.md) (scheduler), [0048](decisions/0048-rates-api-ui-metrics-readiness.md) (rates), [0055](decisions/0055-bank-refresh-request-cooldown.md) (refresh cooldown), [0060](decisions/0060-decision-provider-layer.md) (decision providers), [0078](decisions/0078-typesafe-matcher-assist.md) (matching assist).
+Related pages: [configuration and runtime settings](settings.md), [backup and restore](backup-restore.md), [demo data](demo-data.md), [Enable Banking setup](enable-banking.md), [Pulse events](events.md), [authentication](auth.md), [release](release.md), [MCP](mcp.md), [TypeSafe](typesafe.md). Background: ADR [0009](decisions/0009-metrics-and-health.md) (metrics and health), [0028](decisions/0028-background-refresh-scheduler.md) (scheduler), [0048](decisions/0048-rates-api-ui-metrics-readiness.md) (rates), [0055](decisions/0055-bank-refresh-request-cooldown.md) (refresh cooldown), [0060](decisions/0060-decision-provider-layer.md) (decision providers), [0078](decisions/0078-typesafe-matcher-assist.md) (matching assist).
 
 ## The principle: local data stays, external trouble is shown
 
@@ -14,7 +14,7 @@ Everything Ledger shows comes from its own SQLite database. Bank data, exchange 
 
 | Source | States | Where you see it | What you can do |
 | --- | --- | --- | --- |
-| Bank connection (per connection, and per account) | Connection `status`: `pending`, `active`, `reconnect_required`, `failed`, `disconnected`. Connection `freshness` (a string) and account `freshness.state`: `fresh`, `stale`, `failed`, `reconnect_required`, `disconnected`, `never_refreshed` | `GET /api/v1/bank-connections` and `/{id}`: the connection's `freshness` string; per account, `accounts[].freshness` (an object: `state`, `stale`, `last_success_at`, `last_attempt_at`, `last_error` with `kind` and `code`, `notice_code`); also `needs_reconnect`, `consent_valid_until`, `consent_expires_soon`, `last_refresh_run`, `refresh_running`, `refresh_available_at`, `schedule`, `as_of`. The connections page, month view and outlook show the same state, and the outlook says when balances are not fresh. | Refresh now (`POST /api/v1/bank-connections/{id}/refresh`, subject to the cooldown below); reconnect when consent has expired or was withdrawn; fix the Enable Banking application settings when a connection shows no provider |
+| Bank connection (per connection, and per account) | Connection `status`: `pending`, `active`, `reconnect_required`, `failed`, `disconnected`. Connection `freshness` (a string) and account `freshness.state`: `fresh`, `stale`, `failed`, `reconnect_required`, `disconnected`, `never_refreshed` | `GET /api/v1/bank-connections` and `/{id}`: the connection's `freshness` string; per account, `accounts[].freshness` (an object: `state`, `stale`, `last_success_at`, `last_attempt_at`, `last_error` with `kind` and `code`, `notice_code`); also `needs_reconnect`, `consent_valid_until`, `consent_expires_soon`, `last_refresh_run`, `last_success_at` (the connection's last successful fetch), `refresh_running`, `refresh_available_at`, `schedule`, `as_of`. The connections page, month view and outlook show the same state, and the outlook says when balances are not fresh. | Refresh now (`POST /api/v1/bank-connections/{id}/refresh`, subject to the cooldown below); reconnect when consent has expired or was withdrawn; fix the Enable Banking application settings when a connection shows no provider |
 | Background refresh scheduler | Per connection `schedule.state`: `waiting`, `due`, `running`, `backoff`, `rate_limited`, `budget_exhausted`, `not_active`, `no_provider`; also `next_attempt_at` and `consecutive_failures` | The same connection resource; log lines with `job=bank_refresh_scheduler`; `ledger_job_runs_total{job="bank_refresh_scheduler"}`, `ledger_job_last_run_timestamp_seconds`, `ledger_job_duration_seconds` (idle passes are not counted); gauge `ledger_bank_accounts{freshness}` | Switch with `banking.refresh.enabled`; tune `interval`, `max_backoff`. While it is off the `ledger_bank_accounts` gauge keeps the value of the last pass, so read the connection list for current freshness (settings.md) |
 | Exchange rates (optional, Frankfurter) | A cached rate is `stale` after `rates.stale_after` (default `120h`, 5 days), measured from retrieval and from its rate date. Converted totals leave a currency out when no acceptable rate exists and list it as excluded (for example `no_provider`, `conversion_timed_out`) | `GET /api/v1/rates` (each item has `stale`, `stale_reason`, `retrieved_at`), `GET /api/v1/rates/status` (provider, source, last run since start, last full success), the `/rates` page, and the rate, date and age on every converted figure in the month view and outlook. Metrics: `ledger_rates_refresh_runs_total{trigger,outcome}`, `ledger_rates_last_success_timestamp_seconds`, `ledger_rates_last_run_timestamp_seconds`, `ledger_rates_provider_enabled` | Administrators can refresh (`POST /api/v1/rates/refreshes`, `rates:write`, once a minute); otherwise wait. Rates cached while the provider was on stay in use until stale. The last-run status is in memory and empty after a restart |
 | Decision providers and decision tasks (optional; OpenRouter, OpenAI, Anthropic, TypeSafe) | A task that is off, has no recorded consent, has reached its monthly cap, timed out or hit a provider outage makes no suggestion and changes nothing. A settings write that could not rebuild a component reports `apply_state: failed` with a code; a stored key that does not open under the current key-encryption key is `unreadable` | `GET /api/v1/decision-providers`, `/decision-tasks`, `/decision-consents`, and the settings groups (`apply_state`); `ledger_decision_questions_total{task,outcome}` (outcomes `asked`, `skipped`, `failed`); a startup warning when a stored key cannot be opened | Re-enter the key, reseal or reset it (see settings.md), raise or wait out `monthly_requests`, or leave the task off. Suggestions are never needed for anything else to work |
@@ -22,9 +22,15 @@ Everything Ledger shows comes from its own SQLite database. Bank data, exchange 
 | Pulse event outbox (optional) | Events are `pending`, `published` or `failed`. With publishing off nothing is recorded. A bad credential, unreachable server or missing grant leaves events pending and retried for up to 24 hours, then `failed` | `ledger_events_pending`, `ledger_events_published_total`, `ledger_events_failed_total`, `ledger_events_retries_total`, `ledger_events_duplicate_total`, `ledger_pulse_connected`; logs with `job=outbox-publisher` and `job=outbox-retention`; the `pulse` settings group reports why publishing did not start | Fix the URL or credentials (applied live through the `pulse` settings group), or leave publishing off. Details in events.md |
 | Alerts | Detectors run on `alerts.interval` (default `1h`) and after a bank refresh that stored something | `GET /api/v1/alerts`; in-app only unless `alerts.channels` lists `pulse` | Dismiss, or fix the cause (reconnect, a missing payment) |
 
-### Pending-save, failed-save and "Not saved yet"
+### The bank data as a whole
 
-When the UI saves a change to a payment match, a manual payment, a deferral plan or a decision suggestion, the card shows a **"Not saved yet"** badge while the request is out. The screen does not pretend the change happened: a failure says nothing was saved and keeps what you typed (code: `web/src/components/status-badge.tsx` and the match, deferral and suggestion cards). A concurrent edit of the same object is refused with `version_conflict` naming the current version rather than overwritten. **Unverified:** whether every form in the UI uses this badge; only the screens named above were checked.
+The month view, its bank line and `freshness.bank` of `GET /api/v1/occurrences/summary` (also the MCP tool `get_month_summary`) read the banks by one rule ([ADR-0119](decisions/0119-one-reading-of-the-bank-data.md)). `reading` is the first of these that applies: `reconnect_required`, `failed`, `application_off`, `stale`, `old_bank_date`, `bank_date_unknown`, `never_refreshed`, `fresh`; with no bank counted it is `none`, `disconnected` or `no_accounts` (a bank was fetched and reports no account), and `unknown` when the connections cannot be read. A bank you disconnected and a connection that never completed are not counted.
+
+A refresh stored as running for 30 minutes or more counts as not running, so it can hide no warning about old data. After you renew access, a failure from before the renewal reads as not fetched since renewal while a refresh runs, and this also lasts after an interrupted run until another run finishes.
+
+### Pending-save, failed-save and "Not confirmed yet"
+
+When the UI saves a change to a payment match, a manual payment, a deferral plan or a decision suggestion, the card shows a **"Not confirmed yet"** badge while the request is out. The screen does not pretend the change happened: a refusal says nothing was saved and keeps what you typed. After a lost answer or a server error (5xx) the screen says **"Not confirmed"**: the change was sent, so it may be saved (code: `web/src/components/status-badge.tsx` and the match, deferral and suggestion cards). A concurrent edit of the same object is refused with `version_conflict` naming the current version rather than overwritten. **Unverified:** whether every form in the UI uses this badge; only the screens named above were checked.
 
 The shared UI states (loading, empty, failed, disconnected, stale) are listed in [design-system.md](design-system.md) and are shown with a text label and icon, never colour alone.
 
@@ -140,7 +146,7 @@ After a restore, freshness is that of the backup, and the scheduler refreshes as
 
 Bank facts are kept until you purge them: a disconnected connection stays visible with its last data and freshness. To
 delete one connection's facts for good, follow "Purge a bank connection's facts" in [backup-restore.md](backup-restore.md)
-(backup first, disconnect, serve stopped, dry run, then `--confirm`; ADR-0082). Payment matches on the purged
+(on the host with serve stopped, ADR-0082, or in the web UI or through the Management API while it runs, ADR-0111). Payment matches on the purged
 transactions keep an evidence snapshot, so paid occurrences stay paid and show "bank evidence purged on `<date>`".
 
 ## Host commands and the instance lock
@@ -175,7 +181,7 @@ the server again. Three rules apply to every recipe:
 
 ### Containers
 
-The examples use the image `docker.io/aurimasniekis/ledger:0.1.3` and a named volume `ledger-data` mounted at `/data`,
+The examples use the image `docker.io/aurimasniekis/ledger:0.1.4` and a named volume `ledger-data` mounted at `/data`,
 with the key file from [install](https://aurimasniekis.github.io/go-ledger/guide/install). Use the names from your own `docker run`.
 
 **First administrator, before the first start.** Create the administrator with a one-shot container on the same volume, then
@@ -189,7 +195,7 @@ printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.3 \
+  docker.io/aurimasniekis/ledger:0.1.4 \
   auth set-password --create administrator alice
 unset PASSWORD
 docker run -d --name ledger \
@@ -198,7 +204,7 @@ docker run -d --name ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.3
+  docker.io/aurimasniekis/ledger:0.1.4
 ```
 
 **Later host commands** (break-glass, a token, settings): stop the server, run the one-shot against its volumes, then start it.
@@ -209,7 +215,7 @@ docker stop -t 60 ledger
 docker run --rm -i --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.3 \
+  docker.io/aurimasniekis/ledger:0.1.4 \
   auth reset-2fa alice
 docker start ledger
 ```
@@ -221,7 +227,7 @@ docker stop -t 60 ledger
 docker run --rm --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.3 \
+  docker.io/aurimasniekis/ledger:0.1.4 \
   token create --grant commitments:read --expires 2160h alice | your-secret-store put ledger-token
 docker start ledger
 ```
@@ -237,7 +243,7 @@ The same recipes with Docker Compose. The service is named `ledger`; this `compo
 ```yaml
 services:
   ledger:
-    image: docker.io/aurimasniekis/ledger:0.1.3
+    image: docker.io/aurimasniekis/ledger:0.1.4
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -286,7 +292,7 @@ configuration, and start `ledger serve` again.
 ## Known limitations
 
 - The UI build uses pnpm 12.21.0 (`web/package.json`, `packageManager`).
-- **Unverified in this page:** total worst-case shutdown time; whether every UI form shows "Not saved yet"; real Enable Banking, Frankfurter and decision-provider behaviour (all tested with fixtures and doubles only, never against live services); behaviour under a large clock jump (the scheduler's budget check still limits it, ADR-0028).
+- **Unverified in this page:** total worst-case shutdown time; whether every UI form shows "Not confirmed yet"; real Enable Banking, Frankfurter and decision-provider behaviour (all tested with fixtures and doubles only, never against live services); behaviour under a large clock jump (the scheduler's budget check still limits it, ADR-0028).
 - Several defaults are proposals still awaiting the operator, among them the decision-task monthly cap (`500`), rate-manual-refresh limit (one a minute) and `rates:read` being administrator-only (ADR-0048, ADR-0060). The list of open decisions is kept in [plan.md](plan.md).
 - The last-run status of the rates job, the matching-assist queue and in-memory rate limits (MCP, manual rate refresh) are lost on restart; stored data and bank refresh history are not.
 - An exact `Retry-After` longer than the derived wait is held in memory only; after a restart the conservative derived time applies (ADR-0028).

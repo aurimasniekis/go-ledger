@@ -1,5 +1,6 @@
-import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
+import { useSave } from '@/lib/saves'
 import { usePagedList } from '@/lib/paged'
 import type { DecisionConsent, DecisionProviderSettings, DecisionTaskSettings, GrantConsent, ObjectKind } from './types'
 
@@ -8,6 +9,7 @@ export const decisionSettingsKey = ['decision-settings'] as const
 
 const enc = encodeURIComponent
 const path = (kind: ObjectKind, name: string) => `/api/v1/${kind}/${enc(name)}`
+export const decisionObjectPath = path
 
 type SettingsFor<K extends ObjectKind> = K extends 'decision-providers' ? DecisionProviderSettings : DecisionTaskSettings
 
@@ -30,11 +32,14 @@ export type Loaded<K extends ObjectKind, N extends string = string> = ReturnType
  * A merge patch carrying the version the person saw. Every write is sensitive: a session without a recent
  * authentication gets the re-authentication prompt (the API client retries once), a token needs the root token.
  */
-export function usePatchDecisionObject(kind: ObjectKind, name: string) {
+export function usePatchDecisionObject(kind: ObjectKind, name: string, what = 'The change') {
   const qc = useQueryClient()
-  return useMutation({
+  return useSave({
+    what,
     // A key travels in the variables: they are dropped as soon as nothing shows the mutation.
     gcTime: 0,
+    // A key cannot be found again in what the server shows, so a save with one is not compared.
+    sends: (v) => ('api_key' in v.patch ? undefined : { version: v.version, values: v.patch }),
     // leaveTold: the save of an open form (lib/sheet-form), whose own edits need no second question on the way to the provider.
     mutationFn: (v: { version: number; patch: Record<string, unknown>; leaveTold?: boolean }) =>
       apiFetch<DecisionProviderSettings | DecisionTaskSettings>(path(kind, name), { method: 'PATCH', json: { ...v.patch, version: v.version }, leaveTold: v.leaveTold }),
@@ -47,7 +52,8 @@ export function usePatchDecisionObject(kind: ObjectKind, name: string) {
 /** Removes every stored member that nothing pins, so each falls back to configuration or the default; a stored key is cleared too. */
 export function useResetDecisionObject(kind: ObjectKind, name: string) {
   const qc = useQueryClient()
-  return useMutation({
+  return useSave({
+    what: 'The reset',
     mutationFn: (version: number) => apiFetch(path(kind, name), { method: 'DELETE', headers: { 'If-Match': `"${version}"` } }),
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })
@@ -62,7 +68,8 @@ export function useConsents() {
 
 export function useGrantConsent() {
   const qc = useQueryClient()
-  return useMutation({
+  return useSave({
+    what: 'The consent',
     mutationFn: (body: GrantConsent) => apiFetch<DecisionConsent>('/api/v1/decision-consents', { method: 'POST', json: body, leaveTold: true }),
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })
@@ -71,7 +78,8 @@ export function useGrantConsent() {
 /** Ends a consent once; it is never reinstated (grant a new one). */
 export function useRevokeConsent() {
   const qc = useQueryClient()
-  return useMutation({
+  return useSave({
+    what: 'The revocation',
     mutationFn: (id: string) => apiFetch<DecisionConsent>(`/api/v1/decision-consents/${enc(id)}/revoke`, { method: 'POST', json: {} }),
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })

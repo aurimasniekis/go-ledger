@@ -1,26 +1,31 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { RefreshCw } from 'lucide-react'
+import { Info, RefreshCw } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { AttentionStrip } from '@/components/attention-strip'
 import { MoneyFitRow } from '@/components/money'
 import { FailedState } from '@/components/state-panels'
 import { DateText } from '@/components/formatted'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { Button } from '@/components/ui/button'
+import { NoReadBand } from '@/components/band'
 import { useAnnounce } from '@/components/announcer'
 import { useToast } from '@/components/toast'
+import { useSaysMeUnread } from '@/components/me-unread'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { formatAmount } from '@/lib/format'
 import { useOutlook } from '@/features/outlook/api'
-import { useMonthSummary, deletePayment, manualPaymentsKey } from '@/features/month/api'
+import { useMonthSummary, manualPaymentsKey } from '@/features/month/api'
+import { paymentUndo } from '@/features/month/undo'
 import { PaymentPanel } from '@/features/month/payment-panel'
 import { useWaitingSuggestions } from '@/features/matches/api'
 import type { ManualPayment, MonthItem } from '@/features/month/types'
 import { canReadAttention, useAttention } from '@/lib/attention'
-import { PAYMENT_KEYS, refreshHome, useDueRange, useLatestTransactions } from './api'
-import { attentionChips, endOfNextMonth, flowTileProps, isNotYetDue, longDate, nextDue, overdueRows, plural, staleBanks } from './home-model'
+import { DUE_RANGE_LIMIT, FETCHED_KEYS, PAYMENT_KEYS, refreshHome, useDueRange, useLatestTransactions } from './api'
+import { attentionChips, earlierOverdue, endOfNextMonth, flowTileProps, isNotYetDue, longDate, nextDue, overdueRows, plural, staleBanks } from './home-model'
+import { useApplicationOff } from '@/features/banking/application-off'
 import { BalanceTile } from './balance-tile'
 import { CommitmentsCard } from './commitments-card'
 import { OutlookCard } from './outlook-card'
@@ -38,6 +43,7 @@ import { useCashFlow } from '@/features/cash-flow/api'
  */
 export function HomePage() {
   const me = useMe()
+  useSaysMeUnread(!me.data)
   // Home's parts depend on the grants and the reporting day, so they wait for /me; the page title does not.
   if (!me.data) {
     return (
@@ -69,6 +75,15 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
 
   // The same query (key, staleTime, grant gate) as the shell's Review count, so both read one response.
   const attention = useAttention(grants)
+  const bankConnections = useApplicationOff().all
+  // The connections are polled while a refresh runs, the figures are not: they are read again when a bank's last run changes.
+  const runs = bankConnections?.map((c) => [c.id, c.last_refresh_run?.id, c.last_refresh_run?.finished_at].join(' ')).join()
+  const seenRuns = useRef(runs)
+  useEffect(() => {
+    if (runs === undefined) return
+    if (seenRuns.current !== undefined && seenRuns.current !== runs) for (const queryKey of FETCHED_KEYS) void qc.invalidateQueries({ queryKey })
+    seenRuns.current = runs
+  }, [runs, qc])
   const outlook = useOutlook(undefined, undefined, undefined, canCommitments)
   const summary = useMonthSummary(month, {}, canCommitments)
   const range = useDueRange(today, endOfNextMonth(today), canCommitments)
@@ -95,12 +110,26 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
   const unpaid = [...overdueRows(summary.data?.items, summary.data?.carried_in), ...(summary.data?.items ?? []).filter(isNotYetDue), ...nextDue(range.data, 50)].filter(
     (i, n, all) => all.findIndex((x) => x.id === i.id) === n,
   )
-  const undo = async (payment: ManualPayment) => {
-    await deletePayment(payment)
-    await Promise.all([...PAYMENT_KEYS, manualPaymentsKey(payment.occurrence_id)].map((queryKey) => qc.invalidateQueries({ queryKey })))
-  }
+  // Said only when Home knows it. Months before this one count too: their overdue occurrences may have no row here.
+  const known = !!summary.data && !!range.data && range.data.length < DUE_RANGE_LIMIT && !!outlook.data
+  const nothing = known && unpaid.length === 0
+  const earlier = nothing && earlierOverdue(outlook.data, month, []).length > 0
+  const [asked, setAsked] = useState(false)
+  if (asked && !nothing) setAsked(false)
+  // Due before its commitment was created: unpaid and still recordable, but neither overdue nor listed here.
+  const unrecorded =
+    (outlook.data?.window.not_recorded_count ?? 0) > 0 ||
+    (summary.data?.items ?? []).some((i) => i.payment.timing === 'not_recorded' && i.payment.status !== 'paid' && i.payment.status !== 'cancelled')
+  const nothingText = unrecorded
+    ? earlier
+      ? 'A payment overdue from an earlier month, and one due before its commitment was created, are still unpaid. Record them in the Monthly view, on the month each was due in.'
+      : 'A payment due before its commitment was created is still unpaid. Record it in the Monthly view, on the month it was due in.'
+    : earlier
+      ? 'Nothing is unpaid this month or next. A payment overdue from an earlier month is recorded on that month: follow its link under the commitments.'
+      : 'There is no payment to record: nothing is overdue, and nothing is unpaid this month or next.'
   const saved = (payment: ManualPayment, item: MonthItem) => {
-    setSheet(null)
+    // It can be answered after its Sheet was closed (ADR-0116): it then leaves the one that is open now alone.
+    setSheet((now) => (now === sheet ? null : now))
     toast({
       title: `Payment recorded for ${item.commitment_name || 'the commitment'}`,
       description: (
@@ -111,13 +140,13 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
           paid on <DateText value={payment.paid_on} />. Home shows it now.
         </>
       ),
-      undo: () => undo(payment),
+      undo: paymentUndo(payment, () => Promise.all([...PAYMENT_KEYS, manualPaymentsKey(payment.occurrence_id)].map((queryKey) => qc.invalidateQueries({ queryKey }))), toast),
     })
   }
 
   const banks = new Set(outlook.data?.accounts.map((a) => a.connection_id)).size
   const description = [longDate(today), canBank && outlook.data ? (banks ? `bank data from ${plural(banks, 'bank')}` : 'no bank connected') : null].filter(Boolean).join(' · ')
-  const chips = attentionChips(attention.data, canBank ? staleBanks(outlook.data) : [])
+  const chips = attentionChips(attention.data, canBank ? staleBanks(outlook.data, bankConnections) : [])
 
   return (
     <div>
@@ -132,9 +161,17 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
             </Button>
             {canWrite && (
               <Button
-                onClick={(e) => unpaid[0] && setSheet({ item: unpaid[0], chooser: true, trigger: e.currentTarget })}
-                disabled={!online || unpaid.length === 0}
-                title={!online ? 'Not available offline' : unpaid.length === 0 ? 'Nothing unpaid this month or next' : undefined}
+                data-command="record"
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                onClick={(e) => {
+                  if (unpaid[0]) return setSheet({ item: unpaid[0], chooser: true, trigger: e.currentTarget })
+                  setAsked(true)
+                  announce(nothingText)
+                }}
+                // With nothing to pay it can still be pressed, by hand or by the palette, and says so.
+                disabled={!online || (unpaid.length === 0 && !nothing)}
+                aria-disabled={nothing || undefined}
+                title={!online ? 'Not available offline' : !nothing ? undefined : unrecorded ? 'A payment due before its commitment was created is recorded in the Monthly view' : 'Nothing unpaid this month or next'}
               >
                 Record a payment
               </Button>
@@ -142,6 +179,17 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
           </>
         }
       />
+      {asked && nothing && (
+        <p data-testid="nothing-to-record" className="mb-4 flex items-start gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card">
+          <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          {nothingText}
+        </p>
+      )}
+      {!canBank && (
+        <NoReadBand grant="connections:read" what="bank connections">
+          Balances, accounts, money in and out and bank transactions are not shown.
+        </NoReadBand>
+      )}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 xl:grid-cols-24">
         {canAttention && (
           <AttentionStrip
@@ -193,7 +241,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
         {canBank && canCommitments && <PurposesCard className="max-lg:order-8 lg:col-span-5 xl:col-span-10" query={outlook} reporting={reporting} />}
         {canBank && <LatestTransactions className="max-lg:order-9 lg:col-span-7 xl:col-span-14" query={latest} outlook={outlook.data} />}
       </div>
-      <Sheet open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
+      <GuardedSheet open={sheet !== null} onClose={() => setSheet(null)}>
         {sheet && (
           <SheetContent
             title="Record a payment"
@@ -221,7 +269,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
             />
           </SheetContent>
         )}
-      </Sheet>
+      </GuardedSheet>
     </div>
   )
 }

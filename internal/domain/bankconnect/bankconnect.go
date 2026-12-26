@@ -117,6 +117,11 @@ type Service struct {
 	// The background scheduler does not use the service and is never held
 	// back. Zero switches the cooldown off.
 	RefreshCooldown time.Duration
+	// PurgeBackup writes the verified backup that comes before every purge;
+	// without it Purge refuses. PurgeTimeout bounds a purge with its backup and
+	// must be below the HTTP write timeout; zero is unbounded.
+	PurgeBackup  func(ctx context.Context, at time.Time) (PurgeBackup, error)
+	PurgeTimeout time.Duration
 	// Log receives housekeeping failures that are not the caller's error; nil
 	// uses slog.Default.
 	Log *slog.Logger
@@ -710,30 +715,59 @@ type refreshDone struct {
 	auditErr error
 }
 
+// Disconnected is a connection after Disconnect.
+type Disconnected struct {
+	banking.Connection
+	// SessionNotEnded is set when a stored provider session was left as it
+	// was because the bank application is not in force: the access at the
+	// bank may still be open, and Ledger does not try again.
+	SessionNotEnded bool
+}
+
 // Disconnect ends the provider session and marks the connection
 // disconnected, keeping its accounts, balances and transactions as history. A
 // session the provider no longer knows counts as ended. If the provider
 // cannot be reached, nothing changes and the error is returned, so the user
-// is never told a consent was ended when it may still be live.
-func (s *Service) Disconnect(ctx context.Context, actor audit.Actor, id banking.ConnectionID, expected int64) (banking.Connection, error) {
+// is never told a consent was ended when it may still be live. While the bank
+// application is not in force (switched off, removed or not working) the
+// provider cannot be asked: the connection is disconnected all the same, and
+// the answer and the audit entry say that the session was not ended, unless
+// its end date has passed. Only the disconnect that changes the status says
+// this: a second one says nothing about the session.
+func (s *Service) Disconnect(ctx context.Context, actor audit.Actor, id banking.ConnectionID, expected int64) (Disconnected, error) {
 	conn, err := s.Facts.Connection(ctx, id)
 	if err != nil {
-		return banking.Connection{}, err
+		return Disconnected{}, err
 	}
 	now := s.now()
 	ev := s.event(audit.BankConnectionDisconnected, actor, now, appDetails)
 	if conn.Version != expected {
 		// Let the store produce the version conflict the API reports.
-		return s.Facts.DisconnectWithAudit(ctx, id, expected, now, ev)
+		c, err := s.Facts.DisconnectWithAudit(ctx, id, expected, now, ev)
+		return Disconnected{Connection: c}, err
 	}
+	notEnded := false
 	if !conn.Session.IsZero() && conn.Status != banking.ConnectionDisconnected {
-		if p, perr := s.provider(conn.Application); perr == nil {
-			if err := p.EndSession(ctx, conn.Session); err != nil && !errors.Is(err, banking.ErrReconnectRequired) {
-				return banking.Connection{}, err
+		if p, perr := s.provider(conn.Application); perr != nil {
+			// An access whose end date has passed has ended by itself, as a
+			// refresh treats it: there is nothing left to tell.
+			if conn.ConsentValidUntil.IsZero() || now.Before(conn.ConsentValidUntil) {
+				notEnded = true
+				ev = s.event(audit.BankConnectionDisconnected, actor, now, func(c banking.Connection) map[string]string {
+					d := appDetails(c)
+					d["session_not_ended"] = "true"
+					return d
+				})
 			}
+		} else if err := p.EndSession(ctx, conn.Session); err != nil && !errors.Is(err, banking.ErrReconnectRequired) {
+			return Disconnected{}, err
 		}
 	}
-	return s.Facts.DisconnectWithAudit(ctx, id, expected, now, ev)
+	c, err := s.Facts.DisconnectWithAudit(ctx, id, expected, now, ev)
+	if err != nil {
+		return Disconnected{}, err
+	}
+	return Disconnected{Connection: c, SessionNotEnded: notEnded}, nil
 }
 
 func (s *Service) record(ctx context.Context, a audit.Action, actor audit.Actor, c banking.Connection, details map[string]string) error {
@@ -769,7 +803,12 @@ type View struct {
 	Connection banking.Connection
 	Accounts   []AccountView
 	LastRun    *banking.RefreshRun
-	Schedule   *bankimport.ConnectionStatus
+	// LastSuccessAt is the connection's last successful fetch: the newer of
+	// the end of its latest succeeded or partial run (an empty account list is
+	// a fetch too) and the latest success of any account, reported or not. Zero
+	// when nothing was ever fetched.
+	LastSuccessAt time.Time
+	Schedule      *bankimport.ConnectionStatus
 	// ConsentExpiresInDays is set while the connection is active and its
 	// consent ends within ConsentWarnDays.
 	AsOf time.Time
@@ -818,7 +857,9 @@ func (s *Service) view(ctx context.Context, c banking.Connection, sched map[bank
 	// reconnected: show it, and its accounts, as disconnected until the
 	// application is back. The stored status and every stored fact stay as
 	// they are (ADR-0066 point 8).
-	if _, ok := s.providers()[c.Application]; !ok && c.Status == banking.ConnectionActive {
+	_, inForce := s.providers()[c.Application]
+	onlyAppOff := !inForce && c.Status == banking.ConnectionActive
+	if onlyAppOff {
 		c.Status = banking.ConnectionDisconnected
 	}
 	v := View{Connection: c, AsOf: s.now()}
@@ -831,13 +872,21 @@ func (s *Service) view(ctx context.Context, c banking.Connection, sched map[bank
 		if err != nil {
 			return View{}, err
 		}
-		bals, err := s.Facts.Balances(ctx, a.ID)
+		bals, err := s.Facts.LatestBalances(ctx, a.ID)
 		if err != nil {
 			return View{}, err
 		}
 		av := AccountView{Account: a, Sync: sync, Freshness: banking.AccountFreshness(c.Status, sync, v.AsOf, s.staleAfter()),
-			Balances: latestBalances(bals), IDHint: idHint(a), NoLonger: !a.NoLongerReportedAt.IsZero()}
+			Balances: balanceViews(bals), IDHint: idHint(a), NoLonger: !a.NoLongerReportedAt.IsZero()}
 		v.Accounts = append(v.Accounts, av)
+		if sync.LastSuccessAt.After(v.LastSuccessAt) {
+			v.LastSuccessAt = sync.LastSuccessAt
+		}
+	}
+	if at, err := s.Facts.LastFetchedRunAt(ctx, c.ID); err != nil {
+		return View{}, err
+	} else if at.After(v.LastSuccessAt) {
+		v.LastSuccessAt = at
 	}
 	if runs, err := s.Facts.RefreshRuns(ctx, c.ID, 1); err != nil {
 		return View{}, err
@@ -847,6 +896,7 @@ func (s *Service) view(ctx context.Context, c banking.Connection, sched map[bank
 	if st, ok := sched[c.ID]; ok {
 		v.Schedule = &st
 	}
+	v.Schedule = scheduleFor(c, v.Schedule, onlyAppOff)
 	v.RefreshRunning = v.LastRun != nil && v.LastRun.Outcome == banking.RefreshRunning
 	if end := s.cooldownEnd(v.LastRun, c.ConsentGrantedAt); end.After(v.AsOf) {
 		v.RefreshAvailableAt = end
@@ -854,22 +904,37 @@ func (s *Service) view(ctx context.Context, c banking.Connection, sched map[bank
 	return v, nil
 }
 
-func latestBalances(all []banking.StoredBalance) []Balance {
-	latest := map[banking.BalanceType]banking.StoredBalance{}
-	for _, b := range all {
-		if cur, ok := latest[b.Type]; !ok || b.ObtainedAt.After(cur.ObtainedAt) {
-			latest[b.Type] = b
-		}
+// scheduleFor makes the schedule of a view say now whether only the
+// application is off: no_provider exactly when the stored status is active and
+// the application is not in force. That tells such a connection from one the
+// user disconnected (both read as disconnected), also with background refresh
+// off, when the scheduler says nothing, and before its next pass, when what it
+// last said is out of date.
+func scheduleFor(c banking.Connection, last *bankimport.ConnectionStatus, onlyAppOff bool) *bankimport.ConnectionStatus {
+	switch {
+	case onlyAppOff:
+		return &bankimport.ConnectionStatus{ConnectionID: c.ID, Application: c.Application, Schedule: bankimport.ScheduleNoProvider}
+	case last == nil || last.Schedule != bankimport.ScheduleNoProvider:
+		return last
+	case c.Status == banking.ConnectionActive:
+		return nil // turned on again: the scheduler has not seen it since
+	default:
+		st := *last
+		st.Schedule = bankimport.ScheduleNotActive
+		return &st
 	}
+}
+
+// balanceViews shows the latest snapshot of each balance type, as
+// [banking.FactStore.LatestBalances] returns them.
+func balanceViews(latest []banking.StoredBalance) []Balance {
 	var out []Balance
-	for _, t := range []banking.BalanceType{banking.BalanceBooked, banking.BalanceAvailable, banking.BalanceExpected, banking.BalanceOther} {
-		if b, ok := latest[t]; ok {
-			ref := ""
-			if !b.ReferenceDate.IsZero() {
-				ref = b.ReferenceDate.String()
-			}
-			out = append(out, Balance{Type: t, Amount: b.Amount, ReferenceDate: ref, ObtainedAt: b.ObtainedAt})
+	for _, b := range latest {
+		ref := ""
+		if !b.ReferenceDate.IsZero() {
+			ref = b.ReferenceDate.String()
 		}
+		out = append(out, Balance{Type: b.Type, Amount: b.Amount, ReferenceDate: ref, ObtainedAt: b.ObtainedAt})
 	}
 	return out
 }
@@ -910,6 +975,13 @@ func (s *Service) View(ctx context.Context, id banking.ConnectionID) (View, erro
 // List returns every connection, oldest first.
 func (s *Service) List(ctx context.Context) ([]View, error) {
 	s.expire(ctx)
+	return s.Snapshot(ctx)
+}
+
+// Snapshot is [Service.List] without its housekeeping, so it writes nothing: an
+// unfinished consent that ran out still reads as pending. It is for readers of
+// the bank data as a whole ([Read]), which count neither.
+func (s *Service) Snapshot(ctx context.Context) ([]View, error) {
 	cs, err := s.Facts.Connections(ctx)
 	if err != nil {
 		return nil, err

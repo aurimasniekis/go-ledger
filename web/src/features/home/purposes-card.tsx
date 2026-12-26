@@ -8,7 +8,8 @@ import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import type { Outlook } from '@/features/outlook/types'
 import { PURPOSE_ICON } from './purpose-icons'
-import { plural, purposeRows, type PurposeRow } from './home-model'
+import { EmptyTotalWords } from './empty-total'
+import { emptyTotal, leftOutNote, isOwedPurpose, NOT_IN_OWED, plural, purposeRows, type PurposeRow } from './home-model'
 
 // "bank gave no type" (C-UI-B8B-2) and "type not read yet" (C-UI-PURPOSE-REVIEW), for all or some of the row's accounts.
 const some = (n: number, all: number, words: string) => (n === all ? words : `${n} of them: ${words}`)
@@ -48,17 +49,22 @@ export function PurposesCard({ query, reporting, className }: { query: UseQueryR
     )
   }
   const rows = purposeRows(query.data, reporting)
+  const empty = emptyTotal(query.data)
+  const gone = [
+    leftOutNote(query.data, 'Not in these totals', (p) => !isOwedPurpose(p)),
+    leftOutNote(query.data, NOT_IN_OWED, isOwedPurpose),
+  ].filter((n): n is string => !!n)
   return (
     <Section title="Accounts by purpose" action={action} className={className}>
-      {rows.length === 0 ? (
-        <p className="text-small text-muted-foreground">No account has reported a balance yet.</p>
+      {rows.length === 0 && gone.length > 0 ? null : rows.length === 0 ? (
+        <p className="text-small text-muted-foreground">{empty ? <EmptyTotalWords empty={empty} /> : 'No account has reported a balance yet.'}</p>
       ) : (
         <ul className="-my-1 divide-y divide-border" data-testid="purpose-rows">
           {rows.map((r) => {
             const note = typeNote(r)
             return (
               // The totals move under the name when both do not fit (320 px at 200 % text).
-              <li key={r.purpose} data-testid={'purpose-' + r.purpose} className="flex min-h-13 flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+              <li key={r.purpose} data-testid={'purpose-' + r.purpose} className="@container flex min-h-13 flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                 <IconBox icon={PURPOSE_ICON[r.purpose]} />
                 <div className="min-w-[min(10rem,100%)] flex-1">
                   <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -76,9 +82,9 @@ export function PurposesCard({ query, reporting, className }: { query: UseQueryR
                     {note ? ' · ' + note : ''}
                   </p>
                 </div>
-                <div className="ml-auto flex shrink-0 flex-col items-end gap-0.5">
+                <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-0.5 text-right">
                   {r.totals.map((m) => (
-                    <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" />
+                    <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode fit alignEnd />
                   ))}
                 </div>
               </li>
@@ -86,6 +92,11 @@ export function PurposesCard({ query, reporting, className }: { query: UseQueryR
           })}
         </ul>
       )}
+      {gone.map((n) => (
+        <p key={n} data-testid="purposes-disconnected" className="mt-3 text-xs [overflow-wrap:anywhere]">
+          {n}
+        </p>
+      ))}
     </Section>
   )
 }

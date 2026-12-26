@@ -186,8 +186,9 @@ const TITLES: [RegExp, string][] = [
 export const ROUTE_TITLES: readonly (readonly [RegExp, string])[] = TITLES
 
 /** "<Page> - Ledger" for the pathname; an address that matches no route is "Page not found". */
-export function documentTitle(pathname: string, notFound = false): string {
-  const p = clean(pathname)
-  const page = notFound ? 'Page not found' : (TITLES.find(([re]) => re.test(p))?.[1] ?? 'Page not found')
+export function documentTitle(pathname: string): string {
+  // Routes match whatever the letter case, so the titles do too.
+  const p = clean(pathname).toLowerCase()
+  const page = TITLES.find(([re]) => re.test(p))?.[1] ?? 'Page not found'
   return `${page} - Ledger`
 }

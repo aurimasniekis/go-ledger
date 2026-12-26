@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectFocusClearOfTabBar, tabBarModes } from './reflow'
 import { A11Y_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates, journeyDates } from './journey-data.mjs'
 
 // Automated accessibility checks (U2): axe-core on the core journey's screens, in both themes, with reduced motion,
@@ -47,6 +48,10 @@ const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['rules', '/admin/rules', (p) => p.getByRole('heading', { name: 'No rules yet' })],
 ]
 
+// The screens tabbed through under the phone's tab bar. Transactions is left out: its long feed is tabbed through at all six
+// combinations in transactions.spec.ts. The new commitment form is tabbed through at 320 px and 100 % only.
+const tabbed = ['home', 'monthly view', 'commitments', 'new commitment', 'bank connections', 'settings']
+
 const modes: { name: string; theme: 'light' | 'dark'; reducedMotion?: boolean; viewport: { width: number; height: number } }[] = [
   { name: 'light', theme: 'light', viewport: { width: 1280, height: 800 } },
   { name: 'dark', theme: 'dark', viewport: { width: 1280, height: 800 } },
@@ -57,6 +62,8 @@ const modes: { name: string; theme: 'light' | 'dark'; reducedMotion?: boolean; v
   { name: '200% zoom, light', theme: 'light', viewport: { width: 640, height: 400 } },
   { name: '200% zoom, dark', theme: 'dark', viewport: { width: 640, height: 400 } },
 ]
+
+const parts = [0, 1, 2]
 
 async function audit(page: Page, label: string) {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze()
@@ -101,13 +108,13 @@ test.describe('setup', () => {
     await page.goto('/connections')
     await page.getByRole('button', { name: 'Connect a bank' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
-    await dialog.getByLabel('Country of the bank').fill('FI')
-    await page.keyboard.press('Enter')
-    await dialog.getByLabel('Bank', { exact: true }).selectOption('Example Bank')
+    await dialog.getByLabel('Country of the bank').selectOption('FI')
+    await dialog.getByRole('button', { name: 'Find banks' }).click()
+    await dialog.getByRole('radio', { name: /^Example Bank/ }).check()
     await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
-    await page.getByRole('button', { name: 'Fetch accounts now' }).click()
-    await expect(page.getByText('Fetched 1 account(s).')).toBeVisible()
+    await page.getByRole('button', { name: 'Fetch accounts' }).click()
+    await expect(page.getByText('1 account was fetched.')).toBeVisible()
     const session = await (await page.request.get('/api/v1/auth/session')).json()
     const headers = { 'X-CSRF-Token': session.csrf_token }
     const rent = await page.request.post('/api/v1/commitments', {
@@ -149,6 +156,40 @@ test.describe('setup', () => {
   })
 })
 
+// The phone's tab bar is fixed over the page: tabbing never leaves what has the focus behind it (WCAG 2.4.11).
+// Each width once and both text sizes; the long feed in transactions.spec.ts takes every combination.
+for (const { width, height, text } of tabBarModes.filter((m) => ['320/100', '390/200', '768/100'].includes(m.width + '/' + m.text))) {
+  test.describe('tab bar, ' + width + ' px, ' + text + ' % text', () => {
+    test.use({ viewport: { width, height } })
+
+    test('keyboard focus stays above the tab bar', async ({ page }) => {
+      test.setTimeout(240_000)
+      if (text !== 100) {
+        await page.addInitScript((size) => {
+          document.addEventListener('DOMContentLoaded', () => {
+            const s = document.createElement('style')
+            s.textContent = 'html { font-size: ' + size + '% }'
+            document.head.append(s)
+          })
+        }, text)
+      }
+      await page.goto('/month')
+      await page.getByLabel('Username').fill(JOURNEY_USER)
+      await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+      await page.getByRole('button', { name: 'Sign in' }).click()
+      await expect(page).toHaveURL(/\/month/)
+      // Some of the screens: long lists, cards with menus, and forms with text fields. All of them take too long.
+      for (const [name, path, data] of screens.filter(([name]) => tabbed.includes(name) && (name !== 'new commitment' || (width === 320 && text === 100)))) {
+        await test.step(name, async () => {
+          await page.goto(path)
+          await page.waitForLoadState('networkidle')
+          await expect(data(page), name + ': the screen holds its data').toBeVisible()
+          expect(await expectFocusClearOfTabBar(page, name), name + ': things to tab to').toBeGreaterThan(3)        })
+      }
+    })
+  })
+}
+
 for (const mode of modes) {
   test.describe(mode.name, () => {
     test.use({ viewport: mode.viewport, reducedMotion: mode.reducedMotion ? 'reduce' : 'no-preference' })
@@ -163,31 +204,33 @@ for (const mode of modes) {
       if (mode.viewport.width <= 640) await noHorizontalScroll(page, 'sign-in, ' + mode.name)
     })
 
-    test('core journey screens, signed in', async ({ page }) => {
-      test.setTimeout(120_000)
-      await setUp(page, mode.theme)
-      await page.goto('/month')
-      await page.getByLabel('Username').fill(JOURNEY_USER)
-      await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
-      await page.getByRole('button', { name: 'Sign in' }).click()
-      await expect(page).toHaveURL(/\/month/)
-      for (const [name, path, data, heading] of screens) {
-        await test.step(name, async () => {
-          await page.goto(path)
-          await expect(page.getByRole('main')).toBeVisible()
-          await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible()
-          await expect(page.locator('html')).toHaveAttribute('data-theme', mode.theme)
-          // Let the page's queries settle: a skeleton or a loading line is not the screen to audit.
-          await page.waitForLoadState('networkidle')
-          await expect(data(page), name + ': the screen holds its data').toBeVisible()
-          if (heading) await expect(page.getByRole('main').getByRole('heading', { name: heading, exact: true }), name + ': heading').toBeVisible()
-          // The commitment form is read-only until the signed-in user has loaded: the name field must accept input.
-          if (name === 'new commitment') await expect(data(page), name + ': the form is editable').toBeEditable()
-          await checkMotion(page, !!mode.reducedMotion, name + ', ' + mode.name)
-          await audit(page, name + ', ' + mode.name)
-          if (mode.viewport.width <= 640) await noHorizontalScroll(page, name + ', ' + mode.name)
-        })
-      }
-    })
+    // The screens are shared out over several tests: all of them in one came close to the 30 s limit.
+    for (const part of parts) {
+      test('core journey screens, signed in, part ' + (part + 1) + ' of ' + parts.length, async ({ page }) => {
+        await setUp(page, mode.theme)
+        await page.goto('/month')
+        await page.getByLabel('Username').fill(JOURNEY_USER)
+        await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+        await page.getByRole('button', { name: 'Sign in' }).click()
+        await expect(page).toHaveURL(/\/month/)
+        for (const [name, path, data, heading] of screens.filter((_, i) => i % parts.length === part)) {
+          await test.step(name, async () => {
+            await page.goto(path)
+            await expect(page.getByRole('main')).toBeVisible()
+            await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible()
+            await expect(page.locator('html')).toHaveAttribute('data-theme', mode.theme)
+            // Let the page's queries settle: a skeleton or a loading line is not the screen to audit.
+            await page.waitForLoadState('networkidle')
+            await expect(data(page), name + ': the screen holds its data').toBeVisible()
+            if (heading) await expect(page.getByRole('main').getByRole('heading', { name: heading, exact: true }), name + ': heading').toBeVisible()
+            // The commitment form is read-only until the signed-in user has loaded: the name field must accept input.
+            if (name === 'new commitment') await expect(data(page), name + ': the form is editable').toBeEditable()
+            await checkMotion(page, !!mode.reducedMotion, name + ', ' + mode.name)
+            await audit(page, name + ', ' + mode.name)
+            if (mode.viewport.width <= 640) await noHorizontalScroll(page, name + ', ' + mode.name)
+          })
+        }
+      })
+    }
   })
 }

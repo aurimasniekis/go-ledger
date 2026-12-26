@@ -2,8 +2,8 @@
 
 Status: Accepted (task X4c, 2026-11-21). Decisions D33, D37, D41 3a and D42 1a/3a are the operator's; the window rules
 in point 2 are this ADR's reading of them, accepted as written with no time limit by the operator's decision D44.
-Amended by the operator's decision D-REJECT-UNDO (2026-12-01): the same undo applies to a rejection (amendment at the
-end).
+Amended by the operator's decision D-REJECT-UNDO (2026-12-01): the same undo applies to a rejection (first amendment at
+the end), and several matches can be rejected and taken back as one decision (second amendment).
 
 ## Context
 
@@ -154,3 +154,62 @@ confirmation, a match whose evidence was purged); `cmd/ledger/matches_unreject_t
 428, If-Match, audit, `invalid_match_state` for an unmatched confirmation); `cmd/ledger/mcp_unreject_test.go`
 (MCP and token provenance, the stdio header, another person's token); the permission matrix; the MCP grant-parity
 test; the migration 0043 fixture check (`internal/store/match_unreject_schema_test.go`).
+
+## Second amendment: rejecting and un-rejecting several matches together, and the undo a read reports (D-REJECT-UNDO)
+
+"Reject both" in the web UI rejected two matches of one occurrence one after the other. The second rejection is a later
+decision on the same occurrence, so it closed the window of the first (point 2 above, as intended), and the pair could
+never be taken back whole. A client also had to guess whether an undo was still open. This is the ADR's own reading of
+the operator's decision, not a further operator decision.
+
+1. **One decision.** `POST /api/v1/payment-matches/reject-group` (grant `commitments:write`) rejects 2 to 20 suggested
+   matches of one occurrence in one write transaction: all or none. The body is `matches`, each an `id` and the
+   `version` it is based on, and an optional `reason`. The occurrence's version increases **once**. Each match keeps
+   its own history entry and its own `payment_match.rejected` audit entry, written at the same instant.
+2. **What makes a group.** The stored history, never the client: rejections by one person of matches of one occurrence
+   that recorded the same occurrence version are one decision. Every change of a match by a person increases that
+   version, so two separate decisions cannot share one. The purge (ADR-0082) closes suggestions as the system without
+   increasing it; its entries carry no person and are never part of a group. **No migration is needed**, and rejections
+   recorded before this amendment stay single decisions.
+3. **One undo.** `POST /api/v1/payment-matches/unreject-group` takes the group back in one write transaction, all or none.
+   The request must name exactly the matches rejected together (otherwise 409 `match_group_mismatch`), each with its
+   version. The rules of un-reject hold once, for the group: the same person, their latest match decision (the group's
+   own entries are not later than each other), the occurrence unchanged. The window also closes for the whole group when
+   one of its matches can no longer come back: its bank evidence was purged, or its pair has another open match.
+   The time-window rule itself is not changed.
+4. **One member alone.** Un-rejecting one match of a group is refused with 409 `match_group_mismatch` while the window
+   is open (`match_undo_window_closed` after it). Taking one back would be a new decision that makes the rejection of
+   the others final without saying so, which is the fault this amendment removes. To keep one of them rejected, take the
+   group back and reject that one again.
+5. **The undo a read reports.** A payment match has the read-only fields `undo` (`none`, `unconfirm`, `unreject`,
+   `unreject_group`) and `undo_matches` (for `unreject_group`, the `matches` of the unreject-group request; null
+   otherwise). It is what the server would accept from this caller now: the store computes it with the function the
+   three undo actions call (`undoChecksTx`), and the API adds who asks and whether they hold `commitments:write`. It
+   depends on later decisions and on the occurrence, so **it can change while the match's version does not**; the action
+   checks again. For that reason the match reads (the list, the counts and one match) answer
+   `Cache-Control: no-store`.
+6. **Refusals.** An error about one match of a group names it in `field` (`matches[1]`): 409 `version_conflict` with
+   that match's current representation, 409 `invalid_match_state`, 409 `match_group_mismatch` for another occurrence, 403
+   `match_undo_not_decider`, 409 `match_undo_window_closed`, 400 for an unknown match, 428 for a missing version. The
+   versions make a repeated request harmless: it is a `version_conflict` and changes nothing.
+7. **Client and MCP.** `ledgerclient` gains `RejectPaymentMatchGroup`, `UnrejectPaymentMatchGroup`, `PaymentMatch.Undo`
+   and `PaymentMatch.UndoMatches`; MCP gains `reject_payment_match_group` (destructive) and
+   `unreject_payment_match_group` (write). The Terraform provider does not model match decisions.
+
+**Rejected:** widening the window so that a person's own rejection of a sibling does not close it (it weakens the rule for
+every client); a client-made group identifier (the client's claim would decide what is undone); a group column in the
+history (the occurrence's version already says it, and a column needs a migration); letting the single un-reject take
+back the whole group (its answer and its version check cover one match only).
+
+**Limitations:** a group is of one occurrence, at most 20 matches. The audit log has no group field: the
+`payment_match.rejected` and `payment_match.unrejected` entries of a group share their time, `occurrence_id` and
+`occurrence_version` (a detail that single decisions do not carry), and the match history has the rest. A list adds at
+most three queries per 500 decided matches, whatever their number; one of them reads the whole match history once, only
+when an undo may be open. A group write reads that history once per match, while it holds the write transaction: the
+review measured, for a group of 20 on a shared machine with one person's entries, 27 ms to reject and to undo at about
+5,000 history entries, and about 0.5 s (506 ms and 499 ms) at about 100,000.
+
+**Checks:** `internal/store/matches/group_test.go` (both back, single rejections as before, each window condition for the
+whole group, refusals that change nothing, concurrent undos, and random histories in which the reported undo and the
+actions must agree for every match and person after every step); `cmd/ledger/matches_group_test.go` (the API's refusals,
+the undo told per person and per token grant, the MCP tools).

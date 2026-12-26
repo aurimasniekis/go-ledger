@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ApiError, apiFetch } from '@/lib/api'
+import { apiFetch, isGone } from '@/lib/api'
 import { usePagedList } from '@/lib/paged'
 import { isULID } from '@/lib/ulid'
 import { useLoadAll } from '@/features/organisation/api'
@@ -82,15 +82,18 @@ export function useTransferMark(id: string, enabled = true) {
   return useQuery({
     queryKey: transferMarkKey(id),
     enabled,
-    queryFn: async ({ signal }) => {
-      try {
-        return await apiFetch<TransferMark>(`/api/v1/transactions/${encodeURIComponent(id)}/transfer-mark`, { signal })
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 404 && e.code === 'not_found') return null
-        throw e
-      }
-    },
+    queryFn: ({ signal }) => readTransferMark(id, signal),
   })
+}
+
+/** The mark as it is now, or null. */
+export async function readTransferMark(id: string, signal?: AbortSignal): Promise<TransferMark | null> {
+  try {
+    return await apiFetch<TransferMark>(`/api/v1/transactions/${encodeURIComponent(id)}/transfer-mark`, { signal })
+  } catch (e) {
+    if (isGone(e)) return null
+    throw e
+  }
 }
 
 /** Marks a transaction (PUT): a new mark needs no version, replacing one needs the version the person saw. */
@@ -100,6 +103,14 @@ export function putTransferMark(id: string, mark: TransferMarkValue, version: nu
     headers: version ? { 'If-Match': `"${version}"` } : {},
     json: version ? { mark, version } : { mark },
   })
+}
+
+/**
+ * Undoes the removal of a mark: `removed` is the version the removal took away. The server sets the mark again only while
+ * there is none and that was the last removal, else 409 (ADR-0011).
+ */
+export function restoreTransferMark(id: string, mark: TransferMarkValue, removed: number): Promise<TransferMark> {
+  return apiFetch<TransferMark>(`/api/v1/transactions/${encodeURIComponent(id)}/transfer-mark?removed_version=${removed}`, { method: 'PUT', json: { mark } })
 }
 
 /** Removes the mark (DELETE, its version in If-Match): the transaction counts as the bank reported it again. */

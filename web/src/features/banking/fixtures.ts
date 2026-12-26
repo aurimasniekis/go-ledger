@@ -31,7 +31,14 @@ export const run = (over: Partial<BankRefreshRun> = {}): BankRefreshRun => ({
   ...over,
 })
 
-export const connection = (over: Partial<BankConnection> = {}): BankConnection => ({
+/** What the server would say: the newest of a fetching run's end and the accounts' successes. */
+const lastSuccess = (accounts: BankAccount[], r: BankRefreshRun | null) =>
+  [...accounts.map((a) => a.freshness.last_success_at), r?.outcome === 'succeeded' || r?.outcome === 'partial' ? r.finished_at : null]
+    .filter((t): t is string => !!t)
+    .sort((a, b) => Date.parse(a) - Date.parse(b))
+    .at(-1) ?? null
+
+const base = (over: Partial<BankConnection>): Omit<BankConnection, 'last_success_at'> => ({
   id: '01JD3Y4C8V9M2Q7W5R6T0XZC01',
   provider: 'fake',
   application: 'fake-app',
@@ -57,6 +64,11 @@ export const connection = (over: Partial<BankConnection> = {}): BankConnection =
   updated_at: T0,
   ...over,
 })
+
+export const connection = (over: Partial<BankConnection> = {}): BankConnection => {
+  const c = base(over)
+  return { ...c, last_success_at: over.last_success_at !== undefined ? over.last_success_at : lastSuccess(c.accounts, c.last_refresh_run) }
+}
 
 /** A connection whose consent was withdrawn: reconnect required, with the last good data still on it. */
 export const reconnectRequired = (over: Partial<BankConnection> = {}): BankConnection =>

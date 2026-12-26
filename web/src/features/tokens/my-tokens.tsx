@@ -36,7 +36,7 @@ export function MyTokensPage() {
         titleRef={titleRef}
         description="A token lets a script or tool use the API as you, within what you allow. It skips two-factor and password checks."
         actions={
-          <Button id="create-token-button" onClick={() => setCreating(true)}>
+          <Button id="create-token-button" data-command="token" onClick={() => setCreating(true)}>
             <Plus aria-hidden className="size-4 shrink-0" />
             Create token
           </Button>
@@ -86,6 +86,8 @@ export function MyTokensPage() {
         title={`Revoke “${revoking?.name ?? ''}”?`}
         description="Anything using this token stops working at once. This cannot be undone; create a new token if you need one again."
         confirmLabel="Revoke token"
+        check="It is not known whether this token was revoked: check the list before you try again."
+        reread={refresh}
         onCloseAutoFocus={(e) => {
           // A revoked token has no Revoke button to go back to.
           if (!revoked.current) return

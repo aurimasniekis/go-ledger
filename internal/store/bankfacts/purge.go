@@ -2,13 +2,15 @@ package bankfacts
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
-	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	sqlite "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -122,7 +124,49 @@ func planTx(ctx context.Context, tx *sql.Tx, id banking.ConnectionID, at time.Ti
 		return banking.PurgePlan{}, fmt.Errorf("bankfacts: read running refresh runs: %w", err)
 	}
 	p.RefreshRunning = running > 0
-	return p, nil
+	p.Fingerprint, err = purgeFingerprint(ctx, tx, p)
+	return p, err
+}
+
+// purgeFingerprint identifies what plan p would do (see
+// [banking.PurgePlan.Fingerprint]): two plans share it only when they show the
+// same counts for the same accounts, transactions and payment matches.
+func purgeFingerprint(ctx context.Context, tx *sql.Tx, p banking.PurgePlan) (string, error) {
+	id := p.Connection.ID
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "purge-v1\n%s\n%d\n", id, p.Connection.Version)
+	for _, q := range purgeCounts {
+		_, _ = fmt.Fprintf(h, "%d\n", *q.field(&p))
+	}
+	for _, q := range []string{
+		"SELECT pa.id, 0 FROM bank_accounts pa WHERE pa.connection_id = ?1 ORDER BY pa.id",
+		"SELECT t.id, 0 FROM bank_transactions t WHERE t.account_id IN (" + purgeAccounts + ") ORDER BY t.id",
+		"SELECT m.id, m.version FROM payment_matches m WHERE m.transaction_id IN (" + purgeTransactions + ") ORDER BY m.id",
+	} {
+		if err := hashRows(ctx, tx, h, q, id); err != nil {
+			return "", fmt.Errorf("bankfacts: fingerprint the purge of connection %s: %w", id, err)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// hashRows writes the (id, version) rows of query to h.
+func hashRows(ctx context.Context, tx *sql.Tx, h io.Writer, query string, id banking.ConnectionID) error {
+	rows, err := tx.QueryContext(ctx, query, id)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	_, _ = io.WriteString(h, "rows\n")
+	for rows.Next() {
+		var row string
+		var version int64
+		if err := rows.Scan(&row, &version); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(h, "%s %d\n", row, version)
+	}
+	return rows.Err()
 }
 
 // PlanPurge implements [banking.FactStore]: the dry run. It writes nothing.
@@ -152,8 +196,9 @@ type purgeStep struct {
 
 // PurgeConnection implements [banking.FactStore] with the policy the operator
 // chose, "evidence snapshot, then purge" (ADR-0082). In one write transaction
-// it reads the plan, refuses at a stale version or with the plan's refusal
-// (not disconnected, a refresh running), then:
+// it reads the plan, refuses at a stale version, with the plan's refusal
+// (not disconnected, a refresh running) or when r.Confirmation is not the
+// plan's fingerprint (ADR-0111), then:
 //
 //   - deletes the derived payment matches (suggestions only automation
 //     touched);
@@ -195,11 +240,8 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 		if err != nil {
 			return err
 		}
-		if p.Connection.Version != r.Expected {
-			return fmt.Errorf("bankfacts: connection %s: %w", id, &resource.VersionConflictError{Expected: r.Expected, Current: p.Connection.Version})
-		}
 		plan = p
-		if refusal := p.Refusal(); refusal != nil {
+		if refusal := p.Check(r.Expected, r.Confirmation); refusal != nil {
 			return fmt.Errorf("bankfacts: purge connection %s: %w", id, refusal)
 		}
 		at := ts(r.At)

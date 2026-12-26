@@ -63,14 +63,21 @@ func TestMCPBankDataTools(t *testing.T) {
 	if len(rp.Items) == 0 || len(rp.Items) != len(tp.Items) {
 		t.Fatalf("transactions: %d redacted, %d with text", len(rp.Items), len(tp.Items))
 	}
+	var bankTexts []string
 	for i, x := range rp.Items {
 		y := tp.Items[i]
+		for _, s := range []*string{y.Description, y.Counterparty} {
+			if s != nil && *s != "" {
+				bankTexts = append(bankTexts, *s)
+			}
+		}
 		if !x.BankTextRedacted || x.Description != nil || x.Counterparty != nil || y.BankTextRedacted || y.Description == nil || x.ID != y.ID || x.Amount != y.Amount {
 			t.Errorf("redaction: %+v vs %+v", x, y)
 		}
 	}
-	if strings.Contains(resultText(redacted), "RENT") {
-		t.Error("the redacted list leaks bank text")
+	// Every bank text the granted token sees must be absent from the other answer.
+	if found := bankTextIn(t, []byte(resultText(redacted)), bankTexts...); len(found) != 0 {
+		t.Errorf("the redacted list leaks bank text: %v", found)
 	}
 	// Match decisions need commitments:read, and so does filtering by them.
 	for _, x := range rp.Items {

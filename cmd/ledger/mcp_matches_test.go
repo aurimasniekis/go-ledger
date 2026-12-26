@@ -176,7 +176,7 @@ func TestMCPPaymentMatchJourney(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	destructive := map[string]bool{"reject_payment_match": true, "unmatch_payment_match": true, "reverse_payment_match": true, "delete_manual_payment": true, "undo_occurrence_status_override": true, "delete_commitment": true,
+	destructive := map[string]bool{"reject_payment_match": true, "reject_payment_match_group": true, "unmatch_payment_match": true, "reverse_payment_match": true, "delete_manual_payment": true, "undo_occurrence_status_override": true, "delete_commitment": true,
 		"undo_deferral_plan": true, "remove_deferral_adjustment": true,
 		"delete_category": true, "delete_label": true, "delete_bucket": true, "remove_bucket_member": true, "reset_object_category": true, "remove_object_label": true, "revert_suggestion": true, "delete_rule": true,
 		"merge_merchants": true, "delete_merchant": true, "remove_merchant_alias": true, "clear_transaction_merchant_decision": true,
@@ -191,8 +191,8 @@ func TestMCPPaymentMatchJourney(t *testing.T) {
 			seen++
 		}
 	}
-	if seen != 17 {
-		t.Errorf("expected 17 matching and manual payment tools, listed %d", seen)
+	if seen != 19 {
+		t.Errorf("expected 19 matching and manual payment tools, listed %d", seen)
 	}
 
 	// A read-only owner: the queue is readable with the bank text redacted, writes name the missing grant.

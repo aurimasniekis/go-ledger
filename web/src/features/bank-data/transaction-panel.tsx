@@ -8,26 +8,29 @@ import { DateText, InstantText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { Mono } from '@/components/mono'
 import { RelativeTime } from '@/components/relative-time'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
-import { useToast } from '@/components/toast'
-import { ApiError, apiFetch } from '@/lib/api'
+import { UndoUnconfirmed, useToast } from '@/components/toast'
+import { ApiError, isGone } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { cn } from '@/lib/utils'
 import { cashFlowPrefix } from '@/features/cash-flow/api'
-import { PAYMENT_KEYS } from '@/features/home/api'
-import { matchAction, matchesKey, useCommitmentName, useOccurrence } from '@/features/matches/api'
+import { matchAction, matchQuery, refreshMatches, useCommitmentName, useOccurrence } from '@/features/matches/api'
 import { plainReason } from '@/features/matches/explain'
-import type { PaymentMatch } from '@/features/matches/types'
+import { REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from '@/features/matches/undo'
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
 import { useObjectOrganisation } from '@/features/organisation/api'
-import { OrganisePanel } from '@/features/organisation/organise-panel'
-import { bankDataKey, deleteTransferMark, putTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
+import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
+import { bankDataKey, deleteTransferMark, putTransferMark, readTransferMark, restoreTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
 import { accountTitle } from './accounts-page'
-import { FreshnessBadge, freshnessNote } from './freshness'
+import { useApplicationOff } from '@/features/banking/application-off'
+import { accountSuperseded, shownFreshness } from '@/features/banking/diagnosis'
+import { FreshnessBadge, freshnessNote, renewedNote } from './freshness'
 import { payee, payeeInitials } from './transactions-model'
 import type { BankAccountEntry, BankTransaction, TransactionMatchLink, TransferMark, TransferMarkValue } from './types'
 
@@ -36,6 +39,8 @@ export const TEXT_HIDDEN = 'Bank text hidden'
 export const TEXT_HIDDEN_WHY = 'Bank text hidden: needs banking:read'
 export const MATCH_HIDDEN = 'Hidden: needs commitments:read'
 export const MARK_CONFLICT = 'This transfer mark changed elsewhere; showing the latest.'
+/** What a refused Undo says: Ledger knows only that the mark changed since the notice, not who changed it. */
+const MARK_UNDO_CHANGED = 'This transfer mark has changed since this notice.'
 
 /** The words for a booking status. */
 export function bookingLabel(t: Pick<BankTransaction, 'booking_status' | 'provider_status'>): string {
@@ -82,25 +87,38 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
   const mark: Pick<TransferMark, 'mark' | 'version'> | null | undefined = carried ? t.transfer_mark : q.data
   const reload = () => Promise.all([transferMarkKey(t.id), [...bankDataKey, 'transaction', t.id], ...MARK_KEYS].map((queryKey) => qc.invalidateQueries({ queryKey })))
   const save = useOptimisticSave<MarkVars, TransferMark | null>({
+    what: 'The transfer mark',
     queryKey: transferMarkKey(t.id),
     alsoInvalidate: [[...bankDataKey, 'transaction', t.id], ...MARK_KEYS],
     mutationFn: async (v) => (v.next ? putTransferMark(t.id, v.next, v.version) : (await deleteTransferMark(t.id, v.version!), null)),
     messages: {
       saved: (m) => (m ? MARK_WORDS[m.mark].done + '.' : 'Transfer mark removed.'),
-      failed: (e) => (isVersionConflict(e) ? MARK_CONFLICT : `Transfer mark not saved: ${e.message}`),
+      failed: (e) => (isVersionConflict(e) ? MARK_CONFLICT : mayBeSaved(e) ? `Transfer mark not confirmed: ${maybeSavedText(e.message)}` : `Transfer mark not saved: ${e.message}`),
     },
     onSaved: (m, v) => {
+      let unanswered = false
       const undo = async () => {
-        // Back to what it was: the previous mark on the version this save made, or no mark at all.
+        // Back to what it was: the previous mark in place of the removal this save made, or the removal of the very mark
+        // it made. The server refuses either when the transaction was marked or unmarked again since.
         try {
-          if (v.previous) await putTransferMark(t.id, v.previous, m?.version ?? null)
+          if (v.previous && v.next === null) await restoreTransferMark(t.id, v.previous, v.version!)
+          else if (v.previous) await putTransferMark(t.id, v.previous, m?.version ?? null)
           else if (m) await deleteTransferMark(t.id, m.version)
         } catch (e) {
-          if (!isVersionConflict(e)) throw e
-          // The mark changed elsewhere after this save: the version this Toast holds is stale and is never sent again.
-          // Read the latest and say that nothing was undone (this Toast closes; its Undo is gone).
+          if (mayBeSaved(e)) unanswered = true
+          // The mark is read, to say how it stands: an earlier try that went through shows as the previous mark. This Toast
+          // then closes, and its Undo with it.
           await reload()
-          toast({ tone: 'error', title: 'Could not undo', description: MARK_CONFLICT + ' Nothing was undone.', duration: 10000 })
+          if (!isVersionConflict(e) && !isGone(e)) throw e
+          const now = await readTransferMark(t.id).catch(() => {
+            throw new UndoUnconfirmed()
+          })
+          if ((now?.mark ?? null) === v.previous)
+            toast({ title: 'The transfer mark is as it was before', description: unanswered ? 'Undone, perhaps by your earlier try.' : 'This Undo had nothing to change.' })
+          else {
+            const stands = now ? `It is marked “${MARK_WORDS[now.mark].chip}” now.` : 'It is not marked now.'
+            toast({ tone: 'error', title: 'Could not undo', description: `${MARK_UNDO_CHANGED} ${stands} Nothing was undone.`, duration: 10000 })
+          }
           return
         }
         await reload()
@@ -161,7 +179,7 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
         {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : <span className={cn('text-small text-muted-foreground', writable && !pending && 'sr-only')}>Not marked</span>}
         {pending && (
           <span role="status" className="text-label font-semibold text-muted-foreground">
-            Not saved yet
+            Not confirmed yet
           </span>
         )}
         {writable && saved === null && action('own_transfer', 'Mark as own transfer')}
@@ -183,7 +201,7 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
       )}
       {save.phase === 'failed' && !save.conflict && (
         <p role="alert" className="text-small text-status-error">
-          Transfer mark not saved: {save.error?.message}
+          {mayBeSaved(save.error) ? `Transfer mark not confirmed: ${maybeSavedText(save.error?.message)}` : `Transfer mark not saved: ${save.error?.message}`}
         </p>
       )}
     </div>
@@ -191,11 +209,12 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
 }
 
 /** One fact of the bank's record: the term on the left, the value on the right (wrapping under it when narrow). */
+// Each row is a size container: an amount in it is fitted to the row's width.
 function Fact({ term, children, mono }: { term: string; children: ReactNode; mono?: boolean }) {
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-border py-1.5 last:border-b-0">
+    <div className="@container flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-border py-1.5 last:border-b-0">
       <dt className="text-small text-muted-foreground">{term}</dt>
-      <dd className={cn('min-w-0 text-right text-small break-words', mono && 'font-mono text-label')}>{children}</dd>
+      <dd className={cn('ml-auto min-w-0 text-right text-small break-words', mono && 'font-mono text-label')}>{children}</dd>
     </div>
   )
 }
@@ -232,6 +251,8 @@ function CategoryValue({ t }: { t: BankTransaction }) {
   const me = useMe()
   const canRead = holds(me.data?.grants, 'organisation:read')
   const q = useObjectOrganisation('transaction', t.id, canRead)
+  // Not known is not hidden: without /me the role cannot be told.
+  if (!me.data) return me.isPending ? <Skeleton className="ml-auto h-4 w-24" /> : <span className="text-status-error">Not loaded</span>
   if (!canRead)
     return (
       <span className="text-muted-foreground" title="Needs the organisation:read grant">
@@ -258,7 +279,7 @@ function CategoryValue({ t }: { t: BankTransaction }) {
 }
 
 function usePaymentMatch(id: string) {
-  return useQuery({ queryKey: [...matchesKey, 'one', id], queryFn: ({ signal }) => apiFetch<PaymentMatch>('/api/v1/payment-matches/' + encodeURIComponent(id), { signal }) })
+  return useQuery(matchQuery(id))
 }
 
 /** The match's commitment and due date: carried on the link (ADR-0099), else read for this one match (an older server). */
@@ -287,7 +308,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
   const [error, setError] = useState<string | null>(null)
   const reason = plainReason(full.data?.reason ?? null)
   const suggested = link.state === 'suggested'
-  const refresh = () => Promise.all([matchesKey, bankDataKey, ...PAYMENT_KEYS].map((queryKey) => qc.invalidateQueries({ queryKey })))
+  const refresh = () => Promise.all([refreshMatches(qc), qc.invalidateQueries({ queryKey: bankDataKey })])
   const act = async (action: 'confirm' | 'reject') => {
     if (!full.data || busy) return
     setBusy(action)
@@ -297,18 +318,29 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
       await refresh()
       const name = subject.name ?? 'the commitment'
       toast({
-        title: action === 'confirm' ? 'Payment confirmed for ' + name : 'Suggestion rejected',
-        description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It stays under Review › Closed with its history.',
-        undo:
-          action === 'confirm'
-            ? async () => {
-                await matchAction(link.id, { action: 'unconfirm', version: saved.version })
+        title: action === 'confirm' ? 'Payment confirmed for ' + name : 'Rejected: ' + name,
+        description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It will not be suggested again.',
+        undoNote: action === 'reject' ? REJECT_UNDO_ELSEWHERE : undefined,
+        undoEnds: undoEnds(saved),
+        undo: canUndo(saved)
+          ? async () => {
+              try {
+                await takeBack(saved)
+              } finally {
                 await refresh()
               }
-            : undefined,
+              toast(undoneToast(saved, name))
+            }
+          : undefined,
       })
     } catch (e) {
-      setError(e instanceof ApiError && e.code === 'version_conflict' ? 'This match changed elsewhere; showing the latest.' : (e as Error).message)
+      setError(
+        e instanceof ApiError && e.code === 'version_conflict'
+          ? 'Not saved: this match changed elsewhere; showing the latest.'
+          : mayBeSaved(e)
+            ? `Not confirmed: ${maybeSavedText((e as Error).message)}`
+            : `Not saved: ${(e as Error).message}`,
+      )
       await refresh()
     } finally {
       setBusy(null)
@@ -316,7 +348,8 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
   }
   return (
     <div className="space-y-2" data-testid="match-block" data-state={link.state}>
-      <p className="text-small font-semibold">
+      {/* A size container: the amount is fitted to this block, not to a wider ancestor. */}
+      <p className="@container text-small font-semibold">
         {subject.name ?? <span className="text-muted-foreground">Commitment</span>}
         {subject.due && (
           <>
@@ -325,7 +358,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
           </>
         )}
         {' · '}
-        <Money amount={link.amount.amount} currency={link.amount.currency} size="inline" />
+        <Money amount={link.amount.amount} currency={link.amount.currency} size="inline" fit />
       </p>
       {/* One paragraph: the state, the engine's reason and, for a suggestion, that a similarity is a hint, never proof. Run
           together, the lines share their ends, which keeps Confirm and Reject above the fold on a laptop (1440x900). */}
@@ -354,7 +387,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
       )}
       {error && (
         <p role="alert" className="text-small text-status-error">
-          Not saved: {error}
+          {error}
         </p>
       )}
       <p className="flex flex-wrap gap-x-4 text-small">
@@ -386,6 +419,7 @@ export function TransactionPanel({
   id,
   placeholder,
   accounts,
+  accountsUnknown,
   level = 2,
   onClose,
   headingRef,
@@ -394,11 +428,14 @@ export function TransactionPanel({
   /** The list's copy, shown at once while the transaction is read again. */
   placeholder?: BankTransaction
   accounts: BankAccountEntry[]
+  /** Set while not all accounts are there: this transaction's account, and so its bank, may not be known. */
+  accountsUnknown?: 'loading' | 'unreadable'
   level?: 1 | 2
   onClose?: () => void
   headingRef?: Ref<HTMLHeadingElement>
 }) {
   const q = useTransaction(id, placeholder)
+  const bank = useApplicationOff()
   const me = useMe()
   const grants = me.data?.grants
   const headingId = useId()
@@ -416,6 +453,8 @@ export function TransactionPanel({
     return (
       <div role="status" className="space-y-3">
         <span className="sr-only">Loading the transaction…</span>
+        {/* On the phone's own page this is the page's heading; the side panel sits under the page's. */}
+        {level === 1 && <h1 data-heading-pending="" className="text-heading font-semibold">Transaction</h1>}
         <Skeleton className="h-10 w-2/3" />
         <Skeleton className="h-8 w-1/3" />
         <Skeleton className="h-40 w-full" />
@@ -425,7 +464,14 @@ export function TransactionPanel({
   const t = q.data
   const account = accounts.find((a) => a.id === t.account_id)
   const name = payee(t)
-  const note = freshnessNote(t.freshness.state)
+  const why = account || !accountsUnknown ? bank.reason(account?.connection_id) : (`accounts_${accountsUnknown}` as const)
+  const connection = bank.of(account?.connection_id)
+  const freshness = shownFreshness(
+    { state: t.freshness.state, last_success_at: t.freshness.account_last_success_at, last_attempt_at: account?.freshness.last_attempt_at ?? null },
+    account?.freshness.last_error?.kind,
+    connection,
+  )
+  const note = account && connection && accountSuperseded(account, connection) ? renewedNote(t.freshness.account_last_success_at) : freshnessNote(freshness, why)
   return (
     <article aria-labelledby={headingId} className="space-y-3" data-testid="transaction-panel" data-transaction-id={t.id}>
       {/* A size container: narrower than 15rem (a phone or the side panel at 200 % text) the title takes a line of its own
@@ -474,11 +520,11 @@ export function TransactionPanel({
           </Fact>
           <Fact term="Counterparty">{t.bank_text_redacted ? <span className="text-muted-foreground">{TEXT_HIDDEN}</span> : t.counterparty || <span className="text-muted-foreground">None given</span>}</Fact>
           <Fact term="Amount">
-            <Money amount={t.amount.amount} currency={t.amount.currency} signed />
+            <Money amount={t.amount.amount} currency={t.amount.currency} signed fit alignEnd />
           </Fact>
           {t.instructed_amount && (
             <Fact term="Instructed amount">
-              <Money amount={t.instructed_amount.amount} currency={t.instructed_amount.currency} />
+              <Money amount={t.instructed_amount.amount} currency={t.instructed_amount.currency} fit alignEnd />
             </Fact>
           )}
           <Fact term="Status">
@@ -492,10 +538,10 @@ export function TransactionPanel({
               </>
             )}
           </Fact>
-          {t.freshness.state !== 'fresh' && (
+          {freshness !== 'fresh' && (
             <Fact term="Account data">
-              <span className="inline-flex flex-col items-end gap-1">
-                <FreshnessBadge state={t.freshness.state} />
+              <span className="inline-flex flex-col items-end gap-1 text-right">
+                <FreshnessBadge state={freshness} why={why} />
                 {note && <span className="text-label text-muted-foreground">{note}</span>}
               </span>
             </Fact>
@@ -632,7 +678,7 @@ function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: strin
   // A category change shows in the list's Category column, the category filter and the counts: read them again.
   const changed = () => Promise.all([[...bankDataKey, 'transactions'], [...bankDataKey, 'transaction', t.id]].map((queryKey) => qc.invalidateQueries({ queryKey })))
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <GuardedSheet open={open} onClose={() => setOpen(false)} losing={ORGANISE_LOSES}>
       <button
         type="button"
         aria-haspopup="dialog"
@@ -645,7 +691,7 @@ function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: strin
       <SheetContent title="Organise" description={'Category and labels of ' + name + '. The bank’s record is never changed.'}>
         <OrganisePanel objectType="transaction" objectId={t.id} subject={name} canWrite={canWrite} onChanged={changed} />
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }
 

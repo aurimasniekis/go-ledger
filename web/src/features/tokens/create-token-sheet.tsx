@@ -1,7 +1,9 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { Unread } from '@/components/query-state'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch, splitErrors } from '@/lib/api'
 import { api, holds, useMe } from '@/lib/auth'
+import { mayBeSaved, maybeSavedText, useSave } from '@/lib/saves'
 import { useSheetForm } from '@/lib/sheet-form'
 import type { CreatedApiToken, GrantVocabulary } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -11,6 +13,7 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { Notice } from '@/components/notice'
 import { Sheet, SheetContent } from '@/components/sheet'
+import { STICKY } from '@/components/toast'
 import { areasOf } from '@/features/admin/areas'
 
 export const ROOT_WARNING =
@@ -40,8 +43,29 @@ export function CreateTokenSheet({ onClose, onCreated }: { onClose: () => void; 
   const ready = !!vocab.data && !!mine
 
   const [local, setLocal] = useState<Record<string, string>>({})
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<unknown>(null)
+  // The answer holds the secret: it goes through here to onCreated, so the save's own result never has it.
+  const made = useRef<CreatedApiToken | null>(null)
+  const save = useSave({
+    what: 'The token',
+    networkMode: 'always',
+    mutationFn: async (json: Record<string, unknown>) => {
+      made.current = await apiFetch<CreatedApiToken>(api('/auth/tokens'), { method: 'POST', json, leaveTold: true })
+    },
+    onSuccess: () => {
+      const created = made.current
+      made.current = null
+      if (created) onCreated(created)
+    },
+    asks: {
+      sent: 'The token was asked for and may be created. If you close, its secret is not shown. Ledger will tell you the result.',
+      unanswered: 'The token may be created, but its secret cannot be shown any more. If it is listed, revoke it.',
+    },
+    late: () => {
+      made.current = null
+      return { title: 'The token was created', description: 'You closed the form, so its secret was not shown. Revoke it and create another one if you need it.', duration: STICKY }
+    },
+  })
+  const { error, isPending: pending } = save
   const uid = useId()
   const f = useSheetForm<object, TokenDraft>({
     latest: undefined,
@@ -54,6 +78,7 @@ export function CreateTokenSheet({ onClose, onCreated }: { onClose: () => void; 
     },
     error,
     pending,
+    save: save.tracked,
     onClose,
   })
   const d = f.v
@@ -68,7 +93,7 @@ export function CreateTokenSheet({ onClose, onCreated }: { onClose: () => void; 
     f.set(e)
   }
 
-  async function submit() {
+  function submit() {
     if (pending || !ready) return
     const l: Record<string, string> = {}
     if (!d.name.trim()) l.name = 'Give the token a name.'
@@ -76,24 +101,11 @@ export function CreateTokenSheet({ onClose, onCreated }: { onClose: () => void; 
     if (d.expires && new Date(d.expires).getTime() <= Date.now()) l.expires_at = 'The expiry must be in the future.'
     setLocal(l)
     if (Object.keys(l).length) return f.refused()
-    setPending(true)
-    setError(null)
-    try {
-      // Plain call, not a mutation: a mutation result would sit in the query client's cache with the secret.
-      const created = await apiFetch<CreatedApiToken>(api('/auth/tokens'), {
-        method: 'POST',
-        json: {
-          name: d.name.trim(),
-          ...(root ? { root: true } : { grants: [...grants].sort() }),
-          ...(d.expires ? { expires_at: new Date(d.expires).toISOString() } : {}),
-        },
-        leaveTold: true,
-      })
-      onCreated(created)
-    } catch (e) {
-      setError(e)
-      setPending(false)
-    }
+    save.mutate({
+      name: d.name.trim(),
+      ...(root ? { root: true } : { grants: [...grants].sort() }),
+      ...(d.expires ? { expires_at: new Date(d.expires).toISOString() } : {}),
+    })
   }
 
   return (
@@ -106,12 +118,12 @@ export function CreateTokenSheet({ onClose, onCreated }: { onClose: () => void; 
           ...f.form,
           onSubmit: (e) => {
             e.preventDefault()
-            void submit()
+            submit()
           },
         }}
         footer={
           <>
-            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
+            <Button type="button" variant="outline" onClick={f.cancel}>
               Cancel
             </Button>
             <Button type="submit" disabled={pending || !ready}>
@@ -121,16 +133,19 @@ export function CreateTokenSheet({ onClose, onCreated }: { onClose: () => void; 
         }
       >
         {!ready ? (
-          me.isPending || vocab.isPending ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              Loading what your role allows…
-            </p>
-          ) : (
-            <FormError message="Could not load what your role allows, so no token can be created now." />
-          )
+          // Whichever of the two is missing is shown; one press asks for both again, as a lost connection takes both.
+          <Unread
+            query={me.data ? vocab : me}
+            label="what your role allows"
+            bare
+            onRetry={() => {
+              if (!me.data) void me.refetch()
+              if (!vocab.data) void vocab.refetch()
+            }}
+          />
         ) : (
           <div className="space-y-4">
-            <FormError message={form} />
+            <FormError message={form && mayBeSaved(error) ? maybeSavedText(form) : form} />
             <Field label="Name" name="name" hint="So you can recognise it later, such as the tool that uses it." error={err.name}>
               {(p) => <Input {...p} maxLength={100} data-autofocus="" autoFocus autoComplete="off" value={d.name} onChange={(e) => set({ name: e.target.value })} />}
             </Field>

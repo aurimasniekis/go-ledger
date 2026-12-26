@@ -5,15 +5,18 @@ import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { useAnnounce } from '@/components/announcer'
+import { StoredNote } from '@/components/stored-note'
 import { StatusBadge } from '@/components/status-badge'
-import { ApiError, NetworkError } from '@/lib/api'
+import { ApiError } from '@/lib/api'
 import { ChangedElsewhere, type Change } from '@/lib/sheet-form'
 import { MONTH_NAMES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
-import { useReportUnsaved } from '@/lib/session-end'
-import { carryOver, chosen, holds, loadedFor, MEMBERS, toDraft, type Draft } from './conflict'
+import { sentFrom } from '@/lib/session-end'
+import { useLeaveGuard } from '@/components/leave-guard'
+import { maybeOwnText, mayBeSaved, maybeSavedText, storedText, Unanswered } from '@/lib/saves'
+import { carryOver, chosen, fromDraft, givenUp, holds, holdsEdit, loadedFor, MEMBERS, same, sentOf, toDraft, type Draft } from './conflict'
 import { KINDS, PRIORITIES, type Commitment } from './types'
 
 const MONTHS = MONTH_NAMES
@@ -26,6 +29,9 @@ interface Removed {
   currency: string
   to: string
 }
+/** Said when a conflict put a currency in the field in place of a half-typed one, which the list of changes does not name. */
+const restoredText = (half: string, to: string, last: string | undefined) =>
+  `The currency ${to === last ? 'went back to' : 'became'} ${to}: ${half ? `“${half}” was not a currency code of three capital letters` : 'the field was left empty'}.`
 const removedText = (r: Removed) => `Match tolerance ${r.amount} ${r.currency} was removed because the currency changed. Enter one in ${r.to} if you need it.`
 const LEEWAY_LABEL = { '': 'Nothing recorded', unknown: 'I do not know', none: 'No grace', period: 'A number of days after each due date', deadline: 'Until a fixed date' } as const
 
@@ -52,7 +58,7 @@ export interface CommitmentFormProps {
   commitment?: Commitment
   mode: 'create' | 'edit'
   /** Saves; rejects with the server's error. The form keeps every entry when it does. An edit answers with the saved commitment. */
-  onSave: (v: FormValues, on?: Commitment) => Promise<Commitment | void>
+  onSave: (v: FormValues, on?: Commitment, lefts?: FormValues[]) => Promise<Commitment | void>
   /** Disables every control (a role without commitments:write). */
   readOnly?: boolean
   /** In edit mode: whether the entries differ from what was loaded, from the caller's point of view (drives the note about occurrences). */
@@ -63,7 +69,10 @@ export interface CommitmentFormProps {
   onDirtyChange?: (dirty: boolean) => void
   /** Fetches the commitment again, after a refused save that the latest version has not arrived for. */
   onReload?: () => void
-  onCancel: () => void
+  /** An earlier save whose answer was lost turned out to be stored. */
+  onStored?: () => void
+  /** `unasked`: Cancel is the person's explicit choice and drops what was typed, unless a save may have gone through (ADR-0109). */
+  onCancel: (unasked: boolean) => void
   /** What the page shows under the form's cards (desktop) or after the Preview (phone): Stop this commitment. */
   after?: ReactNode
   /** Notices the page shows above the cards, in the form column (Saved, read-only, could not refresh). */
@@ -73,17 +82,27 @@ export interface CommitmentFormProps {
 export function CommitmentForm(p: CommitmentFormProps) {
   const [serverErrors, setServerErrors] = useState<Partial<Record<keyof FormValues, string>>>({})
   const [formError, setFormError] = useState<string>()
+  /** The last save got no answer, or a 5xx: it may be saved. */
+  const [unconfirmed, setUnconfirmed] = useState(false)
   /** The version conflict the last save was refused with, until the latest commitment has been taken over. */
   const [refusal, setRefusal] = useState<ApiError>()
   /** The server's version conflict message is about the last save, also once the latest is here. */
   const [conflict, setConflict] = useState(false)
+  /** This form's saves that got no answer, and whether a refusal showed that one of them was stored (ADR-0116, point 8). */
+  const [unanswered] = useState(() => new Unanswered<Partial<Draft>>())
+  const [stored, setStored] = useState(false)
   /** The commitment the entries were made on: a reload behind typed entries changes nothing, so the save is refused. */
-  const [on, setOn] = useState<{ held?: Commitment; changes: Change<Draft>[]; entries: Partial<FormValues>; n: number }>({ held: p.commitment, changes: [], entries: {}, n: 0 })
-  const { held, changes } = on
+  const [on, setOn] = useState<{ held?: Commitment; entries: Partial<FormValues>; n: number }>({ held: p.commitment, entries: {}, n: 0 })
+  const { held } = on
+  /** What changed elsewhere, listed until the form next follows the server. Apart from `on`, which resets the form. */
+  const [changes, setChanges] = useState<Change<Draft>[]>([])
+  const [restored, setRestored] = useState<string>()
   /** Puts the form on `next`, with `entries` as the fields that differ from it. */
   const show = (next: Commitment, entries: Partial<FormValues>, listed: Change<Draft>[] = []) => {
     sawCode(entries.currency ?? next.amount.currency)
-    setOn((o) => ({ held: next, entries, changes: listed, n: o.n + 1 }))
+    setOn((o) => ({ held: next, entries, n: o.n + 1 }))
+    setChanges(listed)
+    setRestored(undefined)
   }
   const changesView = useRef<HTMLDivElement>(null)
   const base = held ? toValues(held) : p.initial!
@@ -117,11 +136,16 @@ export function CommitmentForm(p: CommitmentFormProps) {
     onSubmit: async ({ value }) => {
       setServerErrors({})
       setFormError(undefined)
+      setUnconfirmed(false)
       setRefusal(undefined)
       setConflict(false)
+      setStored(false)
       try {
         const sent = removed
-        const saved = await p.onSave(value, held)
+        // As each save without an answer would have left it: a value put back since is sent, not taken for unchanged.
+        const lefts = held ? unanswered.lefts<Partial<Draft>>(held.version, toDraft(toValues(held))) as Draft[] : []
+        const save = () => p.onSave(value, held, lefts.map(fromDraft))
+        const saved = held ? await unanswered.send({ version: held.version, values: sentOf(held, value, lefts) }, save) : await save()
         if (saved) {
           // What was removed before the save is settled by it.
           setRemoved((r) => (r === sent ? undefined : r))
@@ -138,9 +162,11 @@ export function CommitmentForm(p: CommitmentFormProps) {
         }
         const x = explain(e)
         setServerErrors(x.fields)
+        const lost = mayBeSaved(e)
+        setUnconfirmed(lost)
         setFormError(
-          e instanceof NetworkError
-            ? 'Cannot reach the server. Nothing was saved; what you entered is still here, so you can try again.'
+          lost
+            ? `${maybeSavedText(x.form)} What you entered is still here.`
             : (x.form ?? (Object.keys(x.fields).length ? 'The server did not accept the commitment. Nothing was saved; fix the marked fields and save again.' : undefined)),
         )
       }
@@ -180,6 +206,18 @@ export function CommitmentForm(p: CommitmentFormProps) {
   // A value of theirs that is still beside the form is not saved either.
   const offered = changes.some((c) => c.mine && !using(c))
 
+  /** Whether the form holds the server's value of a change: while it holds a third one there is no newer value to keep. */
+  const formHoldsNewer = (c: Change<Draft>) =>
+    same(c.member, current[c.member], toDraft(base)[c.member]) && ((c.mine!.value as { tolerance?: string }).tolerance === undefined || current.tolerance.trim() === base.tolerance.trim())
+  /** Gives up the person's waiting value of a change: the newer one is in the form and stays. */
+  const keepNewer = (c: Change<Draft>) => {
+    setChanges((all) => givenUp(all, c.member, base))
+    const fields = Object.keys(chosen(c, false, base, current)) as (keyof FormValues)[]
+    if (fields.includes('tolerance') || fields.includes('amount')) setRemoved(undefined)
+    // The button goes away with the offer.
+    formEl.current?.querySelector<HTMLElement>(`[name="${fields[0]}"]`)?.focus()
+  }
+
   const latest = p.commitment
   if (latest && held && latest !== held) {
     if (refusal) {
@@ -187,12 +225,20 @@ export function CommitmentForm(p: CommitmentFormProps) {
       if (loadedFor(refusal, held, latest)) {
         // With a half-typed code the entries go over under the last whole one.
         const typed = codeOf(current.money.currency) ? current : { ...current, money: { ...current.money, currency: lastCode ?? held.amount.currency } }
-        const next = carryOver(held, latest, typed, changes)
+        const own = unanswered.stored(held.version, (v) => holdsEdit(v, latest))
+        const next = carryOver(held, latest, typed, changes, own)
+        if (own) {
+          setStored(true)
+          setConflict(false)
+          setConfirmedFor(undefined)
+          if (own.tolerance !== undefined) setRemoved(undefined)
+        }
         show(latest, next.values, next.changes)
         setRefusal(undefined)
         const currency = next.values.currency ?? latest.amount.currency
         // The newer currency took the field: there is nothing left to say about the person's change.
         if (currency !== typed.money.currency) setRemoved(undefined)
+        if (!codeOf(current.money.currency)) setRestored(restoredText(current.money.currency.trim(), currency, lastCode))
       }
     } else if (!dirty && !offered && !submitting && latest.version > held.version) {
       // Nothing typed, nothing waiting: the form follows the server.
@@ -206,19 +252,32 @@ export function CommitmentForm(p: CommitmentFormProps) {
     form.reset(toValues(on.held))
     for (const [k, v] of Object.entries(on.entries)) form.setFieldValue(k as keyof FormValues, v as never)
   }, [on, form])
-  // What changed is brought into view: the Save button that was refused can be far below it.
+  // What changed is brought into view: the Save button that was refused can be far below it. Only when the list is new:
+  // giving a value up leaves the page on its field.
   useEffect(() => {
     changesView.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [changes])
-  // For a session that ends under the page (lib/session-end). The form stays after a save, so it says itself what is unsaved.
-  useReportUnsaved(!p.readOnly && (dirty || offered))
+  }, [on.n])
+  // A value put back after a save that got no answer differs from what may be stored, so it is unsaved too.
+  const putBack = !!held && unanswered.lefts<Partial<Draft>>(held.version, toDraft(base)).some((l) => (Object.keys(MEMBERS) as (keyof Draft)[]).some((k) => !same(k, current[k], (l as Draft)[k])))
+  // For leaving the page, and for a session that ends under it (lib/session-end). The form stays after a save, so it says itself what is unsaved.
+  const leaveDialog = useLeaveGuard(!p.readOnly && (dirty || offered || putBack), () => {
+    const sent = sentFrom(formEl.current) === 'sent' && (submitting || !held || unanswered.on(held.version))
+    return !sent ? 'typed' : offered ? 'both' : 'sent'
+  })
   const conflictMessage = !conflict
     ? undefined
+    : refusal && held && unanswered.on(held.version)
+      ? maybeOwnText('this commitment')
     : refusal
       ? 'Not saved: this commitment was changed elsewhere. The latest values have not loaded yet; what you typed is kept.'
-      : `Not saved: this commitment was changed elsewhere. The latest values have been loaded; ${dirty ? 'review them and save again' : 'see what changed below'}.`
-  const onDirtyChange = p.onDirtyChange
+      : `Not saved: this commitment was changed elsewhere. The latest values have been loaded; ${dirty ? 'review them and save again' : 'see what changed below'}.${restored ? ' ' + restored : ''}`
+  const { onDirtyChange, onStored } = p
   useEffect(() => {
+    if (stored) onStored?.()
+    // Once, when it turned out.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stored])
+  useLayoutEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
   const ro = !!p.readOnly
@@ -332,15 +391,16 @@ export function CommitmentForm(p: CommitmentFormProps) {
             {invalid === 1 ? '1 field needs attention' : `${invalid} fields need attention`}. Nothing was sent; the first one is focused.
           </div>
         )}
-        {(formError || conflictMessage) && <StatusBadge status="save_failed" />}
+        {(formError || conflictMessage) && <StatusBadge status="save_failed" label={unconfirmed && !conflictMessage ? 'Not confirmed' : undefined} />}
         <FormError message={conflictMessage ?? formError} />
+        {stored && <StoredNote>{storedText(dirty, changes.length > 0)}</StoredNote>}
         {refusal && p.onReload && (
           <Button type="button" variant="outline" onClick={p.onReload}>
             Load the latest version
           </Button>
         )}
         {changes.length > 0 && (
-          <div ref={changesView} className="scroll-mt-4 scroll-mb-24 lg:scroll-mb-4">
+          <div ref={changesView} className="scroll-my-4">
             <ChangedElsewhere
               heading="h2"
               since="you started editing"
@@ -348,6 +408,8 @@ export function CommitmentForm(p: CommitmentFormProps) {
               label={(k) => MEMBERS[k].label}
               using={using}
               pending={submitting}
+              canKeep={formHoldsNewer}
+              onKeep={keepNewer}
               onChoose={(c, mine) => {
                 const side = chosen(c, mine, base, current)
                 for (const [k, v] of Object.entries(side)) {
@@ -512,7 +574,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
                   <Button type="submit" form={formId} disabled={saving}>
                     {saving ? 'Saving…' : p.mode === 'create' ? 'Create commitment' : 'Save changes'}
                   </Button>
-                  <Button type="button" variant="outline" disabled={saving} onClick={p.onCancel}>
+                  <Button type="button" variant="outline" disabled={saving} onClick={() => p.onCancel(sentFrom(formEl.current) !== 'sent')}>
                     Cancel
                   </Button>
                   {saving && <StatusBadge status="pending" />}
@@ -523,6 +585,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
         </div>
       </aside>
       {p.after && <div className="min-w-0 space-y-4 lg:col-start-1">{p.after}</div>}
+      {leaveDialog}
     </div>
   )
 }

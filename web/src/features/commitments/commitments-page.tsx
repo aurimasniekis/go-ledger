@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { DropdownMenu } from 'radix-ui'
 import { ArrowDown, ArrowUp, Ellipsis, ListChecks, Plus } from 'lucide-react'
+import { MenuContent } from '@/components/menu-content'
 import { MenuRoot } from '@/components/menu-roots'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
@@ -10,8 +11,11 @@ import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
+import { SideScroll } from '@/components/side-scroll'
 import { EmptyState, LoadingState } from '@/components/state-panels'
+import { useSaysMeUnread } from '@/components/me-unread'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { usePagedList } from '@/lib/paged'
@@ -19,7 +23,7 @@ import { cn } from '@/lib/utils'
 import { useMonthSummary } from '@/features/month/api'
 import type { MonthItem } from '@/features/month/types'
 import { useLoadAll } from '@/features/organisation/api'
-import { OrganisePanel } from '@/features/organisation/organise-panel'
+import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { useOrgFilters } from '@/features/organisation/org-filters'
 import { describeSchedule } from './form-model'
 import { kindIcon } from './kind-icon'
@@ -62,11 +66,16 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
   const [organise, setOrganise] = useState<{ id: string; name: string; trigger: HTMLElement | null } | null>(null)
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT)
 
+  // GET /me answered without a reporting today (or failed): the split cannot be made, so every commitment is listed.
+  // isFetched and not isError: asking again keeps that answer until the next one, instead of going back to loading.
+  const noToday = !today && me.isFetched
+  // The note about the reporting date says it, with its own Try again.
+  useSaysMeUnread(noToday && !me.data && !!q.data)
   const facts: Facts = {
     today,
     next: nextDueBy(q.data),
     month: thisMonthBy(summary.data?.items),
-    monthState: summary.data ? 'ok' : summary.isError || (me.data && !today) ? 'error' : 'pending',
+    monthState: summary.data ? 'ok' : summary.isError || noToday ? 'error' : 'pending',
   }
   const all = q.data ?? []
   // This month's statuses, once known: an ended commitment that still owes is listed in Active too (C-UI-S8-3).
@@ -76,8 +85,6 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
   // once this month's statuses have an answer (Active counts the ended ones that still owe, C-UI-S8-3).
   const complete = q.data !== undefined && !q.hasNextPage
   const counts = complete && today && facts.monthState !== 'pending' ? showCounts(all, today, month) : undefined
-  // GET /me answered without a reporting today (or failed): the split cannot be made, so every commitment is listed.
-  const noToday = !today && (me.isError || !!me.data)
   // A failed list read (the first page, or a later one) shows its error and Try again; the counts then never come, so the
   // pills stop saying they are loading.
   const listFailed = q.data === undefined ? q.isError : q.isFetchNextPageError
@@ -121,6 +128,14 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
         {noToday && q.data && (
           <p role="alert" data-testid="commitments-no-today" className="text-small">
             Could not load the server's reporting date, so Active and Ended cannot be told apart: every commitment is listed.
+            {!me.data && (
+              <>
+                {' '}
+                <Button type="button" variant="outline" size="sm" onClick={() => void me.refetch()}>
+                  Try again
+                </Button>
+              </>
+            )}
           </p>
         )}
         {facts.monthState === 'error' && q.data && (
@@ -186,7 +201,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
           }}
         </QueryState>
       </div>
-      <Sheet open={organise !== null} onOpenChange={(o) => !o && setOrganise(null)}>
+      <GuardedSheet open={organise !== null} onClose={() => setOrganise(null)} losing={ORGANISE_LOSES}>
         {organise && (
           <SheetContent
             title={'Organise ' + organise.name}
@@ -202,7 +217,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
             <OrganisePanel objectType="commitment" objectId={organise.id} subject={organise.name} canWrite={holds(grants, 'organisation:write')} />
           </SheetContent>
         )}
-      </Sheet>
+      </GuardedSheet>
     </section>
   )
 }
@@ -356,7 +371,7 @@ function RowMenu({ r, canOrganise, canWrite, onOrganise }: { r: Row } & Pick<Lis
         <Ellipsis aria-hidden className="size-4" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 min-w-52 rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
+        <MenuContent>
           <DropdownMenu.Item className={MENU_ITEM} asChild>
             <Link to="/commitments/$id" params={{ id: r.id }}>
               {canWrite ? 'Edit' : 'View'}
@@ -370,7 +385,7 @@ function RowMenu({ r, canOrganise, canWrite, onOrganise }: { r: Row } & Pick<Lis
               Organise
             </DropdownMenu.Item>
           )}
-        </DropdownMenu.Content>
+        </MenuContent>
       </DropdownMenu.Portal>
     </MenuRoot>
   )
@@ -385,7 +400,7 @@ function NameLink({ r, wrap = false, className }: { r: Row; wrap?: boolean; clas
         'block rounded-sm font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         // Wrapped names break between words; a word longer than the line still breaks rather than overflow. Below 17rem
         // (a phone at 200 % text) the whole name shows, unclamped.
-        wrap ? 'line-clamp-2 break-words @max-[17rem]:line-clamp-none' : 'truncate',
+        wrap ? 'line-clamp-2 break-words @max-[17rem]/row:line-clamp-none' : 'truncate',
         className,
       )}
     >
@@ -430,63 +445,65 @@ function CommitmentTable({ rows, facts, show, sort, onSort, ...menu }: ListProps
   return (
     <div className="@container">
       <Card className="overflow-hidden">
-        <table className="w-full @min-[40rem]:table-fixed text-left text-small" data-testid="commitments-table">
-          <caption className="sr-only">
-            Commitments, {SHOWS.find((s) => s.key === show)!.label.toLowerCase()}, {SORT_WORDS[sort.key][sort.dir]}
-          </caption>
-          <thead className="border-b border-border">
-            <tr>
-              <SortHeader k="name" label="Name" sort={sort} onSort={onSort} className={cn(TH, 'pl-4')} />
-              <th scope="col" className={cn(TH, 'hidden w-36 @min-[60rem]:table-cell')}>
-                Kind
-              </th>
-              <th scope="col" className={cn(TH, 'hidden w-52 @min-[56rem]:table-cell')}>
-                Schedule
-              </th>
-              <SortHeader k="next" label="Next due" sort={sort} onSort={onSort} className={cn(TH, '@min-[40rem]:w-44')} />
-              <th scope="col" className={cn(TH, '@min-[40rem]:w-44')}>
-                This month
-              </th>
-              <th scope="col" className={cn(TH, '@min-[40rem]:w-36 text-right')}>
-                Amount
-              </th>
-              <th scope="col" className="@min-[40rem]:w-14 pr-4">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {rows.map((r) => (
-              <tr key={r.id} data-commitment={r.id} className="h-13 align-middle hover:bg-muted/40">
-                <td className="py-2 pr-3 pl-4 @max-[40rem]:min-w-[11.5rem]">
-                  <span className="flex min-w-0 items-center gap-3">
-                    <IconBox icon={kindIcon(r.kind)} className="bg-muted text-muted-foreground" />
-                    <span className="min-w-0">
-                      <NameLink r={r} className="@max-[40rem]:break-words @max-[40rem]:whitespace-normal" />
-                      <SubFacts r={r} />
-                    </span>
-                  </span>
-                </td>
-                <td className="hidden truncate px-3 py-2 text-muted-foreground @min-[60rem]:table-cell">{kindLabel(r.kind)}</td>
-                <td className="hidden px-3 py-2 text-muted-foreground @min-[56rem]:table-cell">{r.schedule ? describeSchedule(r.schedule) : '—'}</td>
-                <td className="px-3 py-2">
-                  <NextDue r={r} facts={facts} />
-                </td>
-                <td className="px-3 py-2">
-                  <span className="flex min-w-0">
-                    <MonthStatus r={r} facts={facts} />
-                  </span>
-                </td>
-                <td className="px-3 py-2 text-right">{r.amount ? <Money amount={r.amount.amount} currency={r.amount.currency} /> : '—'}</td>
-                <td className="py-2 pr-4 pl-1 text-right">
-                  <span className="flex justify-end">
-                    <RowMenu r={r} {...menu} />
-                  </span>
-                </td>
+        <SideScroll label="Commitments" cue="Scroll sideways for every column" className="focus-visible:-outline-offset-2" cueClassName="px-4 pb-2">
+          <table className="w-full @min-[40rem]:table-fixed text-left text-small" data-testid="commitments-table">
+            <caption className="sr-only">
+              Commitments, {SHOWS.find((s) => s.key === show)!.label.toLowerCase()}, {SORT_WORDS[sort.key][sort.dir]}
+            </caption>
+            <thead className="border-b border-border">
+              <tr>
+                <SortHeader k="name" label="Name" sort={sort} onSort={onSort} className={cn(TH, 'pl-4')} />
+                <th scope="col" className={cn(TH, 'hidden w-36 @min-[60rem]:table-cell')}>
+                  Kind
+                </th>
+                <th scope="col" className={cn(TH, 'hidden w-52 @min-[56rem]:table-cell')}>
+                  Schedule
+                </th>
+                <SortHeader k="next" label="Next due" sort={sort} onSort={onSort} className={cn(TH, '@min-[40rem]:w-44')} />
+                <th scope="col" className={cn(TH, '@min-[40rem]:w-44')}>
+                  This month
+                </th>
+                <th scope="col" className={cn(TH, '@min-[40rem]:w-36 text-right')}>
+                  Amount
+                </th>
+                <th scope="col" className="@min-[40rem]:w-14 pr-4">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {rows.map((r) => (
+                <tr key={r.id} data-commitment={r.id} className="h-13 align-middle hover:bg-muted/40">
+                  <td className="py-2 pr-3 pl-4 @max-[40rem]:min-w-[11.5rem]">
+                    <span className="flex min-w-0 items-center gap-3">
+                      <IconBox icon={kindIcon(r.kind)} className="bg-muted text-muted-foreground" />
+                      <span className="min-w-0">
+                        <NameLink r={r} className="@max-[40rem]:break-words @max-[40rem]:whitespace-normal" />
+                        <SubFacts r={r} />
+                      </span>
+                    </span>
+                  </td>
+                  <td className="hidden truncate px-3 py-2 text-muted-foreground @min-[60rem]:table-cell">{kindLabel(r.kind)}</td>
+                  <td className="hidden px-3 py-2 text-muted-foreground @min-[56rem]:table-cell">{r.schedule ? describeSchedule(r.schedule) : '—'}</td>
+                  <td className="px-3 py-2">
+                    <NextDue r={r} facts={facts} />
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className="flex min-w-0">
+                      <MonthStatus r={r} facts={facts} />
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-right">{r.amount ? <Money amount={r.amount.amount} currency={r.amount.currency} /> : '—'}</td>
+                  <td className="py-2 pr-4 pl-1 text-right">
+                    <span className="flex justify-end">
+                      <RowMenu r={r} {...menu} />
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </SideScroll>
       </Card>
     </div>
   )
@@ -525,20 +542,23 @@ function CommitmentFeed({ rows, facts, ...menu }: ListProps) {
           // "Due" for an occurrence this month that is past due or that an ended commitment still owes; "Next" otherwise.
           const prefix = due && (due.pastDue || ended) ? 'Due ' : due ? 'Next ' : ''
           return (
-            <li key={r.id} data-commitment={r.id} className="@container">
+            <li key={r.id} data-commitment={r.id} className="@container/row">
               <div className="flex items-start gap-3 py-2.5 pr-2 pl-4">
                 <IconBox icon={kindIcon(r.kind)} className="mt-0.5 hidden bg-muted text-muted-foreground @min-[20rem]:grid" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1">
-                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+                  {/* In a row under 14rem (large text on a phone) the menu stays beside the name, and the amount has the whole
+                      line under them, the menu's room too. */}
+                  <div className="flex items-center gap-1 @max-[14rem]/row:grid @max-[14rem]/row:grid-cols-[minmax(0,1fr)_auto]">
+                    {/* The room beside the menu, which the amount fits (Money, `fit`). */}
+                    <div className="@container flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 @max-[14rem]/row:contents">
                       <NameLink r={r} wrap className="min-w-0 flex-[1_1_6rem] text-small" />
                       {r.amount && (
-                        <span className="ml-auto max-w-full shrink-0 text-right" data-part="amount">
-                          <Money amount={r.amount.amount} currency={r.amount.currency} className="text-small" />
+                        <span className="ml-auto max-w-full shrink-0 text-right @max-[14rem]/row:@container @max-[14rem]/row:col-span-2 @max-[14rem]/row:row-start-2 @max-[14rem]/row:ml-0 @max-[14rem]/row:text-left" data-part="amount">
+                          <Money amount={r.amount.amount} currency={r.amount.currency} className="text-small" fit />
                         </span>
                       )}
                     </div>
-                    <span className="-my-2.5 flex shrink-0">
+                    <span className="-my-2.5 flex shrink-0 @max-[14rem]/row:col-start-2 @max-[14rem]/row:row-start-1">
                       <RowMenu r={r} {...menu} />
                     </span>
                   </div>

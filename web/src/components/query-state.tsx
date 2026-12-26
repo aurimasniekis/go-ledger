@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
-import { FormError } from '@/components/form-error'
-import { DisconnectedState, LoadingState, StaleNotice } from '@/components/state-panels'
+import { useAnnounce } from '@/components/announcer'
+import { useSaysMeUnread } from '@/components/me-unread'
+import { DisconnectedState, FailedState, LoadingState, StaleNotice } from '@/components/state-panels'
+import { useSessionEnd } from '@/lib/session-end'
 import { formatInstantUtc } from '@/lib/format'
 import { isNetworkError } from '@/lib/connection'
 
@@ -16,23 +17,43 @@ export function QueryState<T>({
   label,
   children,
   stamp = 'line',
+  head,
+  bare = false,
+  onRetry,
+  held,
 }: {
   query: Pick<UseQueryResult<T>, 'data' | 'error' | 'isError' | 'isPending' | 'isFetching' | 'dataUpdatedAt' | 'refetch'>
   label: string
   children: (data: T) => ReactNode
   /** 'none': the caller shows the "Updated …" stamp itself (UpdatedStamp, in a header row or a description line). A failed refresh still shows its StaleNotice here. */
   stamp?: 'line' | 'none'
+  /** The page's heading, shown while there is nothing to show: for a page whose heading is inside `children`. */
+  head?: ReactNode
+  /** Inside a card: the failed panel without a box of its own. */
+  bare?: boolean
+  /** What "Try again" does while nothing has loaded, when it is more than this query's own refetch. */
+  onRetry?: () => void
+  /** For a panel that stands over content already shown, not in its place: what cannot be done until the query answers. Said instead of "Nothing is shown…". */
+  held?: string
 }) {
-  if (query.isPending) return <LoadingState label={label} />
+  const { over, refusal } = useSessionEnd()
+  const retry = onRetry ?? (() => void query.refetch())
   if (query.data === undefined) {
-    if (isNetworkError(query.error)) return <DisconnectedState onRetry={() => void query.refetch()}>Could not load {label}: there is no connection to the server. Nothing is shown because nothing has loaded yet.</DisconnectedState>
     return (
-      <div className="space-y-2">
-        <FormError message={`Could not load ${label}: ${query.error?.message ?? 'unknown error'}`} />
-        <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-          Try again
-        </Button>
-      </div>
+      <>
+        {head}
+        {query.isPending ? (
+          <LoadingState label={label} />
+        ) : isNetworkError(query.error) ? (
+          <DisconnectedState onRetry={retry} brief={<>Could not load {label}. {held}</>}>Could not load {label}: there is no connection to the server. {held ?? 'Nothing is shown because nothing has loaded yet.'}</DisconnectedState>
+        ) : (
+          // On a page kept after its session ended the notice says why nothing loads: the server's words for it would
+          // read as a second, different problem.
+          !(over && refusal && query.error?.message.includes(refusal)) && (
+            <FailedState bare={bare} title={`Could not load ${label}`} error={query.error} onRetry={retry}>{held}</FailedState>
+          )
+        )}
+      </>
     )
   }
   return (
@@ -49,6 +70,37 @@ export function QueryState<T>({
       {children(query.data)}
     </div>
   )
+}
+
+/**
+ * In the place of whatever cannot be drawn until a query has answered, most often /me and its grants: loading, then why it
+ * could not be read, with "Try again". Render it while `!query.data`, never on `isPending`: a failed query that is asked
+ * again is pending again, so a page that swaps what it draws on that mounts new askers, for ever.
+ * Every use waits for /me (or for something that waits for /me), so the shell's own line about /me stands back for it.
+ */
+export function Unread(props: Omit<Parameters<typeof QueryState>[0], 'children' | 'stamp' | 'head'>) {
+  useSaysMeUnread(props.query.data === undefined)
+  return <QueryState {...props}>{() => null}</QueryState>
+}
+
+/**
+ * Whether to show Unread over content that is already there: at once after a failure, and after a second when the first
+ * answer is slow, so that a usual load does not move the page. The slow case is spoken too: the panel's own live region
+ * arrives together with its text, which is often not announced.
+ */
+export function useUnread(query: Pick<UseQueryResult<unknown>, 'data' | 'isFetched'>, label: string): boolean {
+  const announce = useAnnounce()
+  const waiting = query.data === undefined && !query.isFetched
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => {
+      setSlow(true)
+      announce(`Loading ${label}…`)
+    }, 1000)
+    return () => clearTimeout(timer)
+  }, [waiting, label, announce])
+  return query.data === undefined && (query.isFetched || slow)
 }
 
 type Stamped = Pick<UseQueryResult<unknown>, 'data' | 'isError' | 'isFetching' | 'dataUpdatedAt'>

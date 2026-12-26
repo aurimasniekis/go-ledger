@@ -92,7 +92,7 @@ records. The ULID `id` is a read-only member. CLI: `ledger bank applications`, `
 - **Listing.** `source` is `config` or `api`. The configured applications are read-only (a write is 409 `setting_pinned`, naming the
   key and the layer; they show no id, version or application id), and an API application may not take their names (409 `conflict`).
   **Disabled applications are listed** with `enabled: false`; starting a connection, reconnecting and listing institutions with
-  one are refused as for an unknown application. Existing connections keep their data and show as disconnected until it is enabled again.
+  one are refused as for an unknown application. Existing connections keep their data; the API reads them as `disconnected` and the web UI as **Application off** until it is enabled again. Their last balances still count.
 - **Connections.** Renaming an application, or changing its mode, environment or application id, and deleting it, are 409 `conflict`
   while any bank connection records its name; disable it instead. Replacing the key, changing the address and enabling or
   disabling are always allowed.
@@ -441,8 +441,8 @@ an exception: some values pinned, not applied, restart needed, the last rate ref
   Captured at first start. A pinned value is text and names the variable, flag or key that sets it; the person changes it there and restarts.
   Without the write grant every value is text and the page says which grant is missing.
 - A changed value is marked "Unsaved · was … · Undo", and a bar counts the unsaved changes with **Discard** and **Save changes**. A save
-  sends only the changed members as a merge patch with the version it read. While it is sent the bar says **Not saved yet**; a refusal or lost
-  connection says **Not saved**, keeps the edit, shows the server's field errors and moves focus to the first of them; Undo, Discard and Reset
+  sends only the changed members as a merge patch with the version it read. While it is sent the bar says **Not confirmed yet**. A refusal says **Not saved**, keeps the edit, shows the server's field errors and moves
+  focus to the first of them; after a lost answer or a server error the bar says **Not confirmed**, since the change may be stored; Undo, Discard and Reset
   wait until a running save has been answered; a version conflict loads the latest values, keeps the edit
   and asks for a new save.
 - Leaving a group page with unsaved changes asks "Leave without saving?"; reloading or closing the tab uses the browser's own prompt.

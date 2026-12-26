@@ -3,7 +3,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { describe, expect, it } from 'vitest'
 import { account, connection } from '@/features/banking/fixtures'
 import type { BankConnection } from '@/features/banking/types'
-import { FreshnessPillView, pillReading, type PillReading } from './freshness-pill'
+import { FreshnessPillView, oldestFetchOf, pillReading, type PillReading } from './freshness-pill'
 
 // Spec v2 3.3 and the S2b done-when: one test per state, worst first, and a fresh fetch never says "Fresh" next to an
 // old bank date. The clock is fixed; the bank dates are calendar dates compared in the reporting zone.
@@ -23,6 +23,24 @@ function renderPill(reading: PillReading, compact = false) {
 const part = (text: string) => screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent?.trim() === text)
 
 describe('FreshnessPill', () => {
+  // C-UI-CONN-2: the balance of a switched-off bank still counts but no longer updates.
+  const switchedOff = () => fresh({ status: 'disconnected', freshness: 'disconnected', schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 } })
+
+  it('a bank application off: never fresh, in the stale tone, with how many banks', async () => {
+    const r = pillReading([fresh(), switchedOff(), fresh({ freshness: 'stale' })], opts)
+    expect(r).toMatchObject({ state: 'app-off', tone: 'stale', short: 'Application off', detail: '1 of 3 banks' })
+    renderPill(r)
+    expect(await screen.findByRole('link', { name: /Application off\s*· 1 of 3 banks/ })).toBeInTheDocument()
+    expect(pillReading([switchedOff()], opts)).toMatchObject({ state: 'app-off', short: 'Application off', detail: undefined })
+  })
+
+  it('a bank that needs reconnecting or failed comes before one whose application is off', () => {
+    const reconnect = fresh({ status: 'reconnect_required', freshness: 'reconnect_required', needs_reconnect: true })
+    expect(pillReading([switchedOff(), reconnect], opts)).toMatchObject({ state: 'reconnect', detail: '1 of 2 banks' })
+    const failed = fresh({ freshness: 'failed', last_error: { kind: 'retryable', code: 'X' } })
+    expect(pillReading([switchedOff(), failed], opts)).toMatchObject({ state: 'failed', detail: '1 of 2 banks' })
+  })
+
   it('fresh: every fetch fresh and every bank date within 3 days', async () => {
     const r = pillReading([fresh()], opts)
     expect(r).toMatchObject({ state: 'fresh', tone: 'fresh', short: 'Bank data fetched 2 h ago' })
@@ -59,12 +77,16 @@ describe('FreshnessPill', () => {
     expect(pillReading([fresh({ freshness: 'failed', last_error: { kind: 'reconnect_required', code: 'X' } })], opts)).toMatchObject({ state: 'reconnect' })
   })
 
-  it('disconnected: Reconnect needed, in the error tone', () => {
-    expect(pillReading([fresh({ freshness: 'disconnected', status: 'disconnected' })], opts)).toMatchObject({ state: 'disconnected', tone: 'error', short: 'Reconnect needed' })
+  // C-UI-CONN-1: what the person ended or never finished is not a fault of the bank data.
+  it('disconnected: a neutral "No bank is being fetched", and no part of the reading beside another bank', () => {
+    const off = [fresh({ freshness: 'disconnected', status: 'disconnected' }), fresh({ freshness: 'never_refreshed', status: 'pending', accounts: [] }), fresh({ freshness: 'never_refreshed', status: 'failed', accounts: [] })]
+    expect(pillReading(off, opts)).toMatchObject({ state: 'disconnected', tone: 'neutral', short: 'No bank is being fetched' })
+    expect(pillReading([fresh(), ...off], opts)).toMatchObject({ state: 'fresh', short: 'Bank data fetched 2 h ago' })
+    expect(pillReading([fresh({ freshness: 'stale' }), fresh(), ...off], opts)).toMatchObject({ short: '1 of 2 banks stale' })
   })
 
   it('never: nothing fetched yet is neutral', () => {
-    const never = connection({ freshness: 'never_refreshed', accounts: [] })
+    const never = connection({ freshness: 'never_refreshed', last_refresh_run: null, accounts: [] })
     expect(pillReading([never], opts)).toMatchObject({ state: 'never', tone: 'neutral', short: 'Not fetched yet' })
   })
 
@@ -181,5 +203,17 @@ describe('FreshnessPill', () => {
 
   it('without any connection says so', () => {
     expect(pillReading([], opts)).toMatchObject({ state: 'none', short: 'No bank connected' })
+  })
+})
+
+describe('oldestFetchOf', () => {
+  it('is the oldest successful fetch over every account of the banks that count', () => {
+    const at = (last_success_at: string) => account({ freshness: { ...account().freshness, last_success_at } })
+    const banks = [
+      connection({ accounts: [at('2026-11-20T08:00:00Z'), at('2026-11-19T08:00:00Z')] }),
+      connection({ accounts: [at('2026-11-21T08:00:00Z')] }),
+      connection({ status: 'disconnected', accounts: [at('2026-11-01T08:00:00Z')] }),
+    ]
+    expect(oldestFetchOf(banks)).toBe('2026-11-19T08:00:00Z')
   })
 })

@@ -3,11 +3,17 @@ import { Outlet, useLocation, useRouter, useRouterState } from '@tanstack/react-
 import { focusManager, useQueryClient } from '@tanstack/react-query'
 import { ApiError, setCsrfToken, setSessionLostHandler } from '@/lib/api'
 import { useSession } from '@/lib/auth'
+import { releasePerson } from '@/lib/page-person'
+import { nameOf } from '@/lib/saves'
+import { waitedAndOut } from '@/lib/query'
+import { waitingIn } from '@/lib/sign-out'
 import { freezePage } from '@/lib/freeze'
-import { clearSecretFields, hasUnsaved, holdPage, markSessionOver, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
+import { clearSecretFields, hasSentOut, hasUnsaved, holdPage, markSessionOver, noteNotSaved, noteStillOut, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
+import { isSignInPath } from '@/lib/way-back'
 import { SessionEndedNotice } from '@/components/session-ended-notice'
 import { Button } from '@/components/ui/button'
-import { FormError } from '@/components/form-error'
+import { Message, SignedOutPage, SignedOutWait } from '@/components/signed-out'
+import { problem } from '@/features/auth/problem'
 import { ReauthProvider } from '@/features/auth/reauth'
 
 /** Where a session confined to two-factor enrolment may go (ADR-0030 §8). */
@@ -69,7 +75,7 @@ export function RequireSession() {
   const heldValue = useMemo(() => (held ? { redirect: held, release } : null), [held, release])
   const loc = useLocation()
   // The router's own navigate is stable; the hook's changes with every location, which would restart a pending navigation.
-  const { navigate } = useRouter()
+  const { navigate, history } = useRouter()
   const qc = useQueryClient()
   const unauthorized = s.error instanceof ApiError && s.error.status === 401
   const signedOut = !s.data && unauthorized
@@ -79,11 +85,17 @@ export function RequireSession() {
   // Routes match case-insensitively and ignore a trailing slash, so the check does too.
   const bankReturn = loc.pathname.replace(/\/+$/, '').toLowerCase() === BANK_CALLBACK_PATH
   const failed = !s.data && !s.isPending && !signedOut
+  // A retry without session data puts the query back to pending with no error. The last failure is kept, so the card,
+  // its message and the focus stay while Ledger is asked again.
+  const [lastFailure, setLastFailure] = useState<Error | null>(null)
+  if (failed && s.error && s.error !== lastFailure) setLastFailure(s.error)
+  if (s.data && lastFailure) setLastFailure(null)
   const href = bankReturn ? '/connections' : loc.pathname + loc.searchStr
   const toSignIn = useCallback(
     (notice?: 'session_ended') => {
-      // The layout stays mounted for a moment after navigating away: never redirect from the sign-in page itself.
-      if (href.startsWith('/sign-in')) return
+      // The layout stays mounted for a moment after navigating away (signing out, say): never redirect from the sign-in
+      // page itself. The history knows the new address before this layout does.
+      if (isSignInPath(history.location.pathname)) return
       const { redirect, oidcError } = splitOutcome(href)
       void navigate({
         to: '/sign-in',
@@ -91,7 +103,7 @@ export function RequireSession() {
         replace: true,
       })
     },
-    [href, bankReturn, navigate],
+    [href, history, bankReturn, navigate],
   )
   // Once per place the user was going, not on every render.
   useEffect(() => {
@@ -117,6 +129,7 @@ export function RequireSession() {
     void qc.cancelQueries()
     qc.clear()
     setCsrfToken(null)
+    releasePerson()
     focusManager.setFocused(undefined)
     resetSessionEnd()
   }, [qc])
@@ -132,12 +145,21 @@ export function RequireSession() {
   useEffect(() => {
     if (!ended) return
     markSessionOver()
+    // What waits to be sent is never sent now, not after the same person signs in again and not as anybody else: it is
+    // taken out of the queue, with what it holds, and named.
+    const cache = qc.getMutationCache()
+    for (const m of waitingIn(cache)) {
+      noteNotSaved(nameOf(m))
+      cache.remove(m)
+    }
+    // One that had waited and is out by now cannot be taken back, and its answer is not in yet.
+    for (const m of cache.getAll().filter(waitedAndOut)) noteStillOut(m, nameOf(m))
     focusManager.setFocused(false)
     void qc.cancelQueries()
     clearSecretFields()
     // A moment for the forms to take the emptied fields, and for a secret shown once to be taken off the screen.
     const t = setTimeout(() => {
-      if (hasUnsaved() || sessionEnd().removed) holdPage(() => leaveNow.current())
+      if (hasUnsaved() || hasSentOut() || sessionEnd().removed || sessionEnd().notSaved.length > 0 || sessionEnd().notKnown.length > 0) holdPage(() => leaveNow.current())
       else leaveNow.current()
     }, 30)
     return () => clearTimeout(t)
@@ -199,20 +221,17 @@ export function RequireSession() {
       </ReauthProvider>
     )
   }
-  if (s.isPending) {
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Checking your session…
-      </p>
-    )
-  }
+  if (s.isPending && !lastFailure) return <SignedOutWait>Checking your session…</SignedOutWait>
   if (signedOut) return null
   return (
-    <div className="space-y-2">
-      <FormError message={`Could not check your session: ${s.error?.message ?? 'unknown error'}`} />
-      <Button variant="outline" size="sm" onClick={() => void s.refetch()}>
-        Try again
+    <SignedOutPage title="Could not check your session">
+      <Message key={s.errorUpdateCount} tone="error" takeFocus>
+        {problem(s.error ?? lastFailure) ?? 'Something went wrong on this Ledger. Try again.'}
+      </Message>
+      <p className="text-sm text-muted-foreground">The page you asked for opens when Ledger answers.</p>
+      <Button type="button" className="min-h-11 w-full aria-disabled:opacity-50" aria-disabled={s.isFetching || undefined} onClick={() => !s.isFetching && void s.refetch()}>
+        {s.isFetching ? 'Trying again…' : 'Try again'}
       </Button>
-    </div>
+    </SignedOutPage>
   )
 }

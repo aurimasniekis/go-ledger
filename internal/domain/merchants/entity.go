@@ -135,6 +135,10 @@ var (
 	// deleted: its id keeps resolving to the merchant it was merged into. The
 	// HTTP API reports it as merchant_in_use.
 	ErrMergedAway = errors.New("the merchant was merged into another merchant and its id still resolves to it, so it cannot be deleted")
+	// ErrSourceChanged means the merchant to be merged away is not at the
+	// version a merge named for it. The error also wraps the
+	// [resource.VersionConflictError] with its versions.
+	ErrSourceChanged = errors.New("the merchant to merge was changed by another request")
 	// ErrMergeSelf means a merge named the same merchant twice.
 	ErrMergeSelf = errors.New("a merchant cannot be merged into itself")
 	// ErrNoAlias means the merchant has no such alias.
@@ -168,8 +172,10 @@ type EntityStore interface {
 	AddAlias(ctx context.Context, actor audit.Actor, id string, name string) (Entity, error)
 	RemoveAlias(ctx context.Context, actor audit.Actor, id string, aliasID string) (Entity, error)
 	// Merge moves everything of merchant from into merchant into atomically
-	// and leaves from archived, pointing at into.
-	Merge(ctx context.Context, actor audit.Actor, into string, expected int64, from string) (MergeResult, error)
+	// and leaves from archived, pointing at into. expected is into's version;
+	// expectedFrom is from's, or 0 when the caller names none
+	// (ErrSourceChanged when from is at another one).
+	Merge(ctx context.Context, actor audit.Actor, into string, expected int64, from string, expectedFrom int64) (MergeResult, error)
 	// Usage returns what uses each merchant in ids, read in one transaction
 	// with a fixed number of queries however many ids there are. An id of no
 	// merchant gets a zero Usage.

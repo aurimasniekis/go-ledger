@@ -217,10 +217,13 @@ func TestCashFlowAPI(t *testing.T) {
 	}
 	for _, month := range []string{"", "?month=2026-10"} {
 		rec := f.do("GET", "/api/v1/cash-flow"+month, "", map[string]string{"X-Test-User": f.ids["alice"]})
-		for _, leak := range []string{bankingtest.SyntheticIBANEUR, bankingtest.SyntheticIBANGBP, "RENT", "Example Landlord"} {
+		for _, leak := range []string{bankingtest.SyntheticIBANEUR, bankingtest.SyntheticIBANGBP} {
 			if strings.Contains(rec.Body.String(), leak) {
 				t.Errorf("the cash flow carries %q", leak)
 			}
+		}
+		if found := bankTextIn(t, rec.Body.Bytes(), "RENT 2026-10", "Example Landlord"); len(found) != 0 {
+			t.Errorf("the cash flow carries bank text: %v", found)
 		}
 	}
 }

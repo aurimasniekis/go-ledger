@@ -1,6 +1,7 @@
-import type { Page } from '@playwright/test'
+import { boxesTogether } from './boxes'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectChipOutlines, expectControlsApart, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectChipOutlines, expectControlsApart, expectFocusClearOfUnsavedBar, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes, tabBarModes } from './reflow'
 import { axe, expectWholeWords, expectWordsInside } from './settings-screens'
 
 // The general settings screens (S11) in a real browser against the embedded UI, with the API stubbed in the browser:
@@ -228,7 +229,7 @@ test('a version conflict on Clear secret and on Reset recovers on retry', async 
   await row.getByRole('button', { name: 'Clear API key' }).click()
   const dlg = page.getByRole('alertdialog')
   await dlg.getByRole('button', { name: 'Clear secret' }).click()
-  await expect(dlg).toContainText('changed elsewhere. The latest values have been loaded')
+  await expect(dlg).toContainText('Not cleared: these settings changed since this page was read. The API key is still set.')
   await expect(page.locator('[data-version="7"]')).toBeVisible()
   await dlg.getByRole('button', { name: 'Clear secret' }).click()
   await expect(dlg).toBeHidden()
@@ -239,7 +240,7 @@ test('a version conflict on Clear secret and on Reset recovers on retry', async 
   await page.getByRole('button', { name: 'Reset stored values' }).click()
   const reset = page.getByRole('alertdialog')
   await reset.getByRole('button', { name: 'Reset stored values' }).click()
-  await expect(reset).toContainText('The latest values have been loaded')
+  await expect(reset).toContainText('Not reset: these settings changed since this page was read. They still hold values stored here.')
   await expect(page.locator('[data-version="11"]')).toBeVisible()
   await reset.getByRole('button', { name: 'Reset stored values' }).click()
   await expect(reset).toBeHidden()
@@ -338,6 +339,176 @@ async function expectBarClear(page: Page, label: string) {
   expect(r.last, label + ': the last field is above the bar').toBeLessThanOrEqual(r.bar[0]!)
   expect(r.bar[1], label + ': the bar is on screen, above the tab bar').toBeLessThanOrEqual(r.tabTop + 0.5)
 }
+// The unsaved bar lies over the foot of every group page with an edit (WCAG 2.4.11). One walk for each page, the widths and
+// text sizes shared out among them; single sign-on, where the bar once covered a summary, at the narrowest one.
+const PAGES = ['oidc', 'reporting', 'banking', 'rates', 'merchant_enrichment', 'pulse', 'mcp', 'logging', 'auth', 'alerts']
+const WALKS = [...tabBarModes].sort((a, b) => b.text - a.text || a.width - b.width)
+
+/** One edit on the page, whatever its first control is, so that the bar is there. */
+async function editSomething(page: Page) {
+  const form = page.getByRole('main').locator('form')
+  const text = form.locator('input:not([type="checkbox"]):not([disabled]):not([readonly])').first()
+  const other = form.locator('select:not([disabled])').first()
+  await expect(form.locator('[data-member]').first()).toBeVisible()
+  if (await text.count()) await text.fill((await text.inputValue()) + '1')
+  else if (await other.count()) await other.selectOption({ index: 0 })
+  else await form.getByRole('switch').first().click()
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeVisible()
+}
+/** The next Tab starts at the top of the document. */
+const tabFromTheTop = (page: Page) =>
+  page.evaluate(() => {
+    window.scrollTo(0, 0)
+    document.body.tabIndex = -1
+    document.body.focus()
+    document.body.removeAttribute('tabindex')
+  })
+/** The scroll padding is as high as the bar is, plus the tab bar's 3.5rem under it (not the tab bar's own padding too). */
+async function expectPaddingFollowsBar(page: Page, label: string) {
+  await expect
+    .poll(() => page.evaluate(() => {
+      const root = getComputedStyle(document.documentElement)
+      return parseFloat(root.scrollPaddingBottom) - document.querySelector<HTMLElement>('[data-unsaved-bar]')!.offsetHeight - 3.5 * parseFloat(root.fontSize)
+    }), { message: label })
+    .toBe(0)
+}
+
+for (const [i, name] of PAGES.entries()) {
+  const { width, height, text } = WALKS[i % WALKS.length]!
+  test(`keyboard focus stays above the unsaved bar on ${name} at ${width} px, ${text} % text`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    if (text !== 100) {
+      await page.addInitScript((size) => {
+        document.addEventListener('DOMContentLoaded', () => {
+          const s = document.createElement('style')
+          s.textContent = 'html { font-size: ' + size + '% }'
+          document.head.append(s)
+        })
+      }, text)
+    }
+    await stub(page, FULL, full())
+    await page.goto('/admin/settings/' + name)
+    await editSomething(page)
+    await expectPaddingFollowsBar(page, name)
+    await tabFromTheTop(page)
+    // Forwards and backwards; the floor only tells a walk from a page that was never tabbed through.
+    expect(await expectFocusClearOfUnsavedBar(page, name)).toBeGreaterThan(5)
+  })
+}
+
+test('a bar that appears over the focused switch, leaves it above, and the space follows the bar', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await stub(page, FULL, full())
+  await page.goto('/admin/settings/pulse')
+  const box = page.getByRole('switch', { name: 'Publish events' })
+  await box.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  await box.focus()
+  await page.keyboard.press('Space')
+  const bar = page.getByRole('region', { name: 'Unsaved changes' })
+  const clear = async () => (await box.boundingBox())!.y + (await box.boundingBox())!.height <= (await bar.boundingBox())!.y
+  await expect.poll(clear, { message: 'as the bar appears' }).toBe(true)
+  await expectPaddingFollowsBar(page, '100 %')
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await expectPaddingFollowsBar(page, '200 %')
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await expect(bar).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--unsaved-bar-h'))).toBe('')
+})
+
+// A text area taller than the room above the bar is left to the browser, which keeps the caret in view. The certificate's
+// lines are 64 characters, which wrap here; they have no place to break, so each wraps after a whole number of columns.
+const PEM_LINES = ['-----BEGIN CERTIFICATE-----', ...Array.from({ length: 20 }, (_, i) => ('MIIBszCCAVmgAwIBAgIU' + String(i).padStart(2, '0')).padEnd(64, 'Q')), '-----END CERTIFICATE-----']
+const LONG_PEM = PEM_LINES.join('\n')
+
+/** Where the line with the caret is on the screen (counting wrapped lines), and where the bar starts. */
+const caretAndBar = (area: Locator) =>
+  area.evaluate((el: HTMLTextAreaElement) => {
+    const s = getComputedStyle(el)
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.font = s.fontSize + ' ' + s.fontFamily
+    const columns = Math.floor((el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) / ctx.measureText('M').width)
+    const rows = (line: string) => Math.max(1, Math.ceil(line.length / columns))
+    const before = el.value.slice(0, el.selectionStart).split('\n')
+    const column = before.pop()!.length
+    const line = el.value.split('\n')[before.length]!
+    const row = before.reduce((n, l) => n + rows(l), 0) + Math.min(Math.floor(column / columns), rows(line) - 1)
+    const top = el.getBoundingClientRect().top + el.clientTop + parseFloat(s.paddingTop) + row * parseFloat(s.lineHeight) - el.scrollTop
+    // The count of rows is the area's own, or the place above means nothing.
+    const all = el.value.split('\n').reduce((n, l) => n + rows(l), 0)
+    const off = Math.round((el.scrollHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)) / parseFloat(s.lineHeight)) - all
+    return { top, bottom: top + parseFloat(s.lineHeight), off, wraps: columns < 64, bar: document.querySelector('[data-unsaved-bar] [role="region"]')?.getBoundingClientRect().top }
+  })
+
+/** Focuses the text area with the caret at `at` (0 to 1 through the text) and its line `y` px down the screen. */
+async function putCaret(area: Locator, at: number, y: number) {
+  await area.evaluate((el: HTMLTextAreaElement, at) => {
+    el.focus()
+    const i = Math.round(el.value.length * at)
+    el.setSelectionRange(i, i)
+  }, at)
+  // First the line in the middle of the area, then the page under it.
+  const inArea = await area.evaluate((el) => el.getBoundingClientRect().top + el.clientHeight / 2)
+  const line = (await caretAndBar(area)).top
+  await area.evaluate((el, by) => (el.scrollTop += by), line - inArea)
+  const { top, off, wraps } = await caretAndBar(area)
+  expect({ off, wraps }, 'the lines wrap, and the test counts them as the area does').toEqual({ off: 0, wraps: true })
+  await area.page().evaluate((by) => window.scrollBy(0, by), top - y)
+}
+
+async function expectCaretAboveBar(area: Locator, label: string) {
+  await expect
+    .poll(async () => {
+      const r = await caretAndBar(area)
+      return r.top >= 0 && r.bottom <= r.bar! ? 'in view' : `line ${Math.round(r.top)}..${Math.round(r.bottom)}, bar at ${Math.round(r.bar!)}`
+    }, { message: label })
+    .toBe('in view')
+}
+
+for (const [width, height] of [[667, 375], [844, 390]] as const) {
+  test(`a text area taller than the room above the bar keeps the caret in view at ${width}x${height}, 200 % text`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await stub(page, FULL, { ...full(), pulse: { ...full().pulse!, ca_pem: LONG_PEM } })
+    const area = page.getByRole('textbox', { name: 'Extra CA certificate (PEM)' })
+    const bar = page.getByRole('region', { name: 'Unsaved changes' })
+    for (const [where, at] of [['end', 1], ['middle', 0.5], ['start', 0]] as const) {
+      // A line that is above the bar's place, and one where the bar appears.
+      for (const y of [60, 250]) {
+        const label = `caret at the ${where}, line at ${y}`
+        await page.goto('/admin/settings/pulse')
+        await page.addStyleTag({ content: 'html { font-size: 200% }' })
+        await expect(area).toHaveValue(LONG_PEM)
+        await putCaret(area, at, y)
+        await page.keyboard.type('x')
+        await expect(bar).toBeVisible()
+        expect(await area.evaluate((el) => (el as HTMLTextAreaElement).offsetHeight), label + ': taller than the room').toBeGreaterThan((await bar.boundingBox())!.y)
+        await expectCaretAboveBar(area, label)
+        await page.keyboard.type('y')
+        await expectCaretAboveBar(area, label + ', second letter')
+      }
+    }
+  })
+}
+
+test('the unsaved bar does not move the page behind a sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page, FULL, full())
+  await page.goto('/admin/settings/pulse')
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await page.getByRole('switch', { name: 'Publish events' }).click()
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeVisible()
+  await page.getByRole('button', { name: 'Replace Credentials (.creds content)' }).click()
+  const field = page.getByRole('dialog').getByRole('textbox')
+  await field.fill('typed-in-the-sheet')
+  await expect(field).toBeFocused()
+  const at = await page.evaluate(() => window.scrollY)
+  const barHeight = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--unsaved-bar-h'))
+  const before = await barHeight()
+  await page.setViewportSize({ width: 844, height: 390 })
+  // The bar has its new height, so it has been measured.
+  await expect.poll(barHeight).not.toBe(before)
+  expect(await page.evaluate(() => window.scrollY)).toBe(at)
+})
+
 /** After a refused Save the focused field and its message are above the bar, not behind it (WCAG 2.4.11). */
 async function expectErrorClear(page: Page, label: string) {
   const r = await page.evaluate(() => {
@@ -483,10 +654,10 @@ test('a running save cannot be undone, stays in the bar and is guarded; the next
   const bar = page.getByRole('region', { name: 'Unsaved changes' })
   await ttl.fill('48h')
   await bar.getByRole('button', { name: 'Save changes' }).click()
-  await expect(bar).toContainText('Not saved yet')
+  await expect(bar).toContainText('Not confirmed yet')
   await expect(page.getByRole('button', { name: 'Undo the change to Consent lifetime' })).toBeDisabled()
   await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Purposes' }).click()
-  await page.getByRole('alertdialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Stay' }).click()
+  await page.getByRole('alertdialog', { name: 'Leave this page?' }).getByRole('button', { name: 'Stay' }).click()
   // Edited while the save runs: newer than what was sent, so it stays unsaved.
   await page.getByLabel('Refresh interval', { exact: true }).fill('4h')
   release()
@@ -584,7 +755,7 @@ for (const how of ['an internal error', 'no connection'] as const) {
     await page.getByRole('button', { name: 'Save changes' }).click()
     const band = page.getByRole('main').getByRole('alert')
     await expect(band).toBeFocused()
-    const [b, bar] = [(await band.boundingBox())!, (await page.locator('[data-unsaved-bar] [role="region"]').boundingBox())!]
+    const [b, bar] = await boxesTogether(page, band, page.locator('[data-unsaved-bar] [role="region"]'))
     expect(b.y).toBeGreaterThanOrEqual(0)
     expect(b.y + b.height, 'the band ends above the bar').toBeLessThanOrEqual(bar.y)
     const dir = process.env.SETTINGS_SHOTS_DIR
@@ -611,7 +782,7 @@ for (const width of [1440, 390]) {
     const before = (await save.boundingBox())!
     expect(await count()).toBe(1)
     await save.click()
-    await expect(status).toContainText('Not saved yet')
+    await expect(status).toContainText('Not confirmed yet')
     await expect(save).toHaveAccessibleName('Saving…')
     const after = (await save.boundingBox())!
     expect(after.width).toBeCloseTo(before.width, 0)
@@ -671,7 +842,8 @@ test('Home loads no settings or admin code; a page whose code cannot be fetched 
   expect(chunks.filter((c) => /settings|group-page|purposes-page|users|roles|admin-tokens|rates-page|rule-pages|rules-page|bank-applications/.test(c))).toEqual([])
   await page.route(/\/assets\/settings-pages.*\.js$/, (r) => r.abort())
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Page not loaded' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
   const gap = () => page.evaluate(() => document.querySelector('main [role="alert"]')!.getBoundingClientRect().top - document.querySelector('nav[aria-label="Settings pages"]')!.getBoundingClientRect().bottom)
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 })
@@ -704,7 +876,7 @@ const SCREENS: Screen[] = [
     await hold(p, 'banking')
     await editBanking(p)
     await p.getByRole('button', { name: 'Save changes' }).click()
-    await expect(p.getByText('Not saved yet')).toBeVisible()
+    await expect(p.getByText('Not confirmed yet')).toBeVisible()
   } },
   { name: 'group-banking-refused', path: '/admin/settings/banking', ready: member, act: async (p) => {
     await refuse(p, 'banking', 400, { code: 'validation_failed', message: 'invalid', errors: [{ field: 'banking.redirect_url', message: 'must be an https address' }] })

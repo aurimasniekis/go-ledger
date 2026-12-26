@@ -166,6 +166,8 @@ now reads, for rejections:
   with `POST /payment-matches/{id}/unreject`: the match is a suggestion again, exactly as it was before the rejection
   (To review). The window, the decider rule, the provenance and the errors are those of unconfirm (ADR-0045, as amended
   there).
+- Several suggestions of one occurrence can be rejected as one decision and taken back as one (`reject-group`,
+  `unreject-group`; ADR-0045, second amendment).
 - An **unmatched** confirmation is stored as `rejected` too, but it stays final: un-reject refuses it with 409
   `invalid_match_state` (unmatch is the "it was wrong" decision on a confirmed match, ADR-0043 point 5, not a
   rejected suggestion). **Reversed** stays final.

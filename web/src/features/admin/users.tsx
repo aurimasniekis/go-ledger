@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { changedSince, lostAnswer, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, Plus } from 'lucide-react'
@@ -11,7 +12,9 @@ import { cn } from '@/lib/utils'
 import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
-import { ConfirmDialog } from '@/components/confirm-dialog'
+import { SignOutDialog } from '@/components/sign-out-dialog'
+import { releasePerson } from '@/lib/page-person'
+import { useSignOutRequest, keepLateSaves } from '@/lib/sign-out'
 import { FormError } from '@/components/form-error'
 import { InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
@@ -19,7 +22,8 @@ import { QueryState } from '@/components/query-state'
 import { Pairs, RecordHead, Records, Sub } from '@/components/records'
 import { Button } from '@/components/ui/button'
 import { initials } from '@/features/bank-data/accounts-model'
-import { NoReadBand, Outcome, ReadOnlyBand, Tag } from '@/features/settings/shared'
+import { NoReadBand, ReadOnlyBand } from '@/components/band'
+import { Outcome, Tag } from '@/features/settings/shared'
 import { roleName } from './areas'
 import { LastSignIn, SingleSignOn, TwoFactor } from './user-facts'
 import { PasswordSheet, refusal, UserSheet } from './user-sheets'
@@ -30,6 +34,8 @@ type Open = { what: 'add' } | { what: 'edit' | 'password' | 'disable-own'; id: s
 const setDisabled = (u: User, disabled: boolean) =>
   apiFetch<User>(api('/users/' + u.id), { method: 'PATCH', headers: { 'If-Match': `"${u.version}"` }, json: { disabled } })
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+const DISABLE_OWN = 'You are signed out at once, here and everywhere else, and your API tokens stop working. Only another administrator can enable the account again.'
 
 function Person({ u, own }: { u: ListedUser; own: boolean }) {
   return (
@@ -88,6 +94,7 @@ export function UsersPage() {
   // Disabling is reversible, so it acts at once, says what happened and offers Undo. The notice appears only after the
   // server has accepted the change.
   const toggle = useMutation({
+    meta: { what: (u: User) => (u.disabled ? 'The enabling of ' : 'The disabling of ') + u.username },
     mutationFn: (u: User) => setDisabled(u, !u.disabled),
     onMutate: () => {
       setProblem(undefined)
@@ -98,7 +105,12 @@ export function UsersPage() {
       setNotice({ text: u.disabled ? `${u.username} is disabled; their sessions and tokens stopped working.` : `${u.username} is enabled again.`, changed: u })
     },
     onError: (e, u) => {
-      setProblem(`${u.username} was not ${u.disabled ? 'enabled' : 'disabled'}. ${isVersionConflict(e) ? 'That user was changed elsewhere. The list is refreshed; check it and try again.' : refusal(e)}`)
+      const what = u.disabled ? 'enabled' : 'disabled'
+      setProblem(
+        mayBeSaved(e)
+          ? `Not confirmed that ${u.username} was ${what}. ${maybeSavedText(refusal(e), 'Check the list before you try again.')}`
+          : `${u.username} was not ${what}. ${isVersionConflict(e) ? 'That user was changed elsewhere. The list is refreshed; check it and try again.' : refusal(e)}`,
+      )
       void refresh()
     },
   })
@@ -111,6 +123,7 @@ export function UsersPage() {
     return () => clearTimeout(t)
   }, [notice])
 
+  const signOut = useSignOutRequest()
   const close = () => setOpen(null)
   const back = () => backTo(opener.current)()
   const start = (o: Open) => (trigger: HTMLElement | null) => {
@@ -158,7 +171,7 @@ export function UsersPage() {
         description="Who can sign in, and as what. A user is disabled, never deleted, so the history stays whole."
         actions={
           canWrite && (
-            <Button onClick={(e) => start({ what: 'add' })(e.currentTarget)}>
+            <Button data-command="user" onClick={(e) => start({ what: 'add' })(e.currentTarget)}>
               <Plus aria-hidden className="size-4 shrink-0" />
               Add user
             </Button>
@@ -244,24 +257,44 @@ export function UsersPage() {
           onDone={(n) => done(`Password set for ${shown.username}; ${n === 0 ? 'no session was open' : plural(n, 'session') + ' ended'}.`, shown)}
         />
       )}
-      <ConfirmDialog
+      <SignOutDialog
         open={open?.what === 'disable-own'}
         onOpenChange={(o) => !o && close()}
         title="Disable your own account?"
-        description="You are signed out at once, here and everywhere else, and your API tokens stop working. Only another administrator can enable the account again."
+        description={DISABLE_OWN}
         confirmLabel="Disable my account"
+        check="It is not known whether your account was disabled: reload the page to check."
+        waitingTitle="Disable your account and discard what is not saved?"
+        waitingLabel="Disable and discard"
+        consequence={DISABLE_OWN}
+        discards="Disabling your account discards"
+        destructive
+        version={shown?.version}
+        standing={async () => {
+          if (open?.what !== 'disable-own') throw new Error('No account is asked about.')
+          const now = await apiFetch<User>(api('/users/' + open.id))
+          void refresh()
+          if (now.disabled) return { done: 'Your account is already disabled.' }
+          return { version: now.version, changed: changedSince('Not disabled', 'your account', 'It is still enabled. Check it before you try again.') }
+        }}
         onCloseAutoFocus={(e) => back() && e.preventDefault()}
         onConfirm={async () => {
           if (!shown) throw new Error('This user is no longer listed.')
+          let unsaved: () => number
           try {
-            await setDisabled(shown, true)
+            unsaved = await signOut(() => setDisabled(shown, true))
           } catch (e) {
             void refresh()
-            throw new Error(isVersionConflict(e) ? 'Your account was changed elsewhere. The list is refreshed; try again.' : refusal(e), { cause: e })
+            // A lost answer is the dialog's to word.
+            if (lostAnswer(e)) throw e
+            // A refusal for a newer version is read again by the dialog, through the cause.
+            throw new Error(`Disabling failed: ${refusal(e)}`, { cause: e })
           }
           setCsrfToken(null)
+          releasePerson()
+          keepLateSaves({ count: unsaved(), disabled: true })
           qc.clear()
-          await navigate({ to: '/sign-in' })
+          await navigate({ to: '/sign-in', search: {} })
         }}
       />
     </section>

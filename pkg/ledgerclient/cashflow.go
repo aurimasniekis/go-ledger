@@ -3,6 +3,7 @@ package ledgerclient
 import (
 	"context"
 	"net/url"
+	"strconv"
 )
 
 // Transfer marks (ADR-0088): the person's decision on whether a bank
@@ -160,6 +161,24 @@ func (c *Client) SetTransactionTransferMark(ctx context.Context, transactionID, 
 		return nil, err
 	}
 	return &m, nil
+}
+
+// RestoreTransactionTransferMark undoes the removal of a mark: it sets mark
+// only while the transaction has none and removedVersion, the version the
+// removal took away, names the last removal; otherwise it is a version
+// conflict and nothing changes.
+func (c *Client) RestoreTransactionTransferMark(ctx context.Context, transactionID, mark string, removedVersion int64) (*TransferMark, error) {
+	var m TransferMark
+	req := request{op: opSetTransferMark, pathID: transactionID, query: removedQuery(removedVersion), body: TransferMarkInput{Mark: mark}}
+	if err := c.do(ctx, req, &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// removedQuery names the removal a create undoes (removed_version).
+func removedQuery(version int64) url.Values {
+	return url.Values{"removed_version": {strconv.FormatInt(version, 10)}}
 }
 
 // ClearTransactionTransferMark removes the mark whose current version is

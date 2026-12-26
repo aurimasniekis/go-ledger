@@ -86,7 +86,7 @@ export interface OutlookAccount {
   balances: { type: 'booked' | 'available' | 'expected' | 'other'; provider_type: string; amount: Money; reference_date: string | null; obtained_at: string }[]
   counted: boolean
   /** purpose_not_counted and owed still put the balance in its by_purpose group. */
-  not_counted_reason: 'no_balance' | 'no_longer_reported' | 'unsupported_balance_type' | 'purpose_not_counted' | 'owed' | null
+  not_counted_reason: 'no_balance' | 'no_longer_reported' | 'unsupported_balance_type' | 'disconnected' | 'purpose_not_counted' | 'owed' | null
   freshness: {
     state: FreshnessState
     stale: boolean

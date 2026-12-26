@@ -1,6 +1,7 @@
-import { useId, type ComponentType, type ReactNode, type Ref } from 'react'
-import { CircleCheck, Eye, EyeOff, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, type ComponentType, type ReactNode, type Ref } from 'react'
+import { CircleCheck, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Band } from '@/components/band'
 import { StatusBadge } from '@/components/status-badge'
 import { formatInstant } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -98,31 +99,10 @@ export function Flag({ tone, icon: Icon = OctagonX, children }: { tone: keyof ty
   )
 }
 
-const BAND = {
-  neutral: 'border-border bg-surface text-foreground',
-  error: 'border-status-error bg-status-error-bg text-status-error',
-  stale: 'border-status-stale bg-status-stale-bg text-status-stale',
-}
-/** A band above the content it is about: a failed apply, a pending restart, or that the page is read-only. */
-export function Band({ tone = 'error', icon: Icon = OctagonX, title, children, action }: { tone?: keyof typeof BAND; icon?: IconType; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
-  return (
-    <div role={tone === 'error' ? 'alert' : 'note'} className={cn('mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-[min(1rem,5vw)] py-3', BAND[tone])}>
-      <div className="flex min-w-[min(14rem,100%)] flex-1 items-start gap-2.5">
-        <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
-        <div className="min-w-0 [overflow-wrap:anywhere]">
-          <p className="text-sm font-semibold">{title}</p>
-          {children && <div className="mt-0.5 text-small text-foreground">{children}</div>}
-        </div>
-      </div>
-      {action}
-    </div>
-  )
-}
-
 /** What the last action did, above the table it changed, until it is dismissed. The region around it stays, so it is announced; `box` lets a page move focus to it. */
 export function Outcome({ text, undo, onDismiss, box }: { text: string | undefined; undo?: { run: () => void; disabled?: boolean }; onDismiss: () => void; box?: Ref<HTMLDivElement> }) {
   return (
-    <div ref={box} tabIndex={box ? -1 : undefined} role="status" className="rounded-xl focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <div ref={box} tabIndex={box ? -1 : undefined} role="status" className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       {text && (
         <Band
           tone="neutral"
@@ -143,24 +123,6 @@ export function Outcome({ text, undo, onDismiss, box }: { text: string | undefin
         />
       )}
     </div>
-  )
-}
-
-/** Shown in place of every control when the caller may read a page but not change it. */
-export function ReadOnlyBand({ grant, what = 'these settings' }: { grant: string; what?: string }) {
-  return (
-    <Band tone="neutral" icon={Eye} title={'You can read ' + what + ' but not change them.'}>
-      Changing needs the <span className="font-mono text-xs">{grant}</span> grant.
-    </Band>
-  )
-}
-
-/** Shown in place of the page's data when the caller may not read it. */
-export function NoReadBand({ grant, what }: { grant: string; what: string }) {
-  return (
-    <Band tone="neutral" icon={EyeOff} title={'You cannot read ' + what + '.'}>
-      Reading needs the <span className="font-mono text-xs">{grant}</span> grant.
-    </Band>
   )
 }
 
@@ -280,10 +242,41 @@ export function SettingRow({
  * field scrolls clear of it; on a phone it sits above the tab bar. Save submits `form`, so Enter in a field does too, and
  * keeps its width while it saves, so the bar does not change shape under the person's finger.
  */
-export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, className }: { count: number; invalid?: number; phase: 'editing' | 'pending' | 'failed'; form: string; onDiscard: () => void; className?: string }) {
+export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, className }: { count: number; invalid?: number; /** 'unconfirmed': no answer or a 5xx, so it may be saved. */ phase: 'editing' | 'pending' | 'failed' | 'unconfirmed'; form: string; onDiscard: () => void; className?: string }) {
   const pending = phase === 'pending'
+  const bar = useRef<HTMLDivElement>(null)
+  // The page's scroll padding (index.css) follows the bar's height, which changes with the width, the text size and what
+  // the bar says. A bar that appears or grows over a focused control of its own page scrolls it clear; a dialog or sheet
+  // above the page is not its business.
+  const setHeight = () => document.documentElement.style.setProperty('--unsaved-bar-h', bar.current!.offsetHeight + 'px')
+  // After every render, so that a scroll the page makes in the same commit (to a refused value and its message) already
+  // knows about a line the bar has gained. The observer below is for what no render says: the width and the text size.
+  useLayoutEffect(setHeight)
+  useLayoutEffect(() => {
+    const el = bar.current!
+    const measure = () => {
+      setHeight()
+      const at = document.activeElement
+      if (!at || el.contains(at) || !el.closest('main')?.contains(at)) return
+      const r = at.getBoundingClientRect()
+      const top = el.getBoundingClientRect().top
+      if (r.top >= window.innerHeight || r.bottom <= top) return
+      // Taller than the room above the bar, anything shows its start. A text area is left alone: the browser keeps the
+      // caret in view, and where the caret is cannot be asked without copying the text.
+      if (r.height <= top) at.scrollIntoView?.({ block: 'nearest' })
+      else if (!(at instanceof HTMLTextAreaElement)) at.scrollIntoView?.({ block: 'start' })
+    }
+    measure()
+    const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
+    sizes?.observe(el)
+    return () => {
+      sizes?.disconnect()
+      document.documentElement.style.removeProperty('--unsaved-bar-h')
+    }
+  }, [])
   return (
     <div
+      ref={bar}
       data-unsaved-bar
       className={cn(
         'pointer-events-none sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 bg-linear-to-t from-background from-50% to-transparent pt-4 pb-2 lg:bottom-0 lg:pb-4',
@@ -294,14 +287,14 @@ export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, classNa
         <div className="flex flex-wrap items-center gap-2">
           <div role="status" className="min-w-0 flex-1 basis-32 px-2 text-sm font-semibold @max-[17rem]:basis-full">
             {count} unsaved {count === 1 ? 'change' : 'changes'}
-            {pending && <span className="block text-xs font-medium text-muted-foreground">Not saved yet</span>}
+            {pending && <span className="block text-xs font-medium text-muted-foreground">Not confirmed yet</span>}
             {!pending && invalid > 0 && (
               // At 320 px with 200 % text this line would leave no room for the field, which says it and has the focus.
               <span className="block text-xs font-medium text-status-error @max-[12rem]:sr-only">
                 {invalid} {invalid === 1 ? 'value needs' : 'values need'} fixing before you can save
               </span>
             )}
-            {phase === 'failed' && invalid === 0 && <span className="block text-xs font-medium text-status-error">Not saved</span>}
+            {(phase === 'failed' || phase === 'unconfirmed') && invalid === 0 && <span className="block text-xs font-medium text-status-error">{phase === 'failed' ? 'Not saved' : 'Not confirmed'}</span>}
           </div>
           <div className="flex gap-2 @max-[17rem]:w-full">
             <Button type="button" variant="ghost" disabled={pending} onClick={onDiscard} className="@max-[17rem]:flex-1 @max-[17rem]:px-1">
@@ -319,19 +312,5 @@ export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, classNa
         </div>
       </div>
     </div>
-  )
-}
-
-/** Facts of a record: the label over the value on a narrow sheet, beside it when there is room. */
-export function Facts({ items }: { items: [string, ReactNode][] }) {
-  return (
-    <dl className="@container divide-y divide-border">
-      {items.map(([k, v]) => (
-        <div key={k} className="grid gap-x-4 gap-y-0.5 py-2.5 @min-[22rem]:grid-cols-[9rem_minmax(0,1fr)]">
-          <dt className="text-small text-muted-foreground">{k}</dt>
-          <dd className="min-w-0 text-sm [overflow-wrap:anywhere]">{v}</dd>
-        </div>
-      ))}
-    </dl>
   )
 }

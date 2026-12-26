@@ -4,7 +4,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Plus, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/page-header'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { useToast } from '@/components/toast'
 import { useAnnounce } from '@/components/announcer'
 import { RelativeTime } from '@/components/relative-time'
@@ -13,19 +14,24 @@ import { Money } from '@/components/money'
 import { SEP } from '@/lib/format'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
+import { isGone, mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { isVersionConflict } from '@/lib/optimistic-save'
 import { PAYMENT_KEYS } from '@/features/home/api'
+import { connectionsKey } from '@/features/banking/api'
 import { useSuggestionsByOccurrence } from '@/features/matches/api'
-import { OrganisePanel } from '@/features/organisation/organise-panel'
+import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { useBucketFilter } from '@/features/organisation/bucket-filter'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { PlanDetails, type PlanChange } from '@/features/deferrals/plan-details'
+import { PlanDetails, UndoneInstead, type PlanChange } from '@/features/deferrals/plan-details'
 import { PlanForm } from '@/features/deferrals/plan-form'
 import { PlanSummary } from '@/features/deferrals/plan-summary'
 import { getPlan, undoPlan, useRefreshAfterPlanChange } from '@/features/deferrals/api'
 import { effectText } from '@/features/deferrals/deferral'
-import { deletePayment, manualPaymentsKey, setStatusOverride, undoStatusOverride, useMonthSummary } from './api'
+import { manualPaymentsKey, undoStatusOverride, useMonthSummary } from './api'
+import { markPaidUndo, overrideAgain, paymentUndo } from './undo'
 import { monthLabel, monthOf, shiftMonth } from './month'
 import { MonthBoard, OccurrenceFacts, OFFLINE_NOTE_ID, SuggestionPointer, type RowAction } from './month-board'
+import { useBankLine } from './bank-line'
 import { bankPaidCount, type Filter } from './month-model'
 import { PaymentPanel } from './payment-panel'
 import { ReplacedRecords } from './replaced-records'
@@ -37,32 +43,22 @@ const CHANGED_KEYS = [['occurrences'], ...PAYMENT_KEYS]
 
 type SheetState = { kind: Exclude<RowAction, 'undo-override'> | 'record-any'; item: MonthItem; trigger: HTMLElement | null }
 
-const BANK_WORDS: Record<string, string> = {
-  fresh: 'bank data current',
-  stale: 'bank data stale',
-  never_refreshed: 'bank connected, nothing fetched yet',
-  failed: 'latest bank fetch failed',
-  disconnected: 'a bank connection is disconnected',
-  reconnect_required: 'a bank connection needs a new consent',
-  unknown: 'bank status unknown',
-}
-
 /**
  * The page description (spec v2 6.4): "Statuses as of 2026-11-18 · bank data current, fetched 18 h ago · 1 commitment
  * paid by a bank match". The bank part never calls a non-fresh state current.
  */
 function Description({ data, now }: { data: MonthSummary; now: number }) {
-  const bank = data.freshness.bank
+  const bank = useBankLine(data.freshness.bank, now)!
   const matched = bankPaidCount(data.items)
   const parts = [
     <span key="as-of">
       Statuses as of <DateText value={data.as_of} />
     </span>,
     <span key="bank" data-testid="month-bank-line">
-      {bank.available ? (BANK_WORDS[bank.state] ?? 'bank data state unknown') : bank.state === 'unknown' ? 'bank status unknown' : 'no bank connected'}
-      {bank.available && bank.last_success_at ? (
+      {bank.text}
+      {bank.fetchedAt ? (
         <>
-          , fetched <RelativeTime value={bank.last_success_at} now={now} />
+          , fetched <RelativeTime value={bank.fetchedAt} now={now} />
         </>
       ) : null}
     </span>,
@@ -99,6 +95,10 @@ export function MonthPage({ month }: { month: string }) {
   }, [])
   const [filter, setFilter] = useState<Filter>('all')
   const [sheet, setSheet] = useState<SheetState | null>(null)
+  /** What a failed undo of a plan left to say, since its Sheet was opened. `found`: the plan was read, and is undone. */
+  const [failedUndo, setFailedUndo] = useState<{ item: string; plan: string; ours: boolean; found: boolean } | null>(null)
+  /** Occurrences whose "Undo override" once got no answer: a later refusal does not say their status is as it was. */
+  const unanswered = useRef(new Set<string>())
   const headerButton = useRef<HTMLButtonElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const current = me.data?.reporting?.today?.slice(0, 7) ?? monthOf(new Date())
@@ -122,8 +122,11 @@ export function MonthPage({ month }: { month: string }) {
   const latest = (i: MonthItem) => all.find((x) => x.id === i.id) ?? i
   const refetchChanged = () => Promise.all(CHANGED_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })))
 
+  // A save can be answered after its Sheet was closed (ADR-0116): it then leaves the one that is open now alone.
+  const closeThis = () => setSheet((now) => (now === sheet ? null : now))
+
   const paymentSaved = (payment: ManualPayment, item: MonthItem) => {
-    setSheet(null)
+    closeThis()
     toast({
       title: 'Payment recorded for ' + (item.commitment_name || 'the commitment'),
       // Short, so the toast stays small on a phone: the month and the due date are on the screen behind it.
@@ -135,15 +138,12 @@ export function MonthPage({ month }: { month: string }) {
           on <DateText value={payment.paid_on} />
         </>
       ),
-      undo: async () => {
-        await deletePayment(payment)
-        await Promise.all([refetchChanged(), qc.invalidateQueries({ queryKey: manualPaymentsKey(payment.occurrence_id) })])
-      },
+      undo: paymentUndo(payment, () => Promise.all([refetchChanged(), qc.invalidateQueries({ queryKey: manualPaymentsKey(payment.occurrence_id) })]), toast),
     })
   }
 
   const planChanged = (c: PlanChange) => {
-    setSheet(null)
+    closeThis()
     const name = c.item.commitment_name || c.item.commitment_id
     if (c.kind === 'undone') {
       toast({
@@ -166,7 +166,10 @@ export function MonthPage({ month }: { month: string }) {
       // The plan may have changed since (a fee, a revision elsewhere): undo reads the version the server holds now.
       undo: async () => {
         try {
-          await undoPlan(await getPlan(c.plan.id), null)
+          const now = await getPlan(c.plan.id)
+          // An earlier try that went through, or somebody else: there is nothing left to send.
+          if (now.state === 'undone') toast({ title: 'Plan undone', description: 'It is undone already, perhaps by an earlier try.' })
+          else await undoPlan(now, null)
         } finally {
           await refreshPlan(c.plan.id)
         }
@@ -177,15 +180,12 @@ export function MonthPage({ month }: { month: string }) {
   // The Sheet stays (its button says Saving…) until the month has been read again with the override in it.
   const overrideSaved = async (item: MonthItem, version: number) => {
     await refetchChanged()
-    setSheet(null)
+    closeThis()
     const name = item.commitment_name || item.commitment_id
     toast({
       title: 'Marked ' + name + ' as paid',
       description: 'Set by you. The payments behind it stay as they are.',
-      undo: async () => {
-        await undoStatusOverride(item.id, version)
-        await refetchChanged()
-      },
+      undo: markPaidUndo(item.id, version, refetchChanged, toast),
     })
   }
 
@@ -200,16 +200,18 @@ export function MonthPage({ month }: { month: string }) {
       toast({
         title: 'Override undone for ' + name,
         description: 'The status follows the payments and dates again.',
-        undo: before
-          ? async () => {
-              await setStatusOverride(item.id, after.version, { status: before.status, reason: before.reason })
-              await refetchChanged()
-            }
-          : undefined,
+        undo: before ? overrideAgain(item.id, after.version, before, refetchChanged, toast) : undefined,
       })
     } catch (e) {
       await refetchChanged()
-      toast({ tone: 'error', title: 'Override not undone', description: (e instanceof Error ? e.message : 'The request failed.') + ' The status is as it was.' })
+      const why = e instanceof Error ? e.message : 'The request failed.'
+      if (mayBeSaved(e)) unanswered.current.add(item.id)
+      toast(
+        unanswered.current.has(item.id)
+          ? { tone: 'error', title: 'Override undo not confirmed', description: maybeSavedText(why, 'The override may be undone: check the status before you try again.') }
+          : // A refused version or a missing override says the row was old, not that the status is as it was.
+            { tone: 'error', title: 'Override not undone', description: why + (isVersionConflict(e) || isGone(e) ? ' The status has been read again: check it on the row.' : ' The status is as it was.') },
+      )
     }
   }
 
@@ -218,16 +220,20 @@ export function MonthPage({ month }: { month: string }) {
       void undoOverride(item)
       return
     }
+    setFailedUndo(null)
     setSheet({ kind: action, item, trigger })
   }
 
   const item = sheet ? latest(sheet.item) : null
   const name = item ? item.commitment_name || item.commitment_id : ''
+  const undo = item && failedUndo?.item === item.id ? failedUndo : null
+  // A row carried into this month leaves it with its plan, and what stands for it is the row as it was.
+  const planned = item?.deferral && !(undo?.found && undo.plan === item.deferral.id) ? item.deferral : null
   const carriedInto = item && item.month !== month ? month : undefined
   const sheetTitle: Record<SheetState['kind'], string> = {
     record: 'Record a payment',
     'record-any': 'Record a payment',
-    plan: item?.deferral ? 'Manage the plan' : 'Plan a later date',
+    plan: planned ? 'Manage the plan' : 'Plan a later date',
     'mark-paid': 'Mark ' + name + ' paid',
     organise: 'Organise ' + name,
     details: name,
@@ -266,7 +272,11 @@ export function MonthPage({ month }: { month: string }) {
             <Button
               variant="outline"
               className="max-sm:size-11 max-sm:px-0"
-              onClick={() => void q.refetch()}
+              onClick={() => {
+                void q.refetch()
+                // The line under the title speaks of the bank connections, so they are read again too.
+                void qc.invalidateQueries({ queryKey: connectionsKey })
+              }}
               disabled={q.isFetching || !online}
               aria-describedby={online ? undefined : OFFLINE_NOTE_ID}
             >
@@ -320,7 +330,7 @@ export function MonthPage({ month }: { month: string }) {
           onFilter={setFilter}
         />
       </div>
-      <Sheet open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
+      <GuardedSheet open={sheet !== null} onClose={() => setSheet(null)} losing={sheet?.kind === 'organise' ? ORGANISE_LOSES : undefined}>
         {sheet && item && (
           <SheetContent
             title={sheetTitle[sheet.kind]}
@@ -352,13 +362,25 @@ export function MonthPage({ month }: { month: string }) {
               />
             )}
             {sheet.kind === 'plan' &&
-              (item.deferral ? (
+              (planned ? (
                 <div className="space-y-4">
-                  <PlanSummary plan={item.deferral} ownMonth={item.month} />
-                  <PlanDetails key={item.id} item={item} plan={item.deferral} offline={!online} onClose={() => setSheet(null)} onChanged={planChanged} />
+                  <PlanSummary plan={planned} ownMonth={item.month} notRecorded={item.payment.timing === 'not_recorded'} />
+                  <PlanDetails
+                    key={item.id}
+                    item={item}
+                    plan={planned}
+                    offline={!online}
+                    onClose={() => setSheet(null)}
+                    onChanged={planChanged}
+                    onUndoUnanswered={() => setFailedUndo({ item: item.id, plan: planned.id, ours: true, found: false })}
+                    onFoundUndone={() => setFailedUndo((was) => ({ item: item.id, plan: planned.id, ours: was?.plan === planned.id && was.ours, found: true }))}
+                  />
                 </div>
               ) : (
-                <PlanForm key={item.id} item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(plan, kind) => planChanged({ kind, plan, item })} />
+                <div className="space-y-4">
+                  {undo && <UndoneInstead item={item} ours={undo.ours} />}
+                  {item.payment.timing !== 'not_recorded' && <PlanForm key={item.id} item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(plan, kind) => planChanged({ kind, plan, item })} />}
+                </div>
               ))}
             {sheet.kind === 'mark-paid' && <OverrideForm item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(v) => overrideSaved(item, v)} />}
             {sheet.kind === 'organise' && (
@@ -367,14 +389,14 @@ export function MonthPage({ month }: { month: string }) {
             {sheet.kind === 'details' && (
               <div className="space-y-4">
                 <OccurrenceFacts item={item} carriedInto={carriedInto} />
-                {item.deferral && <PlanSummary plan={item.deferral} ownMonth={item.month} />}
+                {item.deferral && <PlanSummary plan={item.deferral} ownMonth={item.month} notRecorded={item.payment.timing === 'not_recorded'} />}
                 <ReplacedRecords occurrenceId={item.id} unmatchLink />
                 {waiting?.get(item.id)?.length ? <SuggestionPointer item={item} suggestions={waiting.get(item.id)!} /> : null}
               </div>
             )}
           </SheetContent>
         )}
-      </Sheet>
+      </GuardedSheet>
     </section>
   )
 }

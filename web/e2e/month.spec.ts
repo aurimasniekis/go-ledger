@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectChipOutlines, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectNoSideways, expectRowsInside, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectChipOutlines, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectMoreBelowFollows, expectNoSideways, expectPageStays, expectPopoverInReach, endInPopoverView, expectRowMenuInReach, expectRowsInside, inPopoverView, reflowSetUp, reflowThemes } from './reflow'
 
 // The Monthly view (spec v2 6.4, slice S3) against the real embedded UI with the API stubbed in the browser, using the data
 // of the v2 render (month-1440-*, month-390-*): two overdue rows (one carried in from October with a plan, one with a
@@ -272,8 +272,10 @@ for (const theme of reflowThemes) {
       const b = (await el.boundingBox())!
       return b.y + b.height / 2
     }
+    // At 1280 px the row has too little room for it (under 30rem): Record payment is in the ⋯ menu, as on a phone.
     const record = row(page, 'Car loan').getByRole('button', { name: /^Record payment for Car loan/ })
-    expect(Math.abs((await centre(record)) - (await centre(row(page, 'Car loan').getByRole('link')))), label + ': Record payment against the name line').toBeLessThanOrEqual(3)
+    if (width === 1280) await expect(record).toBeHidden()
+    else expect(Math.abs((await centre(record)) - (await centre(row(page, 'Car loan').getByRole('link')))), label + ': Record payment against the name line').toBeLessThanOrEqual(3)
     // A short name keeps its amount on its line: at 200 % text the amount sits beside the name, not under it (a name basis that
     // leaves too little room beside it drops the amount below the name and makes the row about 40 % taller).
     const serverHosting = row(page, 'Server hosting')
@@ -282,8 +284,7 @@ for (const theme of reflowThemes) {
     if (width === 1440) {
       expect(amount.y, label + ': Server hosting amount beside its name, not under it').toBeLessThan(name.y + name.height)
     } else {
-      // At 1280 px the Record payment button leaves the name and amount about 300 px, too little for both on one line without
-      // squeezing the name into broken words. The amount wraps under the name, and the name keeps its basis width (6 rem).
+      // The name keeps at least its basis width (6 rem), so its words stay whole.
       const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
       expect(name.width, label + ': Server hosting name keeps its width').toBeGreaterThanOrEqual(6 * rem - 1)
     }
@@ -291,6 +292,48 @@ for (const theme of reflowThemes) {
     const cut = await rows(page).locator('a[href^="/commitments/"]').evaluateAll((links) => links.filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent ?? ''))
     expect(cut, label + ': names cut off').toEqual([])
     if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-' + width + '-200-' + theme + '.png', fullPage: true })
+  })
+
+  test('Monthly from 1024 to 1280 px, 200% text: names break only between words, and amount, status and actions share one edge, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    await open(page, theme)
+    for (const width of [1024, 1040, 1100, 1160, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.waitForTimeout(200)
+      const label = 'Monthly at ' + width + ' px, 200% text, ' + theme
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-words-' + width + '-200-' + theme + '.png', fullPage: true })
+      await expectNoSideways(page, label)
+      await expectRowsInside(page, label)
+      await expectAmountsInside(page, label)
+      await expectNoAmountOverlap(page, label)
+      await expectControlsInside(page, label)
+      await expectControlsApart(page, label)
+      await expectChipOutlines(page, label)
+      const broken = await rows(page).locator('a[href^="/commitments/"]').evaluateAll((links) =>
+        links.flatMap((a) => {
+          const text = a.firstChild as Text
+          const range = document.createRange()
+          return [...text.data.matchAll(/\S+/g)].flatMap((m) => {
+            range.setStart(text, m.index)
+            range.setEnd(text, m.index + m[0].length)
+            const lines = [...range.getClientRects()]
+            // A word longer than the whole line may break.
+            return lines.length > 1 && lines.reduce((sum, r) => sum + r.width, 0) <= a.clientWidth ? [m[0] + ' in ' + text.data] : []
+          })
+        }))
+      expect(broken, label + ': words broken inside').toEqual([])
+      const edges = await rows(page).evaluateAll((all) => {
+        const right = (e: Element | null) => (e ? Math.round(e.getBoundingClientRect().right) : null)
+        return all.map((r) => {
+          const amount = r.querySelector('[data-testid="row-amount"]')!
+          return { amount: right(amount), status: right(amount.parentElement!.querySelector('[data-status]')), menu: right(r.querySelector('button[aria-haspopup="menu"]')) }
+        })
+      })
+      expect(new Set(edges.map((e) => e.menu)).size, label + ': one edge for the menus').toBe(1)
+      for (const e of edges) expect(e.status, label + ': the status ends where its amount ends').toBe(e.amount)
+      expect(new Set(edges.map((e) => e.amount)).size, label + ': one edge for the amounts').toBe(1)
+    }
   })
 
   for (const width of [390, 320]) {
@@ -320,6 +363,62 @@ for (const theme of reflowThemes) {
     })
   }
 }
+
+test.describe('row menu', () => {
+  test.use({ hasTouch: true })
+  test('every entry can be reached on a small screen with large text', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await stub(page)
+    await open(page)
+    const entries = ['Record payment', 'Plan a later date', 'Mark paid…', 'View matches', 'Organise', 'Details']
+    await expectRowMenuInReach(page, row(page, 'Car loan').getByRole('button', { name: /^Actions for/ }), entries, 'Month')
+  })
+
+  test('the "more below" sign follows a resize and a change of entries while the menu is open', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await stub(page)
+    await open(page)
+    await expectMoreBelowFollows(page, row(page, 'Car loan').getByRole('button', { name: /^Actions for/ }))
+  })
+})
+
+test.describe('"Planned this month" popover', () => {
+  test.use({ hasTouch: true })
+  // One test for each size: both together came close to the 30 s limit on a loaded machine.
+  for (const [width, height] of [[320, 640], [390, 844]] as const) {
+    test('everything in it can be reached on a small screen with large text, ' + width + ' px', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await stub(page)
+    await open(page)
+    const trigger = page.getByRole('button', { name: 'How Planned this month is worked out, EUR' })
+    const popover = page.getByRole('dialog')
+    const first = popover.getByText('Planned this month, EUR', { exact: true })
+    const last = popover.getByText(/Each currency is totalled on its own/)
+      const at = width + ' px'
+      await page.setViewportSize({ width, height })
+      await page.waitForTimeout(200)
+      await trigger.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await trigger.focus()
+      await page.keyboard.press('Enter')
+      // It has no control of its own, so the panel takes the focus and the keys scroll it.
+      await expect(popover, at).toBeFocused()
+      await expectPopoverInReach(page, popover, first, last, at)
+      await expect(popover, at).toBeFocused()
+      await expectPageStays(page, popover, at)
+      await expect(popover, at).toBeFocused()
+      // Pressed again until there: a key that lands while the last scroll still glides is lost.
+      for (const [key, part, inView] of [['End', last, endInPopoverView], ['Home', first, inPopoverView]] as const) {
+        await expect(async () => {
+          await page.keyboard.press(key)
+          await expect.poll(() => inView(part), { timeout: 1000 }).toBe(true)
+        }, at + ': by keyboard, ' + key).toPass()
+      }
+      await page.keyboard.press('Escape')
+      await expect(popover).toHaveCount(0)
+      await expect(trigger, at).toBeFocused()
+    })
+  }
+})
 
 test.describe('actions', () => {
   test.use({ viewport: { width: 1440, height: 900 } })

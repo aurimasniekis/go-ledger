@@ -64,6 +64,39 @@ func ExpectedVersion(r *http.Request, bodyVersion *int64) (int64, error) {
 	return 0, &Error{Status: http.StatusPreconditionRequired, Code: CodePrecondition, Message: msg}
 }
 
+// removedVersionParam names, on a PUT that creates a record again, the removal
+// it undoes: the version that removal took away (ADR-0011).
+const removedVersionParam = "removed_version"
+
+// removedVersion reads removed_version: 0 when the request has none. It names a
+// removal, so it cannot go with a version of an existing record (versioned).
+func removedVersion(r *http.Request, versioned bool) (int64, error) {
+	values, ok := r.URL.Query()[removedVersionParam]
+	if !ok {
+		return 0, nil
+	}
+	if len(values) == 1 {
+		if v, ok := parseETag(`"` + values[0] + `"`); ok {
+			if versioned {
+				return 0, Validation(removedVersionParam, "removed_version restores a removed record, so it takes no If-Match or version")
+			}
+			return v, nil
+		}
+	}
+	return 0, Validation(removedVersionParam, "removed_version must be one positive integer")
+}
+
+// removalSuperseded is the 409 for a removed_version that no longer names the
+// last removal. version and current are of the record that exists now (0 and
+// nil when none does, and then no reconciliation is sent).
+func removalSuperseded(message string, version int64, current any) *Error {
+	e := &Error{Status: http.StatusConflict, Code: CodeVersionConflict, Message: message}
+	if version > 0 {
+		e.Reconciliation = &Reconciliation{CurrentVersion: version, Current: current}
+	}
+	return e
+}
+
 func parseETag(s string) (int64, bool) {
 	if len(s) < 3 || s[0] != '"' || s[len(s)-1] != '"' {
 		return 0, false

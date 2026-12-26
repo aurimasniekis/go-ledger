@@ -2,6 +2,7 @@ package banking
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -27,10 +28,19 @@ func TestSensitiveNeverFormats(t *testing.T) {
 	}
 	out = append(out, string(b))
 	var logs bytes.Buffer
-	slog.New(slog.NewJSONHandler(&logs, nil)).Info("account", "iban", s, "account", acc)
+	// The time is left out of the line: a wall-clock time holds digits that can match a needle by chance.
+	noTime := &slog.HandlerOptions{ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 && a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}}
+	slog.New(slog.NewJSONHandler(&logs, noTime)).Info("account", "iban", s, "account", acc)
 	out = append(out, logs.String())
+	// The IBAN's first eight bytes in hex. It has letters a to f, which no decimal time holds, and 16 characters, far beyond a chance match in any identifier.
+	ibanHex := hex.EncodeToString([]byte(secretIBAN[:8]))
 	for _, o := range out {
-		if strings.Contains(o, secretIBAN) || strings.Contains(o, "handle-1") || strings.Contains(o, "5858") {
+		if strings.Contains(o, secretIBAN) || strings.Contains(o, "handle-1") || strings.Contains(strings.ToLower(o), ibanHex) {
 			t.Errorf("sensitive value leaked: %s", o)
 		}
 	}

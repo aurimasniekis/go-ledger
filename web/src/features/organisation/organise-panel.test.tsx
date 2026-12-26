@@ -1,8 +1,9 @@
 import { QueryClient } from '@tanstack/react-query'
-import { screen, within, waitFor } from '@testing-library/react'
+import { act, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
+import { holdPage, markSessionOver, resetSessionEnd, sessionEnd } from '@/lib/session-end'
 import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn } from '@/test/fake-api'
 import { item, summary } from '@/features/month/fixtures'
 import { assignments, catAssignment, def, labelAssignment } from './fixtures'
@@ -104,6 +105,28 @@ describe('Organise control', () => {
     await user.click(within(panel).getByRole('button', { name: 'Hand back to automatic' }))
     expect(await within(panel).findByText('Saved: Rent a is back to automatic assignment.')).toBeInTheDocument()
     expect(calls.some((c) => c.method === 'DELETE' && c.path === OBJ + '/category')).toBe(true)
+  })
+
+  it('a change that is out asks as sent before the Sheet closes, and a refusal is said afterwards', async () => {
+    const user = userEvent.setup()
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    start({ a: assignments() }, {
+      ['PUT ' + OBJ + '/category']: async () => {
+        await gate
+        return fail(409, 'definition_archived', 'the category is archived')
+      },
+    })
+    const panel = await openPanel(user)
+    const dialog = panel.closest<HTMLElement>('[role=dialog]')!
+    await user.selectOptions(await within(panel).findByLabelText('Category for Rent a'), GROC.id)
+    await user.click(within(panel).getByRole('button', { name: 'Set category' }))
+    await user.keyboard('{Escape}')
+    const asked = await screen.findByRole('alertdialog', { name: 'Close this form?' })
+    await user.click(within(asked).getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    release()
+    expect((await screen.findAllByText(/was not saved$/))[0]).toBeInTheDocument()
   })
 
   it('records "no category" as a choice (null), and shows a refusal without claiming it was saved', async () => {
@@ -221,6 +244,27 @@ describe('Organise control', () => {
     down = false
     await user.click(within(panel).getByRole('button', { name: 'Try again' }))
     expect(await within(panel).findByText(/No category yet/)).toBeInTheDocument()
+  })
+})
+
+describe('what a session that ends says about a picker', () => {
+  afterEach(resetSessionEnd)
+
+  it('says both when a change got no answer and another choice was only picked', async () => {
+    const user = userEvent.setup()
+    start({ a: assignments() }, {
+      ['PUT ' + OBJ + '/category']: () => {
+        throw new TypeError('connection lost')
+      },
+    })
+    const panel = await openPanel(user)
+    await user.selectOptions(await within(panel).findByLabelText('Category for Rent a'), GROC.id)
+    await user.click(within(panel).getByRole('button', { name: 'Set category' }))
+    await within(panel).findByRole('alert')
+    await user.selectOptions(within(panel).getByLabelText('Label to add to Rent a'), GIFT.id)
+    // Over, so that the reset after the test drops what is held.
+    act(() => (markSessionOver(), holdPage(() => {})))
+    expect(sessionEnd().unsaved).toBe('both')
   })
 })
 

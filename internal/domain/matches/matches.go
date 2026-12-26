@@ -226,6 +226,11 @@ type Match struct {
 	Transaction Transaction
 	Purged      *PurgedEvidence
 	History     []Event
+	// Undo is the undo open on the match and to whom, nil when none is; use
+	// [Match.UndoFor] to read it for a caller. It depends on more than the
+	// match (later decisions, the occurrence), so it can change while Version
+	// does not.
+	Undo *Undo
 }
 
 // CountsAsEvidence reports whether the match is currently payment evidence:
@@ -661,8 +666,16 @@ type Store interface {
 	// Unreject takes back a rejection: the match is a suggestion again, as
 	// it was before it was rejected (decision D-REJECT-UNDO, ADR-0045
 	// amendment). Only the person who rejected it may, and only inside the
-	// undo window.
+	// undo window. A match rejected together with others is refused
+	// (ErrUnrejectGroup): UnrejectGroup takes such a decision back whole.
 	Unreject(ctx context.Context, actor audit.Actor, id string, expected int64, reason *string) (Change, error)
+	// RejectGroup rejects several suggestions of one occurrence as one
+	// decision, all or none. A refusal about one match is a *GroupError.
+	RejectGroup(ctx context.Context, actor audit.Actor, refs []Ref, reason *string) (GroupChange, error)
+	// UnrejectGroup takes back a RejectGroup, all or none: refs must be
+	// exactly the matches rejected together, and the decider rule and the
+	// undo window of Unreject hold for the group as one decision.
+	UnrejectGroup(ctx context.Context, actor audit.Actor, refs []Ref, reason *string) (GroupChange, error)
 	// ConfirmReplacing confirms a suggestion "as the payment I recorded"
 	// (decision D45, ADR-0049): in the same write it marks the listed manual
 	// payments of the match's occurrence replaced by the match, so they stop

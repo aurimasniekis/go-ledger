@@ -16,7 +16,6 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	moneypkg "github.com/aurimasniekis/go-ledger/internal/domain/money"
-	"github.com/aurimasniekis/go-ledger/internal/mcpserver"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	matchstore "github.com/aurimasniekis/go-ledger/internal/store/matches"
 )
@@ -261,6 +260,13 @@ func TestPurgeCommandKeepsPaidHistory(t *testing.T) {
 	if got := f.getOccurrence(t, oct).Payment.Status; got != "paid" {
 		t.Fatalf("before: %s", got)
 	}
+	var account struct{ ID string }
+	if err := json.Unmarshal(f.walkBank(t, "/api/v1/bank-accounts", admin)[0], &account); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+account.ID+"/purpose", `{"purpose":"savings"}`, admin); rec.Code != 200 {
+		t.Fatalf("purpose: %d %s", rec.Code, rec.Body.String())
+	}
 	monthBefore := monthFigures(t, f, "2026-10", admin)
 	outlookBefore, _ := f.outlook(t, "?currency=EUR", admin)
 	disconnectFake(t, b)
@@ -268,7 +274,8 @@ func TestPurgeCommandKeepsPaidHistory(t *testing.T) {
 
 	code, out, errOut := purgeRun(t, f, "connection", id)
 	if code != 0 || errOut != "" || !regexp.MustCompile(`paid evidence \(confirmed, counting now\)\s+1\n`).MatchString(out) ||
-		!regexp.MustCompile(`occurrences of these matches \(payment state unchanged\)\s+1\n`).MatchString(out) {
+		!regexp.MustCompile(`occurrences of these matches \(payment state unchanged\)\s+1\n`).MatchString(out) ||
+		!regexp.MustCompile(`account purposes you chose\s+1\n`).MatchString(out) {
 		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
 	}
 	if f.countRows(t, "SELECT count(*) FROM payment_matches WHERE transaction_id IS NOT NULL") != 1 || f.countRows(t, "SELECT count(*) FROM bank_connections") != 1 {
@@ -346,27 +353,5 @@ func TestPurgeCommandKeepsPaidHistory(t *testing.T) {
 	}
 	if n := f.countRows(t, "SELECT count(*) FROM audit_log WHERE action = 'bank_connection.purged' AND json_extract(details, '$.snapshots_paid') = '1' AND json_extract(details, '$.occurrences') = '1'"); n != 1 {
 		t.Errorf("%d purge audit entries with the snapshot counts", n)
-	}
-}
-
-// TestPurgeHasNoAPIOrMCP: the purge is a host command only (ADR-0082): no
-// route or operation of the served API and no MCP tool can purge bank facts.
-// (The API does describe the evidence snapshot a purge leaves on a match.)
-func TestPurgeHasNoAPIOrMCP(t *testing.T) {
-	f := newAPIFixture(t)
-	rec := f.do("GET", "/api/v1/openapi.yaml", "", nil)
-	if rec.Code != 200 {
-		t.Fatalf("openapi: %d", rec.Code)
-	}
-	route := regexp.MustCompile(`(?m)^  (/\S*):|operationId:\s*(\S+)`)
-	for _, m := range route.FindAllStringSubmatch(rec.Body.String(), -1) {
-		if strings.Contains(strings.ToLower(m[1]+m[2]), "purge") {
-			t.Errorf("the served API has a purge route or operation: %s%s", m[1], m[2])
-		}
-	}
-	for _, tl := range mcpserver.Tools() {
-		if strings.Contains(strings.ToLower(tl.Name+" "+tl.Path+" "+tl.Description), "purge") {
-			t.Errorf("MCP tool %s mentions a purge", tl.Name)
-		}
 	}
 }

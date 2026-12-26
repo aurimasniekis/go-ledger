@@ -1,6 +1,8 @@
+import { boxesTogether } from './boxes'
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { Browser, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectNoticeButtonClear } from './reflow'
 import { JOURNEY_PASSWORD, JOURNEY_USER } from './journey-data.mjs'
 
 // A session that ends under an open page (ADR-0036, C-S10-SESS-2), against the real binary: ended from another browser,
@@ -150,7 +152,23 @@ test('ended elsewhere, with an open Sheet with edits: the notice is in the Sheet
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('Escape on a held page closes no dialog or sheet, so what was typed in it stays', async ({ page, browser }) => {
+/** Escape from the notice, which has the focus, and from the field itself. */
+async function escapeKeeps(page: Page, browser: Browser, dialog: Locator, field: Locator, typed: string) {
+  await endElsewhere(browser, ports.elsewhere)
+  await comeBackLater(page)
+  await expect(dialog.locator('[data-session-ended]')).toBeFocused()
+  for (const target of [notice(page), notice(page).getByRole('button', { name: 'Sign in again' }), field]) {
+    await target.press('Escape')
+    // A dialog closes on the next frames: give it the time to, so that staying open means something.
+    await page.waitForTimeout(300)
+    await expect(dialog).toBeVisible()
+    await expect(field).toHaveValue(typed)
+  }
+  await notice(page).getByRole('button', { name: 'Sign in again' }).click()
+  await signIn(page)
+}
+
+test('Escape on a held page closes no dialog, so what was typed in it stays', async ({ page, browser }) => {
   await page.clock.install()
   await open(page, ports.elsewhere, '/merchants')
   const id = await page.evaluate(async () => {
@@ -158,29 +176,18 @@ test('Escape on a held page closes no dialog or sheet, so what was typed in it s
     const r = await fetch('/api/v1/merchants', { method: 'POST', headers: { 'X-CSRF-Token': s.csrf_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ display_name: 'Bakery' }) })
     return (await r.json()).id as string
   })
-  /** Escape from the notice, which has the focus, and from the field itself. */
-  const escapes = async (dialog: Locator, field: Locator, typed: string) => {
-    await endElsewhere(browser, ports.elsewhere)
-    await comeBackLater(page)
-    await expect(dialog.locator('[data-session-ended]')).toBeFocused()
-    for (const target of [notice(page), notice(page).getByRole('button', { name: 'Sign in again' }), field]) {
-      await target.press('Escape')
-      // A dialog closes on the next frames: give it the time to, so that staying open means something.
-      await page.waitForTimeout(300)
-      await expect(dialog).toBeVisible()
-      await expect(field).toHaveValue(typed)
-    }
-    await notice(page).getByRole('button', { name: 'Sign in again' }).click()
-    await signIn(page)
-  }
-
   await page.goto(url(ports.elsewhere) + '/merchants/' + id)
   await page.getByRole('button', { name: 'Rename', exact: true }).click()
   const rename = page.getByRole('dialog', { name: 'Rename Bakery' })
   const name = rename.getByRole('textbox')
   await name.fill('The corner bakery')
-  await escapes(rename, name, 'The corner bakery')
+  await escapeKeeps(page, browser, rename, name, 'The corner bakery')
   await expect(page).toHaveURL(url(ports.elsewhere) + '/merchants/' + id)
+})
+
+test('Escape on a held page closes no sheet, so what was typed in it stays', async ({ page, browser }) => {
+  await page.clock.install()
+  await open(page, ports.elsewhere, '/commitments')
 
   // Next month's first day: its occurrence is upcoming on any day this runs. A fixed earlier start date would make this
   // month's occurrence fall before the commitment was created, which is "not recorded" and offers no later plan.
@@ -195,7 +202,7 @@ test('Escape on a held page closes no dialog or sheet, so what was typed in it s
   const plan = page.getByRole('dialog', { name: 'Plan a later date' })
   const reason = plan.getByLabel(/Reason/)
   await reason.fill('salary arrives late')
-  await escapes(plan, reason, 'salary arrives late')
+  await escapeKeeps(page, browser, plan, reason, 'salary arrives late')
   await expect(page).toHaveURL(url(ports.elsewhere) + '/month?month=' + next)
 })
 
@@ -276,9 +283,9 @@ test('a token or a setup key on screen is removed, and the notice says what to d
   await page.setViewportSize({ width: 320, height: 640 })
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
   await notice(page).evaluate((el) => el.scrollIntoView({ block: 'start' }))
-  const bar = await page.getByRole('navigation', { name: 'Main' }).last().boundingBox()
-  const button = await notice(page).getByRole('button', { name: 'Sign in again' }).boundingBox()
-  expect(button!.y + button!.height).toBeLessThanOrEqual(bar!.y)
+  const [bar, button] = await boxesTogether(page, page.getByRole('navigation', { name: 'Main' }).last(), notice(page).getByRole('button', { name: 'Sign in again' }))
+  expect(button.y + button.height).toBeLessThanOrEqual(bar.y)
+  expect(await expectNoticeButtonClear(page, 'the notice at 320 px, 200%'), 'the notice is taller than the screen').toBeGreaterThan(0)
   await page.evaluate(() => (document.documentElement.style.fontSize = ''))
   await page.setViewportSize({ width: 1280, height: 720 })
   await notice(page).getByRole('button', { name: 'Sign in again' }).click()

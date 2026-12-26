@@ -2,13 +2,12 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  Link,
   useParams,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
-import { Button } from '@/components/ui/button'
 import { AppShell } from '@/components/app-shell'
+import { forgetSaves } from '@/lib/session-end'
 import { MonthPage } from '@/features/month/month-page'
 import { HomePage } from '@/features/home/home-page'
 import { MatchesPage } from '@/features/matches/matches-page'
@@ -22,49 +21,38 @@ import { OrganisationPage } from '@/features/organisation/organisation-page'
 import { MerchantsPage } from '@/features/merchants/merchants-page'
 import { MerchantDetailPage } from '@/features/merchants/merchant-detail'
 import { RequireSession, useBankReturn } from '@/features/auth/require-session'
-import { SignInPage } from '@/features/auth/sign-in'
+import { isNotice, SignInPage, type Notice } from '@/features/auth/sign-in'
+import { NotFoundPage } from '@/features/not-found'
 import { SecurityPage } from '@/features/account/security'
 import { SessionsPage } from '@/features/account/sessions'
 import { MyTokensPage } from '@/features/tokens/my-tokens'
+import { SETTINGS_BACK } from '@/components/page-state'
 import { ConnectionsPage } from '@/features/banking/connections-page'
 import { ConsentCallbackPage } from '@/features/banking/callback-page'
 import { AccountsPage } from '@/features/bank-data/accounts-page'
 import { AccountDetailPage } from '@/features/bank-data/account-detail'
 import { TransactionsPage } from '@/features/bank-data/transactions-page'
+import { BankReadGate } from '@/features/bank-data/bank-read-gate'
 import { isIsoDate } from '@/lib/format'
 import { isULID } from '@/lib/ulid'
 import { lazyPage } from '@/lib/lazy-page'
 import type { TxSearch } from '@/features/bank-data/types'
-import { AfterTitle } from '@/components/shell/header-slots'
 
 export interface RouterContext {
   queryClient: QueryClient
 }
 
-function NotFound() {
-  return (
-    <section className="space-y-3">
-      <h1 className="text-2xl font-semibold">Page not found</h1>
-      <p className="text-muted-foreground">This address does not match any page in Ledger.</p>
-      <AfterTitle />
-      <Button asChild>
-        <Link to="/month">Go to the monthly view</Link>
-      </Button>
-    </section>
-  )
-}
-
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: AppShell,
-  notFoundComponent: NotFound,
+  notFoundComponent: NotFoundPage,
 })
 
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sign-in',
-  validateSearch: (s: Record<string, unknown>): { redirect?: string; oidc_error?: string; recovery_error?: string; notice?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { redirect?: string; oidc_error?: string; recovery_error?: string; notice?: Notice } => ({
     redirect: typeof s.redirect === 'string' ? s.redirect : undefined,
-    notice: s.notice === 'bank_incomplete' || s.notice === 'session_ended' ? s.notice : undefined,
+    notice: isNotice(s.notice) ? s.notice : undefined,
     oidc_error: typeof s.oidc_error === 'string' ? s.oidc_error : undefined,
     recovery_error: typeof s.recovery_error === 'string' ? s.recovery_error : undefined,
   }),
@@ -92,19 +80,20 @@ const designRoute = createRoute({
 
 // The settings and administration screens, each loaded when it is opened or its link is pointed at (ADR-0108), so they
 // stay out of what Home needs. The router waits for the page before it shows the route.
-const RatesPage = lazyPage(() => import('@/features/rates/rates-page').then((m) => m.RatesPage))
-const DecisionSettingsPage = lazyPage(() => import('@/features/decision-settings/decision-settings-page').then((m) => m.DecisionSettingsPage))
-const UsersPage = lazyPage(() => import('@/features/admin/users').then((m) => m.UsersPage))
-const RolesPage = lazyPage(() => import('@/features/admin/roles').then((m) => m.RolesPage))
-const AdminTokensPage = lazyPage(() => import('@/features/tokens/admin-tokens').then((m) => m.AdminTokensPage))
-const SettingsIndexPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.SettingsIndexPage))
-const DeploymentSettingsPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.DeploymentSettingsPage))
-const PurposesSettingsPage = lazyPage(() => import('@/features/settings/purposes-page').then((m) => m.PurposesSettingsPage))
-const SettingsGroupPage = lazyPage(() => import('@/features/settings/group-page').then((m) => m.SettingsGroupRoutePage))
-const BankApplicationsPage = lazyPage(() => import('@/features/bank-applications/bank-applications-page').then((m) => m.BankApplicationsPage))
-const RulesPage = lazyPage(() => import('@/features/rules/rules-page').then((m) => m.RulesPage))
-const NewRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.NewRulePage))
-const EditRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.EditRuleRoutePage))
+const RULES_BACK = { to: '/admin/rules', label: 'Matching rules' }
+const RatesPage = lazyPage(() => import('@/features/rates/rates-page').then((m) => m.RatesPage), { title: 'Exchange rates', back: SETTINGS_BACK })
+const DecisionSettingsPage = lazyPage(() => import('@/features/decision-settings/decision-settings-page').then((m) => m.DecisionSettingsPage), { title: 'Decision settings', back: SETTINGS_BACK })
+const UsersPage = lazyPage(() => import('@/features/admin/users').then((m) => m.UsersPage), { title: 'Users', back: SETTINGS_BACK })
+const RolesPage = lazyPage(() => import('@/features/admin/roles').then((m) => m.RolesPage), { title: 'Roles', back: SETTINGS_BACK })
+const AdminTokensPage = lazyPage(() => import('@/features/tokens/admin-tokens').then((m) => m.AdminTokensPage), { title: 'All API tokens', back: SETTINGS_BACK })
+const SettingsIndexPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.SettingsIndexPage), { title: 'Settings' })
+const DeploymentSettingsPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.DeploymentSettingsPage), { title: 'Deployment', back: SETTINGS_BACK })
+const PurposesSettingsPage = lazyPage(() => import('@/features/settings/purposes-page').then((m) => m.PurposesSettingsPage), { title: 'Purposes', back: SETTINGS_BACK })
+const SettingsGroupPage = lazyPage(() => import('@/features/settings/group-page').then((m) => m.SettingsGroupRoutePage), { title: 'Settings group', back: SETTINGS_BACK })
+const BankApplicationsPage = lazyPage(() => import('@/features/bank-applications/bank-applications-page').then((m) => m.BankApplicationsPage), { title: 'Bank applications', back: SETTINGS_BACK })
+const RulesPage = lazyPage(() => import('@/features/rules/rules-page').then((m) => m.RulesPage), { title: 'Matching rules' })
+const NewRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.NewRulePage), { title: 'New matching rule', back: RULES_BACK })
+const EditRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.EditRuleRoutePage), { title: 'Matching rule', back: RULES_BACK })
 
 const child = <P extends string>(path: P, component: () => React.JSX.Element) =>
   createRoute({ getParentRoute: () => appRoute, path, component })
@@ -205,7 +194,12 @@ const transactionsRoute = createRoute({
   }),
   component: function TransactionsRoute() {
     const params = useParams({ strict: false }) as { id?: string }
-    return <TransactionsPage search={transactionsRoute.useSearch()} id={params.id} />
+    const search = transactionsRoute.useSearch()
+    return (
+      <BankReadGate title="Transactions" description="Exactly as each bank reported them, in their own currency." hidden="Transactions are not shown.">
+        <TransactionsPage search={search} id={params.id} />
+      </BankReadGate>
+    )
   },
 })
 const transactionsIndexRoute = createRoute({ getParentRoute: () => transactionsRoute, path: '/', component: () => null })
@@ -263,7 +257,7 @@ const commitmentEditRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): { created?: boolean } => (s.created === true || s.created === 'true' ? { created: true } : {}),
   component: function EditRoute() {
     const { id } = commitmentEditRoute.useParams()
-    return <EditCommitmentPage id={id} created={commitmentEditRoute.useSearch().created} />
+    return <EditCommitmentPage key={id} id={id} created={commitmentEditRoute.useSearch().created} />
   },
 })
 
@@ -315,11 +309,15 @@ const routeTree = rootRoute.addChildren([
     child('/admin/rules', RulesPage),
     child('/admin/rules/new', NewRulePage),
     ruleEditRoute,
+    // Any other address, behind the session gate like every page: signed out, nobody learns which addresses exist.
+    child('/$', NotFoundPage),
   ]),
 ])
 
 export function makeRouter(context: RouterContext, history?: Parameters<typeof createRouter>[0]['history']) {
-  return createRouter({ routeTree, context, history, defaultPreload: 'intent' })
+  const router = createRouter({ routeTree, context, history, defaultPreload: 'intent' })
+  router.subscribe('onBeforeNavigate', (e) => e.pathChanged && forgetSaves())
+  return router
 }
 
 declare module '@tanstack/react-router' {

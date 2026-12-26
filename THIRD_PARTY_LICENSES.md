@@ -115,12 +115,12 @@ modules are reproduced below.
 | @tanstack/form-core | 1.33.6 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/history | 1.162.5 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/pacer-lite | 0.1.1 | MIT | Copyright (c) 2025 Tanner Linsley |
-| @tanstack/query-core | 5.108.4 | MIT | Copyright (c) 2021-present Tanner Linsley |
+| @tanstack/query-core | 5.108.9 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/react-form | 1.33.6 | MIT | Copyright (c) 2021-present Tanner Linsley |
-| @tanstack/react-query | 5.108.4 | MIT | Copyright (c) 2021-present Tanner Linsley |
-| @tanstack/react-router | 1.170.46 | MIT | Copyright (c) 2021-present Tanner Linsley |
+| @tanstack/react-query | 5.108.9 | MIT | Copyright (c) 2021-present Tanner Linsley |
+| @tanstack/react-router | 1.171.0 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/react-store | 0.11.2 | MIT | Copyright (c) 2021 Tanner Linsley |
-| @tanstack/router-core | 1.171.39 | MIT | Copyright (c) 2021-present Tanner Linsley |
+| @tanstack/router-core | 1.172.0 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/store | 0.11.2 | MIT | Copyright (c) 2021 Tanner Linsley |
 | aria-hidden | 1.2.6 | MIT | Copyright (c) 2017 Anton Korzunov |
 | class-variance-authority | 0.7.1 | Apache-2.0 | Copyright 2022 Joe Bell |

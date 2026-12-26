@@ -1,8 +1,14 @@
 import { StatusBadge, type DataState } from '@/components/status-badge'
-import type { BankError, FreshnessState } from '@/features/banking/types'
+import { APPLICATION_OFF_NOTE, type OffReason } from '@/features/banking/application-off'
+import type { FreshnessState } from '@/features/banking/types'
+import { UNKNOWN_REASON } from '@/lib/freshness'
 
-/** Which badge a freshness state gets. The words are in the badge: colour is never the only signal. A failure never claims a reconnect unless its error kind says so. */
-export function freshnessStatus(state: FreshnessState, error?: BankError | null): { status: DataState; label?: string } {
+/**
+ * Which badge a freshness state gets. The words are in the badge: colour is never the only signal, and they are the words
+ * the freshness chip on Accounts uses. Pass the state from shownFreshness, which decides when a failure is a reconnect. A disconnected state needs its reason (useApplicationOff): without the
+ * application named, a switched-off one would read as a disconnected bank.
+ */
+export function freshnessStatus(state: FreshnessState, why?: OffReason): { status: DataState; label?: string } {
   switch (state) {
     case 'fresh':
       return { status: 'fresh' }
@@ -13,20 +19,28 @@ export function freshnessStatus(state: FreshnessState, error?: BankError | null)
     case 'reconnect_required':
       return { status: 'reconnect' }
     case 'disconnected':
-      return { status: 'disconnected', label: 'Bank disconnected' }
+      if (why === 'application_off') return { status: 'application_off' }
+      if (why && why !== 'disconnected') return { status: why === 'loading' || why === 'accounts_loading' ? 'bank_loading' : 'bank_unknown' }
+      return { status: 'disconnected' }
     case 'failed':
-      if (error?.kind === 'reconnect_required') return { status: 'reconnect' }
-      if (error && error.kind !== 'permanent') return { status: 'temporary' }
       return { status: 'error', label: 'Refresh failed' }
   }
 }
 
-export function FreshnessBadge({ state, error }: { state: FreshnessState; error?: BankError | null }) {
-  return <StatusBadge {...freshnessStatus(state, error)} />
+export function FreshnessBadge({ state, why }: { state: FreshnessState; why?: OffReason }) {
+  return <StatusBadge {...freshnessStatus(state, why)} />
+}
+
+/**
+ * For an account whose access was renewed and that was not fetched since: it is not the threshold that made it so. There
+ * are figures from before the renewal only when the account was ever fetched.
+ */
+export function renewedNote(lastSuccessAt: string | null | undefined): string {
+  return lastSuccessAt ? 'Access is renewed, but nothing was fetched since. The figures are from before the renewal.' : 'Access is renewed, but nothing has been fetched from this account yet.'
 }
 
 /** What a non-fresh state means for the figures shown next to it. */
-export function freshnessNote(state: FreshnessState): string | null {
+export function freshnessNote(state: FreshnessState, why?: OffReason): string | null {
   switch (state) {
     case 'fresh':
       return null
@@ -37,6 +51,8 @@ export function freshnessNote(state: FreshnessState): string | null {
     case 'reconnect_required':
       return 'The bank consent has ended: nothing new is fetched until you reconnect. Stored data is as of the last successful refresh.'
     case 'disconnected':
+      if (why === 'application_off') return APPLICATION_OFF_NOTE
+      if (why && why !== 'disconnected') return UNKNOWN_REASON[why].note
       return 'The bank is disconnected: nothing new is fetched. Stored data is history as of the last successful refresh.'
     case 'failed':
       return 'The last refresh failed. Stored data is from the last successful refresh.'

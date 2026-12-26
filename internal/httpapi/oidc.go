@@ -538,7 +538,12 @@ func registerOIDC(s *Server, svc *auth.Service, src OIDCSource) {
 		q := r.URL.Query()
 		if o.configured && svc.Config().PasswordSignInDisabled && !q.Has("oidc_error") && !q.Has("recovery_error") && q.Get("step") != signInStepSecondFactor {
 			to := OIDCAuthorizePath
-			if ret := returnPath(q.Get("return_to")); ret != "/" {
+			// The UI writes the way back as redirect; links and scripts use return_to. Both must stay inside Ledger.
+			ret := returnPath(q.Get("return_to"))
+			if ret == "/" {
+				ret = returnPath(q.Get("redirect"))
+			}
+			if ret != "/" {
 				to = withQuery(to, "return_to", ret)
 			}
 			redirect(w, r, to)
@@ -559,14 +564,33 @@ const signInStepSecondFactor = "second_factor"
 
 // recoveryPage asks the person holding a recovery link to confirm the
 // sign-in. It is plain HTML with no script, so it works before the UI loads.
+// It has the look of the UI's sign-in page: its colours are copied from
+// web/src/index.css under the same names (TestRecoveryPageColours compares
+// them). Without a script it follows the system's theme, not the one chosen
+// in Ledger.
 var recoveryPage = template.Must(template.New("recovery").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>Ledger recovery sign-in</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem}button{font:inherit;padding:.5rem 1rem}</style></head>
-<body><main><h1>Recovery sign-in</h1>
+<meta name="robots" content="noindex"><meta name="color-scheme" content="light dark"><title>Ledger recovery sign-in</title>
+<style>
+:root{--background:#edf1f6;--foreground:#15233a;--surface:#ffffff;--border:#e1e7ef;--muted-foreground:#556378;--primary:#2f4f86;--primary-foreground:#ffffff;--ring:#2f4f86}
+@media (prefers-color-scheme:dark){:root{--background:#08131f;--foreground:#e3e9f2;--surface:#0f1e2e;--border:#1e3348;--muted-foreground:#a6b4c6;--primary:#8fb4ff;--primary-foreground:#08131f;--ring:#eef3fb}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--background);color:var(--foreground);font:.875rem/1.25rem ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:27rem;margin:0 auto;padding:clamp(1rem,12vh,7.5rem) 1rem 2rem}
+.brand{display:flex;align-items:center;justify-content:center;gap:.75rem;margin:0 0 1.5rem;font-size:1.375rem;line-height:1.75rem;font-weight:600}
+.brand span{display:grid;place-items:center;width:2.75rem;height:2.75rem;border-radius:12px;background:var(--primary);color:var(--primary-foreground)}
+.brand svg{width:1.5rem;height:1.5rem}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 8px 24px -12px rgb(0 0 0/.15);padding:2rem min(2rem,6vw)}
+h1{margin:0;font-size:1.375rem;line-height:1.75rem;font-weight:600}
+.card p{margin:.5rem 0 1.25rem;color:var(--muted-foreground)}
+button{width:100%;min-height:2.75rem;padding:.375rem 1rem;border:0;border-radius:12px;background:var(--primary);color:var(--primary-foreground);font:inherit;font-weight:500;cursor:pointer}
+button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+</style></head>
+<body><main><p class="brand"><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18M9 16l2 2 4-4"/></svg></span>Ledger</p>
+<div class="card"><h1>Recovery sign-in</h1>
 <p>This one-time link signs you in to Ledger without a password or second factor. Continue only if you issued it on the host. It stops working once used.</p>
 <form method="post" action="{{.Action}}"><input type="hidden" name="token" value="{{.Token}}"><button type="submit">Sign in</button></form>
-</main></body></html>`))
+</div></main></body></html>`))
 
 // returnBody reads an optional {"return_to": "/path"} body.
 func returnBody(r *http.Request) (string, error) {

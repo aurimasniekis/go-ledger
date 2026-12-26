@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { ChevronRight, History, MoveRight } from 'lucide-react'
+import { ChevronRight, History } from 'lucide-react'
 import { Section, cardLinkClass } from '@/components/card'
 import { Money } from '@/components/money'
+import { SideScroll } from '@/components/side-scroll'
 import { Caveat } from '@/components/caveat'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
@@ -11,7 +11,7 @@ import { formatAmount } from '@/lib/format'
 import { BANK_DATE_LAG_DAYS } from '@/lib/freshness'
 import type { Money as MoneyT } from '@/features/month/types'
 import type { Outlook } from '@/features/outlook/types'
-import { balanceRowLabel, daysBetween, monthName, plural } from './home-model'
+import { balanceRowLabel, countsInBalance, daysBetween, leftOutNote, monthName, NOT_IN_BALANCE, plural } from './home-model'
 
 const MAX_COLUMNS = 2
 
@@ -22,8 +22,6 @@ const MAX_COLUMNS = 2
  */
 export function OutlookCard({ query, reporting, showBalances, className }: { query: UseQueryResult<Outlook>; reporting?: string | null; showBalances: boolean; className?: string }) {
   const through = query.data?.window.through
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const scroll = useScrollCue(scrollRef, query.data)
   const title = through ? `Outlook through ${monthName(through)}` : 'Outlook'
   const action = (
     <Link to="/outlook" className={cardLinkClass}>
@@ -61,6 +59,8 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
     ...(balances ? [{ label: 'Balance minus still due', pick: (c: (typeof cols)[number]) => c.balance_less_still_due }] : []),
   ]
   const notes: string[] = []
+  const gone = balances ? leftOutNote(o, NOT_IN_BALANCE, countsInBalance(o)) : null
+  if (gone) notes.push(gone)
   for (const c of all) {
     if (!balances || !c.balance) continue
     const days = daysBetween(c.balance_as_of, o.as_of)
@@ -76,21 +76,11 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
       {all.length === 0 ? (
         <p className="text-small text-muted-foreground">No recorded commitment is still due in this window.</p>
       ) : (
-        // relative: the table's sr-only currency names are absolutely positioned, and would escape a static scroll box.
-        // When the columns are wider than the card (320 px, large text) the box scrolls sideways: it fades at the edge
-        // that hides a column, says so in words and can take focus, so no column is cut off without a sign. Narrower than
+        // When the columns are wider than the card (320 px, large text) the box scrolls sideways (SideScroll). Narrower than
         // 12rem the rows stack: the label, then each currency's figure on a line of its own (every row the same way, and
         // no padding beside a figure that could make the box wider than the card).
         <div>
-          <div
-            ref={scrollRef}
-            data-testid="home-outlook-scroll"
-            data-overflow={scroll.more ? 'more' : undefined}
-            tabIndex={scroll.scrollable ? 0 : undefined}
-            role={scroll.scrollable ? 'region' : undefined}
-            aria-label={scroll.scrollable ? title + ', scrolls sideways' : undefined}
-            className="@container relative -mx-1 overflow-x-auto px-1 focus-visible:outline-2 focus-visible:outline-ring data-[overflow=more]:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
-          >
+          <SideScroll label={title} cue="Scroll sideways for every currency" testId="home-outlook-scroll" className="@container -mx-1 px-1">
             <table className="w-full text-small" data-testid="home-outlook-table">
               <caption className="sr-only">{title}, per currency</caption>
               <thead className="@max-[12rem]:sr-only">
@@ -115,7 +105,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
                       const m = r.pick(c)
                       return (
                         <td key={c.currency} className="py-2.5 pl-3 text-right @max-[12rem]:basis-full @max-[12rem]:pt-0 @max-[12rem]:pb-0 @max-[12rem]:pl-0 @max-[12rem]:text-left">
-                          {m ? <Money amount={m.amount} currency={m.currency} size="row" className="font-normal" /> : <span className="text-muted-foreground">No balance</span>}
+                          {m ? <Money amount={m.amount} currency={m.currency} size="row" className="font-normal" fit /> : <span className="text-muted-foreground">No balance</span>}
                         </td>
                       )
                     })}
@@ -123,13 +113,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
                 ))}
               </tbody>
             </table>
-          </div>
-          {scroll.scrollable && (
-            <p data-testid="home-outlook-scroll-cue" className="mt-1 flex items-center justify-end gap-1 text-xs text-muted-foreground">
-              Scroll sideways for every currency
-              <MoveRight aria-hidden className="size-3.5" />
-            </p>
-          )}
+          </SideScroll>
           {more > 0 && (
             <p className="mt-2 text-xs">
               <Link to="/outlook" className={cardLinkClass}>
@@ -145,7 +129,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
         {notes.map((n) => (
           <p key={n} className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <History aria-hidden className="mt-0.5 size-3.5 shrink-0 text-status-stale" />
-            <span>{n}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{n}</span>
           </p>
         ))}
       </div>
@@ -153,30 +137,3 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
   )
 }
 
-/**
- * Whether the outlook table is wider than its box (scrollable) and still hides columns to the right (more), kept up to
- * date on scroll and resize, as the area navigation does for its row.
- */
-function useScrollCue(ref: RefObject<HTMLDivElement | null>, data: unknown) {
-  const [state, setState] = useState({ scrollable: false, more: false })
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const update = () => {
-      const scrollable = el.scrollWidth > el.clientWidth + 1
-      const more = scrollable && el.scrollLeft + el.clientWidth < el.scrollWidth - 1
-      setState((s) => (s.scrollable === scrollable && s.more === more ? s : { scrollable, more }))
-    }
-    update()
-    el.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
-    ro?.observe(el)
-    return () => {
-      el.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
-      ro?.disconnect()
-    }
-  }, [ref, data])
-  return state
-}

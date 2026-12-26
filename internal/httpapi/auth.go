@@ -28,6 +28,8 @@ type Access struct {
 	// enrollment: the route stays reachable for a session confined to
 	// enrolling a second factor (auth.require_2fa, ADR-0030).
 	enrollment bool
+	// anyUser: no [UserHeader] check ([Access.ForAnyUser]).
+	anyUser bool
 	// root: the sensitive-write gate of ADR-0066 point 19 ([Access.WithRootToken],
 	// [Access.WithSensitiveMembers]).
 	root rootMode
@@ -207,6 +209,14 @@ func (a Access) DuringEnrollment() Access {
 // AllowedDuringEnrollment reports whether the route is reachable during
 // required enrolment (OpenAPI x-ledger-during-enrollment).
 func (a Access) AllowedDuringEnrollment() bool { return a.enrollment }
+
+// ForAnyUser returns a with no [UserHeader] check, for the session read: it is
+// how a page learns who is signed in, so it answers whoever the caller names
+// (ADR-0117).
+func (a Access) ForAnyUser() Access {
+	a.anyUser = true
+	return a
+}
 
 // Grant returns the required grant, if the route requires exactly one. A
 // [RequiresAny] route has none: see [Access.Grants].
@@ -405,6 +415,13 @@ func (s *Server) authorize(pattern string, a Access, h http.Handler) http.Handle
 			return
 		}
 		isSession := p.Kind == authz.PrincipalUser && p.SessionID != ""
+		// The one check of UserHeader (ADR-0117), before anything is read or
+		// changed. Only for sessions: a browser attaches the cookie of whoever
+		// signed in last. The header's value is not logged.
+		if named := r.Header.Values(UserHeader); isSession && !a.anyUser && len(named) > 0 && (len(named) > 1 || named[0] != p.UserID) {
+			WriteError(w, r, signedInUserChanged())
+			return
+		}
 		isCreator := p.Kind == authz.PrincipalToken && p.CanCreateTokens
 		if a.kind == accessSessionOrTokenCreator && !isSession && !isCreator {
 			WriteError(w, r, Forbidden("this requires a signed-in session or a root token of the root account; other API tokens cannot create tokens"))

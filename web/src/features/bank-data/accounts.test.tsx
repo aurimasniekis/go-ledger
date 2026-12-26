@@ -44,7 +44,7 @@ const card = account('a7', { name: 'Example card', provider_account_type: 'CARD'
 const conn = (over: Partial<BankConnection> = {}): BankConnection => ({
   id: 'conn-1', provider: 'enable_banking', application: 'app', mode: 'app', environment: 'production', account_access: 'all', institution: { id: 'i1', name: 'Example Bank', country: 'FI' },
   status: 'active', needs_reconnect: false, freshness: 'fresh', consent_granted_at: fetched, consent_valid_until: '2027-03-01T10:00:00Z', consent_expires_soon: false, last_error: null,
-  accounts: [everyday], last_refresh_run: null, refresh_running: false, refresh_available_at: null, schedule: null, as_of: fetched, version: 1, created_at: fetched, updated_at: fetched, ...over,
+  accounts: [everyday], last_refresh_run: null, last_success_at: fetched, refresh_running: false, refresh_available_at: null, schedule: null, as_of: fetched, version: 1, created_at: fetched, updated_at: fetched, ...over,
 })
 
 function start(path: string, extra: Record<string, Handler> = {}, grants = ALL_GRANTS) {
@@ -113,13 +113,19 @@ describe('/accounts', () => {
     const items = STATES.map(([state], i) =>
       account('f' + i, {
         name: 'Account ' + state,
+        connection_id: state === 'disconnected' ? 'conn-gone' : 'conn-1',
         currency: i % 2 ? 'GBP' : 'EUR',
         freshness: { state, stale: state === 'stale', last_success_at: state === 'never_refreshed' ? null : recent, last_attempt_at: recent, last_error: null, notice_code: null },
         balances: state === 'never_refreshed' ? [] : [{ type: 'booked', amount: { amount: '10' + i + '.00', currency: i % 2 ? 'GBP' : 'EUR' }, reference_date: today, obtained_at: recent }],
       }),
     )
-    start('/accounts', { 'GET /api/v1/bank-accounts': ok({ items, next_cursor: null }) })
+    start('/accounts', {
+      'GET /api/v1/bank-accounts': ok({ items, next_cursor: null }),
+      'GET /api/v1/bank-connections': ok({ items: [conn(), conn({ id: 'conn-gone', status: 'disconnected', freshness: 'disconnected' })], next_cursor: null }),
+    })
     await screen.findAllByTestId('account-row')
+    // The reason of the disconnected one comes with the bank connections.
+    await waitFor(() => expect(screen.getAllByTestId('bank-row')).toHaveLength(2))
     for (const [i, [state, word]] of STATES.entries()) {
       const row = screen.getAllByTestId('account-row').find((r) => r.getAttribute('data-account-id') === 'f' + i)!
       expect(row).toHaveAttribute('data-freshness', state)
@@ -132,6 +138,16 @@ describe('/accounts', () => {
         expect(within(row).getByTestId('account-row-clocks')).toHaveTextContent('bank date ' + today)
       }
     }
+  })
+
+  it('names a fetched bank that reports no account any more, with when it was last asked', async () => {
+    const closed = account('a1', { no_longer_reported: true, balances: everyday.balances })
+    start('/accounts', { 'GET /api/v1/bank-connections': ok({ items: [conn({ freshness: 'never_refreshed', accounts: [closed] })], next_cursor: null }) })
+    const row = await screen.findByTestId('bank-row')
+    expect(row).toHaveTextContent('No accounts')
+    expect(row).toHaveTextContent('fetched')
+    expect(row).not.toHaveTextContent(/not fetched|bank date|Stale|Fresh\b/i)
+    expect((await screen.findAllByRole('link', { name: /No accounts/ })).length).toBeGreaterThan(0)
   })
 
   it('shows a consent ending within 14 days in the stale tone, and a later one quietly', async () => {
@@ -148,6 +164,12 @@ describe('/accounts', () => {
     expect(rows[0]!.className).toMatch(/text-status-stale/)
     expect(rows[1]).toHaveAttribute('data-soon', 'false')
     expect(rows[1]).toHaveTextContent('in 103 days')
+  })
+
+  it('shows no end of access for a disconnected bank: that access is no longer used', async () => {
+    start('/accounts', { 'GET /api/v1/bank-connections': ok({ items: [conn({ status: 'disconnected', freshness: 'disconnected', consent_valid_until: '2027-03-01T10:00:00Z' })], next_cursor: null }) })
+    await screen.findAllByTestId('bank-row')
+    expect(screen.queryByTestId('bank-consent')).toBeNull()
   })
 
   it('offers Refresh all only with connections:write', async () => {
@@ -291,7 +313,7 @@ describe('/accounts/:id and the PurposeControl', () => {
     expect(within(tiles).getByRole('region', { name: 'Bank data' })).toHaveTextContent('transactions through 2026-11-20')
     const facts = await screen.findByTestId('bank-facts')
     expect(facts).toHaveTextContent('Bank account typeSVGS (savings account)')
-    await waitFor(() => expect(screen.getByTestId('bank-facts')).toHaveTextContent('Consent until2027-03-01'))
+    await waitFor(() => expect(screen.getByTestId('bank-facts')).toHaveTextContent('Access until2027-03-01'))
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/Emergency fund\s*••\s*ending\s*0388/)
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Accounts')
   })
@@ -368,6 +390,24 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     expect(emergencyRadio).toHaveFocus()
   })
 
+  it('closes one account’s Purpose history when the browser goes back over several entries to another account', async () => {
+    const user = userEvent.setup()
+    const { history } = detail(rainy, {
+      ['GET /api/v1/bank-accounts/' + emergency.id]: ok(emergency),
+      ['GET /api/v1/bank-accounts/' + emergency.id + '/balances']: ok({ items: [], next_cursor: null }),
+    })
+    await screen.findByRole('heading', { name: /Rainy-day savings/ })
+    act(() => history.push('/accounts'))
+    await screen.findByRole('heading', { name: 'Accounts' })
+    act(() => history.push('/accounts/' + emergency.id))
+    await screen.findByRole('heading', { name: /Emergency fund/ })
+    await user.click(await screen.findByRole('button', { name: 'History' }))
+    await screen.findByRole('dialog', { name: 'Purpose history' })
+    act(() => history.go(-2))
+    await screen.findByRole('heading', { name: /Rainy-day savings/, hidden: true })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Purpose history' })).toBeNull())
+  })
+
   it('shows the history alert when History is opened after the audit log repeated a cursor', async () => {
     const user = userEvent.setup()
     detail(emergency, {
@@ -421,6 +461,41 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     expect(consent).toHaveTextContent('(in 14 days)')
     expect(consent).toHaveAttribute('data-soon', 'true')
     expect(consent.className).toMatch(/text-status-stale/)
+  })
+
+  it('shows no end of access while the bank is disconnected', async () => {
+    detail(rainy, { 'GET /api/v1/bank-connections': ok({ items: [conn({ status: 'disconnected', freshness: 'disconnected', accounts: [rainy] })], next_cursor: null }) })
+    await screen.findByTestId('account-tiles')
+    await screen.findByRole('region', { name: 'Bank data' })
+    expect(screen.queryByTestId('facts-consent')).toBeNull()
+  })
+})
+
+describe('Accounts without the right to read bank connections', () => {
+  it('says so instead of "No …", and asks for no bank data', async () => {
+    start('/accounts', {}, ['commitments:read', 'organisation:read'])
+    expect(await screen.findByRole('note')).toHaveTextContent('You cannot read bank connections.')
+    expect(screen.getByRole('note')).toHaveTextContent('needs the connections:read grant. Accounts, balances and totals are not shown.')
+    expect(screen.queryByTestId('accounts-tiles')).toBeNull()
+    expect(screen.queryByText(/\bNo /)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(calls.filter((c) => /bank-|outlook/.test(c.path))).toEqual([])
+  })
+})
+
+describe.each([
+  ['the account page', '/accounts/a1', 'This account and its balances are not shown.'],
+  ['Transactions', '/transactions', 'Transactions are not shown.'],
+  ['one transaction', '/transactions/t1', 'Transactions are not shown.'],
+])('%s without the right to read bank connections', (_, path, hidden) => {
+  it('says so, offers no retry and asks for no bank data', async () => {
+    start(path, {}, ['commitments:read', 'organisation:read'])
+    expect(await screen.findByRole('note')).toHaveTextContent('You cannot read bank connections.')
+    expect(screen.getByRole('note')).toHaveTextContent('needs the connections:read grant. ' + hidden)
+    expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull()
+    expect(screen.queryByText(/Select a row/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(calls.filter((c) => /bank-|transactions|outlook/.test(c.path))).toEqual([])
   })
 })
 

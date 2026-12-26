@@ -3,6 +3,7 @@ import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-ro
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, KeyRound, Link2, ShieldCheck } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
+import { useSaysMeUnread } from '@/components/me-unread'
 import { api, useMe, useSession } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { methodsQuery, navigation, oidcErrorMessage } from '@/lib/oidc'
@@ -17,7 +18,8 @@ import { QueryState } from '@/components/query-state'
 import { Settled } from '@/components/records'
 import { ShowOnceDialog } from '@/components/show-once-dialog'
 import { Button } from '@/components/ui/button'
-import { Facts, Outcome } from '@/features/settings/shared'
+import { Facts } from '@/components/facts'
+import { Outcome } from '@/features/settings/shared'
 import { factorBody } from './current-factor'
 import { EnrolmentSheet } from './enrolment-sheet'
 import { OwnPasswordSheet } from './password-sheet'
@@ -156,7 +158,7 @@ function TwoFactor({ onCodes, toTitle }: { onCodes: (codes: string[]) => void; t
           ))
         }
       >
-        <QueryState query={status} label="two-factor status" stamp="none">
+        <QueryState bare query={status} label="two-factor status" stamp="none">
           {(s) =>
             s.enabled ? (
               <div>
@@ -194,6 +196,8 @@ function TwoFactor({ onCodes, toTitle }: { onCodes: (codes: string[]) => void; t
         title="Turn off two-factor authentication?"
         description="Signing in will no longer ask for a code, and your recovery codes stop working. You can set it up again at any time."
         confirmLabel="Turn off"
+        check="It is not known whether two-factor was turned off: check this page before you try again."
+        reread={refresh}
         onConfirm={async (factor) => {
           await apiFetch(api('/auth/two-factor'), { method: 'DELETE', json: factorBody(factor) })
           turnedOff.current = true
@@ -213,6 +217,8 @@ function TwoFactor({ onCodes, toTitle }: { onCodes: (codes: string[]) => void; t
         title="Replace your recovery codes?"
         description="You get ten new codes, shown once. Every earlier code stops working at once."
         confirmLabel="Replace codes"
+        check="It is not known whether your codes were replaced, and new ones cannot be shown again. Replace them again before you rely on a recovery code."
+        reread={refresh}
         onConfirm={async (factor) => {
           const r = await apiFetch<RecoveryCodes>(api('/auth/two-factor/recovery-codes'), { method: 'POST', json: factorBody(factor) })
           onCodes(r.recovery_codes)
@@ -229,6 +235,7 @@ const useLink = () => useQuery({ queryKey: ['oidc-link'], queryFn: () => apiFetc
 function Password({ onNotice }: { onNotice: (text: string | undefined) => void }) {
   const qc = useQueryClient()
   const me = useMe()
+  useSaysMeUnread(!me.data)
   const link = useLink()
   const [open, setOpen] = useState(false)
   const at = me.data?.password_changed_at
@@ -252,7 +259,7 @@ function Password({ onNotice }: { onNotice: (text: string | undefined) => void }
           )
         }
       >
-        <QueryState query={me} label="your account" stamp="none">
+        <QueryState bare query={me} label="your account" stamp="none">
           {() =>
             at ? (
               <div>
@@ -295,6 +302,7 @@ function SingleSignOn({ toTitle }: { toTitle: () => void }) {
   const [unlinking, setUnlinking] = useState(false)
   const unlinked = useRef(false)
   const link = useMutation({
+    meta: { what: 'The link to single sign-on' },
     mutationFn: async () => {
       const r = await apiFetch<{ authorization_url: string }>(api('/auth/oidc/link'), { method: 'POST', json: { return_to: '/account/security' } })
       navigation.goTo(r.authorization_url)
@@ -335,7 +343,7 @@ function SingleSignOn({ toTitle }: { toTitle: () => void }) {
             {outcome.text}
           </p>
         )}
-        <QueryState query={status} label="single sign-on status" stamp="none">
+        <QueryState bare query={status} label="single sign-on status" stamp="none">
           {(s) =>
             s.linked ? (
               <div>
@@ -361,6 +369,8 @@ function SingleSignOn({ toTitle }: { toTitle: () => void }) {
         title="Unlink single sign-on?"
         description="You will no longer be able to sign in through the identity provider. You need another sign-in method."
         confirmLabel="Unlink"
+        check="It is not known whether single sign-on was unlinked: check this page before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: ['oidc-link'] })}
         onCloseAutoFocus={(e) => {
           // The Unlink button is gone with the link.
           if (!unlinked.current) return

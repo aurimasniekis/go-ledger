@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
 import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react'
-import { PopoverRoot } from '@/components/menu-roots'
+import { PopoverContent, PopoverRoot } from '@/components/menu-roots'
 import { Button } from '@/components/ui/button'
 import { DateInput } from '@/components/ui/date-input'
 import { Input, Select } from '@/components/ui/input'
@@ -14,10 +14,10 @@ import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { EmptyState } from '@/components/state-panels'
-import { QueryState } from '@/components/query-state'
+import { QueryState, Unread } from '@/components/query-state'
 import { StatusBadge } from '@/components/status-badge'
 import { useToastPlacement } from '@/components/toast'
-import { ApiError, apiFetch } from '@/lib/api'
+import { apiFetch, isGone } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
@@ -25,6 +25,13 @@ import { useAllDefinitions } from '@/features/organisation/api'
 import { bankDataKey, txParams, useBankAccounts, useTransactions, type TxGrants } from './api'
 import { accountTitle } from './accounts-page'
 import { purposeOf } from './accounts-model'
+import { useApplicationOff, type OffReason } from '@/features/banking/application-off'
+import { shownFreshness } from '@/features/banking/diagnosis'
+import { accountBankDate } from '@/components/shell/freshness-pill'
+import { readFreshness } from '@/lib/freshness'
+import { useReportingZone } from '@/lib/reporting-zone'
+import type { FreshnessState } from '@/features/banking/types'
+import { fetchOf, SEVERITY } from '@/features/home/home-model'
 import { FreshnessBadge } from './freshness'
 import { PURPOSE_ORDER, purposeLabel } from './purposes'
 import { MatchingChip, TransactionPanel, bookingLabel } from './transaction-panel'
@@ -52,6 +59,79 @@ function useCounts(s: TxSearch, can: TxGrants, enabled: boolean) {
   })
 }
 
+interface Read {
+  account: BankAccountEntry
+  state: FreshnessState
+  /** The bank's own date for the balance, when the fetch reads fresh but that date is old (as on Accounts). */
+  oldDate?: string
+}
+
+/** One list per bank connection, in the order the banks first appear. */
+function byBank(reads: Read[]): Read[][] {
+  const banks = new Map<string, Read[]>()
+  for (const r of reads) banks.set(r.account.connection_id, [...(banks.get(r.account.connection_id) ?? []), r])
+  return [...banks.values()]
+}
+
+/**
+ * One bank in the summary. One account is named; several are counted, out of the bank's `total` when some of those are
+ * fresh (`total` is unknown while not all accounts are loaded), with each state they are in once, worst first, and
+ * the oldest last success. An account the bank no longer reports keeps its old state: it speaks for the bank only when
+ * no reported account is in the entry.
+ */
+function BankEntry({ entries, total, first, why }: { entries: Read[]; total?: number; first: boolean; why: OffReason }) {
+  const one = entries.length === 1 ? entries[0]!.account : undefined
+  const reported = entries.filter((r) => !r.account.no_longer_reported)
+  const speaking = reported.length > 0 ? reported : entries
+  const gone = entries.length - reported.length
+  const rank = (s: FreshnessState) => SEVERITY.indexOf(fetchOf(s))
+  const oldDates = speaking.map((r) => r.oldDate).filter((d): d is string => !!d).sort()
+  const states = [...new Set(speaking.map((r) => r.state))].sort((a, b) => rank(a) - rank(b)).filter((s, _, all) => s !== 'fresh' || (all.length === 1 && oldDates.length === 0))
+  const times = speaking.map((r) => r.account.freshness.last_success_at)
+  const fetched = times.filter((t): t is string => !!t).sort((a, b) => Date.parse(a) - Date.parse(b))
+  const never = times.length - fetched.length
+  const institution = entries[0]!.account.institution.name
+  const count = total !== undefined && entries.length < total ? `${entries.length} of ${total}` : String(entries.length)
+  return (
+    <li className="inline">
+      {!first && '; '}
+      <span className="font-semibold">{one ? `${accountTitle(one)} (${institution})` : `${institution}, ${count} accounts`}</span>{' '}
+      {states.map((s) => (
+        <Fragment key={s}>
+          <FreshnessBadge state={s} why={why} />{' '}
+        </Fragment>
+      ))}
+      {oldDates.length > 0 && (
+        <>
+          <StatusBadge status="stale" label="Old bank date" />{' '}
+          <span className="text-muted-foreground">
+            · {new Set(oldDates).size > 1 ? 'oldest bank date ' : 'bank date '}
+            <span className="whitespace-nowrap">
+              <DateText value={oldDates[0]!} />
+            </span>{' '}
+          </span>
+        </>
+      )}
+      {gone > 0 && (
+        <>
+          <StatusBadge status="stale" label={(one || gone === entries.length ? '' : gone + ' ') + 'No longer reported by the bank'} />{' '}
+        </>
+      )}
+      <span className="text-muted-foreground">
+        {fetched.length === 0 ? (
+          '· last success never'
+        ) : (
+          <>
+            · {never > 0 && `${never} never fetched · `}
+            {never > 0 || new Set(fetched).size > 1 ? 'oldest last success ' : 'last success '}
+            <InstantText value={fetched[0]!} wrap />
+          </>
+        )}
+      </span>
+    </li>
+  )
+}
+
 /**
  * Accounts in scope that are not fresh, named on one line, so a stale list is never mistaken for a current one. What it
  * means is behind "Details", so the banner stays one line on a laptop and two on a phone.
@@ -59,28 +139,29 @@ function useCounts(s: TxSearch, can: TxGrants, enabled: boolean) {
 function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccountEntry[]; scope?: string; complete: boolean }) {
   const [open, setOpen] = useState(false)
   const why = useId()
+  const bank = useApplicationOff()
+  const zone = useReportingZone()
   const inScope = scope ? accounts.filter((a) => a.id === scope) : accounts
-  const notFresh = inScope.filter((a) => a.freshness.state !== 'fresh' || a.no_longer_reported)
+  const read = inScope.map((account) => {
+    const state = shownFreshness(account.freshness, account.freshness.last_error?.kind, bank.of(account.connection_id))
+    const date = accountBankDate(account)
+    const old = state === 'fresh' && readFreshness(account.freshness.last_success_at ?? undefined, date, zone) === 'old-bank-date'
+    return { account, state, oldDate: old ? date : undefined }
+  })
+  const notFresh = read.filter((r) => r.state !== 'fresh' || r.oldDate !== undefined || r.account.no_longer_reported)
   if (inScope.length === 0 || notFresh.length === 0) return null
   return (
     <div role="region" aria-label="Data freshness" data-testid="freshness-summary" className="rounded-xl border border-status-stale/40 bg-status-stale-bg px-3 py-1 text-small">
       {/* Inline flow: the accounts, then Details, wrap as one sentence (one line on a laptop, two on a phone). */}
       <ul className="inline">
-        {notFresh.map((a, i) => (
-          <li key={a.id} className="inline">
-            {i > 0 && '; '}
-            <span className="font-semibold">
-              {accountTitle(a)} ({a.institution.name})
-            </span>{' '}
-            <FreshnessBadge state={a.freshness.state} error={a.freshness.last_error} />
-            {a.no_longer_reported && (
-              <>
-                {' '}
-                <StatusBadge status="stale" label="No longer reported by the bank" />
-              </>
-            )}{' '}
-            <span className="text-muted-foreground">· last success {a.freshness.last_success_at ? <InstantText value={a.freshness.last_success_at} wrap /> : 'never'}</span>
-          </li>
+        {byBank(notFresh).map((entries, i) => (
+          <BankEntry
+            key={entries[0]!.account.connection_id}
+            entries={entries}
+            total={complete ? inScope.filter((a) => a.connection_id === entries[0]!.account.connection_id).length : undefined}
+            first={i === 0}
+            why={bank.reason(entries[0]!.account.connection_id)}
+          />
         ))}
       </ul>{' '}
       <button
@@ -139,7 +220,7 @@ interface MerchantFilter {
 }
 function useMerchantFilter(id: string | undefined): MerchantFilter {
   const m = useMerchant(id ?? '', !!id)
-  const notFound = m.error instanceof ApiError && m.error.status === 404
+  const notFound = isGone(m.error)
   const failed = m.isError && !notFound
   const label = m.data?.display_name
   return { label, name: label ?? (notFound ? 'not found' : failed ? 'could not be loaded' : 'loading…'), notFound, failed, retry: () => void m.refetch() }
@@ -267,7 +348,7 @@ function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch;
           <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content aria-label="Dates" align="start" sideOffset={6} collisionPadding={12} className="z-50 w-[22rem] max-w-[calc(100vw-24px)] space-y-3 rounded-xl border border-border bg-surface-raised p-4 shadow-card">
+          <PopoverContent aria-label="Dates" align="start" className="w-[22rem] space-y-3">
             <p className="text-small font-semibold">Dates</p>
             <p className="text-label text-muted-foreground">The date that places a transaction: booking date, else value date, else transaction date.</p>
             <DateFields s={s} set={set} inline resetKey={clears + '.' + anyDates} />
@@ -283,7 +364,7 @@ function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch;
                 Any dates
               </Button>
             )}
-          </Popover.Content>
+          </PopoverContent>
         </Popover.Portal>
       </PopoverRoot>
       {features.category && <CategorySelect s={s} set={set} className={PILLISH} />}
@@ -446,10 +527,10 @@ function Pills({ s, set, canMatch, counts, lead, trail }: { s: TxSearch; set: (n
 
 const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase'
 
-function SortHeader({ label, dir, onClick, className }: { label: string; dir: 'ascending' | 'descending' | 'none'; onClick: () => void; className?: string }) {
+function SortHeader({ label, dir, onClick, className, style }: { label: string; dir: 'ascending' | 'descending' | 'none'; onClick: () => void; className?: string; style?: CSSProperties }) {
   const Icon = dir === 'ascending' ? ArrowUp : dir === 'descending' ? ArrowDown : ArrowDownUp
   return (
-    <th scope="col" aria-sort={dir} className={cn(TH, className)}>
+    <th scope="col" aria-sort={dir} className={cn(TH, className)} style={style}>
       <button type="button" onClick={onClick} className="-mx-1 inline-flex items-center gap-1 rounded-sm px-1 uppercase hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         {label}
         <Icon aria-hidden className="size-3.5" />
@@ -481,10 +562,15 @@ interface ListProps {
  *
  * The columns follow the list's own width (container queries on the list column), so the payee keeps 200 px or more
  * beside the open panel: below 40rem the matching chip moves into the payee cell's second line, and Account and
- * Category get their own columns only from 56rem (the account is named under the payee until then).
+ * Category get their own columns only from 56rem (the account is named under the payee until then). Below 28rem (large
+ * text beside the rail and the panel) each row stacks as on a phone: date, payee, amount, all wrapping, so no amount is
+ * cut; the sort buttons stay above the rows.
  */
 function TxTable({ items, accounts, selected, search, select, open, setOrder, tbody }: ListProps & { setOrder: (o: TxSearch['order']) => void; tbody: React.RefObject<HTMLTableSectionElement | null> }) {
   const hasCategory = items.some((t) => t.category !== undefined && !t.category_redacted)
+  // The amount column holds the longest amount whole: it widens past w-28 only for a figure longer than "−2 318.45".
+  const longest = Math.max(...items.map((t) => signedLength(t.amount.amount)))
+  const amountWidth = longest > 9 ? { width: longest * 0.5 + 3.75 + 'rem' } : undefined
   const tabbable = selected && items.some((t) => t.id === selected) ? selected : items[0]?.id
   const dateDir = search.order === 'oldest' ? 'ascending' : !search.order ? 'descending' : 'none'
   const amountDir = search.order === 'amount_asc' ? 'ascending' : search.order === 'amount_desc' ? 'descending' : 'none'
@@ -503,12 +589,12 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
   }
   return (
     <Card className="overflow-hidden">
-      <table className="w-full table-fixed text-left text-small">
+      <table className="w-full table-fixed text-left text-small @max-[28rem]:block">
         <caption className="sr-only">Bank transactions, {orderWords(search)}. Select a row to see its details beside the list.</caption>
-        <thead className="border-b border-border">
-          <tr>
-            <SortHeader label="Date" dir={dateDir} onClick={() => setOrder(search.order === undefined ? 'oldest' : undefined)} className="w-[6.5rem] pr-2 pl-4" />
-            <th scope="col" className={TH}>
+        <thead className="border-b border-border @max-[28rem]:block">
+          <tr className="@max-[28rem]:flex @max-[28rem]:flex-wrap @max-[28rem]:justify-between">
+            <SortHeader label="Date" dir={dateDir} onClick={() => setOrder(search.order === undefined ? 'oldest' : undefined)} className="w-[6.5rem] pr-2 pl-4 @max-[28rem]:w-auto" />
+            <th scope="col" className={cn(TH, '@max-[28rem]:sr-only')}>
               Payee and bank text
             </th>
             <th scope="col" className={cn(TH, 'hidden w-36 @min-[56rem]:table-cell')}>
@@ -522,10 +608,10 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
             <th scope="col" className={cn(TH, 'hidden w-48 @min-[40rem]:table-cell')}>
               Matching
             </th>
-            <SortHeader label="Amount" dir={amountDir} onClick={() => setOrder(search.order === 'amount_desc' ? 'amount_asc' : 'amount_desc')} className="w-28 pr-4 text-right [&>button]:ml-auto [&>button]:flex" />
+            <SortHeader label="Amount" dir={amountDir} onClick={() => setOrder(search.order === 'amount_desc' ? 'amount_asc' : 'amount_desc')} className="w-28 pr-4 text-right @max-[28rem]:!w-auto [&>button]:ml-auto [&>button]:flex" style={amountWidth} />
           </tr>
         </thead>
-        <tbody ref={tbody} className="divide-y divide-border">
+        <tbody ref={tbody} className="divide-y divide-border @max-[28rem]:block">
           {items.map((t, i) => {
             const on = t.id === selected
             const account = accounts.get(t.account_id)
@@ -540,16 +626,20 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                 onClick={() => select(t.id)}
                 onKeyDown={(e) => move(e, i)}
                 className={cn(
-                  'h-13 cursor-pointer align-middle outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-                  on ? 'bg-secondary/60 [&>td:first-child]:shadow-[inset_3px_0_0_var(--color-primary)]' : 'hover:bg-muted/60',
+                  // No outline-none here: it sets the outline style that outline-2 reads, so no ring would be drawn.
+                  'h-13 cursor-pointer align-middle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                  // The last row lies in the card's rounded corners: its ring follows them.
+                  'last:rounded-b-[calc(var(--radius-card)-1px)]',
+                  '@max-[28rem]:block @max-[28rem]:h-auto @max-[28rem]:py-1',
+                  on ? SELECTED_ROW : 'hover:bg-muted/60',
                 )}
               >
-                <td className="py-2 pr-2 pl-4 whitespace-nowrap text-muted-foreground">
+                <td className="py-2 pr-2 pl-4 whitespace-nowrap text-muted-foreground @max-[28rem]:block @max-[28rem]:py-1">
                   <DateText value={t.date} />
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-3 py-2 @max-[28rem]:block @max-[28rem]:px-4 @max-[28rem]:py-0">
                   <span className="flex min-w-0 items-center gap-3">
-                    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
+                    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground @max-[28rem]:hidden">
                       {payeeInitials(t)}
                     </span>
                     <span className="min-w-0">
@@ -560,17 +650,18 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                         replace
                         resetScroll={false}
                         tabIndex={-1}
-                        className={cn('block truncate font-semibold hover:underline', t.bank_text_redacted && 'font-medium text-muted-foreground')}
+                        data-payee
+                        className={cn('block truncate font-semibold hover:underline @max-[28rem]:break-words @max-[28rem]:whitespace-normal', t.bank_text_redacted && 'font-medium text-muted-foreground')}
                       >
                         {name}
                       </Link>
-                      <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex min-w-0 items-center gap-2 @max-[28rem]:flex-col @max-[28rem]:items-start @max-[28rem]:gap-1">
                         {/* Below 40rem of list the matching chip leads the second line (its column is hidden). */}
                         <span className="flex max-w-full min-w-0 shrink-0 empty:hidden @min-[40rem]:hidden">
                           {/* Below 24rem of list (a 200 % text table beside the panel) the chip wraps inside the payee cell. */}
                           <MatchingChip t={t} compact className="max-w-full @max-[24rem]:whitespace-normal" />
                         </span>
-                        <span className="min-w-0 truncate font-mono text-label text-muted-foreground">
+                        <span className="min-w-0 truncate font-mono text-label text-muted-foreground @max-[28rem]:max-w-full @max-[28rem]:break-words @max-[28rem]:whitespace-normal">
                           {t.bank_text_redacted ? '' : t.counterparty && t.description ? t.description : ''}
                           <span className="@min-[56rem]:hidden">{account ? (t.counterparty && t.description && !t.bank_text_redacted ? ' · ' : '') + accountTitle(account) : ''}</span>
                         </span>
@@ -589,8 +680,8 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                     <MatchingChip t={t} />
                   </span>
                 </td>
-                <td className="py-2 pr-4 pl-2 text-right">
-                  <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="block" />
+                <td className="py-2 pr-4 pl-2 text-right @max-[28rem]:block @max-[28rem]:py-1 @max-[28rem]:pl-4 @max-[28rem]:text-left">
+                  <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode alignEnd className="block @min-[28rem]:whitespace-nowrap" />
                   {t.booking_status !== 'booked' && <span className="block text-label font-semibold text-status-stale">{bookingLabel(t)}</span>}
                   {!t.freshness.reported && <span className="block text-label text-muted-foreground">No longer reported</span>}
                 </td>
@@ -601,6 +692,23 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
       </table>
     </Card>
   )
+}
+
+// The selected row's tint and 3 px bar: on the first cell in the table, on the whole row where it is stacked. With the
+// keyboard focus the bar is 5 px, so that 3 px of it still show inside the 2 px ring.
+const SELECTED_ROW = cn(
+  'bg-secondary/60',
+  '@min-[28rem]:[&>td:first-child]:shadow-[inset_3px_0_0_var(--color-primary)] @min-[28rem]:focus-visible:[&>td:first-child]:shadow-[inset_5px_0_0_var(--color-primary)]',
+  '@max-[28rem]:shadow-[inset_3px_0_0_var(--color-primary)] @max-[28rem]:focus-visible:shadow-[inset_5px_0_0_var(--color-primary)]',
+  // Forced colours drop the tint and the shadow, so the bar is a border there.
+  '@min-[28rem]:forced-colors:[&>td:first-child]:border-l-4 @min-[28rem]:forced-colors:[&>td:first-child]:border-l-[Highlight]',
+  '@max-[28rem]:forced-colors:border-l-4 @max-[28rem]:forced-colors:border-l-[Highlight]',
+)
+
+/** The characters of a signed amount's figure: the sign, the digits with their group separators, and the fraction. */
+function signedLength(amount: string) {
+  const [whole, fraction] = amount.trim().replace(/^[-+]/, '').split('.')
+  return 1 + whole!.length + Math.floor((whole!.length - 1) / 3) + (fraction === undefined ? 0 : 1 + fraction.length)
 }
 
 /** The phone feed (spec v2 6.3): day headings, rows of avatar · payee · account (· Pending) · chips · signed amount; a tap opens the page. */
@@ -626,13 +734,13 @@ function TxFeed({ items, accounts, search, list, onOpen }: Pick<ListProps, 'item
                       params={{ id: t.id }}
                       search={search}
                       onClick={onOpen}
-                      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[17rem]:grid-cols-[minmax(0,1fr)]"
+                      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:rounded-xl focus-visible:outline-ring @max-[17rem]:grid-cols-[minmax(0,1fr)]"
                     >
                       <span aria-hidden className="row-span-2 grid size-9 place-items-center self-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground @max-[17rem]:hidden">
                         {payeeInitials(t)}
                       </span>
                       <span className="min-w-0">
-                        <span className={cn('block truncate text-small font-semibold @max-[17rem]:whitespace-normal @max-[17rem]:break-words', t.bank_text_redacted && 'font-medium text-muted-foreground')}>{payee(t)}</span>
+                        <span data-payee className={cn('block truncate text-small font-semibold @max-[17rem]:whitespace-normal @max-[17rem]:break-words', t.bank_text_redacted && 'font-medium text-muted-foreground')}>{payee(t)}</span>
                         <span className="block truncate text-label text-muted-foreground @max-[17rem]:whitespace-normal @max-[17rem]:break-words">
                           {account ? accountTitle(account) : 'Unknown account'}
                           {t.booking_status !== 'booked' && (
@@ -644,7 +752,7 @@ function TxFeed({ items, accounts, search, list, onOpen }: Pick<ListProps, 'item
                           {!t.freshness.reported && ' · No longer reported'}
                         </span>
                       </span>
-                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="row-span-2 self-center text-small @max-[17rem]:col-start-1 @max-[17rem]:row-span-1 @max-[17rem]:justify-self-start" />
+                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode className="row-span-2 self-center text-small @min-[17rem]:whitespace-nowrap @max-[17rem]:col-start-1 @max-[17rem]:row-span-1 @max-[17rem]:justify-self-start" />
                       <span className="col-start-2 flex min-w-0 pt-1 empty:hidden @max-[17rem]:col-start-1">
                         <MatchingChip t={t} compact />
                       </span>
@@ -674,19 +782,22 @@ function Listed<T>({ query, children }: { query: Parameters<typeof QueryState<T>
 }
 
 /** /transactions/:id below lg: the panel's content as its own page, with the way back to the list and its filters. */
-function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; accounts: BankAccountEntry[] }) {
+function PhoneDetail({ id, search, accounts, accountsUnknown }: { id: string; search: TxSearch; accounts: BankAccountEntry[]; accountsUnknown?: 'loading' | 'unreadable' }) {
   // A Toast at the bottom would cover "Your changes", the row it confirms: on this page it shows near the top, below the
   // back link, so the way back stays in reach while it is open.
   const back = useRef<HTMLAnchorElement>(null)
   useToastPlacement({ top: useCallback(() => below(back.current), []) })
+  const me = useMe()
   return (
     <div className="space-y-4">
       <Link ref={back} to="/transactions" search={search} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-small font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <ArrowLeft aria-hidden className="size-4" />
         Transactions
       </Link>
+      {/* The list, which says this on the desktop, is not drawn here. */}
+      {me.isFetched && !me.data && <Unread query={me} label="your permissions" held="The category, merchant and transfer mark cannot be changed until they load." />}
       <Card className="p-4">
-        <TransactionPanel id={id} accounts={accounts} level={1} />
+        <TransactionPanel id={id} accounts={accounts} accountsUnknown={accountsUnknown} level={1} />
       </Card>
     </div>
   )
@@ -747,6 +858,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
   const mf = useMerchantFilter(merchantId)
   const accounts = useBankAccounts()
   const all = useMemo(() => accounts.data ?? [], [accounts.data])
+  const accountsUnknown = accounts.data && !accounts.hasNextPage ? undefined : accounts.isError ? 'unreadable' : 'loading'
   const byId = useMemo(() => new Map(all.map((a) => [a.id, a])), [all])
   const list = useTransactions(search, features, !!me.data && (desktop || !id))
   const counts = useCounts(search, features, !!me.data && (desktop || !id))
@@ -814,7 +926,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
     tbody.current?.querySelector('tr[data-transaction-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
   }, [id, desktop, list.data])
 
-  if (!desktop && id) return <PhoneDetail id={id} search={search} accounts={all} />
+  if (!desktop && id) return <PhoneDetail id={id} search={search} accounts={all} accountsUnknown={accountsUnknown} />
 
   // Count only what the list applies: a filter the session lacks the grant for is never sent (txParams), so it neither
   // counts in "Filters (n)" nor brings up Clear.
@@ -860,7 +972,8 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
         <div className="@container min-w-0 space-y-3">
           {/* Above the list it describes; the DetailPanel says its own account's freshness, so the panel starts level with the list. */}
           {accounts.data && <FreshnessSummary accounts={accounts.data} scope={search.account} complete={!accounts.hasNextPage} />}
-          <Listed query={list}>
+          {/* Without /me no filter of the address can be applied (each needs a grant), so there is no list to show. */}
+          {!me.data ? <Unread query={me} label="transactions" /> : <Listed query={list}>
             {(items) =>
               items.length === 0 ? (
                 <Card className="p-2">
@@ -919,7 +1032,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
                 </>
               )
             }
-          </Listed>
+          </Listed>}
         </div>
         {desktop && (
           <aside
@@ -932,7 +1045,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
           >
             <Card className="p-5">
               {id ? (
-                <TransactionPanel key={id} id={id} placeholder={list.data?.find((t) => t.id === id)} accounts={all} onClose={close} headingRef={panelHeading} />
+                <TransactionPanel key={id} id={id} placeholder={list.data?.find((t) => t.id === id)} accounts={all} accountsUnknown={accountsUnknown} onClose={close} headingRef={panelHeading} />
               ) : (
                 <div className="space-y-2 py-6 text-center" data-testid="panel-empty">
                   <h2 className="text-heading font-semibold">No transaction selected</h2>

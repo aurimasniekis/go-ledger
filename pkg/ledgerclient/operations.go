@@ -49,6 +49,8 @@ var (
 	opUnmatchMatch   = operation{ID: "unmatchPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/unmatch"}
 	opUnconfirmMatch = operation{ID: "unconfirmPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/unconfirm"}
 	opUnrejectMatch  = operation{ID: "unrejectPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/unreject"}
+	opRejectGroup    = operation{ID: "rejectPaymentMatchGroup", Method: http.MethodPost, Path: "/payment-matches/reject-group"}
+	opUnrejectGroup  = operation{ID: "unrejectPaymentMatchGroup", Method: http.MethodPost, Path: "/payment-matches/unreject-group"}
 	opReplaceMatch   = operation{ID: "confirmPaymentMatchReplacing", Method: http.MethodPost, Path: "/payment-matches/{id}/confirm-replacing"}
 	opCorrectMatch   = operation{ID: "correctPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/correct"}
 	opReverseMatch   = operation{ID: "reversePaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/reverse"}
@@ -77,7 +79,7 @@ var (
 	opListBankInstitutions            = operation{ID: "listBankInstitutions", Method: http.MethodGet, Path: "/bank-applications/{application}/institutions", Query: []string{"country"}}
 	opListBankAccounts                = operation{ID: "listBankAccounts", Method: http.MethodGet, Path: "/bank-accounts", Query: []string{"limit", "cursor", "connection_id", "provider", "currency", "purpose", "no_longer_reported"}}
 	opGetBankAccount                  = operation{ID: "getBankAccount", Method: http.MethodGet, Path: "/bank-accounts/{id}"}
-	opSetBankAccountPurpose           = operation{ID: "setBankAccountPurpose", Method: http.MethodPut, Path: "/bank-accounts/{id}/purpose"}
+	opSetBankAccountPurpose           = operation{ID: "setBankAccountPurpose", Method: http.MethodPut, Path: "/bank-accounts/{id}/purpose", Query: []string{"removed_version"}}
 	opGetBankAccountPurpose           = operation{ID: "getBankAccountPurpose", Method: http.MethodGet, Path: "/bank-accounts/{id}/purpose"}
 	opListBankAccountPurposes         = operation{ID: "listBankAccountPurposes", Method: http.MethodGet, Path: "/bank-account-purposes"}
 	opSetBankAccountPurposeCounting   = operation{ID: "setBankAccountPurposeCounting", Method: http.MethodPut, Path: "/bank-account-purposes/{purpose}"}
@@ -93,6 +95,8 @@ var (
 	opReconnectBankConn               = operation{ID: "reconnectBankConnection", Method: http.MethodPost, Path: "/bank-connections/{id}/reconnect"}
 	opRefreshBankConn                 = operation{ID: "refreshBankConnection", Method: http.MethodPost, Path: "/bank-connections/{id}/refresh"}
 	opDisconnectBankConn              = operation{ID: "disconnectBankConnection", Method: http.MethodPost, Path: "/bank-connections/{id}/disconnect"}
+	opPreviewBankConnPurge            = operation{ID: "previewBankConnectionPurge", Method: http.MethodGet, Path: "/bank-connections/{id}/purge-preview"}
+	opPurgeBankConn                   = operation{ID: "purgeBankConnection", Method: http.MethodPost, Path: "/bank-connections/{id}/purge"}
 
 	opListRates    = operation{ID: "listRates", Method: http.MethodGet, Path: "/rates", Query: []string{"limit", "cursor", "provider", "source", "base", "quote", "date[gte]", "date[lte]"}}
 	opRatesStatus  = operation{ID: "getRatesStatus", Method: http.MethodGet, Path: "/rates/status"}
@@ -159,7 +163,7 @@ var (
 	// Cash flow and own-transfer marks (task B6a, ADR-0088).
 	opGetCashFlow       = operation{ID: "getCashFlow", Method: http.MethodGet, Path: "/cash-flow", Query: []string{"month"}}
 	opGetTransferMark   = operation{ID: "getTransactionTransferMark", Method: http.MethodGet, Path: "/transactions/{id}/transfer-mark"}
-	opSetTransferMark   = operation{ID: "setTransactionTransferMark", Method: http.MethodPut, Path: "/transactions/{id}/transfer-mark"}
+	opSetTransferMark   = operation{ID: "setTransactionTransferMark", Method: http.MethodPut, Path: "/transactions/{id}/transfer-mark", Query: []string{"removed_version"}}
 	opClearTransferMark = operation{ID: "clearTransactionTransferMark", Method: http.MethodDelete, Path: "/transactions/{id}/transfer-mark"}
 
 	// Decision tasks (task L6c, ADR-0065).
@@ -207,11 +211,11 @@ var operations = []operation{
 	opListOccur, opGetOccur, opGetOutlook, opGetAttention,
 	opListManualPayments, opRecordManualPayment, opGetManualPayment, opDeleteManualPayment,
 	opSetOverride, opUndoOverride,
-	opListMatches, opMatchCounts, opCreateMatch, opGetMatch, opConfirmMatch, opRejectMatch, opUnmatchMatch, opCorrectMatch, opReverseMatch, opUnconfirmMatch, opUnrejectMatch, opReplaceMatch,
+	opListMatches, opMatchCounts, opCreateMatch, opGetMatch, opConfirmMatch, opRejectMatch, opUnmatchMatch, opCorrectMatch, opReverseMatch, opUnconfirmMatch, opUnrejectMatch, opRejectGroup, opUnrejectGroup, opReplaceMatch,
 	opRunMatching,
 	opLatestMatching,
 	opListDeferrals, opCreateDeferral, opGetDeferral, opReviseDeferral, opUndoDeferral, opDeferralHistory, opAddDeferralAdjust, opRemoveDeferralAdjust, opMarkAdjustmentPaid, opUnmarkAdjustmentPaid,
-	opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opListBankAccounts, opGetBankAccount, opGetBankAccountPurpose, opSetBankAccountPurpose, opResetBankAccountPurpose, opListBankAccountPurposes, opSetBankAccountPurposeCounting, opResetBankAccountPurposeCounting, opListBankAccountBalances, opListTransactions, opCountTransactions, opGetTransaction, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
+	opPreviewBankConnPurge, opPurgeBankConn, opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opListBankAccounts, opGetBankAccount, opGetBankAccountPurpose, opSetBankAccountPurpose, opResetBankAccountPurpose, opListBankAccountPurposes, opSetBankAccountPurposeCounting, opResetBankAccountPurposeCounting, opListBankAccountBalances, opListTransactions, opCountTransactions, opGetTransaction, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
 	opListRates, opRatesStatus, opRefreshRates,
 	opListSettings, opGetDeploymentSetting, opGetSettingsGroup, opUpdateSettingsGroup, opResetSettingsGroup,
 	opListDecisionProviders, opGetDecisionProvider, opUpdateDecisionProvider, opResetDecisionProvider,

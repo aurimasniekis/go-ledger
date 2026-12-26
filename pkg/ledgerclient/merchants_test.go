@@ -58,6 +58,8 @@ func TestMerchantRequestShape(t *testing.T) {
 	if merge.Moved.Aliases != 2 || merge.Moved.Decisions != 1 || merge.Kept != 3 || merge.Replaced != 1 {
 		t.Errorf("merge answer decoded as %+v", merge)
 	}
+	_, err = c.MergeMerchants(ctx, "m1", 6, "m2", ExpectedMergedVersion(4))
+	must(err)
 	_, err = c.GetTransactionMerchant(ctx, "tx1")
 	must(err)
 	_, err = c.ReviewTransactionMerchant(ctx, "tx1", MerchantDecision{Decision: MerchantCorrected, MerchantID: "m1"})
@@ -83,6 +85,7 @@ func TestMerchantRequestShape(t *testing.T) {
 		"POST /api/v1/merchants/m1/aliases ? if-match= {\"name\":\"Lidl Vilnius\"}",
 		"DELETE /api/v1/merchants/m1/aliases/a%2F1 ? if-match= null",
 		"POST /api/v1/merchants/m1/merge ? if-match=\"6\" {\"merchant_id\":\"m2\"}",
+		"POST /api/v1/merchants/m1/merge ? if-match=\"6\" {\"merchant_id\":\"m2\",\"merchant_version\":4}",
 		"GET /api/v1/transactions/tx1/merchant ? if-match= null",
 		"PUT /api/v1/transactions/tx1/merchant/review ? if-match= {\"decision\":\"corrected\",\"merchant_id\":\"m1\"}",
 		"PUT /api/v1/transactions/tx1/merchant/review ? if-match= {\"decision\":\"rejected\"}",

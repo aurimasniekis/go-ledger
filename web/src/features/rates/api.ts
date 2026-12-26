@@ -23,6 +23,7 @@ export function useRates() {
 export function useRefreshRates() {
   const qc = useQueryClient()
   return useMutation({
+    meta: { what: 'The refresh of the exchange rates' },
     mutationFn: () => apiFetch<RatesRun>('/api/v1/rates/refreshes', { method: 'POST' }),
     // A refresh only adds or revises cached rates, and a refused or failed one changes nothing: reload either way.
     onSettled: () => qc.invalidateQueries({ queryKey: ratesKey }),

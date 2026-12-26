@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
+import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -34,10 +35,11 @@ beforeEach(() => {
     ...signedIn(),
     ['GET ' + MONTH]: () => json(200, month),
     ['POST ' + PLANS]: (r) => routes['POST ' + PLANS]!(r),
+    ['PATCH ' + PLANS + '/p1']: (r) => routes['PATCH']!(r),
     ['POST ' + PLANS + '/p1/undo']: (r) => routes['undo']!(r),
     ['POST ' + PLANS + '/p1/adjustments']: (r) => routes['addFee']!(r),
     ['POST ' + PLANS + '/p1/adjustments/f1/paid']: (r) => routes['paid']!(r),
-    ['GET ' + PLANS + '/p1']: () => json(200, plan({ version: 3 })),
+    ['GET ' + PLANS + '/p1']: (r) => routes['plan']?.(r) ?? json(200, plan({ version: 3 })),
     'GET /api/v1/payment-matches': () => json(200, { items: [], next_cursor: null }),
   })
 })
@@ -78,7 +80,7 @@ describe('Planning a later payment date', () => {
     await userEvent.type(within(form).getByLabelText(/Reason/), 'salary arrives late')
     await userEvent.click(within(form).getByRole('button', { name: 'Save plan' }))
     // Pending: not saved, inputs locked, nothing claims it is planned.
-    expect(await within(form).findByText('Not saved yet')).toBeInTheDocument()
+    expect(await within(form).findByText('Not confirmed yet')).toBeInTheDocument()
     expect(screen.queryByText('Plan saved')).toBeNull()
     expect(within(form).getByLabelText(/Planned date/)).toBeDisabled()
     const post = calls.find((c) => c.method === 'POST' && c.path === PLANS)!
@@ -124,6 +126,46 @@ describe('Planning a later payment date', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
     expect(await screen.findByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'Plan a later date' })).toBeNull()
+  })
+})
+
+describe('A plan of an occurrence that is not recorded', () => {
+  const notRecorded = () => withPlan(plan(), { payment: payment({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded', outstanding_amount: eur('10.00') }) })
+  const sheetOf = async () => {
+    open()
+    await choose('Rent a', 'Manage plan')
+    return screen.findByRole('dialog', { name: 'Manage the plan' })
+  }
+
+  it('offers no change of the plan and says nothing is owed or can be planned again, while fees and undo stay', async () => {
+    notRecorded()
+    const sheet = await sheetOf()
+    expect(await within(sheet).findByRole('button', { name: 'Undo plan' })).toBeEnabled()
+    expect(within(sheet).getByRole('button', { name: 'Record a fee or interest' })).toBeEnabled()
+    expect(within(sheet).queryByRole('button', { name: 'Change plan' })).toBeNull()
+    expect(within(sheet).getByTestId('plan-summary')).toHaveTextContent('Not recorded: it was due before this commitment was created, so it is not counted as outstanding and the plan cannot be changed.')
+    expect(sheet).not.toHaveTextContent(/still owed/i)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Undo plan' }))
+    const undo = within(sheet).getByRole('group', { name: 'Undo this plan' })
+    expect(undo).toHaveTextContent('A new plan cannot be made for it afterwards, as it is not recorded.')
+    expect(undo).not.toHaveTextContent('plan a later date again')
+    routes['undo'] = () => json(200, plan({ state: 'undone', version: 2 }))
+    await userEvent.click(within(undo).getByRole('button', { name: 'Undo plan' }))
+    expect(await toast('Plan undone')).toHaveTextContent('Nothing was marked paid')
+  })
+
+  it('offers no form for a new plan after an undo whose answer was lost', async () => {
+    notRecorded()
+    routes['undo'] = () => {
+      month = summary([item('a', { due_date: '2026-11-05', payment: payment({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded' }) })])
+      throw new TypeError('connection lost')
+    }
+    const panel = await sheetOf()
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Undo plan' }))
+    await userEvent.click(within(within(panel).getByRole('group', { name: 'Undo this plan' })).getByRole('button', { name: 'Undo plan' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Plan a later date' })
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('The plan was undone, perhaps by your earlier try.')
+    expect(within(sheet).queryByRole('form', { name: 'Plan a later payment date' })).toBeNull()
   })
 })
 
@@ -269,6 +311,68 @@ describe('Changing and undoing a plan', () => {
     expect(screen.getByTestId('plan-summary')).toBeInTheDocument()
   })
 
+  // Planned in October for November: the undo takes the row, and its plan, out of the month it is made from.
+  const carried = () =>
+    summary([], {
+      carried_in: [item('a', { month: '2026-10', due_date: '2026-10-05', deferral: plan({ version: 3, planned_date: '2026-11-20', planned_month: '2026-11', original_due_date: '2026-10-05' }), payment: payment({ status: 'overdue', timing: 'overdue', outstanding_amount: eur('10.00') }) })],
+    })
+  const undoPressed = async () => {
+    const panel = await manage()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Undo plan' }))
+    await userEvent.click(within(panel).getByRole('group', { name: 'Undo this plan' }).querySelector('button')!)
+    return panel
+  }
+
+  it.each([
+    ['its answer was lost', () => { throw new TypeError('connection lost') }, 'The plan was undone, perhaps by your earlier try.'],
+    ['somebody else undid it first', () => json(409, { code: 'version_conflict', message: 'changed', request_id: 'r' }), 'The plan was already undone.'],
+  ] as const)('says from the month a plan was carried into that it is undone, when %s', async (_, answer, words) => {
+    month = carried()
+    routes['undo'] = () => {
+      month = summary([])
+      routes['plan'] = () => json(200, plan({ version: 4, state: 'undone' }))
+      return answer()
+    }
+    await undoPressed()
+    const sheet = await screen.findByRole('dialog', { name: 'Plan a later date' })
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('Plan undone' + words + ' Rent a is planned in October 2026 again, on its original due date 2026-10-05.')
+    expect(within(sheet).getByRole('form', { name: 'Plan a later payment date' })).toBeInTheDocument()
+    expect(sheet).not.toHaveTextContent('still in place')
+    expect(sheet).not.toHaveTextContent('A plan is not a payment')
+  })
+
+  it('does not say the plan is still in place after it changed elsewhere', async () => {
+    withPlan(plan({ version: 3 }))
+    routes['undo'] = () => json(409, { code: 'version_conflict', message: 'changed', request_id: 'r' })
+    const panel = await undoPressed()
+    const alert = (await within(panel).findByText(/This plan has changed since this page was read/)).closest('[role=alert]')!
+    expect(alert).toHaveTextContent('Undo failed')
+    expect(alert).not.toHaveTextContent('still in place')
+  })
+
+  it.each([
+    ['was stored', true],
+    ['was not stored', false],
+  ])('after an undo that got no answer and %s, says what became of the plan', async (_, stored) => {
+    withPlan(plan({ version: 3 }))
+    routes['undo'] = () => {
+      if (stored) month = summary([item('a', { due_date: '2026-11-05', payment: payment({ status: 'overdue', timing: 'overdue', outstanding_amount: eur('10.00') }) })])
+      throw new TypeError('connection lost')
+    }
+    const panel = await manage()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Undo plan' }))
+    await userEvent.click(within(panel).getByRole('group', { name: 'Undo this plan' }).querySelector('button')!)
+    if (!stored) return expect(await within(panel).findByText('The plan may be undone: check before you try again.')).toBeInTheDocument()
+    const sheet = await screen.findByRole('dialog', { name: 'Plan a later date' })
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('Plan undoneThe plan was undone, perhaps by your earlier try. Rent a is planned in November 2026 again, on its original due date 2026-11-05. Nothing was marked paid.')
+    expect(within(sheet).getByRole('form', { name: 'Plan a later payment date' })).toBeInTheDocument()
+    // It is about that undo: opened again, the Sheet is the plain form.
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    await choose('Rent a', 'Plan a later date')
+    expect(within(await screen.findByRole('dialog', { name: 'Plan a later date' })).queryByRole('alert')).toBeNull()
+  })
+
   it('uses the plan version on screen for a change and reports a version conflict in words', async () => {
     withPlan(plan({ version: 2 }))
     routes['PATCH'] = () => json(409, { code: 'version_conflict', message: 'stale', request_id: 'r', reconciliation: { current_version: 3 } })
@@ -289,5 +393,174 @@ describe('Changing and undoing a plan', () => {
     expect(patch.headers['If-Match']).toBe('"2"')
     expect(patch.body).toEqual({ plan_type: 'personal', planned_date: '2026-12-20', reason: null })
     expect(await within(form).findByRole('alert')).toHaveTextContent('This plan changed elsewhere')
+  })
+})
+
+describe('The plan Sheets ask before they drop what was entered (C-S10-UI-8)', () => {
+  const plain = async () => {
+    await choose('Rent a', 'Plan a later date')
+    return screen.findByRole('dialog', { name: 'Plan a later date' })
+  }
+  const manage = async () => {
+    await choose('Rent a', 'Manage plan')
+    return screen.findByRole('dialog', { name: 'Manage the plan' })
+  }
+
+  it('a new plan: asks with a typed date or another kind, not when untouched or after the save', async () => {
+    const user = userEvent.setup()
+    routes['POST ' + PLANS] = () => json(201, plan({ planned_date: '2026-12-05' }))
+    open()
+    await closesAtOnce(user, await plain())
+
+    let dialog = await plain()
+    const date = within(dialog).getByLabelText(/Planned date/)
+    await user.type(date, '2026-12-05')
+    await asksAndKeeps(user, dialog, date)
+    await discards(user, dialog)
+
+    dialog = await plain()
+    await user.click(within(dialog).getAllByRole('radio').find((r) => !(r as HTMLInputElement).checked)!)
+    await discards(user, dialog)
+
+    dialog = await plain()
+    await user.type(within(dialog).getByLabelText(/Planned date/), '2026-12-05')
+    await user.click(within(dialog).getByRole('button', { name: 'Save plan' }))
+    await closedUnasked(dialog)
+  })
+
+  it('changing a plan: the form as the plan has it closes at once, a changed reason asks', async () => {
+    const user = userEvent.setup()
+    withPlan(plan({ version: 3, reason: 'salary' }))
+    open()
+    let dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Change plan' }))
+    await closesAtOnce(user, dialog)
+
+    dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Change plan' }))
+    const reason = within(dialog).getByLabelText(/Reason/)
+    await user.type(reason, ' is late')
+    await asksAndKeeps(user, dialog, reason)
+    // Cancel is the person's own choice: back to the plan, and then nothing is left to lose.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await closesAtOnce(user, dialog)
+  })
+
+  it('a fee: asks for Escape and for the Close button while typed, and not once the server saved it', async () => {
+    const user = userEvent.setup()
+    withPlan(plan({ version: 3 }))
+    routes['addFee'] = () => json(201, plan({ version: 4 }))
+    open()
+    const fee = async (dialog: HTMLElement) => {
+      await user.click(within(dialog).getByRole('button', { name: 'Record a fee or interest' }))
+      return within(dialog).getByRole('group', { name: 'Record a fee or interest' })
+    }
+    let dialog = await manage()
+    await fee(dialog)
+    await closesAtOnce(user, dialog)
+
+    dialog = await manage()
+    await user.selectOptions(within(await fee(dialog)).getByLabelText('Kind'), 'interest')
+    await discards(user, dialog)
+
+    dialog = await manage()
+    let amount = within(await fee(dialog)).getByLabelText(/Amount/)
+    await user.type(amount, '5.00')
+    await asksAndKeeps(user, dialog, amount)
+    // The text button "Close" under the plan is not Cancel: it asks as ✕ does.
+    await user.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]!)
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Close without saving?' })).getByRole('button', { name: 'Close without saving' }))
+    await closedUnasked(dialog)
+
+    dialog = await manage()
+    const form = await fee(dialog)
+    amount = within(form).getByLabelText(/Amount/)
+    await user.type(amount, '5.00')
+    await user.click(within(form).getByRole('button', { name: 'Save fee' }))
+    await waitFor(() => expect(within(dialog).queryByRole('group', { name: 'Record a fee or interest' })).toBeNull())
+    await closesAtOnce(user, dialog)
+  })
+
+  // The fee form is a <form> for the notice about an ended session: Enter must not record money through it.
+  it('a fee: Enter in a field sends nothing', async () => {
+    const user = userEvent.setup()
+    withPlan(plan({ version: 3 }))
+    routes['addFee'] = () => json(201, plan({ version: 4 }))
+    open()
+    const dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Record a fee or interest' }))
+    await user.type(within(dialog).getByLabelText(/Amount/), '5.00{Enter}')
+    await user.type(within(dialog).getByLabelText(/Note/), 'late{Enter}')
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([])
+  })
+
+  it('undoing a plan: a typed reason asks', async () => {
+    const user = userEvent.setup()
+    withPlan(plan({ version: 3 }))
+    open()
+    const dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Undo plan' }))
+    const reason = within(dialog).getByLabelText(/Reason/)
+    await user.type(reason, 'paid after all')
+    await asksAndKeeps(user, dialog, reason)
+    await discards(user, dialog)
+  })
+})
+
+describe('Closing Manage the plan while a save runs (C-S10-UI-10)', () => {
+  const manage = async () => {
+    await choose('Rent a', 'Manage plan')
+    return screen.findByRole('dialog', { name: 'Manage the plan' })
+  }
+  const closesOver = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, button: string) => {
+    await user.click(within(dialog).getByRole('button', { name: button }))
+    const asked = await screen.findByRole('alertdialog', { name: 'Close this form?' })
+    expect(asked).toHaveTextContent('was sent and may be saved')
+    await user.click(within(asked).getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  }
+
+  it.each([
+    ['a new plan', 'Plan a later date', 'Plan a later date', /Planned date/, '2026-12-05', 'Save plan', 'POST ' + PLANS],
+    ['a changed plan', 'Manage plan', 'Manage the plan', /Reason/, ' is late', 'Save changes', 'PATCH'],
+  ])('%s that is out asks as sent, and a refusal is said after closing', async (what, menu, title, field, typed, save, route) => {
+    const user = userEvent.setup()
+    if (what === 'a changed plan') withPlan(plan({ version: 3, reason: 'salary' }))
+    let answer: (r: Reply) => void = () => {}
+    routes[route] = () => new Promise<Reply>((r) => (answer = r))
+    open()
+    await choose('Rent a', menu)
+    const dialog = await screen.findByRole('dialog', { name: title })
+    if (what === 'a changed plan') await user.click(within(dialog).getByRole('button', { name: 'Change plan' }))
+    await user.type(within(dialog).getByLabelText(field), typed)
+    await user.click(within(dialog).getByRole('button', { name: save }))
+    await closesOver(user, dialog, 'Cancel')
+    answer(json(409, { code: 'version_conflict', message: 'stale' }))
+    expect(await toast(/plan.*was not saved$/i)).toBeInTheDocument()
+  })
+
+  it('a fee and an undo that are out: their Cancel asks, and the result is said', async () => {
+    const user = userEvent.setup()
+    withPlan(plan({ version: 3 }))
+    let answer: (r: Reply) => void = () => {}
+    const later = () => new Promise<Reply>((r) => (answer = r))
+    routes['addFee'] = later
+    routes['undo'] = later
+    open()
+    let dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Record a fee or interest' }))
+    await user.type(within(dialog).getByLabelText(/Amount/), '5.00')
+    await user.click(within(dialog).getByRole('button', { name: 'Save fee' }))
+    await closesOver(user, dialog, 'Cancel')
+    answer(json(201, plan({ version: 4 })))
+    expect(await toast(/fee.*: saved$/i)).toBeInTheDocument()
+
+    dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Undo plan' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Undo plan' }))
+    await closesOver(user, dialog, 'Keep the plan')
+    answer(json(409, { code: 'version_conflict', message: 'stale' }))
+    expect(await toast('Undoing the plan was not saved')).toBeInTheDocument()
   })
 })

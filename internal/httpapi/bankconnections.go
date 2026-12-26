@@ -35,15 +35,18 @@ var (
 // retry (bank_unavailable, bank_rate_limited, refresh_in_progress), or fix the
 // request (bank_request_rejected).
 const (
-	CodeBankReconnectRequired Code = "bank_reconnect_required"  // 409: consent expired or revoked; only a new consent helps, retrying cannot
-	CodeBankUnavailable       Code = "bank_unavailable"         // 503: the provider or bank failed for now; retrying later may work
-	CodeBankRateLimited       Code = "bank_rate_limited"        // 429: the provider or bank asked for a pause; Retry-After says how long when known
-	CodeBankRejected          Code = "bank_request_rejected"    // 422: the provider refused the request; retrying the same request cannot work
-	CodeConnectionNotActive   Code = "connection_not_active"    // 409: the connection is pending, disconnected, failed or needs a new consent
-	CodeRefreshCooldown       Code = "refresh_cooldown"         // 429: this connection was refreshed a moment ago; Retry-After says how long until a refresh on request is allowed (D-B6c)
-	CodeRefreshInProgress     Code = "refresh_in_progress"      // 409: a refresh of this connection is already running
-	CodeConsentUnknown        Code = "consent_not_found"        // 409: the redirect matches no consent in progress (already used or replaced)
-	CodeConnectUnavailable    Code = "bank_connect_unavailable" // 409: banking.redirect_url is not configured
+	CodeBankReconnectRequired Code = "bank_reconnect_required"     // 409: consent expired or revoked; only a new consent helps, retrying cannot
+	CodeBankUnavailable       Code = "bank_unavailable"            // 503: the provider or bank failed for now; retrying later may work
+	CodeBankRateLimited       Code = "bank_rate_limited"           // 429: the provider or bank asked for a pause; Retry-After says how long when known
+	CodeBankRejected          Code = "bank_request_rejected"       // 422: the provider refused the request; retrying the same request cannot work
+	CodeConnectionNotActive   Code = "connection_not_active"       // 409: the connection is pending, disconnected, failed or needs a new consent
+	CodeRefreshCooldown       Code = "refresh_cooldown"            // 429: this connection was refreshed a moment ago; Retry-After says how long until a refresh on request is allowed (D-B6c)
+	CodeRefreshInProgress     Code = "refresh_in_progress"         // 409: a refresh of this connection is already running
+	CodeConsentUnknown        Code = "consent_not_found"           // 409: the redirect matches no consent in progress (already used or replaced)
+	CodePurgeConnected        Code = "connection_not_disconnected" // 409: only a disconnected connection can be deleted; disconnect it first
+	CodePurgeChanged          Code = "purge_preview_changed"       // 409: what would be deleted or kept changed since the preview; read a new one and confirm again
+	CodePurgeBackup           Code = "purge_backup_failed"         // 503: the backup before the deletion could not be written; nothing was deleted
+	CodeConnectUnavailable    Code = "bank_connect_unavailable"    // 409: banking.redirect_url is not configured
 )
 
 type bankCapabilitiesJSON struct {
@@ -174,6 +177,9 @@ type bankConnectionJSON struct {
 	LastError          *bankErrorJSON           `json:"last_error"`
 	Accounts           []bankAccountJSON        `json:"accounts"`
 	LastRun            *bankRunJSON             `json:"last_refresh_run"`
+	// LastSuccessAt is the last successful fetch (see bankconnect.View); null
+	// when none ever succeeded.
+	LastSuccessAt *time.Time `json:"last_success_at"`
 	// RefreshRunning: a refresh is still going on in the background (its last
 	// run is running, or a refresh just requested outlived the wait). Poll the
 	// connection until it is false.
@@ -189,6 +195,10 @@ type bankConnectionJSON struct {
 	// PreviousSessionEndFailed is only ever set by completeBankConnection:
 	// a reconnect replaced a provider session that could not be ended.
 	PreviousSessionEndFailed bool `json:"previous_session_end_failed,omitempty"`
+	// SessionNotEnded is only ever set by disconnectBankConnection: the
+	// stored provider session was not ended, because the bank application is
+	// not in force.
+	SessionNotEnded bool `json:"session_not_ended,omitempty"`
 }
 
 func timePtr(t time.Time) *time.Time {
@@ -216,29 +226,6 @@ func waitText(d time.Duration) string {
 
 func days(d time.Duration) int { return int(d / (24 * time.Hour)) }
 
-// freshnessRank orders states from worst to best for the connection-level
-// summary.
-var freshnessRank = map[banking.FreshnessState]int{
-	banking.FreshnessReconnectRequired: 0, banking.FreshnessDisconnected: 1, banking.FreshnessFailed: 2,
-	banking.FreshnessStale: 3, banking.FreshnessNeverRefreshed: 4, banking.FreshnessFresh: 5,
-}
-
-// connectionOwnFreshness is the freshness a connection has before any account
-// says otherwise: what its status alone implies. The connections list and the
-// month view share it so they never disagree about a connection without accounts.
-func connectionOwnFreshness(st banking.ConnectionStatus) banking.FreshnessState {
-	switch st {
-	case banking.ConnectionReconnectRequired:
-		return banking.FreshnessReconnectRequired
-	case banking.ConnectionActive:
-		return banking.FreshnessNeverRefreshed
-	case banking.ConnectionFailed:
-		return banking.FreshnessFailed
-	default:
-		return banking.FreshnessDisconnected
-	}
-}
-
 func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 	c := v.Connection
 	out := bankConnectionJSON{ID: c.ID, Provider: c.Provider, Application: c.Application, Mode: c.Mode, Environment: c.Environment, AccountAccess: c.AccountAccess,
@@ -250,10 +237,7 @@ func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 	if c.Status == banking.ConnectionActive && !c.ConsentValidUntil.IsZero() && c.ConsentValidUntil.Sub(v.AsOf) <= bankconnect.ConsentWarnDays*24*time.Hour {
 		out.ConsentExpiresSoon = true
 	}
-	out.Freshness = connectionOwnFreshness(c.Status)
-	if c.Status == banking.ConnectionActive && len(v.Accounts) > 0 {
-		out.Freshness = banking.FreshnessFresh
-	}
+	out.Freshness = v.Freshness()
 	for _, a := range v.Accounts {
 		aj := bankAccountJSON{ID: a.Account.ID, Name: a.Account.Name, Product: a.Account.Product, Currency: a.Account.Currency.String(), NoLongerReported: a.NoLonger,
 			Purpose: a.Account.EffectivePurpose(), PurposeSource: a.Account.PurposeSource(), DefaultPurpose: a.Account.DefaultPurpose(), PurposeVersion: purposeVersion(a.Account), PurposeSetAt: purposeSetAt(a.Account), ProviderAccountType: strPtr(a.Account.TypeCode),
@@ -280,15 +264,13 @@ func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 			}
 			aj.Balances = append(aj.Balances, bj)
 		}
-		if !a.NoLonger && c.Status == banking.ConnectionActive && freshnessRank[a.Freshness.State] < freshnessRank[out.Freshness] {
-			out.Freshness = a.Freshness.State
-		}
 		out.Accounts = append(out.Accounts, aj)
 	}
 	if r := v.LastRun; r != nil {
 		out.LastRun = &bankRunJSON{ID: string(r.ID), StartedAt: r.StartedAt.UTC(), FinishedAt: timePtr(r.FinishedAt), Outcome: r.Outcome, Error: bankErr(r.ErrorKind, r.ErrorCode),
 			AccountsFailed: r.AccountsFailed, TransactionsInserted: r.TransactionsInserted, TransactionsRejected: r.TransactionsRejected}
 	}
+	out.LastSuccessAt = timePtr(v.LastSuccessAt)
 	out.RefreshRunning = v.RefreshRunning
 	out.RefreshAvailableAt = timePtr(v.RefreshAvailableAt)
 	if s := v.Schedule; s != nil {
@@ -339,6 +321,12 @@ func bankError(w http.ResponseWriter, err error) error {
 	case errors.Is(err, banking.ErrRefreshInProgress):
 		retryAfter(30 * time.Second)
 		return conflict(CodeRefreshInProgress, "a refresh of this connection is already running; try again shortly")
+	case errors.Is(err, banking.ErrPurgeConnected):
+		return conflict(CodePurgeConnected, "only a disconnected bank can be deleted; disconnect it first")
+	case errors.Is(err, banking.ErrPurgeChanged):
+		return conflict(CodePurgeChanged, "what would be deleted or kept has changed since the preview; read the preview again and confirm that one")
+	case errors.Is(err, bankconnect.ErrPurgeBackup):
+		return &Error{Status: http.StatusServiceUnavailable, Code: CodePurgeBackup, Message: "the backup before the deletion could not be written, so nothing was deleted; the server log says why", Cause: err}
 	case errors.Is(err, banking.ErrNotFound):
 		return NotFound("no such bank connection")
 	case errors.As(err, &pe):
@@ -646,7 +634,8 @@ func registerBankConnections(s *Server, svc *bankconnect.Service) {
 			WriteError(w, r, err)
 			return
 		}
-		if _, err := svc.Disconnect(r.Context(), actor(r), id, expected); err != nil {
+		done, err := svc.Disconnect(r.Context(), actor(r), id, expected)
+		if err != nil {
 			var vc *resource.VersionConflictError
 			if errors.As(err, &vc) {
 				if cur, gerr := svc.View(r.Context(), id); gerr == nil {
@@ -662,8 +651,13 @@ func registerBankConnections(s *Server, svc *bankconnect.Service) {
 			WriteError(w, r, bankError(w, err))
 			return
 		}
-		write(w, http.StatusOK, v)
+		out := toBankConnectionJSON(v)
+		out.SessionNotEnded = done.SessionNotEnded
+		SetVersion(w, v.Connection.Version)
+		WriteJSON(w, http.StatusOK, out)
 	}))
+
+	registerBankPurge(s, svc, item, connID)
 }
 
 func purposeVersion(a banking.StoredAccount) *int64 {

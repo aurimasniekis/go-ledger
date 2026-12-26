@@ -1,9 +1,10 @@
 import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
+import { SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { Amount, DateText } from '@/components/formatted'
-import { ApiError } from '@/lib/api'
-import { setStatusOverride } from './api'
+import { MAY_BE_SAVED, mayBeSaved, StoredBefore, Unanswered, useSave } from '@/lib/saves'
+import { getOverride, setStatusOverride, type OverrideResult } from './api'
 import type { MonthItem } from './types'
 
 /**
@@ -15,23 +16,27 @@ export function OverrideForm({ item, offline, onClose, onSaved }: { item: MonthI
   const uid = useId()
   const [reason, setReason] = useState('')
   const [missing, setMissing] = useState(false)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const p = item.payment
-  const submit = async () => {
-    if (!reason.trim()) {
-      setMissing(true)
-      return
-    }
-    setPending(true)
-    setError(null)
-    try {
-      const saved = await setStatusOverride(item.id, item.version, { status: 'paid', reason: reason.trim() })
-      await onSaved(saved.version)
-    } catch (e) {
-      setError(e instanceof ApiError || e instanceof Error ? e.message : 'The request failed.')
-      setPending(false)
-    }
+  /** The saves that got no answer, and the version one of them made (ADR-0116, point 8). */
+  const [unanswered] = useState(() => new Unanswered())
+  const [made, setMade] = useState(0)
+  const version = Math.max(item.version, made)
+  const save = useSave({
+    what: 'The status',
+    // onSaved says it, in the page's notification.
+    late: 'itself',
+    networkMode: 'always',
+    mutationFn: () => {
+      const body = { status: 'paid' as const, reason: reason.trim() }
+      return unanswered.save<OverrideResult>({ version, values: body }, () => setStatusOverride(item.id, version, body), () => getOverride(item.id), (now) => setMade(now.version))
+    },
+    onSuccess: (saved) => onSaved(saved.version),
+  })
+  const pending = save.isPending
+  useSheetUnsaved(reason.trim() !== '', save.tracked)
+  const submit = () => {
+    if (!reason.trim()) setMissing(true)
+    else if (!pending) save.mutate()
   }
   return (
     <form
@@ -40,7 +45,7 @@ export function OverrideForm({ item, offline, onClose, onSaved }: { item: MonthI
       className="space-y-4 text-small"
       onSubmit={(e) => {
         e.preventDefault()
-        void submit()
+        submit()
       }}
     >
       <p>
@@ -73,20 +78,22 @@ export function OverrideForm({ item, offline, onClose, onSaved }: { item: MonthI
         <Button type="submit" disabled={pending || offline}>
           {pending ? 'Saving…' : 'Mark paid'}
         </Button>
-        <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+        <SheetCancel variant="ghost" onCancel={onClose} busy={pending}>
           Cancel
-        </Button>
+        </SheetCancel>
         {pending && (
           <span role="status">
-            <StatusBadge status="pending" label="Not saved yet" />
+            <StatusBadge status="pending" label="Not confirmed yet" />
           </span>
         )}
       </div>
-      {error && (
+      {save.isError && (
         <div role="alert" className="space-y-1">
-          <StatusBadge status="save_failed" label="Not marked paid" />
-          <p>{error}</p>
-          <p className="text-muted-foreground">Nothing changed. Your reason is still here; try again or cancel.</p>
+          <StatusBadge status="save_failed" label={mayBeSaved(save.error) ? 'Not confirmed' : save.error instanceof StoredBefore ? 'Reason not saved' : 'Not marked paid'} />
+          <p>{save.error.message}</p>
+          {!(save.error instanceof StoredBefore) && <p className="text-muted-foreground">
+            {mayBeSaved(save.error) ? MAY_BE_SAVED + ' Your reason is still here.' : 'Nothing changed. Your reason is still here; try again or cancel.'}
+          </p>}
         </div>
       )}
     </form>

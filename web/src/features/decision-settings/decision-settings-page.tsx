@@ -1,15 +1,16 @@
 import { useRef, useState, type ReactNode } from 'react'
+import { Unread } from '@/components/query-state'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
-import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
+import { NoAccess } from '@/components/page-state'
 import { SegmentedControl } from '@/components/segmented-control'
 import { LoadingState } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
 import { useLoadAll } from '@/features/organisation/api'
-import { ReadOnlyBand } from '@/features/settings/shared'
+import { ReadOnlyBand } from '@/components/band'
 import { holds, useMe } from '@/lib/auth'
 import { useConsents, useDecisionObjects } from './api'
 import { ApplyBand } from './apply-band'
@@ -44,14 +45,20 @@ export function DecisionSettingsPage() {
   const me = useMe()
   const search = useSearch({ strict: false }).tab
   const tab: DecisionTab = TABS.find((t) => t.key === search)?.key ?? 'providers'
-  if (me.isPending) return <LoadingState label="your permissions" />
+  if (!me.data)
+    return (
+      <section aria-labelledby="decision-settings-title">
+        <Header />
+        <Unread query={me} label="your permissions" />
+      </section>
+    )
   return (
     <section aria-labelledby="decision-settings-title">
       <Header />
-      {holds(me.data?.grants, 'integrations:read') ? (
-        <Content tab={tab} canWrite={holds(me.data?.grants, 'integrations:write')} />
+      {holds(me.data.grants, 'integrations:read') ? (
+        <Content tab={tab} canWrite={holds(me.data.grants, 'integrations:write')} />
       ) : (
-        <Notice role="alert">You are not permitted to see this page: decision provider, task and consent settings are for administrators.</Notice>
+        <NoAccess>You are not permitted to see this page: decision provider, task and consent settings are for administrators.</NoAccess>
       )}
     </section>
   )

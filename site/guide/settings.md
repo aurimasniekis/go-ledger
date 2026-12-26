@@ -7,7 +7,7 @@
 <Shot name="settings" alt="The settings screen with the settings pages in three cards" />
 
 - **Pinned values.** A value set by a flag, the environment or the YAML file is pinned: shown as text with its layer. Change it where it is set.
-- **Unsaved changes** are marked and counted in a bar with Discard and Save changes. Leaving the page with unsaved changes asks first.
+- **Unsaved changes** are marked and counted in a bar with Discard and Save changes. Leaving the page or signing out with unsaved changes asks first, as on every page with a form.
 - **Secrets are write-only.** A secret can be set, replaced or cleared, and is never shown again.
 - **Sensitive changes** ask for confirmation and a recent sign-in, and a change that cannot be applied reports a stable failure code instead of pretending.
 - **Concurrent edits** are refused with the current version, never overwritten.

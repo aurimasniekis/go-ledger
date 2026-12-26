@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -46,6 +46,12 @@ afterEach(() => {
   setCsrfToken(null)
 })
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('suggestions review', () => {
   it('shows a pending suggestion with its provenance, the named choice and the state in words', async () => {
     start()
@@ -68,7 +74,13 @@ describe('suggestions review', () => {
     const note = await screen.findByText(/Accepted: category Groceries/)
     expect(note).toHaveTextContent('suggested by testprov/test-model')
     expect(posts()).toHaveLength(1)
-    await waitFor(() => expect(screen.getByText(/No suggestions are waiting/)).toBeInTheDocument())
+    // The card keeps its place, says what happened and has nothing left to press (ADR-0101, point 12).
+    const card = screen.getByRole('article')
+    expect(card).toContainElement(note)
+    await waitFor(() => expect(card).toHaveTextContent('Accepted'))
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument()
+    expect(note).toHaveFocus()
+    expect(screen.getByText(/Nothing left to review/)).toBeInTheDocument()
   })
 
   it('rejects without assigning anything', async () => {
@@ -118,7 +130,7 @@ describe('suggestions review', () => {
     expect(screen.queryByText(/Accepted:/)).not.toBeInTheDocument()
   })
 
-  it('keeps the explanation and its focus when the reload removes the card (the server flipped to accepted)', async () => {
+  it('keeps the card, the explanation and its focus when the list drops the suggestion (decided elsewhere)', async () => {
     const user = userEvent.setup()
     extra['POST /api/v1/suggestions/sg-a/accept'] = () => {
       sugs = [suggestion('a', { state: 'accepted', decided_at: '2026-11-21T10:00:00Z' })]
@@ -128,9 +140,35 @@ describe('suggestions review', () => {
     await user.click(await screen.findByRole('button', { name: 'Accept' }))
     const note = await screen.findByRole('alert')
     expect(note).toHaveTextContent('already decided')
-    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('article')).toHaveTextContent('No longer waiting'))
     expect(screen.getByRole('alert')).toHaveTextContent('already decided')
+    expect(within(screen.getByRole('article')).queryByRole('button')).not.toBeInTheDocument()
     expect(note).toHaveFocus()
+  })
+
+  it('keeps a card open after a failure that changed nothing, so the person can press again', async () => {
+    const user = userEvent.setup()
+    extra['POST /api/v1/suggestions/sg-a/accept'] = () => fail(500, 'internal', 'It failed.')
+    start()
+    await user.click(await screen.findByRole('button', { name: 'Accept' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('It failed.')
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled()
+  })
+
+  it.each(foreign)('does not call an answer refused after a 404 %s', async (_, reply) => {
+    const user = userEvent.setup()
+    extra['POST /api/v1/suggestions/sg-a/accept'] = reply
+    start()
+    await user.click(await screen.findByRole('button', { name: 'Accept' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Not confirmed: .*check before you try again/)
+  })
+
+  it('says Ledger’s own 404 for an answer as it is', async () => {
+    const user = userEvent.setup()
+    extra['POST /api/v1/suggestions/sg-a/accept'] = fail(404, 'not_found', 'no such suggestion')
+    start()
+    await user.click(await screen.findByRole('button', { name: 'Accept' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^no such suggestion$/)
   })
 
   it('moves focus into the Give my own form and back to its button on Cancel', async () => {
@@ -219,7 +257,26 @@ describe('alerts', () => {
     expect(await screen.findByText('Dismissed', { selector: 'span' })).toBeInTheDocument()
   })
 
-  it('explains a refused dismissal on the page after the closed alert leaves the open list', async () => {
+  it('keeps a dismissed alert in its place, with its result, so a second press cannot dismiss the next one', async () => {
+    const user = userEvent.setup()
+    alerts = [alert('a'), alert('b', { message: 'The other alert.' })]
+    extra['POST /api/v1/alerts/al-a/dismiss'] = () => {
+      const closed = alert('a', { state: 'dismissed', closed_at: '2026-11-22T10:00:00Z', version: 2 })
+      alerts = [alerts[1]!]
+      return ok(closed)
+    }
+    start('/suggestions?tab=alerts')
+    await user.dblClick((await screen.findAllByRole('button', { name: 'Dismiss' }))[0]!)
+    const [first, second] = await screen.findAllByRole('article')
+    expect(await within(first!).findByRole('status')).toHaveTextContent('Dismissed: "Overdue with no matched payment". It stays in the closed list.')
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/alerts' && c.method === 'GET').length).toBeGreaterThan(1))
+    expect(screen.getAllByRole('article')).toEqual([first, second])
+    expect(within(first!).queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+    expect(second).toHaveTextContent('The other alert.')
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+  })
+
+  it('explains a refused dismissal on its card, which keeps its place', async () => {
     const user = userEvent.setup()
     alerts = [alert('a')]
     extra['POST /api/v1/alerts/al-a/dismiss'] = () => {
@@ -230,8 +287,21 @@ describe('alerts', () => {
     start('/suggestions?tab=alerts')
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('already closed')
-    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
-    expect(screen.getByRole('alert')).toHaveTextContent('already closed')
+    await waitFor(() => expect(screen.getByRole('article')).toHaveTextContent('No longer open'))
+    expect(within(screen.getByRole('article')).getByRole('alert')).toHaveTextContent('already closed')
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ...foreign.map(([what, reply]) => [what, reply, /^Not confirmed: .*may be dismissed/] as const),
+    ['that is Ledger’s own', () => fail(404, 'not_found', 'no such alert'), /^no such alert/] as const,
+  ])('says what is known of a dismissal after a 404 %s', async (_, reply, words) => {
+    const user = userEvent.setup()
+    alerts = [alert('a')]
+    extra['POST /api/v1/alerts/al-a/dismiss'] = reply
+    start('/suggestions?tab=alerts')
+    await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(words)
   })
 
   it('hides Dismiss without decisions:write', async () => {
@@ -251,5 +321,33 @@ describe('navigation', () => {
     await within(await findRail()).findByRole('link', { name: 'Review' })
     expect(screen.queryByRole('navigation', { name: 'Review pages' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Suggestions/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('a suggestion card while its decision is out', () => {
+  it.each(['Accept', 'Reject'])('%s: says nothing about the result when the list is read again, and after a lost answer that it may be saved', async (button) => {
+    const user = userEvent.setup()
+    let lose!: () => void
+    const gate = new Promise<void>((r) => (lose = r))
+    extra['POST /api/v1/suggestions/sg-a/' + button.toLowerCase()] = async () => {
+      sugs = []
+      await gate
+      throw new TypeError('Failed to fetch')
+    }
+    calls = installApi(routes())
+    const client = makeQueryClient()
+    renderApp('/suggestions', client)
+    await user.click(await screen.findByRole('button', { name: button }))
+    await act(() => client.refetchQueries({ queryKey: ['decisions'] }))
+    // The page has drawn the new list.
+    await screen.findByText(/Nothing left to review/)
+    const card = screen.getByRole('article')
+    expect(card).toHaveTextContent('Not confirmed yet')
+    expect(card).not.toHaveTextContent('Nothing was done')
+    expect(card).not.toHaveTextContent('No longer waiting')
+    await act(async () => lose())
+    await waitFor(() => expect(within(card).getByRole('alert')).toHaveTextContent('It may be saved: check before you try again.'))
+    expect(card).not.toHaveTextContent('Nothing was done')
+    expect(posts()).toHaveLength(1)
   })
 })

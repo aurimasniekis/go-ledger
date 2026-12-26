@@ -1,2 +1,5 @@
 minimumReleaseAgeExclude:
   - tailwind-merge@3.7.1
+permissions:
+  '@tanstack/react-router':
+    skills: false

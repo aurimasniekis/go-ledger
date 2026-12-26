@@ -392,8 +392,10 @@ func TestBankDataReadAPI(t *testing.T) {
 			if v.BankTextRedacted != c.redacted || (v.Description == nil) != c.redacted || (v.Counterparty == nil) != c.redacted {
 				t.Errorf("%s %s: %+v", name, path, v)
 			}
-			if c.redacted && (strings.Contains(rec.Body.String(), "RENT") || strings.Contains(rec.Body.String(), "HOTEL")) {
-				t.Errorf("%s %s leaks bank text", name, path)
+			if c.redacted {
+				if found := bankTextIn(t, rec.Body.Bytes(), "RENT 2026-10", "HOTEL HOLD", "Example Landlord"); len(found) != 0 {
+					t.Errorf("%s %s leaks bank text: %v", name, path, found)
+				}
 			}
 			// Match decisions need commitments:read.
 			if v.MatchesRedacted != c.noMatch || (v.MatchState == nil) != c.noMatch || (v.Matches == nil) != c.noMatch {

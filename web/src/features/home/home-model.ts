@@ -1,6 +1,9 @@
 // Pure helpers of the Home screen (spec v2 5): which figure comes from which server field, what the attention strip
 // says, and the calendar text. Money is never parsed or combined here; counts and calendar dates are.
 import type { FetchState } from '@/lib/freshness'
+import { OFF_FETCH, type BankOff } from '@/features/banking/application-off'
+import { diagnose, lastRefreshedAt, refreshRunning, shownFreshness } from '@/features/banking/diagnosis'
+import type { BankConnection } from '@/features/banking/types'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthTotals, Money } from '@/features/month/types'
 import type { AccountPurpose, FreshnessState, Outlook, OutlookCurrency } from '@/features/outlook/types'
@@ -65,11 +68,31 @@ const FETCH: Record<FreshnessState, FetchState> = {
   never_refreshed: 'never',
 }
 // Worst first: one account in a bad state makes the whole line say so.
-const SEVERITY: FetchState[] = ['disconnected', 'reconnect', 'failed', 'stale', 'never', 'fresh']
+export const SEVERITY: FetchState[] = ['disconnected', 'reconnect', 'failed', 'application_off', 'stale', 'never', 'bank_loading', 'bank_unreadable', 'fresh']
+
+const worstOf = (states: FetchState[]): FetchState => SEVERITY.find((s) => states.includes(s)) ?? 'never'
+
+export const fetchOf = (state: FreshnessState): FetchState => FETCH[state]
 
 export function worstFetch(states: FreshnessState[]): FetchState {
-  const mapped = states.map((s) => FETCH[s])
-  return SEVERITY.find((s) => mapped.includes(s)) ?? 'never'
+  return worstOf(states.map((s) => FETCH[s]))
+}
+
+const NONE: BankOff = { behind: new Set() }
+
+/**
+ * The fetch clock of several of the outlook's accounts. The outlook reads the stored facts, so an account behind a
+ * switched-off application (`bank.behind`, by connection) still looks fresh or stale there; it reads as application off.
+ * While the connections are not known (`bank.unknown`), no account reads as fresh.
+ */
+export function accountsFetch(accounts: Outlook['accounts'], bank: BankOff = NONE): FetchState {
+  return worstOf(
+    accounts.map((a) => {
+      if (bank.behind.has(a.connection_id)) return 'application_off'
+      const state = FETCH[shownFreshness(a.freshness, a.freshness.last_error_kind, bank.of?.(a.connection_id))]
+      return state === 'fresh' && bank.unknown ? OFF_FETCH[bank.unknown] : state
+    }),
+  )
 }
 
 /** One currency of the Balance tile: the outlook's own figure and the two clocks behind it. */
@@ -78,6 +101,8 @@ export interface BalanceLine {
   balance: Money
   accountCount: number
   fetch: FetchState
+  /** The fetched data itself is not fresh, whatever `fetch` names. */
+  behindData: boolean
   /** The oldest counted balance's fetch instant (our clock). */
   fetchedAt?: string
   /** The oldest counted balance's bank date (the bank's clock). */
@@ -90,7 +115,7 @@ export interface BalanceLine {
  * The balances Home shows, one per currency, each exactly the outlook's `currencies[].balance` (never a client sum).
  * The reporting currency comes first when it has a balance, then the server's order.
  */
-export function balanceLines(o: Outlook, reporting: string | null | undefined): BalanceLine[] {
+export function balanceLines(o: Outlook, reporting: string | null | undefined, bank: BankOff = NONE): BalanceLine[] {
   const lines = o.currencies
     .filter((c): c is OutlookCurrency & { balance: Money } => c.balance !== null)
     .map((c) => {
@@ -102,7 +127,8 @@ export function balanceLines(o: Outlook, reporting: string | null | undefined): 
         currency: c.currency,
         balance: c.balance,
         accountCount: c.account_count,
-        fetch: accounts.length ? worstFetch(accounts.map((a) => a.freshness.state)) : 'never',
+        fetch: accountsFetch(accounts, bank),
+        behindData: accountsFetch(accounts) !== 'fresh',
         fetchedAt: c.oldest_balance_obtained_at ?? undefined,
         bankDate: c.balance_as_of ?? undefined,
         oldest: c.account_count > 1 && new Set(dates).size > 1,
@@ -112,16 +138,39 @@ export function balanceLines(o: Outlook, reporting: string | null | undefined): 
   return i > 0 ? [lines[i]!, ...lines.slice(0, i), ...lines.slice(i + 1)] : lines
 }
 
-/** The converted reference line (F10): only with more than one balance currency and a converted balance from the server. */
-export function convertedNote(o: Outlook, lines: BalanceLine[]): { amount: Money; text: string } | null {
+/**
+ * The converted reference line (F10): only with more than one balance currency and a reporting currency. What the figure
+ * holds and leaves out is the server's `included` and `excluded`, of the currencies with a balance; a line that holds
+ * only some of them names them. When none of those was converted with a rate there is no figure: it would only repeat the
+ * reporting currency's own balance, so the line says what is missing (C-UI-CONV-1).
+ */
+export function convertedNote(o: Outlook, lines: BalanceLine[]): { amount: Money | null; text: string } | null {
   const c = o.converted
-  if (!c || !c.balance || lines.length < 2) return null
-  const dates = c.included.map((i) => i.rate?.date).filter((d): d is string => !!d).sort()
-  const parts = [
-    `${lines.length === 2 ? 'both currencies' : `all ${lines.length} currencies`}, converted for reference at ${dates[0] ? dates[0] + ' rates' : 'the cached rates'}`,
-  ]
-  if (!c.complete && c.excluded.length) parts.push(`leaves out ${c.excluded.map((e) => e.currency).join(', ')} (no usable rate)`)
-  const stale = lines.filter((l) => l.fetch !== 'fresh' && c.included.some((i) => i.currency === l.currency)).map((l) => l.currency)
+  if (!c || lines.length < 2) return null
+  const inLines = (currency: string) => lines.some((l) => l.currency === currency)
+  const held = c.included.filter((i) => inLines(i.currency))
+  const left = c.excluded.filter((e) => inLines(e.currency))
+  // Only a failed conversion may have had a rate to use, so it does not read as a missing one.
+  const reasons = [
+    ['no usable rate', left.filter((e) => e.reason !== 'conversion_failed')],
+    ['could not be converted', left.filter((e) => e.reason === 'conversion_failed')],
+  ] as const
+  const missed = reasons.filter(([, es]) => es.length).map(([why, es]) => ({ why, names: joinNames(es.map((e) => e.currency)) }))
+  if (!c.balance || !held.some((i) => i.rate)) {
+    if (!missed.length) return null
+    const why = missed.map((m) => (m.why === 'no usable rate' ? `${m.why} for ${m.names}` : `${m.names} ${m.why}`))
+    return { amount: null, text: `No converted total in ${c.currency}: ${why.join('; ')}` }
+  }
+  const holds =
+    held.length === lines.length
+      ? lines.length === 2 ? 'both currencies' : `all ${lines.length} currencies`
+      : `from ${joinNames(held.map((i) => i.currency))}${held.length === 1 ? ' only' : ''}`
+  const dates = held.map((i) => i.rate?.date).filter((d): d is string => !!d).sort()
+  const first = dates[0]!
+  const last = dates[dates.length - 1]!
+  const parts = [`${holds}, converted for reference at ${first === last ? `${first} rates` : `rates from ${first} to ${last}`}`]
+  if (missed.length) parts.push(`leaves out ${joinNames(missed.map((m) => `${m.names} (${m.why})`))}`)
+  const stale = lines.filter((l) => l.behindData && held.some((i) => i.currency === l.currency)).map((l) => l.currency)
   if (stale.length) parts.push(`includes the stale ${stale.join(' and ')} balance`)
   return { amount: c.balance, text: parts.join(' · ') }
 }
@@ -246,17 +295,36 @@ export interface AttentionChip {
   since?: string
 }
 
-/** A bank whose fetch is stale, from the outlook's accounts (one chip per bank). */
+/** A bank whose data is behind: stale, or renewed and not fetched since. */
 export interface StaleBank {
+  id: string
   name: string
   fetchedAt?: string
+  /** Access was renewed and nothing was fetched since: figures from before the renewal, or none at all. */
+  renewed?: 'not fetched since renewal' | 'not fetched yet'
 }
 
-export function staleBanks(o: Outlook | undefined): StaleBank[] {
+/**
+ * One chip per bank, read as every screen reads it: a renewed bank first (from its connection, so also one whose
+ * accounts still carry the old failure), then a bank with a stale account in the outlook. A bank being refreshed (see
+ * refreshRunning) has none. `connections` is undefined while they are not all known: then only the accounts' own facts speak.
+ */
+export function staleBanks(o: Outlook | undefined, connections?: BankConnection[]): StaleBank[] {
   const byConnection = new Map<string, StaleBank>()
+  for (const c of connections ?? []) {
+    if (c.status !== 'active' || refreshRunning(c) || diagnose(c).kind !== 'reconnected') continue
+    byConnection.set(c.id, { id: c.id, name: c.institution.name || 'A bank', renewed: lastRefreshedAt(c) ? 'not fetched since renewal' : 'not fetched yet' })
+  }
   for (const a of o?.accounts ?? []) {
-    if (a.freshness.state !== 'stale' || byConnection.has(a.connection_id)) continue
-    byConnection.set(a.connection_id, { name: a.institution || 'A bank', fetchedAt: a.freshness.last_success_at ?? undefined })
+    // An account the bank no longer reports is never fetched again: it says nothing about how current the bank is.
+    if (a.not_counted_reason === 'no_longer_reported') continue
+    const c = connections?.find((x) => x.id === a.connection_id)
+    if ((c && refreshRunning(c)) || byConnection.has(a.connection_id)) continue
+    // The connections have a newer fetch than the outlook on screen: its "stale" is out of date until it is read again.
+    const newer = c?.accounts.find((x) => x.id === a.id)?.freshness.last_success_at
+    if (newer && a.freshness.last_success_at && Date.parse(newer) > Date.parse(a.freshness.last_success_at)) continue
+    if (shownFreshness(a.freshness, a.freshness.last_error_kind, c) !== 'stale') continue
+    byConnection.set(a.connection_id, { id: a.connection_id, name: a.institution || 'A bank', fetchedAt: a.freshness.last_success_at ?? undefined })
   }
   return [...byConnection.values()]
 }
@@ -287,7 +355,8 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
   }
   if (a.connections) {
     for (const b of stale) {
-      out.push({ key: 'stale-' + b.name, kind: 'stale-bank', tone: 'stale', to: '/connections', text: b.fetchedAt ? `${b.name}: fetched` : `${b.name}: data is stale`, since: b.fetchedAt })
+      const text = b.renewed ? `${b.name}: ${b.renewed}` : b.fetchedAt ? `${b.name}: fetched` : `${b.name}: data is stale`
+      out.push({ key: 'stale-' + b.id, kind: 'stale-bank', tone: 'stale', to: '/connections', text, since: b.fetchedAt })
     }
   }
   if (a.connections && a.connections.consent_expiring > 0) {
@@ -381,6 +450,90 @@ export function uncountedLine(o: Outlook): string | null {
   return text.charAt(0).toUpperCase() + text.slice(1) + ` ${verb} not counted.`
 }
 
+// ---- disconnected banks (ADR-0112) ----
+
+/**
+ * The accounts the server left out of its totals because their bank is disconnected, of the purposes `of` accepts (all
+ * without it). The server's reason decides, never the connection status: a bank whose application is switched off reads
+ * as disconnected and still counts.
+ */
+export function disconnectedAccounts(o: Outlook | undefined, of?: (p: AccountPurpose) => boolean): Outlook['accounts'] {
+  return (o?.accounts ?? []).filter((a) => a.not_counted_reason === 'disconnected' && (!of || of(a.purpose ?? 'day_to_day')))
+}
+
+export const isSavings = (p: AccountPurpose) => p === 'savings' || p === 'emergency_fund'
+export const isOwedPurpose = (p: AccountPurpose) => p === 'credit_card' || p === 'loan'
+/** The purposes that count in Balance, as the server says. */
+export const countsInBalance = (o: Outlook | undefined) => (p: AccountPurpose) => !!o?.balances.counted_purposes?.includes(p)
+
+/**
+ * The accounts a total misses because their connected bank reported none of its accounts (C-UI-BANK-5): every account
+ * of the connection is no longer reported, the bank is not disconnected, and the account has a balance that would have
+ * counted. Only on the whole outlook: a slice may not hold all of a bank's accounts. A bank that still reports one
+ * account is left alone, as a closed account looks the same.
+ */
+function noAccountsReported(o: Outlook | undefined, of?: (p: AccountPurpose) => boolean): Outlook['accounts'] {
+  if (!o || o.slice) return []
+  const others = new Set(o.accounts.filter((a) => a.not_counted_reason !== 'no_longer_reported' || a.freshness.state === 'disconnected').map((a) => a.connection_id))
+  return o.accounts.filter((a) => !others.has(a.connection_id) && a.balances.length > 0 && (!of || of(a.purpose ?? 'day_to_day')))
+}
+
+/** "Main and Bills (North Bank)": each bank is named once, after its accounts. */
+function namedByBank(accounts: Outlook['accounts']): string {
+  const banks = new Map<string, string[]>()
+  for (const a of accounts) banks.set(a.institution, [...(banks.get(a.institution) ?? []), a.name || 'Unnamed account'])
+  const groups = [...banks].map(([bank, names]) => `${joinNames(names)} (${bank})`)
+  // With several accounts at one bank the list inside a group has its own "and", so groups are then kept apart by ";".
+  return [...banks.values()].some((names) => names.length > 1) ? groups.join('; ') : joinNames(groups)
+}
+
+/**
+ * What a total leaves out, one sentence per reason: "Not in Balance, bank disconnected: Main and Bills (North Bank)."
+ * then "…, bank reported no accounts: …". The warning about owed amounts is said once. Null when nothing is left out.
+ */
+export function leftOutNote(o: Outlook | undefined, lead: string, of?: (p: AccountPurpose) => boolean): string | null {
+  const sentences = [
+    { why: 'bank disconnected', accounts: disconnectedAccounts(o, of) },
+    { why: 'bank reported no accounts', accounts: noAccountsReported(o, of) },
+  ]
+    .filter((s) => s.accounts.length > 0)
+    .map((s, i) => `${i === 0 ? lead : lead.replace(`${MAY_OWE_MORE} `, '')}, ${s.why}: ${namedByBank(s.accounts)}.`)
+  return sentences.join(' ') || null
+}
+
+/** For a card that already lists the accounts, each marked: how many of them its total leaves out. */
+export function disconnectedCount(o: Outlook | undefined, of: (p: AccountPurpose) => boolean, owed: boolean): string | null {
+  const n = disconnectedAccounts(o, of).length
+  if (n === 0) return null
+  return (owed ? `${MAY_OWE_MORE} ` : '') + `${n === 1 ? '1 account is' : `${n} accounts are`} not in this total: bank disconnected.`
+}
+
+/** What a total with nothing to show says while Ledger holds accounts for it. */
+export interface EmptyTotal {
+  title: 'No balance counted' | 'No usable balance yet'
+  text: string
+}
+
+/**
+ * The Balance tile's rule for every empty total: an account with a balance is one that does not count here, otherwise
+ * Ledger has none it can use yet. The words claim nothing about what the bank reported: it may have reported a balance of
+ * a type Ledger does not read and then stopped reporting the account. Null when no account of the purposes `of` accepts
+ * exists (all without it): only then may a tile say "No account …". `kind` names them in the sentence and ends with a
+ * space.
+ */
+export function emptyTotal(o: Outlook, of?: (p: AccountPurpose) => boolean, kind = ''): EmptyTotal | null {
+  const mine = o.accounts.filter((a) => !of || of(a.purpose ?? 'day_to_day'))
+  if (mine.length === 0) return null
+  return mine.some((a) => a.balances.length > 0 || a.not_counted_reason === 'unsupported_balance_type')
+    ? { title: 'No balance counted', text: `None of your ${kind}accounts with a balance counts here.` }
+    : { title: 'No usable balance yet', text: `Ledger has no balance it can use for any ${kind}account yet.` }
+}
+
+export const NOT_IN_BALANCE = 'Not in Balance'
+/** Said for owed amounts: leaving a debt out makes the picture look better than it is. */
+const MAY_OWE_MORE = 'You may owe more than shown.'
+export const NOT_IN_OWED = `${MAY_OWE_MORE} Not in the owed total`
+
 // ---- account purposes (W2 Savings, W7 Accounts by purpose) ----
 
 const ROW_LABEL: Record<AccountPurpose, string> = {
@@ -407,13 +560,21 @@ export interface PurposeRow {
   notRead: number
 }
 
+// The server's reasons that leave a balance in its by_purpose group: counted, or uncounted only for what it is.
+const IN_A_GROUP: Outlook['accounts'][number]['not_counted_reason'][] = [null, 'purpose_not_counted', 'owed']
+
+/** Whether a balance of this account is in a total: Balance, or its purpose's. */
+export function inATotal(a: Outlook['accounts'][number] | undefined): boolean {
+  return !!a && IN_A_GROUP.includes(a.not_counted_reason)
+}
+
 const oldestOf = (xs: (string | null | undefined)[]) => xs.filter((x): x is string => !!x).sort()[0]
 
 /**
  * The purposes that have balances, in display order, from the outlook's `currencies[].by_purpose` (ADR-0093). The
  * totals are the server's own, per currency; purposes without a group (no account, or no usable balance) are left out.
  */
-export function purposeRows(o: Outlook | undefined, reporting?: string | null): PurposeRow[] {
+export function purposeRows(o: Outlook | undefined, reporting?: string | null, bank: BankOff = NONE): PurposeRow[] {
   if (!o) return []
   const currencies = [...o.currencies].sort((a, b) => (a.currency === reporting ? -1 : b.currency === reporting ? 1 : 0))
   const rows = new Map<AccountPurpose, PurposeRow & { dates: string[]; instants: string[] }>()
@@ -433,17 +594,20 @@ export function purposeRows(o: Outlook | undefined, reporting?: string | null): 
   return [...rows.values()]
     .sort((a, b) => byOrder(a.purpose, b.purpose))
     .map(({ dates, instants, ...r }) => {
-      const accounts = o.accounts.filter((a) => a.purpose === r.purpose && a.balances.length > 0)
+      // Only the accounts in the group: one left out of the totals (a disconnected bank, ADR-0112) neither marks nor
+      // describes them.
+      const grouped = o.accounts.filter((a) => a.purpose === r.purpose && IN_A_GROUP.includes(a.not_counted_reason))
+      const accounts = grouped.filter((a) => a.balances.length > 0)
       return {
         ...r,
         // The groups' counts add up only while each account has one currency; an account reporting several is in several
         // groups, so never more than the distinct accounts of the purpose (when the outlook lists them).
         accountCount: accounts.length > 0 ? Math.min(r.accountCount, accounts.length) : r.accountCount,
-        fetch: accounts.length ? worstFetch(accounts.map((a) => a.freshness.state)) : 'never',
+        fetch: accountsFetch(accounts, bank),
         bankDate: oldestOf(dates),
         fetchedAt: oldestOf(instants),
-        noType: o.accounts.filter((a) => a.purpose === r.purpose && a.purpose_source === 'provider' && a.provider_account_type === null).length,
-        notRead: o.accounts.filter((a) => a.purpose === r.purpose && a.purpose_source === 'not_read').length,
+        noType: grouped.filter((a) => a.purpose_source === 'provider' && a.provider_account_type === null).length,
+        notRead: grouped.filter((a) => a.purpose_source === 'not_read').length,
       }
     })
 }
@@ -651,7 +815,7 @@ export function flowTileProps(cf: CashFlow, kind: 'in' | 'out', reporting?: stri
   const history = perCurrency((c) => c.coverage.history_starts_after_month_start)
   if (history) notes.push({ key: 'history', text: `${history.text} ${history.one ? 'has' : 'have'} no history before ${shortDay(cf.period.from).replace(' ', String.fromCharCode(0xa0))}: ${history.one ? 'its' : 'their'} part may be missing` })
   const stale = perCurrency((c) => c.coverage.stale_accounts)
-  if (stale) notes.push({ key: 'stale', text: `Includes ${stale.text} with stale bank data` })
+  if (stale) notes.push({ key: 'stale', text: `Includes ${stale.text} whose bank data is not current` })
   return {
     kind,
     // No-break spaces keep "Nov so far" on one line in a narrow tile.

@@ -1,7 +1,8 @@
-import type { Page, Route } from '@playwright/test'
+import { boxesTogether } from './boxes'
+import type { Locator, Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
-import { reflowSetUp } from './reflow'
+import { expectFocusClearOfTabBar, expectPageStays, expectPopoverInReach, inPopoverView, reflowSetUp, tabBarModes } from './reflow'
 
 // Accounts and Transactions (spec v2 6.3, slice S5) against the real embedded UI with the API stubbed in the browser,
 // using the invented data of the v2 renders (transactions-*): two banks, a day-to-day account in GBP, savings, a card, a
@@ -141,7 +142,7 @@ async function stub(page: Page, o: Opts = {}) {
     const id = new URL(r.request().url()).pathname.split('/').pop()
     return id === 'counts' ? r.fallback() : json(r, state.txs.find((t) => t.id === id))
   })
-  await page.route(/\/api\/v1\/transactions\/[^/]+\/transfer-mark$/, async (r) => {
+  await page.route(/\/api\/v1\/transactions\/[^/]+\/transfer-mark(\?.*)?$/, async (r) => {
     const id = new URL(r.request().url()).pathname.split('/')[4]!
     const method = r.request().method()
     const row = state.txs.find((t) => t.id === id)!
@@ -238,9 +239,9 @@ test.describe('desktop', () => {
     await expect(row(page, 't06')).toHaveAttribute('aria-selected', 'true')
     const p = panel(page)
     await expect(p.getByRole('heading', { level: 2, name: 'Acme Payroll' })).toBeVisible()
-    const top = async (name: string) => (await p.getByRole('region', { name }).boundingBox())!.y
-    expect(await top('What the bank reported')).toBeLessThan(await top('Your changes'))
-    expect(await top('Your changes')).toBeLessThan(await top('Payment match'))
+    const [bank, changes, match] = await boxesTogether(page, p.getByRole('region', { name: 'What the bank reported' }), p.getByRole('region', { name: 'Your changes' }), p.getByRole('region', { name: 'Payment match' }))
+    expect(bank.y).toBeLessThan(changes.y)
+    expect(changes.y).toBeLessThan(match.y)
     await expect(p.getByRole('region', { name: 'What the bank reported' })).toContainText('SALARY NOVEMBER')
     // The keyboard: the selected row has focus; ↓ selects the next one, Enter moves into the panel, Escape returns.
     await expect(row(page, 't06')).toBeFocused()
@@ -343,11 +344,11 @@ test.describe('desktop', () => {
     const before = requests.length
     await mark.getByRole('button', { name: 'Mark as own transfer' }).click()
     await expect(mark).toContainText('Saving…')
-    await expect(mark).toContainText('Not saved yet')
+    await expect(mark).toContainText('Not confirmed yet')
     const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
     await expect(toast).toBeVisible()
     await expect(mark).toContainText('Own transfer')
-    await expect(mark).not.toContainText('Not saved yet')
+    await expect(mark).not.toContainText('Not confirmed yet')
     // The pill counts are the server's, read again after the confirmation; the row's chip follows.
     await expect(own).toHaveText('Own transfers 3')
     await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Possible transfers/ })).toHaveText('Possible transfers 0')
@@ -400,7 +401,8 @@ test.describe('desktop', () => {
   test('a failed load and an empty list are visible states', async ({ page }) => {
     await stub(page, { txStatus: 400 })
     await page.goto('/transactions')
-    await expect(page.getByText(/Could not load transactions: database is locked/)).toBeVisible()
+    await expect(page.getByText('Could not load transactions', { exact: true })).toBeVisible()
+    await expect(page.getByText(/database is locked/)).toBeVisible()
     await axe(page, 'failed transactions')
   })
   test('an empty list says so', async ({ page }) => {
@@ -529,6 +531,167 @@ test.describe('phone', () => {
   })
 })
 
+// The keyboard focus on a row: a ring of the focus colour, 2 px wide, drawn whole inside the row. The pixels are read
+// from a screenshot, so a ring cut by the card's corners or painted over by the next row fails. Returns the lowest
+// contrast of the ring against what is just inside and just outside it.
+async function ringOnScreen(page: Page, target: Locator, label: string) {
+  await target.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+  await page.mouse.move(0, 0)
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  const look = await target.evaluate((e) => {
+    const s = getComputedStyle(e)
+    const b = e.getBoundingClientRect()
+    return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), color: s.outlineColor, radius: [parseFloat(s.borderTopLeftRadius), parseFloat(s.borderBottomLeftRadius)], x: b.x, y: b.y, w: b.width, h: b.height }
+  })
+  expect(look.style, label + ': the ring is drawn').toBe('solid')
+  expect(look.width, label + ': ring width').toBeGreaterThanOrEqual(2)
+  const png = (await page.screenshot({ scale: 'css' })).toString('base64')
+  const wrong = await page.evaluate(async ({ png, look }) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + png
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = img.width
+    c.height = img.height
+    const g = c.getContext('2d')!
+    g.drawImage(img, 0, 0)
+    const rgb = (x: number, y: number) => [...g.getImageData(Math.floor(x), Math.floor(y), 1, 1).data.slice(0, 3)]
+    const lum = (p: number[]) => p.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0)
+    const contrast = (a: number[], b: number[]) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+    g.fillStyle = look.color
+    g.fillRect(0, 0, 1, 1)
+    const ring = rgb(0, 0)
+    g.drawImage(img, 0, 0)
+    const { x, y, w, h } = look
+    const [top, bottom] = look.radius as [number, number]
+    // The middle of the ring: along each side, and in each corner (on its arc where it is rounded).
+    const points: [string, number, number][] = []
+    // The sides are sampled on their straight part, between the corners.
+    for (const f of [0.25, 0.5, 0.75]) {
+      const down = y + top + (h - top - bottom) * f
+      points.push(['top', x + w * f, y + 1], ['bottom', x + w * f, y + h - 1], ['left', x + 1, down], ['right', x + w - 1, down])
+    }
+    const arc = (r: number) => (r > 2 ? r - (r - 1) * Math.SQRT1_2 : 1)
+    points.push(['top left', x + arc(top), y + arc(top)], ['top right', x + w - arc(top), y + arc(top)], ['bottom left', x + arc(bottom), y + h - arc(bottom)], ['bottom right', x + w - arc(bottom), y + h - arc(bottom)])
+    const cut = points.filter(([, px, py]) => contrast(rgb(px, py), ring) > 1.25).map(([at, px, py]) => at + ' is ' + rgb(px, py).join(',') + ' not ' + ring.join(','))
+    // Against the row inside the ring, clear of the text and of the selected row's bar, and against the card outside it.
+    const around = [rgb(x + w - 4, y + h / 2), rgb(x + w / 2, y + 3), rgb(x + w + 1, y + h / 2)]
+    return { cut, contrast: Math.min(...around.map((p) => contrast(p, ring))) }
+  }, { png, look })
+  expect(wrong.cut, label + ': the ring is whole').toEqual([])
+  expect(wrong.contrast, label + ': ring contrast').toBeGreaterThanOrEqual(3)
+}
+// The width of the selected row's bar, and whether it runs down the whole row (a stacked row is several lines tall).
+const bar = (r: Locator) =>
+  r.evaluate((e) => {
+    const drawnOn = [e, e.querySelector('td')!].filter((n) => getComputedStyle(n).boxShadow !== 'none')
+    if (drawnOn.length !== 1) return { width: drawnOn.length, whole: false }
+    const on = drawnOn[0]!
+    return { width: parseFloat(/(-?[\d.]+)px 0px 0px 0px inset/.exec(getComputedStyle(on).boxShadow)?.[1] ?? '0'), whole: Math.abs(on.getBoundingClientRect().height - e.getBoundingClientRect().height) <= 1.5 }
+  })
+
+for (const size of [{ width: 1440, height: 900, text: 100 }, { width: 1440, height: 900, text: 200 }, { width: 1024, height: 768, text: 100 }, { width: 1024, height: 768, text: 200 }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    const at = size.width + (size.text > 100 ? '-t200-' : '-') + theme
+    test('the table row with the keyboard focus has a whole ring, told apart from the selected row, ' + at, async ({ page }) => {
+      await page.setViewportSize(size)
+      await page.emulateMedia({ colorScheme: theme })
+      await stub(page)
+      await page.goto('/transactions')
+      if (size.text > 100) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const [first, second, last] = [row(page, 't01'), row(page, 't02'), row(page, 't14')]
+      // Focus, not selected: the keyboard comes to the first row.
+      await table(page).getByRole('columnheader', { name: 'Amount' }).getByRole('button').focus()
+      await page.keyboard.press('Tab')
+      await expect(first).toBeFocused()
+      await expect(first).toHaveAttribute('aria-selected', 'false')
+      await ringOnScreen(page, first, at + ', first row, not selected')
+      await shot(page, 'row-focus-' + at)
+      // Focused and selected.
+      await page.keyboard.press('ArrowDown')
+      await expect(second).toBeFocused()
+      await expect(second).toHaveAttribute('aria-selected', 'true')
+      await ringOnScreen(page, second, at + ', second row, selected')
+      expect(await bar(second), at + ': the bar with the focus').toEqual({ width: 5, whole: true })
+      await shot(page, 'row-focus-selected-' + at)
+      await axe(page, 'transactions with a focused row, ' + at)
+      // The last row lies in the card's rounded corners.
+      await page.keyboard.press('End')
+      await expect(last).toBeFocused()
+      await ringOnScreen(page, last, at + ', last row')
+      await shot(page, 'row-focus-last-' + at)
+      // Selected, not focused: the bar and the tint, no ring.
+      await last.evaluate((e: HTMLElement) => e.blur())
+      expect(await bar(last), at + ': the bar without the focus').toEqual({ width: 3, whole: true })
+      expect(await last.evaluate((e) => getComputedStyle(e).outlineStyle), at + ': no ring without the focus').toBe('none')
+      await shot(page, 'row-selected-' + at)
+      // A pointer selects without a ring.
+      await second.locator('td').first().click()
+      await expect(second).toHaveAttribute('aria-selected', 'true')
+      expect(await second.evaluate((e) => getComputedStyle(e).outlineStyle), at + ': no ring after a click').toBe('none')
+      // The arrow keys from there bring it.
+      await page.keyboard.press('ArrowDown')
+      await expect(row(page, 't03')).toBeFocused()
+      expect(await row(page, 't03').evaluate((e) => getComputedStyle(e).outlineStyle), at + ': the ring with the arrow keys').toBe('solid')
+    })
+  }
+}
+
+for (const text of [100, 200]) {
+  for (const theme of ['light', 'dark'] as const) {
+    const at = '390' + (text > 100 ? '-t200-' : '-') + theme
+    test('the phone feed row with the keyboard focus has a whole ring, ' + at, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.emulateMedia({ colorScheme: theme })
+      await stub(page)
+      await page.goto('/transactions')
+      if (text > 100) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const links = page.getByTestId('tx-feed').getByRole('link')
+      await expect(links).toHaveCount(14)
+      // Reached with Tab, from the row before it.
+      await links.nth(0).focus()
+      await page.keyboard.press('Tab')
+      await expect(links.nth(1)).toBeFocused()
+      await ringOnScreen(page, links.nth(1), at + ', second row')
+      await shot(page, 'row-focus-' + at)
+      await links.nth(12).focus()
+      await page.keyboard.press('Tab')
+      await expect(links.nth(13)).toBeFocused()
+      await ringOnScreen(page, links.nth(13), at + ', last row')
+      await shot(page, 'row-focus-last-' + at)
+      await axe(page, 'phone feed with a focused row, ' + at)
+    })
+  }
+}
+
+// Forced colours (high contrast) drop the selected row's tint and shadow: a border in the system's highlight marks it.
+for (const size of [{ width: 1440, height: 900, text: 100, stacked: false }, { width: 1024, height: 768, text: 200, stacked: true }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    const at = size.width + (size.text > 100 ? '-t200-' : '-') + theme
+    test('with forced colours the selected row without the focus has a bar, ' + at, async ({ page }) => {
+      await page.setViewportSize(size)
+      await page.emulateMedia({ colorScheme: theme, forcedColors: 'active' })
+      await stub(page)
+      await page.goto('/transactions')
+      if (size.text > 100) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const [first, second] = [row(page, 't01'), row(page, 't02')]
+      await second.locator('td').first().click()
+      await expect(second).toHaveAttribute('aria-selected', 'true')
+      await second.evaluate((e: HTMLElement) => e.blur())
+      // The bar is on the row where it is stacked, else on its first cell.
+      const bar = (r: Locator) =>
+        r.evaluate((e, stacked) => {
+          const on = stacked ? e : e.querySelector('td')!
+          const s = getComputedStyle(on)
+          return { display: getComputedStyle(e).display === 'block', width: parseFloat(s.borderLeftWidth), style: s.borderLeftStyle, whole: Math.abs(on.getBoundingClientRect().height - e.getBoundingClientRect().height) <= 1.5 }
+        }, size.stacked)
+      expect(await bar(second), at + ': the selected row').toEqual({ display: size.stacked, width: 4, style: 'solid', whole: true })
+      expect((await bar(first)).width, at + ': another row').toBe(0)
+      await shot(page, 'row-selected-forced-' + at)
+    })
+  }
+}
+
 // Design review round 1 (PR #302): the payee keeps its room beside the open panel, the payment match is in view at
 // 1440x900 with the stale banner shown, and the Toast never covers the panel's change it confirms.
 for (const vp of [{ width: 1024, height: 768 }, { width: 1280, height: 800 }, { width: 1440, height: 900 }]) {
@@ -596,8 +759,7 @@ test.describe('the DetailPanel at 1440x900', () => {
     await panel(page).getByTestId('transfer-mark').getByRole('button', { name: 'Mark as own transfer' }).click()
     const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
     await expect(toast).toBeVisible()
-    const t = (await toast.boundingBox())!
-    const a = (await page.getByRole('complementary', { name: 'Transaction details' }).boundingBox())!
+    const [t, a] = await boxesTogether(page, toast, page.getByRole('complementary', { name: 'Transaction details' }))
     expect(t.x + t.width, 'the Toast ends left of the panel').toBeLessThanOrEqual(a.x)
     await shot(page, 'transactions-1440-light-toast')
     await toast.getByRole('button', { name: 'Dismiss notification' }).click()
@@ -661,6 +823,43 @@ test.describe('the DetailPanel at 1440x900', () => {
   })
 })
 
+// A long feed under the fixed tab bar (WCAG 2.4.11): every row that gets the focus is brought above the bar.
+for (const { width, height, text } of tabBarModes) {
+  test.describe('the feed under the tab bar, ' + width + ' px, ' + text + ' % text', () => {
+    test.use({ viewport: { width, height } })
+
+    test('tabbing through never leaves a row behind the bar', async ({ page }) => {
+      test.setTimeout(120_000)
+      if (text !== 100) {
+        await page.addInitScript((size) => {
+          document.addEventListener('DOMContentLoaded', () => {
+            const s = document.createElement('style')
+            s.textContent = 'html { font-size: ' + size + '% }'
+            document.head.append(s)
+          })
+        }, text)
+      }
+      await stub(page, { txs: fifty() })
+      await page.goto('/transactions')
+      await expect(page.getByTestId('tx-feed').getByRole('listitem').first()).toBeVisible()
+      expect(await expectFocusClearOfTabBar(page, 'transactions')).toBeGreaterThan(50)
+      // Focus moved by code, and what is scrolled to as an anchor link does, land above the bar too.
+      const bar = (await page.locator('[data-shell="tabs"]').boundingBox())!
+      const row = page.getByTestId('tx-feed').getByRole('listitem').nth(20).getByRole('link').first()
+      for (const move of ['focus', 'scroll to'] as const) {
+        const bottom = await row.evaluate((el: HTMLElement, how) => {
+          ;(document.activeElement as HTMLElement | null)?.blur()
+          window.scrollTo(0, 0)
+          if (how === 'focus') el.focus()
+          else el.scrollIntoView({ block: 'end' })
+          return el.getBoundingClientRect().bottom
+        }, move)
+        expect(bottom, move + ': above the tab bar').toBeLessThanOrEqual(bar.y + 0.5)
+      }
+    })
+  })
+}
+
 test.describe('phone round 1 fixes', () => {
   test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
   test('the Toast on the transaction page is at the top, off Your changes; the stale banner is at most two lines', async ({ page }) => {
@@ -673,8 +872,7 @@ test.describe('phone round 1 fixes', () => {
     await mine.getByRole('button', { name: 'Mark as own transfer' }).click()
     const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
     await expect(toast).toBeVisible()
-    const t = (await toast.boundingBox())!
-    const m = (await mine.getByTestId('transfer-mark').boundingBox())!
+    const [t, m] = await boxesTogether(page, toast, mine.getByTestId('transfer-mark'))
     expect(t.y + t.height <= m.y || t.y >= m.y + m.height, 'the Toast does not cover the Own transfer row').toBe(true)
     await shot(page, 'transactions-390-light-toast')
   })
@@ -700,10 +898,8 @@ for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 780 }, { wi
         await mark.getByRole('button', { name: 'Remove mark' }).click()
         const toast = page.locator('[data-toast]').filter({ hasText: 'Transfer mark removed' })
         await expect(toast).toBeVisible()
-        const t = (await toast.boundingBox())!
-        const back = (await page.getByRole('link', { name: 'Transactions', exact: true }).first().boundingBox())!
+        const [t, back, m] = await boxesTogether(page, toast, page.getByRole('link', { name: 'Transactions', exact: true }).first(), mark)
         expect(t.y, 'the Toast starts below the back link').toBeGreaterThanOrEqual(back.y + back.height)
-        const m = (await mark.boundingBox())!
         expect(t.y + t.height <= m.y || t.y >= m.y + m.height, 'the Toast does not cover the Own transfer row').toBe(true)
         await shot(page, 'transactions-' + vp.width + '-' + theme + '-toast')
         // Undo from the Toast puts the mark back (the Toast is reachable: nothing covers its button).
@@ -713,6 +909,81 @@ for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 780 }, { wi
     }
   })
 }
+
+// The Dates popover belongs to the desktop filter bar (from 1024 px; a phone has the Filters sheet): large text in a
+// short window leaves it less room than it needs.
+test.describe('the Dates popover', () => {
+  test.use({ viewport: { width: 1024, height: 600 }, hasTouch: true })
+  test('everything in it can be reached in a short window with large text', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await page.setViewportSize({ width: 1024, height: 600 })
+    await stub(page)
+    await page.goto('/transactions?from=2026-11-01&to=2026-11-10')
+    const trigger = page.getByRole('button', { name: /^Dates/ })
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    const popover = page.getByRole('dialog', { name: 'Dates' })
+    const first = popover.getByText('Dates', { exact: true })
+    const last = popover.getByRole('button', { name: 'Any dates' })
+    const from = popover.getByRole('textbox', { name: 'From date' })
+    await expect(from).toBeFocused()
+    await expectPopoverInReach(page, popover, first, last, '1024x600')
+    // By keyboard: Tab brings each control into view, and from a button the arrow keys scroll back to the start.
+    await from.focus()
+    for (const control of [
+      popover.getByRole('button', { name: 'Choose the from date' }),
+      popover.getByRole('textbox', { name: 'To date' }),
+      popover.getByRole('button', { name: 'Choose the to date' }),
+      last,
+    ]) {
+      await page.keyboard.press('Tab')
+      await expect(control).toBeFocused()
+      await expect.poll(() => inPopoverView(control)).toBe(true)
+    }
+    for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowUp')
+    await expect.poll(() => inPopoverView(first), { message: 'the start by keyboard' }).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  })
+
+  // One test per window height, so that each stays well under the 30 s limit: one test with all four heights took about
+  // 18 s in CI and timed out twice on a busy machine (PR 409 review).
+  for (const height of [600, 500, 400, 320]) {
+    test('the focused field is in view on opening, and scrolling past an end leaves the page, ' + height + ' px high', async ({ page }) => {
+      await reflowSetUp(page, 'light')
+      await page.setViewportSize({ width: 1024, height: 600 })
+      await stub(page)
+      await page.goto('/transactions?from=2026-11-01&to=2026-11-10')
+      const trigger = page.getByRole('button', { name: /^Dates/ })
+      const popover = page.getByRole('dialog', { name: 'Dates' })
+      const from = popover.getByRole('textbox', { name: 'From date' })
+      for (const block of ['start', 'center', 'end'] as const) {
+        const at = height + ' px high, button at the ' + block
+        await page.setViewportSize({ width: 1024, height })
+        await page.waitForTimeout(200)
+        await trigger.evaluate((el, b) => el.scrollIntoView({ block: b }), block)
+        await trigger.focus()
+        await page.keyboard.press('Enter')
+        await expect(from, at).toBeFocused()
+        await expect.poll(() => inPopoverView(from), { message: at + ': the focused field is in view' }).toBe(true)
+        if (block === 'center') {
+          // From the field itself, where the arrows, Home and End move the caret.
+          const before = await page.evaluate(() => window.scrollY)
+          for (let i = 0; i < 4; i++) {
+            await page.keyboard.press('PageDown')
+            await page.waitForTimeout(250)
+          }
+          expect(await page.evaluate(() => window.scrollY), at + ': PageDown in the field').toBe(before)
+          await popover.focus()
+          await expectPageStays(page, popover, at)
+        }
+        await page.keyboard.press('Escape')
+        await expect(popover).toHaveCount(0)
+      }
+    })
+  }
+})
 
 test.describe('transactions at 320 (chip)', () => {
   test.use({ viewport: { width: 320, height: 640 } })
@@ -799,3 +1070,41 @@ test('captures: Transactions with refused ids in the address, 1440 and 390 px an
     }
   }
 })
+
+// A rejection made in the panel: its notification is the only Undo here, so it says where the other one is. On the phone
+// it is at the top of the page. With large text the page's header is tall there, so it may not start under the back
+// link: its Undo would be behind the tab bar.
+for (const size of [{ width: 1440, height: 900, text: 100 }, { width: 390, height: 844, text: 100 }, { width: 320, height: 640, text: 200 }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    const at = size.width + (size.text > 100 ? '-t200-' : '-') + theme
+    test('a rejection on the transaction page: Undo and Dismiss are on the screen and the other place is named, ' + at, async ({ page }) => {
+      await page.setViewportSize(size)
+      await page.emulateMedia({ colorScheme: theme })
+      const { state } = await stub(page)
+      await page.route('**/api/v1/payment-matches/m1/reject', (r) => {
+        const row = state.txs.find((t) => t.id === 't02')!
+        row.matches = []
+        row.match_state = 'unmatched'
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...suggestion, state: 'rejected', version: 2, undo: 'unreject', undo_matches: null }) })
+      })
+      await page.goto('/transactions/t02')
+      if (size.text > 100) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      await panel(page).getByTestId('match-block').getByRole('button', { name: 'Reject' }).click()
+      const toast = page.locator('[data-toast]').filter({ hasText: 'Rejected: Server hosting' })
+      await expect(toast).toContainText('in Review under Recently decided')
+      for (const name of ['Undo', 'Dismiss notification']) {
+        const button = toast.getByRole('button', { name, exact: true })
+        await expect(button, name).toBeInViewport({ ratio: 1 })
+        expect(await button.evaluate((e) => {
+          const b = e.getBoundingClientRect()
+          return [b.top + 2, b.bottom - 2].every((y) => e.contains(document.elementFromPoint(b.x + b.width / 2, y)))
+        }), name + ' is clear of the tab bar').toBe(true)
+      }
+      await noOverflow(page)
+      await shot(page, 'undo-panel-rejected-' + at)
+      await page.mouse.move(2, size.height / 2)
+      await expect(toast).toHaveCount(0, { timeout: 15_000 })
+      await shot(page, 'undo-panel-after-' + at)
+    })
+  }
+}

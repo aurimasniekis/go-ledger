@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ApiError } from '@/lib/api'
 import { isVersionConflict } from '@/lib/optimistic-save'
+import { sameDecimal } from '@/lib/same-value'
 import { takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { describeSchedule, toValues, type FormValues } from './form-model'
 import { kindLabel, type Commitment, type Schedule } from './types'
@@ -23,6 +24,8 @@ interface Had {
   value: Draft[keyof Draft]
   text: string
   had?: Money
+  /** A match tolerance the person typed that waits with this value, in the currency of `had`. */
+  typed?: string
 }
 const hadOf = (c: Change<Draft>) => (c.mine as Had).had!
 const isMoney = (k: keyof Draft) => k === 'money' || k === 'tolerance'
@@ -66,7 +69,7 @@ export function fieldsOf<K extends keyof Draft>(k: K, value: Draft[K]): Partial<
 }
 
 /** A tolerance carried inside the money wins over the separate member. */
-const fromDraft = (d: Draft): FormValues =>
+export const fromDraft = (d: Draft): FormValues =>
   Object.assign({}, ...(Object.keys(d) as (keyof Draft)[]).map((k) => fieldsOf(k, d[k])), d.money.tolerance === undefined ? {} : { tolerance: d.money.tolerance }) as FormValues
 
 const trimmed = (a: string, b: string) => a.trim() === b.trim()
@@ -107,6 +110,35 @@ export const same = <K extends keyof Draft>(k: K, a: Draft[K], b: Draft[K]) => {
   return eq ? eq(a, b) : trimmed(a as string, b as string)
 }
 
+/**
+ * What an edit sends of a form made on `on`: the members that differ, from it or from one of `lefts`, what each save
+ * without an answer would have left.
+ */
+export function sentOf(on: Commitment, v: FormValues, lefts: Draft[] = []): Partial<Draft> {
+  const [was, now] = [toDraft(toValues(on)), toDraft(v)]
+  // The tolerance is in the commitment's currency, so it goes along when that changes.
+  const sent = (k: keyof Draft) => [was, ...lefts].some((l) => !same(k, l[k], now[k])) || (k === 'tolerance' && !trimmed(was.money.currency, now.money.currency))
+  return Object.fromEntries((Object.keys(now) as (keyof Draft)[]).filter(sent).map((k) => [k, now[k]]))
+}
+
+/** Whether a loaded commitment holds all that an edit sent, amounts by value. The date the terms apply from is not part of a commitment. */
+export function holdsEdit(sent: Partial<Draft>, now: Commitment): boolean {
+  const d = toDraft(toValues(now))
+  return (Object.keys(sent) as (keyof Draft)[]).every((k) => {
+    if (k === 'effectiveFrom') return true
+    if (k === 'tolerance') return sameDecimal(sent.tolerance!, d.tolerance)
+    if (k === 'money') return sameDecimal(sent.money!.amount, d.money.amount) && trimmed(sent.money!.currency, d.money.currency)
+    return same(k, sent[k]!, d[k])
+  })
+}
+
+/** The match tolerance of the person's that waits beside the form in `currency`, if there is one. */
+function typedWaiting(before: Change<Draft>[], currency: string): string | undefined {
+  const of = (c: Change<Draft> | undefined, t: (c: Change<Draft>) => string | undefined) => (c && trimmed(hadOf(c).currency, currency) ? t(c) : undefined)
+  const waits = (k: keyof Draft) => before.find((c) => c.member === k && c.mine)
+  return of(waits('tolerance'), (c) => c.mine!.value as string) ?? of(waits('money'), (c) => (c.mine as Had).typed)
+}
+
 /** What waits beside the form, with a waiting amount or tolerance made into one value with its currency. */
 function together(before: Change<Draft>[], show: (m: Money) => string, now: Money): Change<Draft>[] {
   const money = before.find((c) => c.member === 'money' && c.mine)
@@ -115,17 +147,41 @@ function together(before: Change<Draft>[], show: (m: Money) => string, now: Mone
   const value: Money = money
     ? { ...(money.mine!.value as Money), tolerance: (money.mine!.value as Money).tolerance ?? (tolerance?.mine!.value as string | undefined) ?? hadOf(money).tolerance }
     : { ...hadOf(tolerance!), tolerance: tolerance!.mine!.value as string }
-  const mine: Had = { value, text: show(value), had: value }
+  const typed = typedWaiting(before, value.currency)
+  const mine: Had = { value, text: show(value), had: value, typed }
   // A tolerance's own line would read as the amount under "Amount", so the whole value is said instead.
   return [...before.filter((c) => !isMoney(c.member)), { member: 'money', text: money ? money.text : 'Now ' + show(now) + '.', mine }]
 }
 
 /**
- * The person's edits, made on `was`, carried over to `now`, and what changed between the two. `before` is what an earlier
- * conflict still lists.
+ * The changes after the person gave up their value of `k` for the newer one, which the form holds (`on`). A waiting amount
+ * or tolerance remembers the other as it was beside it, so there the given-up one is replaced by the newer one too.
  */
-export function carryOver(was: Commitment, now: Commitment, edits: Partial<Draft>, before: Change<Draft>[] = []) {
-  const [a, b] = [toDraft(toValues(was)), toDraft(toValues(now))]
+export function givenUp(changes: Change<Draft>[], k: keyof Draft, on: FormValues): Change<Draft>[] {
+  return changes.map((c) => {
+    if (c.member === k) return { member: c.member, text: c.text }
+    if (!c.mine || !isMoney(k) || !isMoney(c.member)) return c
+    const mine = c.mine as Had
+    const left: Had =
+      k === 'money' ? { ...mine, had: { ...mine.had!, amount: on.amount } } : { ...mine, had: { ...mine.had!, tolerance: on.tolerance }, typed: undefined }
+    return { ...c, mine: left }
+  })
+}
+
+/**
+ * The person's edits, made on `was`, carried over to `now`, and what changed between the two. `before` is what an earlier
+ * conflict still lists. `stored` is what an earlier save of the person's stored (ADR-0116, point 8): the edits start from
+ * it, so it is not listed, and only what was typed since is still an edit.
+ */
+export function carryOver(was: Commitment, now: Commitment, typedOn: Partial<Draft>, before: Change<Draft>[] = [], stored: Partial<Draft> = {}) {
+  const b = toDraft(toValues(now))
+  const a = { ...toDraft(toValues(was)) }
+  const edits = { ...typedOn }
+  const take = <K extends keyof Draft>(k: K) => {
+    a[k] = b[k]
+    if (edits[k] !== undefined && same(k, edits[k] as Draft[K], stored[k] as Draft[K])) edits[k] = b[k]
+  }
+  ;(Object.keys(stored) as (keyof Draft)[]).forEach(take)
   const offered = before.filter((c) => isMoney(c.member) && c.mine)
   const m = edits.money ?? a.money
   const inCurrency = (x: Money) => trimmed(m.currency, x.currency)
@@ -159,8 +215,20 @@ export function carryOver(was: Commitment, now: Commitment, edits: Partial<Draft
     members = { ...MEMBERS, tolerance: { ...MEMBERS.tolerance, show: (v) => (v.trim() ? v.trim() + ' ' + currency : 'none') } }
   }
   const next = takeOver<Commitment, Draft>(from, to, mine, members, () => false, waiting)
+  // A tolerance of the person's that already waits stays with a newer amount of theirs: they have not given it up. An
+  // empty field beside another currency than the commitment's is not a newer one: the form empties it there.
+  const kept = typed === undefined || (!typed.trim() && !inCurrency(a.money)) ? typedWaiting(before, m.currency) : undefined
   for (const c of next.changes) {
-    if (c.mine && isMoney(c.member)) (c.mine as Had).had ??= one ? (c.mine.value as Money) : own
+    // One without `had` is new from this conflict.
+    if (!c.mine || !isMoney(c.member) || (c.mine as Had).had) continue
+    const had: Had = c.mine as Had
+    had.had = one ? (had.value as Money) : own
+    if (c.member !== 'money') continue
+    had.typed = kept ?? typed
+    if (one && kept !== undefined) {
+      const value: Money = { ...own, tolerance: kept }
+      c.mine = { value, text: members.money.show!(value), had: value, typed: kept } as Had
+    }
   }
   // What differs from `now`: the fields that still hold something of the person's.
   const theirs = fromDraft(to)
@@ -204,19 +272,22 @@ export function useHeldCommitment(
   start: Commitment,
   latest: Commitment,
   mine: Partial<Draft> | ((listed: Change<Draft>[]) => Partial<Draft>),
-  taken?: (kept: Partial<Draft>, was: Commitment, now: Commitment) => void,
+  taken?: (kept: Partial<Draft>, was: Commitment, now: Commitment, own?: Partial<Draft>) => void,
+  /** What an earlier write whose answer was lost turns out to have stored. */
+  ownOf?: (was: Commitment, now: Commitment) => Partial<Draft> | undefined,
 ) {
   const [held, setHeld] = useState(start)
   const [changes, setChanges] = useState<Change<Draft>[]>([])
   const [refusal, setRefusal] = useState<ApiError>()
   const [takenOver, setTakenOver] = useState(false)
   if (refusal && loadedFor(refusal, held, latest)) {
-    const next = carryOver(held, latest, typeof mine === 'function' ? mine(changes) : mine, changes)
+    const own = ownOf?.(held, latest)
+    const next = carryOver(held, latest, typeof mine === 'function' ? mine(changes) : mine, changes, own)
     setHeld(latest)
     setChanges(next.changes)
     setRefusal(undefined)
     setTakenOver(true)
-    taken?.(next.edits, held, latest)
+    taken?.(next.edits, held, latest, own)
   }
   return {
     held,

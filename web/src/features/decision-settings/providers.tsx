@@ -1,4 +1,7 @@
 import { useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/api'
+import { changedSince, type Standing } from '@/lib/saves'
 import { CircleOff, KeyRound } from 'lucide-react'
 import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
 import { useAnnounce } from '@/components/announcer'
@@ -10,11 +13,12 @@ import { Pairs, RecordHead, Records, Settled, Sub } from '@/components/records'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Facts, Flag, SourceChip } from '@/features/settings/shared'
+import { Facts } from '@/components/facts'
+import { Flag, SourceChip } from '@/features/settings/shared'
 import { formatInstant } from '@/lib/format'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
-import { usePatchDecisionObject, useResetDecisionObject, type Loaded } from './api'
-import { explained, isPinned, lines, LockedMember, memberErrors, Origins, PROVIDER_NAME, sameList, taskName } from './shared'
+import { decisionObjectPath, decisionSettingsKey, usePatchDecisionObject, useResetDecisionObject, type Loaded } from './api'
+import { atDefaults, explained, isPinned, lines, LockedMember, memberErrors, Origins, PROVIDER_NAME, sameList, taskName } from './shared'
 import type { DecisionProviderSettings, ProviderName, TaskName } from './types'
 import { NameCell } from './name-cell'
 
@@ -131,6 +135,14 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
   const reset = useResetDecisionObject('decision-providers', name)
   const announce = useAnnounce()
   const label = PROVIDER_NAME[name]
+  const qc = useQueryClient()
+  const standing = async (action: 'clear' | 'reset'): Promise<Standing> => {
+    const now = await apiFetch<DecisionProviderSettings>(decisionObjectPath('decision-providers', name))
+    void qc.invalidateQueries({ queryKey: decisionSettingsKey })
+    if (action === 'clear')
+      return now.api_key_set && now.api_key_source === 'api' ? { version: now.version, changed: changedSince('Not cleared', label, 'The key is still stored. Check it before you try again.') } : { done: 'The ' + label + ' key is already cleared.' }
+    return atDefaults(now) ? { done: label + ' is already at its defaults.' } : { version: now.version, changed: changedSince('Not reset', label, 'It still holds values stored here. Check them before you try again.') }
+  }
   return (
     <>
       <ConfirmDialog
@@ -140,6 +152,10 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
         title={'Clear the ' + label + ' key?'}
         description="The stored key is removed. Tasks that use this provider stop working until a key is written again, and the server refuses to clear it while an enabled task uses the provider. Consent records are not changed. Clearing asks you to confirm it is you, unless you signed in recently."
         confirmLabel="Clear key"
+        check="It is not known whether the key was cleared: check the provider's key before you try again."
+        save={patch}
+        standing={() => standing('clear')}
+        version={s.version}
         destructive
         onConfirm={async () => {
           await explained(patch.mutateAsync({ version: s.version, patch: { api_key: null } }))
@@ -153,6 +169,10 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
         title={'Reset ' + label + ' to its defaults?'}
         description="Every value stored here is removed, the stored key included; values set by configuration stay. Tasks that use this provider stop working until a key is written again. Resetting asks you to confirm it is you, unless you signed in recently."
         confirmLabel="Reset"
+        check="It is not known whether the provider was reset: check it before you try again."
+        save={reset}
+        standing={() => standing('reset')}
+        version={s.version}
         onConfirm={async () => {
           await explained(reset.mutateAsync(s.version))
           announce(label + ' reset to its defaults.')
@@ -174,7 +194,7 @@ const MEMBERS: FormMembers<DecisionProviderSettings, Draft> = {
 
 function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tasks; canWrite: boolean; onClose: () => void }) {
   const label = PROVIDER_NAME[row.name]
-  const patch = usePatchDecisionObject('decision-providers', row.name)
+  const patch = usePatchDecisionObject('decision-providers', row.name, 'The change to ' + label)
   const f = useSheetForm({
     latest: row.s,
     draftOf: (x): Draft => ({ api_key: '', allowed_upstreams: (x!.allowed_upstreams ?? []).join('\n') }),
@@ -182,6 +202,7 @@ function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tas
     locked: (m, x) => !canWrite || isPinned(x!, m) || (m === 'allowed_upstreams' && x!.allowed_upstreams === undefined),
     error: patch.error,
     pending: patch.isPending,
+    save: patch.tracked,
     onClose,
   })
   const { v, dirty } = f
@@ -216,7 +237,7 @@ function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tas
         footer={
           editable ? (
             <>
-              <Button type="button" variant="outline" disabled={patch.isPending} onClick={onClose}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={f.cancel}>Cancel</Button>
               <Button type="submit" disabled={!dirty || patch.isPending}>{patch.isPending ? 'Saving…' : 'Save changes'}</Button>
             </>
           ) : (
@@ -252,7 +273,7 @@ function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tas
               </Field>
             ))}
           <Origins s={s} members={[['api_key', 'API key'], ...(router ? [['allowed_upstreams', 'Allowed upstream providers'] as [string, string]] : [])]} />
-          {patch.isPending && <p role="status" className="text-small text-muted-foreground">Not saved yet</p>}
+          {patch.isPending && <p role="status" className="text-small text-muted-foreground">Not confirmed yet</p>}
         </div>
       </SheetContent>
     </Sheet>

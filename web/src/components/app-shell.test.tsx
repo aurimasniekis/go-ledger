@@ -1,7 +1,10 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { createMemoryHistory } from '@tanstack/react-router'
+import { App } from '@/App'
 import { setCsrfToken } from '@/lib/api'
+import { commitment } from '@/features/commitments/fixtures'
 import { ALL_GRANTS, fail, installApi, ok, renderApp, sess, session, signedIn, type Handler } from '@/test/fake-api'
 
 afterEach(() => {
@@ -164,6 +167,96 @@ describe('shell while signed in', () => {
     expect(document.activeElement).not.toBe(document.body)
   })
 
+  describe('focus after a navigation to a page that has to load', () => {
+    /** Opens the month, then /merchants/m1 whose read answers when `release` is called. `focused` lists the headings that were given focus. */
+    async function go(answer: 'held' | 'at once', result = () => fail(404, 'not_found', 'no such merchant')) {
+      let release: () => void = () => {}
+      const held = new Promise<void>((r) => (release = r))
+      installApi({
+        ...signedIn(),
+        'GET /api/v1/occurrences/summary': summary,
+        'GET /api/v1/merchants/m1': async () => {
+          if (answer === 'held') await held
+          return result()
+        },
+      })
+      const history = createMemoryHistory({ initialEntries: ['/month'] })
+      render(<App history={history} />)
+      await screen.findByRole('heading', { level: 1 })
+      const focused: (string | null)[] = []
+      const note = (e: FocusEvent) => {
+        const el = e.target as HTMLElement
+        if (el.tagName === 'H1') focused.push(el.textContent)
+      }
+      document.addEventListener('focusin', note)
+      onTestFinished(() => document.removeEventListener('focusin', note))
+      act(() => history.push('/merchants/m1'))
+      return { focused, release: () => act(async () => release()) }
+    }
+
+    it('gives focus to one heading, the settled one, after a fast load', async () => {
+      const { focused } = await go('at once')
+      const h1 = await screen.findByRole('heading', { level: 1, name: 'Merchant not found' })
+      await waitFor(() => expect(h1).toHaveFocus())
+      expect(focused).toEqual(['Merchant not found'])
+    })
+
+    it('waits for a slow load before it gives focus to the heading', async () => {
+      const { focused, release } = await go('held')
+      const loading = await screen.findByRole('heading', { level: 1, name: 'Merchant' })
+      await act(() => new Promise((r) => setTimeout(r, 100)))
+      expect(loading).not.toHaveFocus()
+      await release()
+      const h1 = await screen.findByRole('heading', { level: 1, name: 'Merchant not found' })
+      await waitFor(() => expect(h1).toHaveFocus())
+      expect(focused).toEqual(['Merchant not found'])
+    })
+
+    it('gives focus to the heading of a page that could not load', async () => {
+      // 403 is not retried, so the failure is there at once.
+      const { focused, release } = await go('held', () => fail(403, 'forbidden', 'not yours'))
+      await screen.findByRole('heading', { level: 1, name: 'Merchant' })
+      await release()
+      await screen.findByRole('button', { name: 'Try again' })
+      const h1 = screen.getByRole('heading', { level: 1, name: 'Merchant' })
+      await waitFor(() => expect(h1).toHaveFocus())
+      expect(focused).toEqual(['Merchant'])
+    })
+
+    it('keeps focus on a way back that was tabbed to while a commitment loaded', async () => {
+      let release: () => void = () => {}
+      const held = new Promise<void>((r) => (release = r))
+      installApi({
+        ...signedIn(),
+        'GET /api/v1/commitments/c-rent': async () => {
+          await held
+          return ok(commitment())
+        },
+      })
+      renderApp('/commitments/c-rent')
+      await screen.findByRole('heading', { level: 1, name: 'Commitment' })
+      const back = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Commitments' })
+      act(() => back.focus())
+      await act(async () => release())
+      await screen.findByRole('heading', { level: 1, name: commitment().name })
+      expect(back).toBeInTheDocument()
+      expect(back).toHaveFocus()
+    })
+
+    it('leaves focus alone when the person has moved on during the load', async () => {
+      const { focused, release } = await go('held')
+      await screen.findByRole('heading', { level: 1, name: 'Merchant' })
+      await act(() => new Promise((r) => setTimeout(r, 100)))
+      const back = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Merchants' })
+      await userEvent.tab()
+      act(() => back.focus())
+      await release()
+      await screen.findByRole('heading', { level: 1, name: 'Merchant not found' })
+      await act(() => new Promise((r) => setTimeout(r, 100)))
+      expect(focused).toEqual([])
+    })
+  })
+
   it('moves focus to the new page\'s h1 after a navigation, and sets its title', async () => {
     const button = await open()
     await screen.findByRole('heading', { level: 1, name: 'November 2026' })
@@ -215,16 +308,35 @@ describe('shell while signed in', () => {
     expect(button).toHaveFocus()
   })
 
-  it('the search placeholder is visibly disabled and says search comes later', async () => {
+  it('does not scroll back to a field after a Tab when the window lost and regained the focus', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(width < 64rem)', media: q, addEventListener() {}, removeEventListener() {} }))
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => (cb(0), 0))
+    const scroll = vi.fn()
+    const had = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scroll
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = had
+    })
     await open()
-    const search = screen.getByRole('button', { name: /Search or jump to/ })
-    expect(search).toHaveAttribute('aria-disabled', 'true')
-    expect(search).toHaveAttribute('title', 'Search comes later')
-    expect(search).toHaveAccessibleDescription('Search comes later')
-    expect(search.className).toMatch(/(^|\s)border-dashed(\s|$)/)
-    expect(search.className).toMatch(/(^|\s)cursor-not-allowed(\s|$)/)
-    expect(search.className).not.toMatch(/shadow-card/)
-    expect(search).not.toHaveTextContent('Ctrl K')
+    const field = document.createElement('input')
+    document.body.append(field)
+    onTestFinished(() => field.remove())
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(scroll).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('blur'))
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(scroll).toHaveBeenCalledTimes(1)
+  })
+
+  it('the search field opens the palette and names its key', async () => {
+    await open()
+    const search = screen.getByRole('button', { name: 'Find a page or action' })
+    expect(search).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(search).toHaveAttribute('aria-keyshortcuts', 'Control+K')
+    expect(search).toHaveTextContent('Ctrl K')
+    await userEvent.click(search)
+    expect(await screen.findByRole('dialog', { name: 'Find a page or action' })).toBeInTheDocument()
   })
 
   it('the theme toggle cycles light, dark, system and names the current state', async () => {
@@ -282,19 +394,26 @@ describe('shell while signed in', () => {
     await waitFor(() => expect(document.querySelector('[data-announcer="polite"]')).toHaveTextContent('Connection restored.'))
   })
 
-  it('a page opened offline with nothing cached says "Not available offline" instead of loading forever', async () => {
-    await open()
+  it('a page opened offline with nothing cached says "Not available offline" once its request has failed', async () => {
+    let up = false
+    await open(ADMIN, '/month?month=2026-11', {
+      'GET /api/v1/outlook': () => {
+        if (up) return ok({})
+        throw new TypeError('no connection')
+      },
+    })
     await screen.findByRole('heading', { level: 1, name: 'November 2026' })
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
     act(() => {
       window.dispatchEvent(new Event('offline'))
     })
     await userEvent.click(within(rail()).getByRole('link', { name: 'Outlook' }))
-    expect(await screen.findByRole('heading', { name: 'Not available offline' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Not available offline' }, { timeout: 6000 })).toBeInTheDocument()
+    up = true
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
     act(() => {
       window.dispatchEvent(new Event('online'))
     })
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Not available offline' })).toBeNull())
-  })
+  }, 15_000)
 })

@@ -75,9 +75,17 @@ func TestMetricsUseRouteTemplatesNotRawPaths(t *testing.T) {
 			t.Errorf("metrics lack %q", want)
 		}
 	}
-	for _, raw := range []string{"alice-12345", "98765", "user-id-777", "/no/such"} {
-		if strings.Contains(out, raw) {
-			t.Errorf("raw path fragment %q leaked into a label", raw)
+	// Only the series names and labels: a sample value (a duration sum) can hold
+	// any run of digits by chance.
+	for line := range strings.Lines(out) {
+		series := strings.TrimSpace(line)
+		if i := strings.LastIndexByte(series, ' '); i >= 0 && !strings.HasPrefix(series, "#") {
+			series = series[:i]
+		}
+		for _, raw := range []string{"alice-12345", "98765", "user-id-777", "/no/such"} {
+			if strings.Contains(series, raw) {
+				t.Errorf("raw path fragment %q leaked into a label: %s", raw, series)
+			}
 		}
 	}
 }

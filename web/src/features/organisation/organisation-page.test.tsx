@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { ApiError, setCsrfToken } from '@/lib/api'
+import { ApiError, NetworkError, setCsrfToken } from '@/lib/api'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn, type Reply } from '@/test/fake-api'
 import { def } from './fixtures'
@@ -70,6 +70,13 @@ describe('organisation page', () => {
     await user.click(within(alert).getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('table', { name: /^Categories/ })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('never says nothing was changed after no answer or a 5xx', () => {
+    for (const e of [new NetworkError(), new ApiError(500, { message: 'boom' })]) {
+      expect(problemText(e)).toMatch(/^Not confirmed: .*It may be saved/)
+      expect(problemText(e)).not.toMatch(/Nothing was changed|Not saved/)
+    }
   })
 
   it('words a refused merchant assignment (409 merchant_archived)', () => {
@@ -196,6 +203,25 @@ describe('organisation page', () => {
     expect(calls.filter((c) => c.method === 'POST').at(-1)!.body).toEqual({ name: 'Dining', parent_id: FOOD.id })
   })
 
+  it('adds a category while the list cannot be read, and the failed panel claims nothing about it', async () => {
+    const user = userEvent.setup()
+    installApi(
+      routes({
+        'GET /api/v1/categories': fail(400, 'list_failed', 'the list could not be read'),
+        'POST /api/v1/categories': ok(def('category', 'N00', 'Dining'), 201),
+      }),
+    )
+    renderApp('/organisation')
+    expect(await screen.findByText('Could not load categories')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add category' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Add a category' })
+    await user.type(within(dlg).getByLabelText('Name'), 'Dining')
+    await user.click(within(dlg).getByRole('button', { name: 'Add category' }))
+    expect(await screen.findByText('Dining was added.')).toBeInTheDocument()
+    expect(await screen.findByText('Could not load categories')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('Nothing was changed')
+  })
+
   it('renames with If-Match and a merge patch of only what changed; a stale version reloads and says nothing was changed', async () => {
     const user = userEvent.setup()
     let stale = true
@@ -217,6 +243,115 @@ describe('organisation page', () => {
     expect(patch.headers['If-Match']).toBe('"1"')
     expect(patch.headers['Content-Type']).toBe('application/merge-patch+json')
     expect(patch.body).toEqual({ name: 'Taxes' })
+  })
+
+  it('knows a rename again whose answer was lost, and refuses one that is not there', async () => {
+    const user = userEvent.setup()
+    let current = TAX
+    let store = true
+    const calls = installApi(
+      routes({
+        ['GET /api/v1/labels/' + TAX.id]: () => ok(current),
+        ['PATCH /api/v1/labels/' + TAX.id]: (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale')
+          if (store) current = { ...TAX, name: (r.body as { name: string }).name, version: current.version + 1 }
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/organisation?kind=label')
+    const rename = async (to: string) => {
+      await choose(user, 'Tax', 'Rename')
+      const dlg = await screen.findByRole('dialog', { name: 'Rename Tax' })
+      const press = () => user.click(within(dlg).getByRole('button', { name: 'Save changes' }))
+      const type = async (name: string) => {
+        await user.clear(within(dlg).getByLabelText('Name'))
+        await user.type(within(dlg).getByLabelText('Name'), name)
+      }
+      await type(to)
+      await press()
+      await within(dlg).findByText(/^Not confirmed: there is no connection to the server\. It may be saved/)
+      return { dlg, press, type }
+    }
+    const first = await rename('Taxes')
+    // Another name than the stored one is not saved by itself, and goes out on the stored version.
+    await first.type('Levies')
+    await first.press()
+    expect(await within(first.dlg).findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    await first.press()
+    await within(first.dlg).findByText(/^Not confirmed: there is no connection to the server\. It may be saved/)
+    expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ body: { name: 'Levies' }, headers: { 'If-Match': '"2"' } })
+    await first.press()
+    expect(await screen.findByText('Levies was saved.')).toBeInTheDocument()
+
+    current = TAX
+    store = false
+    const second = await rename('Taxes')
+    current = { ...TAX, name: 'Theirs', version: 2 }
+    await second.press()
+    expect(await within(second.dlg).findByText(/changed elsewhere.*Nothing was changed/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['label', TAX, 'Tax'],
+    ['category', GROC, 'Groceries'],
+  ] as const)('sends the old %s name typed back after a rename whose answer was lost, and never says the other one was saved', async (kind, old, name) => {
+    const user = userEvent.setup()
+    let current: typeof old = old
+    const path = (kind === 'label' ? '/api/v1/labels/' : '/api/v1/categories/') + old.id
+    const calls = installApi(
+      routes({
+        ['GET ' + path]: () => ok(current),
+        ['PATCH ' + path]: (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale')
+          current = { ...current, ...(r.body as object), version: current.version + 1 }
+          if (current.version === 2) throw new TypeError('Failed to fetch')
+          return ok(current)
+        },
+      }),
+    )
+    renderApp('/organisation?kind=' + kind)
+    await choose(user, name, kind === 'category' ? 'Rename or move' : 'Rename')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Rename ' + name }))
+    const type = async (to: string) => {
+      await user.clear(dlg.getByLabelText('Name'))
+      await user.type(dlg.getByLabelText('Name'), to)
+    }
+    const press = () => user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    // A category changes its parent too, and only the name is typed back.
+    if (kind === 'category') await user.selectOptions(dlg.getByLabelText('Parent category'), HOME.id)
+    await type('Other')
+    await press()
+    await dlg.findByText(/^Not confirmed: there is no connection to the server\. It may be saved/)
+    await type(name)
+    await press()
+    expect(await dlg.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    expect(screen.queryByText(/was saved\./)).toBeNull()
+    await press()
+    expect(await screen.findByText(name + ' was saved.')).toBeInTheDocument()
+    expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { name } })
+  })
+
+  it('says that an Undo refused because the label changed since its notice so, and loads the list again', async () => {
+    const user = userEvent.setup()
+    let archived = false
+    installApi(
+      routes({
+        'GET /api/v1/labels': () => page([{ ...TAX, archived, version: archived ? 2 : 1 }]),
+        ['POST /api/v1/labels/' + TAX.id + '/archive']: () => {
+          archived = true
+          return ok({ ...TAX, archived: true, version: 2 })
+        },
+        ['POST /api/v1/labels/' + TAX.id + '/unarchive']: () => fail(409, 'version_conflict', 'changed'),
+      }),
+    )
+    renderApp('/organisation?kind=label')
+    await choose(user, 'Tax', 'Archive')
+    expect(await screen.findByText(/Tax is archived\. Everything assigned to it is kept/)).toBeInTheDocument()
+    const undoButton = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
+    expect(await screen.findByText('Tax has changed since that notice. The list is reloaded: check it and try again. Nothing was changed.')).toBeInTheDocument()
   })
 
   it('archives without a confirmation, offers Undo, and shows nothing as done when the server refuses', async () => {

@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, Globe, HandCoins, Landmark, OctagonX, Repeat, Server, Sparkles, TriangleAlert, Undo2, Unlink, Wrench, type LucideIcon } from 'lucide-react'
+import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { IconBox, Section } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -10,24 +11,31 @@ import { Kbd } from '@/components/kbd'
 import { Money } from '@/components/money'
 import { RelativeTime } from '@/components/relative-time'
 import { StatusBadge } from '@/components/status-badge'
-import { UndoRefused, useToast } from '@/components/toast'
-import { ApiError } from '@/lib/api'
+import { STICKY, useToast } from '@/components/toast'
+import { apiFetch, ApiError } from '@/lib/api'
+import { changedSince, kindOfUnsaved, lostAnswer, mayBeSaved, maybeSavedText, useSave } from '@/lib/saves'
+import { useLeaveGuard } from '@/components/leave-guard'
 import { holds, useMe, useSession } from '@/lib/auth'
 import { formatAmount } from '@/lib/format'
+import { useLetterKeys } from '@/lib/letter-keys'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
 import { bankDataKey } from '@/features/bank-data/api'
 import { accountTitle } from '@/features/bank-data/accounts-page'
 import type { BankAccountEntry } from '@/features/bank-data/types'
-import { deletePayment, recordPayment } from '@/features/month/api'
+import { recordPayment } from '@/features/month/api'
+import { paymentUndo } from '@/features/month/undo'
 import { monthLabel } from '@/features/month/month'
 import { actorPhrase, wasUnmatched } from './explain'
-import { matchAction, matchesKey, useCommitmentLite, useCommitmentName, useOccurrence } from './api'
+import { GROUP_MAX, matchAction, matchPath, matchQuery, matchesKey, refreshMatches, rejectGroup, useCommitmentLite, useCommitmentName, useDecidedMatch, useOccurrence } from './api'
 import { MatchCard, OFFLINE_NOTE_ID, shortRef, type MatchCardProps } from './match-card'
 import { replacedIds } from './replace-manual'
+import { AskedNotes, perhapsOwn, said, useStands, type Asked, type Send } from './asked'
 import type { Decision } from './stable-queue'
 import type { MatchTransaction, PaymentMatch } from './types'
+import { REJECT_UNDO_RULE, undoOffer } from './undo'
+import { UndoButton } from './undo-button'
 
 /** The commitment kind's icon in front of a review card (the same set as the Monthly view's rows). */
 const KIND_ICON: Record<string, LucideIcon> = { server: Server, domain: Globe, subscription: Repeat, service: Wrench, debt_repayment: HandCoins }
@@ -71,7 +79,8 @@ function ReviewCard({ labelledBy, current, onFocus, tone, busy, attrs, children 
       onFocus={onFocus}
       className={cn(
         'min-w-0 grow scroll-mt-4 rounded-card border border-border p-4 outline-none',
-        tone === 'done' ? 'bg-muted' : 'bg-surface shadow-card',
+        // The page's own ground: a decided card steps back in both themes (muted is lighter than a card in the dark one).
+        tone === 'done' ? 'flex flex-col bg-background' : 'bg-surface shadow-card',
         tone === 'error' && 'border-l-4 border-l-status-error',
         current && 'ring-2 ring-primary',
       )}
@@ -86,7 +95,7 @@ function TxLine({ m, account, children }: { m: PaymentMatch; account?: string; c
   const t = m.transaction!
   const when = t.booking_date ?? t.value_date ?? t.date
   return (
-    <span className="flex min-w-0 flex-1 flex-wrap items-start gap-3">
+    <span className="@container flex min-w-0 flex-1 flex-wrap items-start gap-3">
       {children}
       {/* The amount moves under the text when both do not fit (a phone at 200 % text). */}
       <span className="min-w-[min(8rem,100%)] flex-1">
@@ -107,7 +116,7 @@ function TxLine({ m, account, children }: { m: PaymentMatch; account?: string; c
           </span>
         </span>
       </span>
-      <Money amount={t.amount.amount} currency={t.amount.currency} wrapCode className="ml-auto max-w-full shrink-0 font-semibold" />
+      <Money amount={t.amount.amount} currency={t.amount.currency} wrapCode fit className="ml-auto max-w-full shrink-0 font-semibold" />
     </span>
   )
 }
@@ -123,6 +132,10 @@ export interface GroupProps extends Pick<MatchCardProps, 'offline' | 'onSaved' |
   elsewhere?: number
   /** Told which matches "Reject both" saved. */
   onRejected?: (rejected: PaymentMatch[]) => void
+  send: Send
+  /** Decisions sent from this card's place that are out or unanswered (asked.tsx). */
+  asked: readonly Asked[]
+  onDismissAsked: (id: string) => void
 }
 
 /**
@@ -130,7 +143,7 @@ export interface GroupProps extends Pick<MatchCardProps, 'offline' | 'onSaved' |
  * that could pay it. Several are a radio group, so the person chooses the one that is the payment; the chosen one's
  * reason, notes and actions follow. Nothing changes until the server confirms a decision.
  */
-export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, current, onFocus, elsewhere = 0, onRejected, onAnswered }: GroupProps) {
+export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, current, onFocus, elsewhere = 0, onRejected, onAnswered, send, asked, onDismissAsked }: GroupProps) {
   const uid = useId()
   const first = matches[0]!
   const occ = useOccurrence(first.occurrence_id)
@@ -141,16 +154,28 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
   const [busy, setBusy] = useState(false)
   // And the other way round: while Reject both is saving, Confirm selected and C do nothing.
   const [rejecting, setRejecting] = useState(false)
-  const inert = busy || rejecting
+  // The "Reject both" form is saying what became of its request.
+  const [formSays, setFormSays] = useState(false)
+  // Also a try of a card that was built again since: nothing else is decided here until it has its answer.
+  const inert = busy || rejecting || asked.some((a) => a.out)
   const selected = matches.find((m) => m.id === chosen) ?? first
   const n = matches.length
+  const toSay = formSays ? [] : asked.filter((a) => a.out || !a.read)
+  // The matches of one "Reject both" are said together, above; anything else about the chosen one, under its actions.
+  const together = toSay.filter((a) => a.group && toSay.some((b) => b !== a && b.group === a.group))
+  const beside = toSay.filter((a) => together.includes(a) || a.match.id !== selected.id)
+  // A form that had the focus is gone with the transaction that left: the card takes it.
+  useEffect(() => {
+    if (asked.length === 0 || (document.activeElement && document.activeElement !== document.body)) return
+    document.getElementById(uid + '-h')?.closest<HTMLElement>('[data-review-card]')?.focus({ preventScroll: true })
+  }, [n, asked.length, uid])
   const name = commitment.data?.name ?? (occ.isError || commitment.isError ? 'Unnamed commitment' : 'Loading commitment…')
   return (
     <ReviewCard labelledBy={uid + '-h'} current={current} onFocus={onFocus} busy={inert} attrs={{ 'data-occurrence-id': first.occurrence_id }}>
       <div className="flex min-w-0 items-start gap-3">
         <IconBox icon={kindIcon(commitment.data?.kind)} size="md" className="max-sm:hidden" />
         <div className="min-w-0 flex-1 space-y-3">
-          <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <header className="@container flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
             <p className="min-w-0 text-heading font-semibold break-words">
               <span id={uid + '-h'}>{name}</span>
               {occ.data && (
@@ -158,7 +183,7 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
                   {' · due '}
                   <DateText value={occ.data.due_date} />
                   {' · '}
-                  <Money amount={occ.data.amount.amount} currency={occ.data.amount.currency} size="inline" />
+                  <Money amount={occ.data.amount.amount} currency={occ.data.amount.currency} size="inline" fit />
                 </span>
               )}
             </p>
@@ -202,6 +227,9 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
               <TxLine m={first} account={accounts.get(first.transaction!.account_id)} />
             </div>
           )}
+          {/* Said here too, so that another transaction is not confirmed without knowing of it. */}
+          {/* "Reject both" says in its own form what became of its request. */}
+          {beside.length > 0 && <AskedNotes list={beside} named onDismiss={onDismissAsked} />}
           <MatchCard
             key={selected.id}
             layout="choice"
@@ -213,10 +241,14 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
             onAnswered={onAnswered}
             onHold={onHold}
             onPending={setBusy}
-            locked={rejecting}
+            locked={rejecting || asked.some((a) => a.out)}
+            send={send}
+            asked={asked.find((a) => a.match.id === selected.id)}
+            askedSaid={formSays || together.some((a) => a.match.id === selected.id)}
+            onDismissAsked={onDismissAsked}
             confirmLabel={n > 1 ? 'Confirm selected' : 'Confirm'}
             hideReject={n > 1}
-            extraActions={n > 1 ? <RejectAll matches={matches} kept={kept} name={commitment.data?.name} month={occ.data?.month} offline={offline} busy={busy} onPending={setRejecting} onRejected={onRejected} /> : undefined}
+            extraActions={n > 1 ? <RejectAll matches={matches} kept={kept} name={commitment.data?.name} month={occ.data?.month} offline={offline} busy={busy || (!rejecting && asked.some((a) => a.out))} send={send} asked={asked} onSaying={setFormSays} onPending={setRejecting} onSaved={onSaved} onAnswered={onAnswered} onRejected={onRejected} /> : undefined}
           />
         </div>
       </div>
@@ -225,45 +257,64 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
 }
 
 /**
- * "Reject both": none of the competing transactions is the payment. A reject is final (ADR-0035: the pair is never
- * suggested again), so it opens a short form first, as a single Reject does; each reject is its own save, in order.
+ * "Reject both": none of the competing transactions is the payment. One request rejects them as one decision, all or
+ * none (ADR-0045, second amendment), after a short form that can take a reason, and one Undo brings them all back.
  */
-function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, onRejected }: { matches: PaymentMatch[]; kept: ReadonlySet<string>; name?: string; month?: string; offline?: boolean; busy?: boolean; onPending?: (pending: boolean) => void; onRejected?: (rejected: PaymentMatch[]) => void }) {
+function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, onSaying, onRejected, onSaved, onAnswered, send, asked }: Pick<GroupProps, 'matches' | 'kept' | 'offline' | 'onRejected' | 'onSaved' | 'onAnswered' | 'send' | 'asked'> & { name?: string; month?: string; busy?: boolean; onPending?: (pending: boolean) => void; onSaying: (saying: boolean) => void }) {
+  const lost = asked.filter((a) => a.lost && !a.out)
+  const letters = useLetterKeys()
   // A match held on the page after a failed save may have changed elsewhere: it is settled on its own, never rejected here (C-UI-S6-2).
-  const matches = all.filter((m) => !kept.has(m.id))
+  const waiting = all.filter((m) => !kept.has(m.id))
+  const matches = waiting.slice(0, GROUP_MAX)
   const qc = useQueryClient()
   const toast = useToast()
+  const me = useSession().data?.user_id
   const uid = useId()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const field = useRef<HTMLInputElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
-  const label = matches.length === 1 ? 'Reject the other' : matches.length === 2 ? 'Reject both' : 'Reject all ' + matches.length
+  const n = matches.length
+  const label = n === 1 ? 'Reject the other' : n === 2 ? 'Reject both' : n < waiting.length ? 'Reject the first ' + n : 'Reject all ' + n
   const where = [name ?? 'this commitment', month ? monthLabel(month) : ''].filter(Boolean).join(', ')
-  const run = useMutation({
-    mutationFn: async () => {
-      let done = 0
-      try {
-        for (const m of matches) {
-          await matchAction(m.id, { action: 'reject', version: m.version, ...(reason.trim() ? { reason: reason.trim() } : {}) })
-          done++
+  // What was shown at the press: a save that waits for the network runs the latest render's function, with these.
+  interface Press { matches: PaymentMatch[]; why?: string; name?: string; month?: string; where: string }
+  const run = useSave<PaymentMatch[], Press>({
+    what: 'The rejection',
+    mutationFn: async ({ matches, why }) => {
+      const n = matches.length
+      return send(matches, 'reject', async () => {
+        if (n > 1) {
+          const saved = await rejectGroup(matches.map(({ id, version }) => ({ id, version })), why)
+          onRejected?.(saved)
+          return saved
         }
-        // Recorded once at the end: recording each one would leave the other decidable while its reject is still out.
-        onRejected?.(matches)
-      } catch (e) {
-        onRejected?.(matches.slice(0, done))
-        throw Object.assign(e instanceof Error ? e : new Error('The request failed.'), { done })
-      }
-      return done
+        const one = matches[0]!
+        const saved = await matchAction(one.id, { action: 'reject', version: one.version, reason: why })
+        onAnswered?.(saved, 'reject', one)
+        return [saved]
+      })
     },
-    onSuccess: (done) => {
+    onSuccess: (saved, { matches, name, month, where }) => {
       setOpen(false)
-      toast({ title: 'Rejected ' + done + ' suggestions for ' + where, description: 'Final: these pairs will not be suggested again.' })
+      if (matches.length === 1) return onSaved(saved[0]!, 'reject', matches[0]!, { name, month })
+      toast({ title: 'Rejected ' + saved.length + ' suggestions for ' + where, description: 'They will not be suggested again.', undoNote: REJECT_UNDO_RULE, ...undoOffer(saved[0]!, qc, toast, undefined, where) })
     },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: matchesKey })
-      void qc.invalidateQueries({ queryKey: ['occurrences'] })
+    onError: (e, { where }) => {
+      // One of them changed elsewhere, so the server rejected none. The list loads again and may leave this form without
+      // its reason to be there: the notification says it, and stays until it is dismissed.
+      if (!(e instanceof ApiError) || e.status !== 409) return
+      const card = opener.current?.closest<HTMLElement>('[data-review-card]')
+      setOpen(false)
+      setReason('')
+      // After a try that got no answer, the refusal says nothing about that one (ADR-0116, point 7).
+      const current = e.reconciliation?.current as PaymentMatch | undefined
+      const perhaps = perhapsOwn(current?.state ? current : undefined, 'reject', me) ? ', perhaps by it' : ''
+      if (asked.some((a) => a.lost)) toast({ title: 'Check: ' + where, tone: 'info', duration: STICKY, description: 'Your first try was not confirmed as saved, and these suggestions changed since' + perhaps + '. Check what the list shows before you decide.' })
+      else toast({ title: 'Not rejected: ' + where, tone: 'error', duration: STICKY, description: 'One of these suggestions changed elsewhere, so none was rejected. The list has been loaded again: look at it before you decide.' })
+      card?.focus({ preventScroll: true })
     },
+    onSettled: () => void refreshMatches(qc),
   })
   useEffect(() => {
     if (open) field.current?.focus()
@@ -278,19 +329,24 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
     run.reset()
     opener.current?.focus()
   }
-  const failed = run.error as (Error & { done?: number }) | null
+  const failed = run.error instanceof ApiError && run.error.status === 409 ? null : run.error
+  // Rejected ones leave the list and their card says it (DecidedCard); until then this form does.
+  const saying = open && (run.isPending || !!failed)
+  useEffect(() => onSaying(saying), [saying, onSaying])
+  useEffect(() => () => onSaying(false), [onSaying])
+  const leaveDialog = useLeaveGuard(open && (reason.trim() !== '' || run.isPending || (!!failed && mayBeSaved(failed))), () => kindOfUnsaved([run.tracked]), run.tracked.drop)
   return (
     <>
-      <Button ref={opener} size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-key="x" aria-keyshortcuts="X" aria-expanded={open} aria-controls={open ? uid : undefined}
-        aria-disabled={busy || undefined} disabled={!!offline || matches.length === 0} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} onClick={() => { if (busy) return; if (open) close(); else setOpen(true) }}>
+      <Button ref={opener} size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-key={letters ? 'x' : undefined} aria-keyshortcuts={letters ? 'X' : undefined} aria-expanded={open} aria-controls={open ? uid : undefined}
+        aria-disabled={busy || undefined} disabled={!!offline || matches.length === 0} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} onClick={(e) => { if (busy || e.detail > 1) return; if (open) close(); else { run.reset(); setOpen(true) } }}>
         {label}…
-        <span aria-hidden className="max-lg:hidden"><Kbd>X</Kbd></span>
+        {letters && <span aria-hidden className="max-lg:hidden"><Kbd>X</Kbd></span>}
       </Button>
       {open && (
         <form id={uid} noValidate aria-label={label} className="order-last basis-full space-y-2 rounded-xl border border-border-control p-3"
           onKeyDown={(e) => { if (e.key === 'Escape' && !run.isPending) { e.stopPropagation(); close() } }}
-          onSubmit={(e) => { e.preventDefault(); if (!run.isPending && !offline && !busy && matches.length > 0) run.mutate() }}>
-          <p className="text-muted-foreground">None of these transactions is the payment for {where}. Each pair stays closed: automatic matching will not suggest it again. This is final.</p>
+          onSubmit={(e) => { e.preventDefault(); if (run.isPending || offline || busy || matches.length === 0) return; onSaying(true); run.mutate({ matches, why: reason.trim() || undefined, name, month, where }) }}>
+          <p className="text-muted-foreground">None of these transactions is the payment for {where}. Automatic matching will not suggest them again. {REJECT_UNDO_RULE}</p>
           <label className="grid min-w-0 gap-1">
             Reason (optional)
             <input ref={field} maxLength={500} autoComplete="off" readOnly={run.isPending} value={reason} onChange={(e) => setReason(e.target.value)}
@@ -299,16 +355,25 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={run.isPending || busy || undefined}>{run.isPending ? 'Saving…' : label + ' now'}</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => { if (!run.isPending) close() }}>Cancel</Button>
-            {run.isPending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {run.isPending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
           </div>
           {failed && (
-            <p role="alert" className="text-small">
-              <StatusBadge status="save_failed" label="Not all saved" /> {failed.done ? 'Rejected ' + failed.done + ' of ' + matches.length + '; the rest were not saved. ' : 'Nothing was saved. '}
-              {isVersionConflict(failed) ? 'A match changed elsewhere; the list has been reloaded.' : failed.message}
-            </p>
+            <div role="alert" className="space-y-1 text-small">
+              {lost.length > 0 ? (
+                <>
+                  {!mayBeSaved(failed) && <p>{failed.message.replace(/[.\s]+$/, '')}. This try was refused.</p>}
+                  <AskedNotes list={lost} first={!mayBeSaved(failed)} named={lost.length > 1} plain />
+                </>
+              ) : (
+                <p>
+                  <StatusBadge status="save_failed" label={mayBeSaved(failed) ? 'Not confirmed' : 'Not saved'} /> {mayBeSaved(failed) ? maybeSavedText(failed.message) : `${failed.message} Nothing was saved: ${n === 1 ? 'it was not rejected' : 'none was rejected'}.`}
+                </p>
+              )}
+            </div>
           )}
         </form>
       )}
+      {leaveDialog}
     </>
   )
 }
@@ -318,7 +383,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
  * the queue, in the error tone, with its three ways out: look at the transaction, Unmatch (final, confirmed first), or
  * keep the occurrence paid with a manual record (the Monthly view's record-payment path, with Undo).
  */
-export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }: { match: PaymentMatch; offline: boolean; current: boolean; onFocus: () => void; onDecided?: (saved: PaymentMatch) => void }) {
+export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, onUnanswered }: { match: PaymentMatch; offline: boolean; current: boolean; onFocus: () => void; onDecided?: (saved: PaymentMatch) => void; /** An Unmatch from this card got no answer: the card that may replace it says so. */ onUnanswered?: () => void }) {
   const uid = useId()
   const qc = useQueryClient()
   const toast = useToast()
@@ -342,34 +407,21 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
   const [pressedOn, setPressedOn] = useState<number | null>(null)
   const settled = pressedOn === null || (occ.data?.version ?? 0) > pressedOn
   const canKeep = write && !!occ.data && !occ.data.cancelled_at && !paid && !manual
-  const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: matchesKey })
-    void qc.invalidateQueries({ queryKey: ['occurrences'] })
-  }
+  const invalidate = () => void refreshMatches(qc)
   const keep = useMutation({
+    meta: { what: 'The recorded payment' },
     mutationFn: (version: number) => recordPayment(m.occurrence_id, { amount: m.amount.amount, currency: m.amount.currency, paid_on: when }, version),
     onSuccess: (saved) => {
       toast({
         // One line in the title (C-UI-S6-3); what was recorded goes in the description.
         title: 'Payment recorded',
         description: <>{where} paid {amountText(m.amount)} on <span className="whitespace-nowrap">{when}</span>. Your manual record counts as the payment.</>,
-        undo: async () => {
-          try {
-            await deletePayment(saved)
-          } catch (e) {
-            const status = e instanceof ApiError ? e.status : 0
-            if (status === 404) throw new UndoRefused('The record is no longer there: it was deleted elsewhere. Nothing else changed.')
-            if (isVersionConflict(e)) throw new UndoRefused('The record changed elsewhere since you made it, so it was not deleted. Change it from the Monthly view.')
-            throw e
-          } finally {
-            invalidate()
-          }
-        },
+        undo: paymentUndo(saved, invalidate, toast),
       })
     },
     // A conflict means the occurrence moved on (perhaps a record already exists): the lock lifts when it reloads, and
-    // the card says nothing was recorded (no "Recorded…" line: that follows a success only). Any other failure recorded
-    // nothing, so Keep comes back at once.
+    // the card says nothing was recorded (no "Recorded…" line: that follows a success only). Any other failure brings
+    // Keep back at once: the server refuses a second record on a version that has one.
     onError: (e) => {
       if (!isVersionConflict(e)) setPressedOn(null)
     },
@@ -393,7 +445,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
             </span>
           </header>
           <p className="text-small text-muted-foreground">
-            The bank no longer reports {what ? <span className="font-medium text-foreground">{what}</span> : 'this transaction'} (<Money amount={t.amount.amount} currency={t.amount.currency} size="inline" />, <DateText value={when} />)
+            The bank no longer reports {what ? <span className="font-medium text-foreground">{what}</span> : 'this transaction'} (<Money amount={t.amount.amount} currency={t.amount.currency} size="inline" fit />, <DateText value={when} />)
             {t.superseded_by ? ', it was replaced by another transaction' : ''}.{' '}
             {m.counts_as_evidence
               ? label + ' shows as paid because of this match.'
@@ -418,8 +470,8 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
                 {keep.isPending ? 'Saving…' : 'Keep, it was paid'}
               </Button>
             )}
-            {keep.isPending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
-            {canKeep && keep.isSuccess && !settled && <span role="status" className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
+            {keep.isPending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
+            {canKeep && keep.isSuccess && !settled && <span role="status" {...SAVE_PENDING} className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
           </div>
           {write && manual && !paid && !m.counts_as_evidence && occ.data && !occ.data.cancelled_at && (
             <p className="text-small text-muted-foreground" data-testid="keep-partial">
@@ -429,7 +481,9 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
           )}
           {keep.isError && (
             <p role="alert" className="text-small">
-              <StatusBadge status="save_failed" label="Not saved" /> {isVersionConflict(keep.error) ? 'The occurrence changed since it loaded (a payment may already be recorded).' : keep.error.message} Nothing was recorded.
+              <StatusBadge status="save_failed" label={mayBeSaved(keep.error) ? 'Not confirmed' : 'Not saved'} /> {mayBeSaved(keep.error)
+                ? maybeSavedText(keep.error.message, 'The payment may be recorded: check the occurrence before you try again.')
+                : `${isVersionConflict(keep.error) ? 'The occurrence changed since it loaded (a payment may already be recorded).' : keep.error.message} Nothing was recorded.`}
             </p>
           )}
         </div>
@@ -443,10 +497,21 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
           (replacedIds(m).length > 0 ? ' The manual records it replaced count again.' : '')
         }
         confirmLabel="Unmatch now"
+        check="It is not known whether this was unmatched: check the match and its occurrence before you try again."
+        version={m.version}
+        standing={async () => {
+          const now = await apiFetch<PaymentMatch>(matchPath(m.id))
+          invalidate()
+          if (wasUnmatched(now)) return { done: 'This match is already unmatched.' }
+          return { version: now.version, changed: changedSince('Not unmatched', 'this match', 'It is still ' + now.state + '. Check it before you try again.') }
+        }}
         onConfirm={async () => {
           try {
             const saved = await matchAction(m.id, { action: 'unmatch', version: m.version })
             onDecided?.(saved)
+          } catch (e) {
+            if (lostAnswer(e)) onUnanswered?.()
+            throw e
           } finally {
             invalidate()
           }
@@ -455,26 +520,6 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
       />
     </ReviewCard>
   )
-}
-
-/** Unconfirm (ADR-0045) as a toast's or row's Undo: a refusal that can never succeed drops the Undo and says why. */
-export async function undoConfirmation(m: PaymentMatch): Promise<PaymentMatch> {
-  try {
-    return await matchAction(m.id, { action: 'unconfirm', version: m.version })
-  } catch (e) {
-    const code = e instanceof ApiError ? e.code : ''
-    if (code === 'match_undo_window_closed') throw new UndoRefused('Undo is no longer possible: something else changed this match or occurrence since. The match stays confirmed; Unmatch in the Confirmed list is final.')
-    if (code === 'match_undo_not_decider') throw new UndoRefused('Only the person who confirmed this match can undo it. The match stays confirmed.')
-    if (code === 'invalid_match_state') throw new UndoRefused('This match was not a suggestion before, so it cannot go back to one. Use Unmatch in the Confirmed list (final).')
-    if (isVersionConflict(e)) throw new UndoRefused('Something else changed this match since you saved it, so the undo was not applied and is no longer offered here. The match stays as it is now; reload the list to see its current state.')
-    throw e
-  }
-}
-
-/** True when the signed-in person confirmed this match at this screen and nothing came after: Undo may still work (the server decides). */
-export function mayUndo(m: PaymentMatch, me: string | undefined): boolean {
-  const d = m.decided_by
-  return m.state === 'confirmed' && !!me && d?.kind === 'user' && d.user_id === me && (d.via ?? 'session') === 'session' && m.history.at(-1)?.action === 'confirmed'
 }
 
 const decidedVerb = (m: PaymentMatch) => (m.state === 'confirmed' ? 'Confirmed' : m.state === 'reversed' ? 'Reversed' : wasUnmatched(m) ? 'Unmatched' : 'Rejected')
@@ -495,20 +540,18 @@ export function MatchName({ m, withMonth }: { m: PaymentMatch; withMonth?: boole
 }
 
 /**
- * The last decisions on any match (spec v2 6.5, right column): who decided and when, newest first, with Undo on a
- * confirmation the signed-in person made here while the server allows it. Rejects are final and offer nothing. Opened
- * for one occurrence (from the Monthly view), it lists that occurrence's decisions only, as the rest of the page does.
+ * The last decisions on any match (spec v2 6.5, right column): who decided and when, newest first, with Undo where the
+ * server says it would take the decision back. Opened for one occurrence (from the Monthly view), it lists that
+ * occurrence's decisions only, as the rest of the page does.
  */
 export function RecentlyDecided({ offline, occurrence }: { offline: boolean; occurrence?: string }) {
   const me = useSession().data?.user_id
-  const qc = useQueryClient()
-  const toast = useToast()
   const q = usePagedList<PaymentMatch>([...matchesKey, 'recent'], '/api/v1/payment-matches', { state: ['confirmed', 'rejected', 'reversed'], order: '-updated_at', limit: '5', occurrence_id: occurrence })
   const items = (q.data ?? []).slice(0, 5)
   return (
     <Section title="Recently decided" className="text-sm">
       {q.isError ? (
-        <p className="text-small text-muted-foreground">Could not load the latest decisions. Nothing was changed.</p>
+        <p className="text-small text-muted-foreground">Could not load the latest decisions.</p>
       ) : q.isPending ? (
         <p className="text-small text-muted-foreground">Loading…</p>
       ) : items.length === 0 ? (
@@ -516,31 +559,20 @@ export function RecentlyDecided({ offline, occurrence }: { offline: boolean; occ
       ) : (
         <ul className="divide-y divide-border" aria-label="Recently decided matches">
           {items.map((m) => (
-            <li key={m.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0" data-recent={m.id}>
-              <div className="min-w-0 flex-1">
+            // Undo goes under the words when there is no room beside them (large text).
+            <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 first:pt-0 last:pb-0" data-recent={m.id}>
+              <div className="min-w-0 flex-1 basis-32">
                 <p className="font-semibold break-words"><MatchName m={m} withMonth /></p>
+                {/* Two decisions on one occurrence (Reject both) read alike; the bank's words tell them apart. */}
+                {m.transaction && items.some((o) => o.id !== m.id && o.occurrence_id === m.occurrence_id) && (
+                  <p className="text-small break-words text-muted-foreground">{bankWords(m.transaction, m.bank_text_redacted) ?? 'Bank transaction'}</p>
+                )}
                 <p className="text-small text-muted-foreground">
                   {decidedVerb(m)} by {actorPhrase(m.decided_by, me)}
                   {m.decided_at && <> · <RelativeTime value={m.decided_at} /></>}
                 </p>
               </div>
-              {mayUndo(m, me) && (
-                <Button size="sm" variant="ghost" className="shrink-0 text-link" disabled={offline}
-                  onClick={async () => {
-                    try {
-                      await undoConfirmation(m)
-                      toast({ title: 'Undone: the match is a suggestion again', description: 'It waits under To review; the occurrence is no longer paid by this transaction.' })
-                    } catch (e) {
-                      toast({ title: 'Not undone', tone: 'error', description: e instanceof Error ? e.message : 'The request failed.' })
-                    } finally {
-                      void qc.invalidateQueries({ queryKey: matchesKey })
-                      void qc.invalidateQueries({ queryKey: ['occurrences'] })
-                    }
-                  }}>
-                  <Undo2 aria-hidden className="size-4" />
-                  Undo<span className="sr-only"> this confirmation</span>
-                </Button>
-              )}
+              <UndoButton m={m} offline={offline} />
             </li>
           ))}
         </ul>
@@ -554,17 +586,13 @@ export function RecentlyDecided({ offline, occurrence }: { offline: boolean; occ
  * control, so a second press on the same spot hits nothing; Undo sits at the top, away from where Confirm and Reject
  * of the restored card come back. The toast announces the result, so nothing here is a live region.
  */
-export function DecidedCard({ matches, decision, offline, current, onFocus, others }: { matches: PaymentMatch[]; decision?: Decision; offline: boolean; current: boolean; onFocus: () => void; others: number }) {
+export function DecidedCard({ matches, decision, offline, current, onFocus, others, left = 0, more = false, unanswered, asked = [] }: { matches: PaymentMatch[]; decision?: Decision; offline: boolean; current: boolean; onFocus: () => void; others: number; /** Open cards further down the list, and whether the server has more of them. */ left?: number; more?: boolean; /** An Unmatch of it was sent from this view and got no answer. */ unanswered?: boolean; asked?: readonly Asked[] }) {
   const uid = useId()
   const box = useRef<HTMLDivElement>(null)
-  const me = useSession().data?.user_id
-  const qc = useQueryClient()
-  const toast = useToast()
+  const letters = useLetterKeys()
   const first = matches[0]!
   const occ = useOccurrence(first.occurrence_id)
   const name = useCommitmentName(occ.data?.commitment_id)
-  const [undoing, setUndoing] = useState(false)
-  const [refused, setRefused] = useState(false)
   // The button that was pressed is gone: keyboard focus stays on this card.
   // Looked at again a moment later: a closing confirmation dialog (Unmatch) drops the focus after this card is drawn.
   useEffect(() => {
@@ -578,23 +606,17 @@ export function DecidedCard({ matches, decision, offline, current, onFocus, othe
     return () => clearTimeout(later)
   }, [])
   const saved = decision?.saved
-  const word = !decision ? 'No longer waiting' : decision.kind === 'confirmed' ? 'Confirmed' : saved && wasUnmatched(saved) ? 'Unmatched' : 'Rejected'
-  const canUndo = !!saved && !decision.replaced && !refused && mayUndo(saved, me)
-  const undo = async () => {
-    if (undoing || offline) return
-    setUndoing(true)
-    try {
-      await undoConfirmation(saved!)
-      toast({ title: 'Undone: the match is a suggestion again', description: 'It waits under To review; the occurrence is no longer paid by this transaction.' })
-    } catch (e) {
-      if (e instanceof UndoRefused) setRefused(true)
-      toast({ title: 'Not undone', tone: 'error', description: e instanceof Error ? e.message : 'The request failed.' })
-    } finally {
-      setUndoing(false)
-      void qc.invalidateQueries({ queryKey: matchesKey })
-      void qc.invalidateQueries({ queryKey: ['occurrences'] })
-    }
-  }
+  // The card that left the queue may have left by the person's own Unmatch: only the match itself says what stands.
+  const after = useQuery({ ...matchQuery(first.id), enabled: !decision && !!unanswered, staleTime: 0 })
+  const unmatched = !!after.data && wasUnmatched(after.data)
+  const tried = asked[0]
+  const stands = useStands(tried?.match.id ?? '', !!tried && !tried.out)
+  const me = useSession().data?.user_id
+  const open = asked.some((a) => a.out) ? 'Not confirmed yet' : tried ? said(tried, stands, me).label : null
+  const unread = asked.filter((a) => a.out || !a.read)
+  const word = !decision ? (unmatched ? 'Unmatched' : (open ?? 'No longer waiting')) : decision.kind === 'confirmed' ? 'Confirmed' : saved && wasUnmatched(saved) ? 'Unmatched' : 'Rejected'
+  // "This is the payment I recorded" has its Undo in the notice above the card.
+  const now = useDecidedMatch(decision?.replaced ? undefined : saved)
   return (
     <div ref={box} className="flex grow flex-col">
       <ReviewCard labelledBy={uid + '-h'} current={current} onFocus={onFocus} tone="done" attrs={{ 'data-decided': '', 'data-occurrence-id': first.occurrence_id }}>
@@ -604,27 +626,40 @@ export function DecidedCard({ matches, decision, offline, current, onFocus, othe
               {word}: {name.data ?? (occ.isError || name.isError ? 'Unnamed commitment' : 'Loading…')}
               {occ.data && <> · due <DateText value={occ.data.due_date} /></>}
             </p>
-            {canUndo && (
-              <Button size="sm" variant="ghost" className="shrink-0 text-link aria-disabled:opacity-50" disabled={offline} aria-disabled={undoing || undefined} onClick={() => void undo()}>
-                <Undo2 aria-hidden className="size-4" />
-                {undoing ? 'Undoing…' : 'Undo'}
-                <span className="sr-only"> this confirmation</span>
-              </Button>
-            )}
+            {now && <UndoButton m={now} offline={offline} describedBy={OFFLINE_NOTE_ID} />}
           </div>
           {matches.map((m) => (
             <p key={m.id} className="break-words">
               {bankWords(m.transaction!, m.bank_text_redacted) ?? 'Bank transaction'}
               {', '}
-              <Money amount={m.transaction!.amount.amount} currency={m.transaction!.amount.currency} size="inline" />
+              <Money amount={m.transaction!.amount.amount} currency={m.transaction!.amount.currency} size="inline" fit />
             </p>
           ))}
-          {!decision && <p>It was decided or changed elsewhere. Nothing was done from this card.</p>}
+          {!decision && !unanswered && asked.length === 0 && <p>It was decided or changed elsewhere. Nothing was done from this card.</p>}
+          {unread.length > 0 && <AskedNotes list={unread} named={matches.length > 1} />}
+          {!decision && unanswered && (
+            <p role="status">
+              {unmatched
+                ? 'Your Unmatch got no answer. The match is unmatched now, perhaps by it.'
+                : after.data
+                  ? 'Your Unmatch got no answer. The match changed since: it is ' + after.data.state + ' now. Check it and its occurrence.'
+                  : 'Your Unmatch got no answer, so it may be unmatched: check the match and its occurrence.'}
+            </p>
+          )}
           {others > 0 && <p>{others === 1 ? 'Another suggestion' : numberWord(others) + ' other suggestions'} for this payment {others === 1 ? 'is' : 'are'} further down the list.</p>}
-          <p aria-hidden className="max-lg:hidden">
-            <Kbd>J</Kbd> goes to the next card to decide.
-          </p>
         </div>
+        {/* At the foot, where the finger or pointer just was: plain text, so a second press there reaches nothing. */}
+        {left > 0 && (
+          <p data-testid="cards-left" className="mt-auto pt-2 text-small text-muted-foreground">
+            {left}{more ? ' or more' : ''} {left === 1 && !more ? 'card' : 'cards'} left to review below.
+            {letters && (
+              <span aria-hidden className="max-lg:hidden">
+                {' '}
+                <Kbd>J</Kbd> goes to the next one.
+              </span>
+            )}
+          </p>
+        )}
       </ReviewCard>
     </div>
   )
@@ -635,7 +670,7 @@ export function HowMatchesWork() {
   const rules: [LucideIcon, ReactNode][] = [
     [Sparkles, 'A suggestion is never a payment until you confirm it. Only confirmed matches count as payment.'],
     [Landmark, 'A confirmed match makes the bank transaction the evidence of payment. The bank facts stay as the bank reported them.'],
-    [Undo2, 'Undo works while nothing later depends on it. Unmatch and Reject are final.'],
+    [Undo2, 'You can undo your latest confirmation or rejection until you decide another match or something else changes its occurrence. Unmatch and Reverse are final.'],
   ]
   return (
     <Section title="How matches become payments" className="text-sm">
@@ -661,18 +696,23 @@ export function HowMatchesWork() {
 /** Keys never fire inside a text field, a dialog, a menu or the notifications. */
 const SKIP = 'input:not([type="radio"]), textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [data-toast], [role="menu"]'
 
+/** Room a card needs besides its height: its own scroll margin (1 rem) at both ends, at 200 % text. */
+const TOO_TALL = 64
+
 /**
  * The review queue's keys (spec v2 6.5, AUDIT-ANSWERS 3): J and K move focus between cards; on a card, ↑ and ↓ change
  * its chosen transaction; C and X press the focused card's visible Confirm and Reject buttons (data-key), so a key
- * does exactly what its button does and nothing on a pending or disabled card. Off in text fields and dialogs.
+ * does exactly what its button does and nothing on a pending or disabled card. Off in text fields and dialogs. The
+ * switch in the list of shortcuts turns the letters off, not the arrows.
  */
 export function useReviewKeys(root: RefObject<HTMLElement | null>, enabled: boolean) {
+  const letters = useLetterKeys()
   useEffect(() => {
     if (!enabled) return
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
-      if (!['j', 'k', 'c', 'x', 'ArrowUp', 'ArrowDown'].includes(k)) return
+      if (!['j', 'k', 'c', 'x', 'ArrowUp', 'ArrowDown'].includes(k) || (!letters && k.length === 1)) return
       const target = e.target instanceof HTMLElement ? e.target : null
       if (target?.closest(SKIP)) return
       const box = root.current
@@ -687,8 +727,9 @@ export function useReviewKeys(root: RefObject<HTMLElement | null>, enabled: bool
         // J and K go to the next card still to decide, past the decided ones.
         const rest = at < 0 ? cards : k === 'j' ? cards.slice(at + 1) : cards.slice(0, at).reverse()
         const next = rest.find((c) => !c.hasAttribute('data-decided'))
-        next?.focus()
-        next?.scrollIntoView?.({ block: 'nearest' })
+        next?.focus({ preventScroll: true })
+        // A card taller than the window starts at its top: C must never confirm a commitment whose name is off the screen.
+        next?.scrollIntoView?.({ block: next.offsetHeight > window.innerHeight - TOO_TALL ? 'start' : 'nearest' })
         return
       }
       if (at < 0) return
@@ -711,11 +752,12 @@ export function useReviewKeys(root: RefObject<HTMLElement | null>, enabled: bool
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [root, enabled])
+  }, [root, enabled, letters])
 }
 
 /** The key hints of the header (desktop only): each names a key that a visible button also offers. */
 export function KeyHints() {
+  if (!useLetterKeys()) return null
   return (
     <p className="flex items-center gap-1.5 text-small text-muted-foreground max-lg:hidden">
       <span className="sr-only">Keys: J and K move between cards still to decide, C confirms, X rejects.</span>

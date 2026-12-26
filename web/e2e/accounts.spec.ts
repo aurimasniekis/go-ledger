@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
@@ -212,6 +213,21 @@ for (const theme of ['light', 'dark'] as const) {
       expect(Math.max(...heights), 'tile row height ' + heights.join(', ')).toBeLessThanOrEqual(200)
       if (theme === 'light') await axe(page, 'accounts 1440')
     })
+
+    for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+      test('no Refresh all while every bank needs reconnecting, ' + width, async ({ page }) => {
+        await page.setViewportSize({ width, height })
+        await stub(page)
+        const ended = (id: string, bank: typeof exampleBank) => connection(id, bank, [], { status: 'reconnect_required', freshness: 'reconnect_required', needs_reconnect: true, consent_expires_soon: false })
+        await page.route(/\/api\/v1\/bank-connections(\?.*)?$/, (r) => r.fulfill({ json: { items: [ended('k1', exampleBank), ended('k2', northBank)], next_cursor: null } }))
+        await openAccounts(page, theme)
+        const banks = page.getByRole('region', { name: 'Banks' })
+        await expect(banks.getByRole('link', { name: /^Reconnect / })).toHaveCount(2)
+        await expect(banks.getByRole('button', { name: 'Refresh all' })).toHaveCount(0)
+        await banks.scrollIntoViewIfNeeded()
+        await shot(page, 'accounts-all-reconnect-' + width + '-' + theme)
+      })
+    }
     test('account detail: tiles, chart and the purpose control', async ({ page }) => {
       await stub(page)
       await openAccount(page, theme)
@@ -296,7 +312,7 @@ test.describe('320 px', () => {
     await shot(page, 'account-320-light')
     // "Change" shares the line with "Purpose" and the chip at 320 px, rather than wrapping onto a line of its own.
     const summary = page.getByTestId('purpose-summary')
-    const [label, change] = await Promise.all([summary.getByText('Purpose', { exact: true }).boundingBox(), summary.getByRole('button', { name: 'Change purpose' }).boundingBox()])
+    const [label, change] = await boxesTogether(page, summary.getByText('Purpose', { exact: true }), summary.getByRole('button', { name: 'Change purpose' }))
     const centre = (b: { y: number; height: number }) => b.y + b.height / 2
     expect(Math.abs(centre(change!) - centre(label!)), 'Change is on the line of Purpose').toBeLessThan(20)
     await summary.getByRole('button', { name: 'Change purpose' }).click()
@@ -529,7 +545,7 @@ const tileBoxes = (page: Page) =>
 /** The switch's thumb lies inside its track, its centre in the left half when off and the right half when on. */
 async function switchGeometry(page: Page, name: string) {
   const sw = page.getByRole('switch', { name })
-  const [track, thumb] = await Promise.all([sw.locator('[data-switch-track]').boundingBox(), sw.locator('[data-switch-thumb]').boundingBox()])
+  const [track, thumb] = await boxesTogether(page, sw.locator('[data-switch-track]'), sw.locator('[data-switch-thumb]'))
   expect(track && thumb, 'track and thumb are drawn').toBeTruthy()
   const mid = track!.x + track!.width / 2
   return {

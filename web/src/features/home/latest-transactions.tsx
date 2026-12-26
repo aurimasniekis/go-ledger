@@ -68,7 +68,8 @@ export function LatestTransactions({ query, outlook, className }: { query: UseQu
                   >
                     {name}
                   </Link>
-                  <p className="truncate text-label text-muted-foreground @max-[10rem]:overflow-visible @max-[10rem]:break-words @max-[10rem]:whitespace-normal">{meta}</p>
+                  {/* Wraps, so that a long account name or large text never cuts "Pending" off. */}
+                  <p className="text-label break-words text-muted-foreground">{meta}</p>
                 </div>
                 <MatchChip t={t} />
                 <Money

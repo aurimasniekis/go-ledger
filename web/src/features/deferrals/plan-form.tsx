@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { useOptimisticSave } from '@/lib/optimistic-save'
+import { MAY_BE_SAVED, mayBeSaved } from '@/lib/saves'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
@@ -25,13 +27,15 @@ export interface PlanFormProps {
 
 /**
  * Plan a later payment date, or change an existing plan. Nothing is shown as planned until the server has answered:
- * while the request is out the form says "Not saved yet", and a failure says nothing was saved and keeps what was typed.
+ * while the request is out the form says "Not confirmed yet", and a failure says nothing was saved and keeps what was typed.
  */
 export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProps) {
   const uid = useId()
   const [type, setType] = useState<PlanType>(plan?.plan_type ?? 'personal')
   const [date, setDate] = useState(plan?.planned_date ?? '')
   const [reason, setReason] = useState(plan?.reason ?? '')
+  // What the fields held when the form opened: a reload of the plan behind it is not something the person entered.
+  const [opened] = useState({ type, date, reason })
   const [dateError, setDateError] = useState<string | null>(null)
   const refresh = useRefreshAfterPlanChange()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -40,6 +44,7 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
 
   const save = useOptimisticSave<PlanFields, DeferralPlan>({
     queryKey: ['occurrences', 'summary'],
+    what: plan ? 'The change to the plan' : 'The plan',
     mutationFn: (f) => (plan ? revisePlan(plan, f) : createPlan(item.id, f)),
     onSaved: async (saved) => {
       await refresh(saved.id)
@@ -50,6 +55,7 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
   const pending = save.phase === 'pending'
   const err = save.error instanceof ApiError ? save.error : null
   const fieldError = (f: string) => (err?.field === f ? err.message : undefined)
+  useSheetUnsaved(save.phase !== 'saved' && (type !== opened.type || date.trim() !== opened.date || reason.trim() !== opened.reason.trim()), save.tracked)
   const gone = !plan && item.payment.status === 'paid'
   const trimmedDate = date.trim()
   const preview = isIsoDate(trimmedDate) && trimmedDate > item.due_date ? effectText(item.month, trimmedDate) : null
@@ -77,24 +83,24 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
         when the server confirms it, and you can undo it afterwards.
       </p>
       <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="plan-occurrence">
-        <span className="font-medium break-words">{name}</span>
+        <span className="min-w-0 font-medium break-words">{name}</span>
         <span>
           originally due <DateText value={item.due_date} />, still owed <Amount amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} />
         </span>
       </p>
-      <fieldset className="space-y-1" disabled={pending}>
+      <fieldset className="min-w-0 space-y-1 break-words" disabled={pending}>
         <legend className="text-sm font-medium">Kind of plan</legend>
         {(Object.keys(PLAN_TYPE_LABEL) as PlanType[]).map((t) => (
           <label key={t} className="flex items-start gap-2 text-sm">
             <input type="radio" name={`${uid}-type`} value={t} checked={type === t} onChange={() => setType(t)} className="mt-1" />
-            <span>
+            <span className="min-w-0">
               {PLAN_TYPE_LABEL[t]}
               <span className="block text-xs text-muted-foreground">{PLAN_TYPE_HELP[t]}</span>
             </span>
           </label>
         ))}
       </fieldset>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
         <label className="grid min-w-0 content-start gap-1 text-sm">
           Planned date (YYYY-MM-DD)
           <input
@@ -144,12 +150,12 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
         <Button type="submit" disabled={pending || gone || offline}>
           {pending ? 'Saving…' : plan ? 'Save changes' : 'Save plan'}
         </Button>
-        <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+        <SheetCancel variant="ghost" onCancel={onClose} busy={pending}>
           Cancel
-        </Button>
+        </SheetCancel>
         {pending && (
           <span role="status">
-            <StatusBadge status="pending" label="Not saved yet" />
+            <StatusBadge status="pending" label="Not confirmed yet" />
           </span>
         )}
       </div>
@@ -161,9 +167,11 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
       )}
       {save.phase === 'failed' && (
         <div role="alert" className="space-y-1">
-          <StatusBadge status="save_failed" label="Plan not saved" />
+          <StatusBadge status="save_failed" label={mayBeSaved(save.error) ? 'Plan not confirmed' : 'Plan not saved'} />
           <p>{planFailure(save.error)}</p>
-          <p className="text-sm text-muted-foreground">Nothing was changed. What you typed is still here; fix it or try again.</p>
+          <p className="text-sm text-muted-foreground">
+            {mayBeSaved(save.error) ? MAY_BE_SAVED + ' What you typed is still here.' : 'Nothing was changed. What you typed is still here; fix it or try again.'}
+          </p>
         </div>
       )}
     </form>

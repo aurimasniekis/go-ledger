@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectFocusRing, expectRingAboveTabBar } from './focus-ring'
 import { expectChipOutlines, expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // The group separator of counts and amounts (U+202F narrow no-break space).
 const G = String.fromCharCode(0x202f)
@@ -65,6 +66,37 @@ async function stub(page: Page) {
   })
 }
 
+test('archiving from the keyboard moves the focus to the notice, which shows the ring', async ({ page }) => {
+  await stub(page)
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/archive', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...LIDL, archived: true, archived_at: now, version: 2 }) }))
+  await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
+  await page.getByRole('button', { name: 'Actions for Lidl' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Archive' }).press('Enter')
+  const notice = page.getByRole('status').filter({ hasText: 'Lidl is archived.' })
+  await expectFocusRing(page, notice, 'merchant-notice')
+  // Undo takes its button away: the focus waits on the "Saving…" line, which shows the ring too.
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/unarchive', () => {})
+  await notice.getByRole('button', { name: 'Undo' }).press('Enter')
+  await expectFocusRing(page, page.getByRole('status').filter({ hasText: 'Saving…' }), 'merchant-saving')
+})
+
+test('at 390 px with 200 % text the notice and the "Saving…" line that take the focus are above the tab bar', async ({ page }) => {
+  await reflowSetUp(page, 'light')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page)
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/archive', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...LIDL, archived: true, archived_at: now, version: 2 }) }))
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/unarchive', () => {})
+  await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
+  await page.getByRole('button', { name: 'Actions for Lidl' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Archive' }).press('Enter')
+  const notice = page.getByRole('status').filter({ hasText: 'Lidl is archived.' })
+  await expectRingAboveTabBar(page, notice, 'merchant-notice')
+  await notice.getByRole('button', { name: 'Undo' }).press('Enter')
+  await expectRingAboveTabBar(page, page.getByRole('status').filter({ hasText: 'Saving…' }), 'merchant-saving')
+})
+
 test('the merchant list links to a record with its aliases', async ({ page }) => {
   await stub(page)
   await page.goto('/merchants')
@@ -75,6 +107,63 @@ test('the merchant list links to a record with its aliases', async ({ page }) =>
   await expect(page.getByRole('heading', { level: 1, name: /Lidl/ })).toBeVisible()
   await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
 })
+
+// ADR-0118, point 6: the page and the dialog over it each hold a text, and one question answers for both.
+for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  test(`an alias on the page and a new name in the dialog are asked about once at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await stub(page)
+    await page.goto('/merchants')
+    await page.getByRole('link', { name: 'Lidl' }).filter({ visible: true }).first().click()
+    const alias = page.getByRole('textbox', { name: 'Add an alias', includeHidden: true })
+    await alias.fill('Lidl Kaunas')
+    await page.getByRole('button', { name: /^Rename/ }).click()
+    const name = page.getByLabel('Display name')
+    await name.fill('Lidl LT')
+    const asked = page.getByRole('alertdialog')
+    const shot = async (what: string) => {
+      const dir = process.env.ORGANISE_SHOTS_DIR
+      if (!dir) return
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+        await page.screenshot({ path: `${dir}/one-question-${what}-${width}-${scheme}.png` })
+      }
+    }
+
+    await page.goBack()
+    await expect(asked).toHaveCount(1)
+    await expect(asked).toHaveAccessibleName('Leave without saving?')
+    await shot('typed')
+    await asked.getByRole('button', { name: 'Stay' }).click()
+    await expect(asked).toHaveCount(0)
+    await expect(name).toBeFocused()
+    await expect(name).toHaveValue('Lidl LT')
+    await expect(alias).toHaveValue('Lidl Kaunas')
+
+    const prompts: string[] = []
+    page.on('dialog', (d) => {
+      prompts.push(d.type())
+      void d.dismiss()
+    })
+    await page.reload({ timeout: 2000 }).catch(() => {})
+    expect(prompts).toEqual(['beforeunload'])
+
+    // The new name is sent and its answer is lost: the same one question, with words that are true of both.
+    await page.route('**/api/v1/merchants/' + LIDL.id, (r) => (r.request().method() === 'PATCH' ? r.abort() : r.fallback()))
+    await page.getByRole('button', { name: 'Save name' }).click()
+    await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+    await page.goBack()
+    await expect(asked).toHaveCount(1)
+    await expect(asked).toHaveAccessibleName('Leave this page?')
+    await shot('lost')
+    await asked.getByRole('button', { name: 'Leave anyway' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Merchants' })).toBeVisible()
+    // Long enough for a second question to open.
+    await page.waitForTimeout(300)
+    await expect(asked).toHaveCount(0)
+    await expect(page.getByText('The new name is not confirmed as saved').first()).toBeVisible()
+  })
+}
 
 // The list stub above also answers GET /merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8 (a list page): the record is answered again here, as the chip reads it.
 async function stubLidl(page: Page) {
@@ -522,3 +611,111 @@ for (const theme of reflowThemes) {
     })
   })
 }
+
+// The question that is closing must not arm the press guard over the next one, which comes up in the same spot.
+for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  test(`Leave pressed at once after staying is not ignored at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await stub(page)
+    await page.goto('/merchants')
+    await page.getByRole('link', { name: 'Lidl' }).filter({ visible: true }).first().click()
+    await page.getByRole('textbox', { name: 'Add an alias' }).fill('Lidl Kaunas')
+    await page.getByRole('button', { name: /^Rename/ }).click()
+    await page.getByLabel('Display name').fill('Lidl LT')
+    const asked = page.getByRole('alertdialog')
+    await page.goBack()
+    await asked.getByRole('button', { name: 'Stay' }).click()
+    await expect(asked).toHaveCount(0)
+    await page.goBack()
+    await asked.getByRole('button', { name: 'Leave without saving' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Merchants' })).toBeVisible()
+  })
+
+  test(`a merchant added again after a lost answer says that the earlier try may have stored it at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await stub(page)
+    let adds = 0
+    await page.route('**/api/v1/merchants', (r) => {
+      if (r.request().method() !== 'POST') return r.fallback()
+      return ++adds === 1 ? r.abort('failed') : r.fulfill(reply({ code: 'merchant_alias_taken', message: 'taken', request_id: 'req_e2e' }, 409))
+    })
+    await page.goto('/merchants')
+    await page.getByRole('button', { name: 'Add merchant' }).first().click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Display name').fill('Iki')
+    await dialog.getByRole('button', { name: 'Add merchant' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Not confirmed')
+    await dialog.getByRole('button', { name: 'Add merchant' }).click()
+    await expect(dialog.getByText('A merchant already has the name or alias Iki, perhaps from your earlier try: check the list.')).toBeVisible()
+    await expect(dialog.getByLabel('Display name')).toBeFocused()
+    const dir = process.env.ORGANISE_SHOTS_DIR
+    if (!dir) return
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: `${dir}/add-again-${width}-${scheme}.png` })
+    }
+  })
+}
+
+// Renamed between the form's read and the merge: the server refuses, and the form says what became of which merchant.
+for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`a merge refused because the absorbed merchant was renamed shows it as it is now, at ${width}px, ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+      await stubLidl(page)
+      let now = MAXIMA
+      const sent: unknown[] = []
+      await page.route('**/api/v1/merchants*', (r) => r.fulfill(reply({ items: [LIDL, now], next_cursor: null })))
+      await page.route('**/api/v1/merchants/' + MAXIMA.id, (r) => r.fulfill(reply(now)))
+      await page.route('**/api/v1/merchants/' + LIDL.id + '/merge', (r) => {
+        sent.push(r.request().postDataJSON())
+        now = { ...MAXIMA, display_name: 'Maxima LT', aliases: [...MAXIMA.aliases, alias('n1', 'Maxima LT')], version: 2 }
+        return r.fulfill(reply({ code: 'version_conflict', message: 'changed', field: 'merchant_version', request_id: 'req_e2e', reconciliation: { current_version: 2, current: now } }, 409))
+      })
+      await page.goto('/merchants/' + LIDL.id)
+      await page.getByRole('button', { name: /^Merge/ }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel('Merchant to merge into this one').selectOption(MAXIMA.id)
+      await dialog.getByRole('checkbox').check()
+      await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
+      await expect(dialog.getByRole('alert')).toHaveText('Maxima was renamed to Maxima LT. Nothing was merged. Check what the merge does and tick the box again.')
+      await expect(dialog.getByLabel('Merchant to merge into this one').locator('option:checked')).toHaveText('Maxima LT')
+      await expect(dialog.getByLabel('What the merge does')).toContainText('Maxima LT will be merged into Lidl')
+      await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+      await expect(dialog.getByRole('button', { name: 'Merge', exact: true })).toBeDisabled()
+      expect(sent).toEqual([{ merchant_id: MAXIMA.id, merchant_version: 1 }])
+      expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([])
+      const dir = process.env.ORGANISE_SHOTS_DIR
+      if (dir) await page.screenshot({ path: `${dir}/merge-refused-${width}-${scheme}.png` })
+    })
+  }
+}
+
+// The first merge was stored and its answer lost: the second try says so, and not that somebody else changed the merchant.
+test('a merge pressed again after a lost answer says that the earlier try merged', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stubLidl(page)
+  let merges = 0
+  await page.route('**/api/v1/merchants/' + LIDL.id + '/merge', (r) =>
+    ++merges === 1 ? r.abort('failed') : r.fulfill(reply({ code: 'version_conflict', message: 'changed', request_id: 'req_e2e' }, 409)))
+  await page.route('**/api/v1/merchants/' + MAXIMA.id, (r) => r.fulfill(reply({ ...MAXIMA, archived: true, merged_into: LIDL.id })))
+  await page.goto('/merchants/' + LIDL.id)
+  await page.getByRole('button', { name: /^Merge/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Merchant to merge into this one').selectOption(MAXIMA.id)
+  await dialog.getByRole('checkbox').check()
+  await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Not confirmed')
+  await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
+  await expect(page.getByText('Maxima was merged into Lidl and archived, perhaps by your earlier try. This cannot be undone in place.')).toBeVisible()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText(/Nothing was changed/)).toHaveCount(0)
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+      await page.waitForTimeout(300)
+    const dir = process.env.ORGANISE_SHOTS_DIR
+    if (dir) await page.screenshot({ path: `${dir}/merge-again-390-${scheme}.png` })
+  }
+})

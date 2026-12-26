@@ -1,7 +1,8 @@
 import { fireEvent } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { freezePage } from '@/lib/freeze'
-import { clearSecretFields, hasUnsaved } from '@/lib/session-end'
+import { clearSecretFields, hasUnsaved, holdPage, markSessionOver, noteSave, resetSessionEnd, sessionEnd, withoutSecrets } from '@/lib/session-end'
+import secrets from './openapi-secrets.json'
 
 afterEach(() => void (document.body.innerHTML = ''))
 
@@ -65,5 +66,81 @@ describe('a kept page', () => {
     expect($('i').readOnly).toBe(false)
     fireEvent.click($('b'))
     expect(clicked).toEqual(['a', 'n', 'b'])
+  })
+})
+
+describe('what became of a save', () => {
+  afterEach(resetSessionEnd)
+
+  /** A form with a typed field and a switch, submitted as a press on its button does. */
+  const submitted = () => {
+    const $ = page('<form id="f"><input id="a"><button id="s" type="button" role="switch" aria-checked="false"></button></form><button id="again">Send again</button>')
+    edit($('a'), 'typed')
+    $('f').addEventListener('submit', (e) => e.preventDefault())
+    fireEvent.submit($('f'))
+    return $
+  }
+  const unsaved = () => {
+    markSessionOver()
+    holdPage(() => {})
+    return sessionEnd().unsaved
+  }
+
+  it('is not confirmed when a second button sent a refused one again', () => {
+    const $ = submitted()
+    noteSave('POST /x')('refused')
+    fireEvent.click($('again'))
+    noteSave('POST /x')('lost')
+    expect(unsaved()).toBe('sent')
+  })
+
+  it('does not lend the refused one’s form to a save somewhere else', () => {
+    const $ = submitted()
+    noteSave('POST /x')('refused')
+    fireEvent.click($('again'))
+    noteSave('POST /y')('lost')
+    expect(unsaved()).toBe('both')
+  })
+
+  it.each([
+    ['nothing', () => {}, 'sent'],
+    ['a switch', ($: ReturnType<typeof page>) => $('s').setAttribute('aria-checked', 'true'), 'both'],
+    ['the text', ($: ReturnType<typeof page>) => edit($('a'), 'typed more'), 'both'],
+  ])('compares what is on the form with what was sent: %s changed', (_, change, kind) => {
+    const $ = submitted()
+    noteSave('POST /x')('lost')
+    change($)
+    expect(unsaved()).toBe(kind)
+  })
+})
+
+describe('a refused save and another body to the same place', () => {
+  const sent = (first: string, second: string) => {
+    resetSessionEnd()
+    document.body.innerHTML = '<form><input name="a" value="x"></form>'
+    const form = document.querySelector('form')!
+    form.dispatchEvent(new Event('submit', { bubbles: true }))
+    noteSave('POST /x', undefined, first)('refused')
+    return noteSave('POST /x', undefined, second).from
+  }
+
+  it('keeps no password, key or code of it: another one counts as the same save', () => {
+    const was = { name: 'a', password: 'old', private_key: 'PEM', client_secret: 's', api_key: 'k', creds: 'c', current_code: '1', current_recovery_code: '2' }
+    const now = Object.fromEntries(Object.keys(was).map((k) => [k, k === 'name' ? 'a' : 'other']))
+    expect(sent(JSON.stringify(was), JSON.stringify(now)).form).toBeDefined()
+  })
+
+  // The list is written from the OpenAPI document by a Go test (internal/httpapi/openapi_secrets_test.go).
+  it.each(secrets)('removes "%s", which the OpenAPI document marks as secret, also inside another object', (name) => {
+    expect(secrets).toContain('private_key')
+    const kept = withoutSecrets(JSON.stringify({ name: 'a', [name]: 'SECRET', nested: [{ [name]: 'SECRET' }] }))
+    expect(kept).toContain('"name":"a"')
+    expect(kept).not.toContain('SECRET')
+  })
+
+  it('takes the refused one’s form only for a save that says the same, or more', () => {
+    expect(sent('{"name":"a"}', '{"name":"a"}').form).toBeDefined()
+    expect(sent('{"name":"a"}', '{"name":"a","confirm":true}').form).toBeDefined()
+    expect(sent('{"name":"a"}', '{"name":"b"}').form).toBeUndefined()
   })
 })

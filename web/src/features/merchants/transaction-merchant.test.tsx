@@ -6,6 +6,7 @@ import { setCsrfToken } from '@/lib/api'
 import { ALL_GRANTS, fail, installApi, ok, signedIn } from '@/test/fake-api'
 import { MerchantDisclosure, MerchantPanel, confidenceText } from './transaction-merchant'
 import { merchant, txMerchant } from './fixtures'
+import { InRouter } from '@/test/router-context'
 import type { Enrichment, MerchantSource } from './types'
 
 afterEach(() => {
@@ -26,7 +27,7 @@ function panel(routes: Parameters<typeof installApi>[0], grants = ALL_GRANTS) {
   const calls = installApi({ ...signedIn(undefined, grants), 'GET /api/v1/merchants/sources': ok({ sources: SOURCES }), 'GET /api/v1/merchants': ok({ items: [merchant('L00', 'Lidl')], next_cursor: null }), ...routes })
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MerchantPanel transactionId="tx-1" canWrite={grants.includes('merchants:write')} />
+      <InRouter><MerchantPanel transactionId="tx-1" canWrite={grants.includes('merchants:write')} /></InRouter>
     </QueryClientProvider>,
   )
   return calls
@@ -125,6 +126,14 @@ describe('transaction merchant', () => {
     await user.type(screen.getByLabelText('Merchant name'), 'Old{Enter}')
     expect(await screen.findByText(/archived or merged.*Nothing was changed/)).toBeInTheDocument()
     expect(screen.queryByText('Corrected.')).toBeNull()
+  })
+
+  it('sends a person to the transaction after a lost answer: there may be no merchant to reload', async () => {
+    const user = userEvent.setup()
+    panel({ ['GET ' + url]: ok(txMerchant()), ['PUT ' + url + '/review']: fail(500, 'internal', 'boom') })
+    await user.click(await screen.findByRole('button', { name: 'Correct the merchant' }))
+    await user.type(screen.getByLabelText('Merchant name'), 'Iki{Enter}')
+    expect(await screen.findByText('Not confirmed: boom. It may be saved: check the merchant on this transaction before you try again.')).toBeInTheDocument()
   })
 
   it('rejects a merchant, and explains nothing_to_confirm when there is nothing to confirm', async () => {

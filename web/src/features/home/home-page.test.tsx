@@ -1,11 +1,13 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { fail, installApi, ok, renderApp, signedIn, admin, type Handler, type Req } from '@/test/fake-api'
+import { fail, installApi, ok, renderApp, signedIn, admin, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { formatAmount, GROUP_SEPARATOR } from '@/lib/format'
 import { waitClickable } from '@/test/clickable'
 import { tx } from '@/features/bank-data/fixtures'
+import { account, connection, run } from '@/features/banking/fixtures'
 import { item, payment } from '@/features/month/fixtures'
 import { makeQueryClient } from '@/lib/query'
 import { TODAY, acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, homeSummary, streaming } from './fixtures'
@@ -26,6 +28,7 @@ function routes(over: Record<string, Handler> = {}, grants?: string[]): Record<s
     'GET /api/v1/transactions': ok({ items: [tx('t1', { counterparty: 'Corner Grocer', amount: { amount: '-23.40', currency: 'EUR' }, booking_status: 'pending', account_id: 'a1' })], next_cursor: null }),
     'GET /api/v1/payment-matches': ok({ items: [], next_cursor: null }),
     'GET /api/v1/cash-flow': ok(homeCashFlow()),
+    'GET /api/v1/bank-connections': ok({ items: [], next_cursor: null }),
     ...over,
   }
 }
@@ -43,6 +46,88 @@ beforeAll(() => {
   p.scrollIntoView ??= () => {}
 })
 afterEach(() => vi.unstubAllGlobals())
+
+describe('Record a payment with the letter P', () => {
+  const none = { 'GET /api/v1/occurrences/summary': ok({ ...homeSummary(), items: [], carried_in: [] }), 'GET /api/v1/occurrences': ok({ items: [], next_cursor: null }) }
+  const quiet = () => ({ ...homeOutlook(), currencies: homeOutlook().currencies.map((c) => ({ ...c, overdue_months: [] })) })
+  const LINE = 'There is no payment to record: nothing is overdue, and nothing is unpaid this month or next.'
+  const pressP = async () => {
+    renderApp('/')
+    await screen.findByRole('button', { name: 'Record a payment' })
+    await userEvent.keyboard('p')
+  }
+
+  it('opens the form once the data is there', async () => {
+    calls = installApi(routes())
+    await pressP()
+    expect(await screen.findByRole('dialog', { name: 'Record a payment' })).toBeInTheDocument()
+  })
+
+  it('says on the page, and aloud, that nothing is to be paid', async () => {
+    calls = installApi(routes({ ...none, 'GET /api/v1/outlook': ok(quiet()) }))
+    await pressP()
+    expect(await screen.findByTestId('nothing-to-record')).toHaveTextContent(LINE)
+    await waitFor(() => expect(screen.getAllByText(LINE).length).toBeGreaterThan(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toHaveAttribute('title', 'Nothing unpaid this month or next')
+  })
+
+  it('does not say that nothing is overdue when an earlier month still is', async () => {
+    calls = installApi(routes(none))
+    await pressP()
+    expect(await screen.findByTestId('nothing-to-record')).toHaveTextContent(/overdue from an earlier month is recorded on that month/)
+    expect(screen.queryByText(LINE)).toBeNull()
+  })
+
+  const insurance = item('o-ins', { commitment_name: 'Insurance', due_date: '2026-11-05', payment: payment({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded' }) })
+  const unrecorded = { ...none, 'GET /api/v1/occurrences/summary': ok({ ...homeSummary(), items: [insurance], carried_in: [] }) }
+  const UNRECORDED = 'A payment due before its commitment was created is still unpaid. Record it in the Monthly view, on the month it was due in.'
+  const TIP = 'A payment due before its commitment was created is recorded in the Monthly view'
+  const earlierMonth = () => ({ ...quiet(), window: { ...quiet().window, not_recorded_count: 1 } })
+
+  it.each([
+    ['in this month', () => routes({ ...unrecorded, 'GET /api/v1/outlook': ok(quiet()) })],
+    ['in an earlier month, which only the outlook counts', () => routes({ ...none, 'GET /api/v1/outlook': ok(earlierMonth()) })],
+  ])('does not say that nothing is unpaid with a payment not recorded %s', async (_, api) => {
+    calls = installApi(api())
+    await pressP()
+    expect(await screen.findByTestId('nothing-to-record')).toHaveTextContent(UNRECORDED)
+    expect(screen.queryByText(LINE)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toHaveAttribute('title', TIP)
+  })
+
+  it('names both when a payment is not recorded and an earlier month is still overdue', async () => {
+    calls = installApi(routes(unrecorded))
+    await pressP()
+    const line = await screen.findByTestId('nothing-to-record')
+    expect(line).toHaveTextContent('A payment overdue from an earlier month, and one due before its commitment was created, are still unpaid. Record them in the Monthly view')
+    expect(line).not.toHaveTextContent(/nothing is/i)
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toHaveAttribute('title', TIP)
+  })
+
+  it('says nothing about it when the data could not be read', async () => {
+    calls = installApi(routes({ ...none, 'GET /api/v1/outlook': fail(500, 'internal', 'broken') }))
+    await pressP()
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/outlook')).toBe(true))
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toBeDisabled()
+    expect(screen.queryByTestId('nothing-to-record')).toBeNull()
+  })
+
+  it('forgets the letter when the app goes away before the button could be pressed', async () => {
+    calls = installApi(routes({ ...none, 'GET /api/v1/outlook': fail(500, 'internal', 'broken') }))
+    await pressP()
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/outlook')).toBe(true))
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toBeDisabled()
+    cleanup()
+    const button = document.body.appendChild(document.createElement('button'))
+    const pressed = vi.fn()
+    button.addEventListener('click', pressed)
+    button.dataset.command = 'record'
+    await act(async () => {})
+    button.remove()
+    expect(pressed).not.toHaveBeenCalled()
+  })
+})
 
 describe('Home', () => {
   it('shows the outlook balance per currency, its caveat, the oldest bank date and the stale second currency', async () => {
@@ -234,6 +319,104 @@ describe('Home', () => {
     expect(within(strip).queryAllByRole('link')).toHaveLength(0)
   })
 
+  // One outlook account of a bank whose access was renewed after a refused run: the server still reads it as failed.
+  const renewedHome = (over: Parameters<typeof connection>[0] = {}, fetched: string | null = '2026-11-15T09:00:00Z') => {
+    const refused = { kind: 'reconnect_required' as const, code: 'EXPIRED_SESSION' }
+    const freshness = { state: 'failed' as const, stale: true, last_success_at: fetched, last_attempt_at: '2026-11-16T09:00:00Z' }
+    const north = connection({
+      id: 'conn-2', institution: { id: 'n', name: 'North Bank', country: 'FI' }, freshness: 'failed', consent_granted_at: '2026-11-17T09:00:00Z',
+      accounts: [account({ freshness: { ...freshness, last_error: refused, notice_code: null } })],
+      last_refresh_run: run({ outcome: 'failed', started_at: '2026-11-16T09:00:00Z', error: refused }),
+      ...over,
+    })
+    return routes({
+      'GET /api/v1/attention': ok(QUIET),
+      'GET /api/v1/outlook': ok(homeOutlook({ accounts: [acct('a3', { connection_id: 'conn-2', institution: 'North Bank', freshness: { ...freshness, last_error_kind: 'reconnect_required', last_error_code: null, notice_code: null } })] })),
+      'GET /api/v1/bank-connections': ok({ items: [north], next_cursor: null }),
+    })
+  }
+
+  it.each([
+    ['figures from before the renewal', '2026-11-15T09:00:00Z', 'North Bank: not fetched since renewal'],
+    ['nothing ever fetched', null, 'North Bank: not fetched yet'],
+  ])('gives a renewed bank with %s its chip instead of "Nothing needs you right now"', async (_, fetched, words) => {
+    calls = installApi(renewedHome({}, fetched))
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    const chip = await within(strip).findByRole('link', { name: words })
+    expect(chip).toHaveAttribute('href', '/connections')
+    expect(chip).toHaveTextContent(new RegExp('^' + words + '$'))
+    expect(within(strip).getAllByRole('link')).toHaveLength(1)
+    expect(within(strip).queryByText('Nothing needs you right now')).toBeNull()
+  })
+
+  // A run as the server stores it while it goes on; the connection's as_of is 2026-11-21T09:00:00Z.
+  const going = (started_at: string) => ({ refresh_running: true, as_of: '2026-11-21T09:00:00Z', last_refresh_run: run({ outcome: 'running', started_at, finished_at: null }) })
+
+  it('gives the chip back for a run that has been "running" too long', async () => {
+    calls = installApi(renewedHome(going('2026-11-21T08:30:00Z')))
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    expect(await within(strip).findByRole('link', { name: 'North Bank: not fetched since renewal' })).toBeInTheDocument()
+  })
+
+  // A renewed bank before and after a successful fetch: what the connections say changes, then the outlook.
+  const fetchedSince = () => {
+    const state = { done: false, running: false }
+    const before = renewedHome()
+    const freshness = { state: 'fresh' as const, stale: false, last_success_at: '2026-11-21T08:59:00Z', last_attempt_at: '2026-11-21T08:59:00Z', notice_code: null }
+    const north = connection({
+      id: 'conn-2', institution: { id: 'n', name: 'North Bank', country: 'FI' }, consent_granted_at: '2026-11-17T09:00:00Z',
+      accounts: [account({ id: 'a3', freshness: { ...freshness, last_error: null } })],
+      last_refresh_run: run({ id: 'R2', started_at: '2026-11-21T08:59:00Z' }),
+    })
+    const outlook = homeOutlook({ accounts: [acct('a3', { connection_id: 'conn-2', institution: 'North Bank', freshness: { ...freshness, last_error_kind: null, last_error_code: null } })] })
+    const api = installApi({
+      ...before,
+      'GET /api/v1/outlook': () => (state.done ? { json: outlook } : before['GET /api/v1/outlook'] as Reply),
+      'GET /api/v1/bank-connections': () =>
+        state.running ? { json: { items: [{ ...north, ...going('2026-11-21T08:59:00Z') }], next_cursor: null } }
+          : state.done ? { json: { items: [north], next_cursor: null } } : before['GET /api/v1/bank-connections'] as Reply,
+    })
+    return { state, api }
+  }
+
+  it('reads the bank connections again on Refresh', async () => {
+    const { state, api } = fetchedSince()
+    calls = api
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    await within(strip).findByRole('link', { name: 'North Bank: not fetched since renewal' })
+    state.done = true
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await within(strip).findByText('Nothing needs you right now')).toBeInTheDocument()
+  })
+
+  it('reads its figures again when a refresh ends, and shows no old stale chip', async () => {
+    const { state, api } = fetchedSince()
+    state.running = true
+    calls = api
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    expect(await within(strip).findByText('Nothing needs you right now')).toBeInTheDocument()
+    const outlooks = () => calls.filter((c) => c.path === '/api/v1/outlook').length
+    await waitFor(() => expect(outlooks()).toBe(1))
+    state.done = true
+    state.running = false
+    // The list is polled while the refresh runs; its end makes Home read the outlook again.
+    await waitFor(() => expect(outlooks()).toBe(2), { timeout: 8000 })
+    expect(within(strip).queryAllByRole('link')).toHaveLength(0)
+  })
+
+  it('gives a renewed bank no chip while it is being refreshed', async () => {
+    calls = installApi(renewedHome(going('2026-11-21T08:59:00Z')))
+    renderApp('/')
+    const strip = await screen.findByRole('region', { name: /Needs attention/ })
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/bank-connections')).toBe(true))
+    expect(await within(strip).findByText('Nothing needs you right now')).toBeInTheDocument()
+    expect(within(strip).queryAllByRole('link')).toHaveLength(0)
+  })
+
   it('never says "Nothing overdue" while the outlook is still loading or retrying (V1)', async () => {
     calls = installApi(routes({ 'GET /api/v1/outlook': () => new Promise(() => {}) }))
     renderApp('/')
@@ -292,6 +475,9 @@ describe('Home', () => {
     expect(screen.queryByRole('region', { name: 'Latest bank transactions' })).toBeNull()
     expect(screen.queryByText(/^Balance, /)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Record a payment' })).toBeNull()
+    // What is left out is said, not only missing.
+    expect(screen.getByRole('note')).toHaveTextContent('You cannot read bank connections.')
+    expect(screen.getByRole('note')).toHaveTextContent('needs the connections:read grant. Balances, accounts, money in and out and bank transactions are not shown.')
   })
 
   for (const [who, grants] of [
@@ -376,7 +562,7 @@ describe('Home', () => {
     expect(within(sheet).getByTestId('panel-occurrence')).toHaveTextContent('Electricity')
     await user.click(within(sheet).getByRole('button', { name: 'Save payment' }))
     // Sent, not confirmed: the sheet says so and nothing on Home has changed.
-    expect(await within(sheet).findByText('Not saved yet')).toBeInTheDocument()
+    expect(await within(sheet).findByText('Not confirmed yet')).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: 'Saving…' })).toBeDisabled()
     expect(upcoming()).toBe(shown({ amount: '92.29', currency: 'EUR' }))
     release()
@@ -443,6 +629,7 @@ describe('Home', () => {
   it('says when no account is savings, and links to Accounts', async () => {
     const o = homeOutlook()
     o.currencies = o.currencies.map((c) => ({ ...c, by_purpose: c.by_purpose?.filter((g) => g.purpose === 'day_to_day') }))
+    o.accounts = o.accounts.filter((a) => a.purpose === 'day_to_day')
     calls = installApi(routes({ 'GET /api/v1/outlook': ok(o) }))
     renderApp('/')
     const tile = await screen.findByRole('region', { name: 'Savings' })
@@ -642,5 +829,66 @@ describe('Home', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+})
+
+describe('Home: the payment Sheet asks before it drops what was entered (C-S10-UI-8)', () => {
+  it('asks with a changed amount, and not without changes or after the save', async () => {
+    calls = installApi(routes({
+      'GET /api/v1/occurrences/o-elec/manual-payments': ok({ items: [], next_cursor: null }),
+      'POST /api/v1/occurrences/o-elec/manual-payments': ok({ id: 'mp1', occurrence_id: 'o-elec', amount: { amount: '60.00', currency: 'EUR' }, paid_on: TODAY, version: 1 }, 201),
+    }))
+    const user = userEvent.setup()
+    renderApp('/', makeQueryClient())
+    const card = await screen.findByRole('region', { name: 'November commitments' })
+    const record = async () => {
+      await user.click(await within(card).findByRole('button', { name: /Actions for Electricity/ }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Record payment' }))
+      return screen.findByRole('dialog', { name: 'Record a payment' })
+    }
+    await closesAtOnce(user, await record())
+
+    let sheet = await record()
+    let amount = within(sheet).getByLabelText(/Amount paid/)
+    await user.clear(amount)
+    await user.type(amount, '60.00')
+    await asksAndKeeps(user, sheet, amount)
+    await discards(user, sheet)
+
+    sheet = await record()
+    amount = within(sheet).getByLabelText(/Amount paid/)
+    await user.clear(amount)
+    await user.type(amount, '60.00')
+    await user.click(within(sheet).getByRole('button', { name: 'Save payment' }))
+    await closedUnasked(sheet)
+  })
+
+  it('a payment answered after its Sheet was closed leaves the one that is open now alone', async () => {
+    let answer: () => void = () => {}
+    const gate = new Promise<void>((r) => (answer = r))
+    calls = installApi(routes({
+      'GET /api/v1/occurrences/o-elec/manual-payments': ok({ items: [], next_cursor: null }),
+      'POST /api/v1/occurrences/o-elec/manual-payments': async () => {
+        await gate
+        return ok({ id: 'mp1', occurrence_id: 'o-elec', amount: { amount: '60.00', currency: 'EUR' }, paid_on: TODAY, version: 1 }, 201)
+      },
+    }))
+    const user = userEvent.setup()
+    renderApp('/', makeQueryClient())
+    const card = await screen.findByRole('region', { name: 'November commitments' })
+    const record = async () => {
+      await user.click(await within(card).findByRole('button', { name: /Actions for Electricity/ }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Record payment' }))
+      return screen.findByRole('dialog', { name: 'Record a payment' })
+    }
+    const sheet = await record()
+    await user.click(within(sheet).getByRole('button', { name: 'Save payment' }))
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    const next = await record()
+    await act(async () => answer())
+    expect((await screen.findAllByText('Payment recorded for Electricity'))[0]).toBeInTheDocument()
+    expect(next).toBeInTheDocument()
   })
 })

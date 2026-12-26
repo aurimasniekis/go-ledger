@@ -20,6 +20,12 @@ const choose = async (user: ReturnType<typeof userEvent.setup>, name: string, ac
 const ALICE = mkUser()
 const BOB = mkUser({ id: '01JD3Y4C8V9M2Q7W5R6T0XZBOB', username: 'bob', role: 'read-only' })
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('users', () => {
   it('lists users and creates one, field-associating server errors', async () => {
     const user = userEvent.setup()
@@ -45,6 +51,24 @@ describe('users', () => {
     await user.click(within(dlg).getByRole('button', { name: 'Add user' }))
     expect(await screen.findByText(/carol was added/)).toBeInTheDocument()
     expect(calls.filter((c) => c.method === 'POST').at(-1)!.body).toEqual({ username: 'carol', role: 'administrator' })
+  })
+
+  it('adds a user while the list cannot be read, and the failed panel claims nothing about it', async () => {
+    const user = userEvent.setup()
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/users': fail(400, 'list_failed', 'the list could not be read'),
+      'POST /api/v1/users': ok(mkUser({ id: 'x', username: 'carol' }), 201),
+    })
+    renderApp('/admin/users')
+    expect(await screen.findByText('Could not load users')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add user' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Add a user' })
+    await user.type(within(dlg).getByLabelText('Username'), 'carol')
+    await user.click(within(dlg).getByRole('button', { name: 'Add user' }))
+    expect(await screen.findByText(/carol was added/)).toBeInTheDocument()
+    expect(await screen.findByText('Could not load users')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('Nothing was changed')
   })
 
   it('disables a user without a confirmation and offers Undo, which re-enables', async () => {
@@ -156,6 +180,24 @@ describe('users', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('carol was not disabled. The last active administrator cannot be disabled or given another role. Make someone else an administrator first.')
   })
 
+  it.each(foreign)('does not say that a user was not disabled after a 404 %s', async (_, reply) => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [CAROL, BOB], next_cursor: 'more' }), ['PATCH /api/v1/users/' + CAROL.id]: reply })
+    renderApp('/admin/users')
+    await choose(user, 'carol', 'Disable')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Not confirmed that carol was disabled.')
+    expect(alert).not.toHaveTextContent('was not disabled')
+  })
+
+  it('says that a user was not disabled after Ledger’s own 404', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [CAROL, BOB], next_cursor: 'more' }), ['PATCH /api/v1/users/' + CAROL.id]: fail(404, 'not_found', 'no such user') })
+    renderApp('/admin/users')
+    await choose(user, 'carol', 'Disable')
+    expect(await screen.findByRole('alert')).toHaveTextContent('carol was not disabled.')
+  })
+
   it('shows the refusal of another role for the last administrator in the form', async () => {
     const user = userEvent.setup()
     installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, BOB], next_cursor: null }), ['PATCH /api/v1/users/' + ALICE.id]: fail(409, 'conflict', LAST) })
@@ -194,14 +236,14 @@ describe('users', () => {
   it('says why your own account was not disabled, and loads the list again', async () => {
     const user = userEvent.setup()
     let reply = fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 5 } })
-    const calls = installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, CAROL], next_cursor: null }), ['PATCH /api/v1/users/' + ALICE.id]: () => reply })
+    const calls = installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, CAROL], next_cursor: null }), ['GET /api/v1/users/' + ALICE.id]: ok(ALICE), ['PATCH /api/v1/users/' + ALICE.id]: () => reply })
     renderApp('/admin/users')
     await choose(user, 'alice', 'Disable')
     const ask = await screen.findByRole('alertdialog')
     const disable = within(ask).getByRole('button', { name: 'Disable my account' })
     await user.click(disable)
-    expect(await within(ask).findByRole('alert')).toHaveTextContent('Your account was changed elsewhere. The list is refreshed; try again.')
-    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/users')).toHaveLength(2))
+    expect(await within(ask).findByRole('alert')).toHaveTextContent('Not disabled: your account changed since this page was read. It is still enabled. Check it before you try again.')
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/users').length).toBeGreaterThan(1))
     reply = fail(409, 'conflict', LAST)
     await user.click(disable)
     await waitFor(() => expect(within(ask).getByRole('alert')).toHaveTextContent('The last active administrator cannot be disabled or given another role. Make someone else an administrator first.'))
@@ -311,6 +353,95 @@ describe('users', () => {
     expect(within(dlg).queryByRole('alert')).not.toBeInTheDocument()
     await user.selectOptions(within(dlg).getByLabelText('Role'), 'read-only')
     expect(within(dlg).getByRole('alert')).toHaveTextContent('only another administrator can give the role back')
+  })
+
+  it('says that an earlier save was stored when its answer was lost', async () => {
+    const user = userEvent.setup()
+    let now: ReturnType<typeof mkUser> = BOB
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/users': () => ok({ items: [ALICE, now], next_cursor: null }),
+      ['PATCH /api/v1/users/' + BOB.id]: (r) => {
+        if (r.headers['If-Match'] !== `"${now.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: now.version } })
+        now = { ...now, ...(r.body as object), version: now.version + 1 }
+        return fail(502, 'bad_gateway', 'bad gateway')
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'bob', 'Edit')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
+    await user.type(dlg.getByLabelText('Display name (optional)'), 'Bobby{Enter}')
+    await dlg.findByRole('alert')
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    expect(await dlg.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
+    expect(dlg.queryByText(/changed elsewhere|stale/i)).toBeNull()
+    expect(dlg.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2)
+    // What is typed after it is sent on the stored version.
+    await user.type(dlg.getByLabelText('Display name (optional)'), ' B')
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { display_name: 'Bobby B' } }))
+  })
+
+  it.each([
+    ['put back to what it was', '', null],
+    ['typed on', 'Bobby B', 'Bobby B'],
+  ])('keeps a display name %s after a lost answer, and saves it on the stored version', async (_what, then, body) => {
+    const user = userEvent.setup()
+    let now: ReturnType<typeof mkUser> = BOB
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/users': () => ok({ items: [ALICE, now], next_cursor: null }),
+      ['PATCH /api/v1/users/' + BOB.id]: (r) => {
+        if (r.headers['If-Match'] !== `"${now.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: now.version } })
+        now = { ...now, ...(r.body as object), version: now.version + 1 }
+        return now.version === 2 ? fail(502, 'bad_gateway', 'bad gateway') : ok(now)
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'bob', 'Edit')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
+    const field = () => dlg.getByLabelText('Display name (optional)')
+    await user.type(field(), 'Bobby{Enter}')
+    await dlg.findByRole('alert')
+    await user.clear(field())
+    if (then) await user.type(field(), then)
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    expect(await dlg.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    expect(field()).toHaveValue(then)
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(3))
+    expect(calls.filter((c) => c.method === 'PATCH').at(-1)).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { display_name: body } })
+  })
+
+  it('can still save after two lost answers, the name put back to what it was', async () => {
+    const user = userEvent.setup()
+    let now: ReturnType<typeof mkUser> = BOB
+    let sends = 0
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/users': () => ok({ items: [ALICE, now], next_cursor: null }),
+      ['PATCH /api/v1/users/' + BOB.id]: (r) => {
+        const stale = r.headers['If-Match'] !== `"${now.version}"`
+        if (!stale) now = { ...now, ...(r.body as object), version: now.version + 1 }
+        return ++sends <= 2 ? fail(502, 'bad_gateway', 'bad gateway') : stale ? fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: now.version } }) : ok(now)
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'bob', 'Edit')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
+    const field = () => dlg.getByLabelText('Display name (optional)')
+    const press = () => user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await user.type(field(), 'Bobby{Enter}')
+    await dlg.findByRole('alert')
+    await user.clear(field())
+    await press()
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2))
+    await waitFor(() => expect(dlg.getByRole('button', { name: 'Save changes' })).toBeEnabled())
+    await press()
+    await dlg.findByText(/Your earlier save was stored/)
+    await press()
+    await waitFor(() => expect(now.display_name).toBeNull())
   })
 
   it('keeps a role changed on both sides: the other change is shown, yours is offered, and only what you pick is sent', async () => {

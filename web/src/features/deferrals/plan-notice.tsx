@@ -6,8 +6,9 @@ import { StatusBadge } from '@/components/status-badge'
 import { DateText } from '@/components/formatted'
 import { monthLabel } from '@/features/month/month'
 import { getPlan, undoPlan, useRefreshAfterPlanChange } from './api'
-import { effectText, planFailure } from './deferral'
+import { changedElsewhere, effectText, undoFailure } from './deferral'
 import type { PlanChange } from './plan-details'
+import { mayBeSaved } from '@/lib/saves'
 
 /**
  * Confirms a saved plan change and, for a new or changed plan, offers its undo; the undo is itself confirmed by the
@@ -20,6 +21,7 @@ export function PlanNotice({ change, onDone }: { change: PlanChange; onDone: () 
   const refresh = useRefreshAfterPlanChange()
   // The plan may have changed since (a fee, a revision elsewhere): undo reads the version the server holds now.
   const undo = useMutation({
+    meta: { what: 'The Undo of a plan' },
     mutationFn: async () => undoPlan(await getPlan(plan.id), null),
     onSettled: () => refresh(plan.id),
   })
@@ -58,7 +60,9 @@ export function PlanNotice({ change, onDone }: { change: PlanChange; onDone: () 
       )}
       {undo.isError && (
         <p role="alert">
-          <StatusBadge status="save_failed" label="Undo failed" /> The plan is still in place. {planFailure(undo.error)}
+          <StatusBadge status="save_failed" label={mayBeSaved(undo.error) ? 'Undo not confirmed' : 'Undo failed'} />{' '}
+          {mayBeSaved(undo.error) ? 'The plan may be undone: check before you try again. ' : changedElsewhere(undo.error) ? '' : 'The plan is still in place. '}
+          {undoFailure(undo.error, 'that notice')}
         </p>
       )}
     </div>

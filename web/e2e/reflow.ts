@@ -16,6 +16,217 @@ export async function reflowSetUp(page: Page, theme: 'light' | 'dark') {
   })
 }
 
+// The widths and text sizes at which the phone's tab bar is checked against the keyboard focus (WCAG 2.4.11).
+export const tabBarModes = [320, 390, 768].flatMap((width) => [100, 200].map((text) => ({ width, height: width === 768 ? 1024 : width === 320 ? 640 : 844, text })))
+
+/** As expectFocusClearOfTabBar, for another bar over the foot of the page (settings' unsaved bar, above the tab bar). */
+export const expectFocusClearOfUnsavedBar = (page: Page, label: string) => expectFocusClearOfTabBar(page, label, '[data-unsaved-bar] [role="region"]')
+
+/**
+ * Tabs through the whole page, forwards and then backwards, without ever scrolling for the browser: whatever gets the
+ * focus must be fully above the tab bar (or fill the room above it, when it is taller), and nothing may be over it.
+ * Returns how many elements had the focus, so that the caller can tell an empty page from a passing one.
+ */
+export async function expectFocusClearOfTabBar(page: Page, label: string, barAt = '[data-shell="tabs"]'): Promise<number> {
+  await expect(page.locator(barAt), label + ': the bar').toBeVisible()
+  let reached = 0
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.evaluate(() => document.querySelectorAll('[data-tabbed]').forEach((el) => el.removeAttribute('data-tabbed')))
+    const hidden: string[] = []
+    // Ends when the focus leaves the page or comes round again; the bound only stops a page that traps it.
+    for (let i = 0; i < 600; i++) {
+      await page.keyboard.press(key)
+      const at = await page.evaluate(async (barAt) => {
+        const el = document.activeElement
+        if (!el || el === document.body || el.hasAttribute('data-tabbed')) return null
+        el.setAttribute('data-tabbed', '')
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        // The bar's own items are not behind it, and neither are the tab bar's, which is under every other bar.
+        if (el.closest(barAt + ', [data-shell="tabs"]')) return { wrong: null }
+        const r = el.getBoundingClientRect()
+        const bar = document.querySelector(barAt)!.getBoundingClientRect().top
+        const seen = Math.min(r.bottom, bar) - Math.max(r.top, 0)
+        const whole = seen >= Math.min(r.height, bar) - 1
+        // What is painted over the middle of the part above the bar: anything stuck there would hide the focus too.
+        const x = Math.min(Math.max(r.left + r.width / 2, 0), window.innerWidth - 1)
+        const y = (Math.max(r.top, 0) + Math.min(r.bottom, bar)) / 2
+        const over = r.width > 4 && r.height > 4 ? document.elementFromPoint(x, y) : null
+        const covered = over && !el.contains(over) && !over.contains(el) && !(el as HTMLInputElement).labels?.[0]?.contains(over)
+        const name = el.tagName.toLowerCase() + ' "' + (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40) + '"'
+        return { wrong: whole && !covered ? null : name + ' at ' + Math.round(r.top) + '..' + Math.round(r.bottom) + ', bar at ' + Math.round(bar) + (covered ? ', under ' + over.tagName.toLowerCase() : '') }
+      }, barAt)
+      if (!at) break
+      reached++
+      if (at.wrong) hidden.push(at.wrong)
+    }
+    expect.soft(hidden, label + ', ' + key + ': focused but not fully visible').toEqual([])
+  }
+  return reached
+}
+
+// A row's ⋯ menu at 1440x900, and at 390 and 320 px with 200% text: its panel stays on the screen, and every entry can be
+// reached by keyboard and by a finger. The button is put in the middle of the screen first, where the menu has the least
+// room. Call with 200% text already set (reflowSetUp); the size at 1440 is checked with that text too.
+export async function expectRowMenuInReach(page: Page, trigger: Locator, entries: string[], label: string) {
+  const menu = page.getByRole('menu')
+  const items = menu.getByRole('menuitem')
+  const list = menu.locator('[data-menu-scroll]')
+  const more = menu.locator('[data-more-below]')
+  // The entry is on the screen and not cut by the list that scrolls.
+  const inView = (item: Locator) =>
+    item.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const m = el.closest('[data-menu-scroll]')!.getBoundingClientRect()
+      return r.top >= Math.max(0, m.top) - 0.5 && r.bottom <= Math.min(window.innerHeight, m.bottom) + 0.5 && r.left >= 0 && r.right <= window.innerWidth + 0.5
+    })
+  for (const [width, height] of [[320, 640], [390, 844], [1440, 900]] as const) {
+    const at = label + ' at ' + width + ' px'
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(200)
+    await trigger.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(items, at).toHaveText(entries)
+    await expect
+      .poll(() => menu.evaluate((m) => { const r = m.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }), { message: at + ': the menu is on the screen' })
+      .toBe(true)
+    // A list that scrolls says that more entries are below, in a strip under the list (so over no entry) that assistive
+    // technology does not get; one that fits has no strip.
+    const scrolls = await list.evaluate((l) => l.scrollHeight > l.clientHeight)
+    if (width === 320 && entries.length > 3) expect(scrolls, at + ': the list scrolls').toBe(true)
+    if (scrolls) {
+      await expect(more, at + ': more below').toHaveAttribute('data-more-below', 'true')
+      await expect(more.locator('svg'), at + ': the chevron').toBeVisible()
+      await expect(more, at).toHaveAttribute('aria-hidden', 'true')
+      expect((await more.boundingBox())!.y, at + ': the strip is below the list').toBeGreaterThanOrEqual((await list.boundingBox())!.y + (await list.boundingBox())!.height - 0.5)
+    } else await expect(more, at + ': no strip').toHaveCount(0)
+    for (let i = 0; i < entries.length; i++) {
+      if (i > 0) await page.keyboard.press('ArrowDown')
+      await expect(items.nth(i), at).toBeFocused()
+      await expect.poll(() => inView(items.nth(i)), { message: at + ': ' + entries[i] + ' by keyboard' }).toBe(true)
+    }
+    if (scrolls) {
+      await expect(more, at + ': at the end by keyboard').toHaveAttribute('data-more-below', 'false')
+      await expect(more.locator('svg'), at).toHaveCount(0)
+    }
+    // By finger: back at the top, swipes up on the panel bring the last entry into view. Real touch events (the spec
+    // turns hasTouch on): the browser scrolls only what it would scroll for a person.
+    await list.evaluate((l) => l.scrollTo(0, 0))
+    if (scrolls) await expect(more, at + ': back at the top').toHaveAttribute('data-more-below', 'true')
+    await swipeUpUntil(page, list, () => inView(items.last()))
+    await expect.poll(() => inView(items.last()), { message: at + ': the last entry by touch' }).toBe(true)
+    // A swipe that started on an entry has chosen none.
+    await expect(items, at).toHaveText(entries)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(trigger, at).toBeFocused()
+  }
+}
+
+// Swipes up on a panel that scrolls, with real touch events (the spec turns hasTouch on: the browser scrolls only what it
+// would scroll for a person), until done answers true.
+async function swipeUpUntil(page: Page, panel: Locator, done: () => Promise<boolean>) {
+  const box = (await panel.boundingBox())!
+  const x = box.x + box.width / 2
+  const from = box.y + box.height - 8
+  const cdp = await page.context().newCDPSession(page)
+  for (let swipe = 0; swipe < 12 && !(await done()); swipe++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: from }] })
+    for (let step = 1; step <= 10; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: from - (step * (box.height - 16)) / 10 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(300)
+  }
+  await cdp.detach()
+}
+
+// The element is on the screen and not cut by the popover that scrolls.
+export const inPopoverView = (el: Locator) =>
+  el.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    const p = e.closest('[role="dialog"]')!.getBoundingClientRect()
+    return r.top >= Math.max(0, p.top) - 0.5 && r.bottom <= Math.min(window.innerHeight, p.bottom) + 0.5 && r.left >= 0 && r.right <= window.innerWidth + 0.5
+  })
+
+// The element's bottom edge is in view. For the last thing in a panel, which may be taller than the panel: with large
+// text it is then read by scrolling through it.
+export const endInPopoverView = (el: Locator) =>
+  el.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    const p = e.closest('[role="dialog"]')!.getBoundingClientRect()
+    return r.bottom > Math.max(0, p.top) && r.bottom <= Math.min(window.innerHeight, p.bottom) + 0.5
+  })
+
+// An open popover stays on the screen, and by a finger its end and then, scrolled back, its start can be reached.
+export async function expectPopoverInReach(page: Page, popover: Locator, first: Locator, last: Locator, label: string) {
+  await expect
+    .poll(() => popover.evaluate((m) => { const r = m.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }), { message: label + ': the popover is on the screen' })
+    .toBe(true)
+  await popover.evaluate((m) => m.scrollTo(0, 0))
+  await swipeUpUntil(page, popover, () => endInPopoverView(last))
+  await expect.poll(() => endInPopoverView(last), { message: label + ': the end by touch' }).toBe(true)
+  await popover.evaluate((m) => m.scrollTo(0, 0))
+  await expect.poll(() => inPopoverView(first), { message: label + ': the start' }).toBe(true)
+}
+
+// Keys and a wheel that scroll, at either end of an open popover, do not go on to the page, which would carry the popover
+// off the screen with its button. The page must have room to scroll that way, or this would prove nothing.
+export async function expectPageStays(page: Page, popover: Locator, label: string) {
+  const state = () => popover.evaluate((m) => ({ page: window.scrollY, panel: m.getBoundingClientRect().top }))
+  for (const [end, keys] of [['bottom', ['PageDown', 'End', 'ArrowDown', 'Space']], ['top', ['PageUp', 'Home', 'ArrowUp']]] as const) {
+    await popover.evaluate((m, e) => m.scrollTo({ top: e === 'bottom' ? m.scrollHeight : 0, behavior: 'instant' }), end)
+    const room = await page.evaluate((e) => (e === 'bottom' ? document.documentElement.scrollHeight - window.innerHeight - window.scrollY : window.scrollY), end)
+    expect(room, label + ': the page can scroll past the ' + end).toBeGreaterThan(0)
+    const before = await state()
+    // A scroll of the page would take a moment to show, and no state says that none is coming.
+    for (const key of keys) {
+      await page.keyboard.press(key)
+      await page.waitForTimeout(250)
+      expect(await state(), label + ': ' + key + ' at the ' + end).toEqual(before)
+    }
+    await popover.hover()
+    await page.mouse.wheel(0, end === 'bottom' ? 400 : -400)
+    await page.waitForTimeout(250)
+    expect(await state(), label + ': the wheel at the ' + end).toEqual(before)
+  }
+}
+
+// An open row menu follows with its "more below" sign what changes under it: the window's height, and its entries. Call at
+// 320x640 with 200% text, on a menu whose entries do not all fit there.
+export async function expectMoreBelowFollows(page: Page, trigger: Locator) {
+  const menu = page.getByRole('menu')
+  const more = menu.locator('[data-more-below]')
+  // By attribute, not by role: a hidden entry has no role to find it by.
+  const entries = menu.locator('[role="menuitem"]')
+  await trigger.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  await expect(more, 'more below on opening').toHaveAttribute('data-more-below', 'true')
+
+  await page.setViewportSize({ width: 320, height: 1600 })
+  await expect(more, 'a taller window, where all fits').toHaveCount(0)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(more, 'the window short again').toHaveAttribute('data-more-below', 'true')
+
+  // Entries go and come back as the layout sees it: hidden from it, so that React's own nodes stay where they are.
+  const show = (count: number) => entries.evaluateAll((all, n) => all.forEach((e, i) => ((e as HTMLElement).style.display = i < n ? '' : 'none')), count)
+  const total = await entries.count()
+  await show(1)
+  await expect(more, 'one entry left').toHaveCount(0)
+  await show(total)
+  await expect(more, 'the entries back').toHaveAttribute('data-more-below', 'true')
+  // An entry (a copy) that comes while the list is at its end and keeps its own height: only the entries grow.
+  const list = menu.locator('[data-menu-scroll]')
+  await list.evaluate((l) => l.scrollTo(0, l.scrollHeight))
+  await expect(more, 'at the end').toHaveAttribute('data-more-below', 'false')
+  const height = await list.evaluate((l) => l.clientHeight)
+  await entries.last().evaluate((e) => e.after(e.cloneNode(true)))
+  await expect(more, 'an entry added below').toHaveAttribute('data-more-below', 'true')
+  expect(await list.evaluate((l) => l.clientHeight), 'the list kept its height').toBe(height)
+
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+}
+
 // The two buttons of a question stack on a phone at 200% text, and are then equally wide.
 export async function expectStackedButtonsEqual(page: Page, label: string) {
   const [a, b] = await page.getByRole('alertdialog').getByRole('button').evaluateAll((bs) => bs.map((x) => x.getBoundingClientRect()))
@@ -587,4 +798,241 @@ export async function expectTextInCards(root: Locator, label: string) {
     return out
   })
   expect(wrong, label + ': text outside its card or over other text').toEqual([])
+}
+
+// Every sighted amount (Money's figure, with its sign and currency code) is whole: inside the screen, not cut by any box
+// that hides what does not fit, and not drawn over or under other text. A box that scrolls sideways is not a cut: what
+// runs out of it can be scrolled to. Nor does it run out of its card, and no box without text covers it (coveredAmounts).
+// Returns how many amounts were measured.
+// `known` names findings that are another task's, for the caller to say why.
+export async function expectAmountsWhole(page: Page, label: string, known?: RegExp) {
+  const { measured, wrong } = await amountsNotWhole(page)
+  expect.soft(known ? wrong.filter((w) => !known.test(w)) : wrong, label + ': amounts that are not whole').toEqual([])
+  return measured
+}
+
+/** What expectAmountsWhole finds wrong, and how many amounts it measured (e2e/reflow-guard.spec.ts tests it). */
+export async function amountsNotWhole(page: Page) {
+  const { measured, wrong } = await page.evaluate(() => {
+    // Each text node's line boxes, cut down to what its clipping ancestors leave visible.
+    const drawn: { node: Text; rects: DOMRect[]; seen: DOMRect[]; cut: number; cutUpDown: number; outOfCard: number; scrolled: boolean }[] = []
+    const width = document.documentElement.clientWidth
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+      const parent = n.parentElement!
+      if ((n.textContent ?? '').trim() === '' || parent.closest('svg') || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      const range = document.createRange()
+      range.selectNodeContents(n)
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0)
+      let left = 0
+      let right = width
+      let top = -Infinity
+      let bottom = Infinity
+      let hidden = false
+      let scrolled = false
+      let scrolledDown = false
+      let outOfCard = 0
+      for (let p: Element | null = parent; p && p !== document.body; p = p.parentElement) {
+        const b = p.getBoundingClientRect()
+        const s = getComputedStyle(p)
+        if (s.display === 'inline' || s.display === 'contents') continue
+        // The nearest card (a bordered box with round corners, as wide as a card): the amount stays within its sides.
+        if (!scrolled && outOfCard === 0 && parseFloat(s.borderRightWidth) > 0 && parseFloat(s.borderTopRightRadius) >= 12 && b.width > 60)
+          outOfCard = Math.max(0, ...rects.map((r) => Math.max(b.left - r.left, r.right - b.right)))
+        // Text for screen readers only is in a 1 px box.
+        if (b.width <= 1 || b.height <= 1) hidden = true
+        if (s.overflowX === 'auto' || s.overflowX === 'scroll') scrolled = true
+        // Past a box that scrolls, only its own frame is on the screen: an outer box does not cut what can be scrolled to.
+        if (s.overflowX !== 'visible' && !scrolled) { left = Math.max(left, b.left); right = Math.min(right, b.right) }
+        if (s.overflowY === 'auto' || s.overflowY === 'scroll') scrolledDown = true
+        if ((s.overflowY === 'hidden' || s.overflowY === 'clip') && !scrolledDown) { top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom) }
+      }
+      if (hidden || rects.length === 0) continue
+      const seen = rects.map((r) => new DOMRect(Math.max(r.left, left), Math.max(r.top, top), Math.max(0, Math.min(r.right, right) - Math.max(r.left, left)), Math.max(0, Math.min(r.bottom, bottom) - Math.max(r.top, top))))
+      // How many px of a line are cut off at its sides.
+      const cut = scrolled ? 0 : Math.max(0, ...rects.map((r) => Math.max(left - r.left, r.right - right)))
+      // The same from above and below. A line box is taller than its figures, so a little of it may be hidden.
+      const cutUpDown = Math.max(0, ...rects.map((r) => { const c = Math.max(top - r.top, r.bottom - bottom); return c > 0.15 * r.height ? c : 0 }))
+      drawn.push({ node: n, rects, seen: seen.filter((r) => r.width > 0 && r.height > 0), cut, cutUpDown, outOfCard, scrolled })
+    }
+    const out = new Set<string>()
+    const amounts = new Set<Element>()
+    for (const a of drawn) {
+      const amount = a.node.parentElement!.closest('[data-amount="visual"]')
+      if (!amount) continue
+      amounts.add(amount)
+      const text = '"' + (amount.textContent ?? '').trim() + '"'
+      if (a.cut > 0.5) out.add(text + ' is cut by ' + Math.ceil(a.cut) + ' px')
+      if (a.cutUpDown > 0) out.add(text + ' is cut from above or below by ' + Math.ceil(a.cutUpDown) + ' px')
+      if (a.outOfCard > 0.5) out.add(text + ' runs out of its card by ' + Math.ceil(a.outOfCard) + ' px')
+      // The sentence an inline amount stands in is its own neighbour; its own Money span's other parts are too.
+      for (const b of drawn) {
+        if (amount.contains(b.node)) continue
+        const over = a.seen.some((x) => b.seen.some((y) => Math.min(x.right, y.right) - Math.max(x.left, y.left) > 2 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 4))
+        // A bar that stays in place while the page scrolls under it covers no amount for good.
+        const stuck = (e: Element) => { for (let p: Element | null = e; p; p = p.parentElement) if (['fixed', 'sticky'].includes(getComputedStyle(p).position)) return p; return null }
+        if (over && stuck(amount) === stuck(b.node.parentElement!)) out.add(text + ' and "' + (b.node.textContent ?? '').trim().slice(0, 30) + '" are drawn over each other')
+      }
+    }
+    // A figure is on one line, and a currency code that moved under it starts or ends where the figure does. A code that
+    // is far from both edges went on with its sentence.
+    for (const amount of amounts) {
+      const figure: DOMRect[] = []
+      const code: DOMRect[] = []
+      const inside = document.createTreeWalker(amount, NodeFilter.SHOW_TEXT)
+      for (let n = inside.nextNode() as Text | null; n; n = inside.nextNode() as Text | null) {
+        for (let i = 0; i < n.length; i++) {
+          const c = n.data[i]!
+          // A sign belongs to the figure.
+          if (!/[0-9A-Z+−]/.test(c)) continue
+          const range = document.createRange()
+          range.setStart(n, i)
+          range.setEnd(n, i + 1)
+          const r = range.getBoundingClientRect()
+          // Text for screen readers only takes no room.
+          if (r.width > 0 && r.height > 0) (/[A-Z]/.test(c) ? code : figure).push(r)
+        }
+      }
+      if (figure.length === 0) continue
+      const text = '"' + (amount.textContent ?? '').trim() + '"'
+      const middle = (r: DOMRect) => r.top + r.height / 2
+      if (figure.some((r) => Math.abs(middle(r) - middle(figure[0]!)) > r.height / 2)) {
+        out.add(text + ' has its figure on two lines')
+        continue
+      }
+      if (code.some((r) => Math.abs(middle(r) - middle(code[0]!)) > r.height / 2)) out.add(text + ' has its code split over two lines')
+      if (code.length === 0 || middle(code[0]!) - middle(figure[0]!) <= figure[0]!.height / 2) continue
+      // The figure's own edges, with a sign before its first digit.
+      const range = document.createRange()
+      range.selectNodeContents(amount)
+      const line = [...range.getClientRects()].filter((r) => r.width > 0 && Math.abs(middle(r) - middle(figure[0]!)) < figure[0]!.height / 2)
+      const left = Math.min(...line.map((r) => r.left))
+      const right = Math.max(...figure.map((r) => r.right))
+      const off = Math.min(Math.abs(Math.min(...code.map((r) => r.left)) - left), Math.abs(Math.max(...code.map((r) => r.right)) - right))
+      // A word after the code on its line ("EUR left") ends where the figure does in its place.
+      let lineEnd = Math.max(...code.map((r) => r.right))
+      for (let after = amount.parentElement?.nextSibling; after; after = after.nextSibling) {
+        const word = document.createRange()
+        word.selectNodeContents(after)
+        for (const r of word.getClientRects()) if (r.width > 0 && Math.abs(middle(r) - middle(code[0]!)) < code[0]!.height / 2) lineEnd = Math.max(lineEnd, r.right)
+      }
+      // In a sentence ("(12 341.00" and "EUR" on the next line, or "≈ 12 341.00") the code goes on where the line starts:
+      // words stand before the amount, beside it or beside an inline box around it.
+      let inSentence = false
+      for (let el = amount.parentElement; el && getComputedStyle(el).display === 'inline'; el = el.parentElement)
+        for (let before = el.previousSibling; before; before = before.previousSibling)
+          inSentence ||= /\S/.test(before.textContent ?? '') && (!(before instanceof Element) || getComputedStyle(before).display.startsWith('inline'))
+      if (!inSentence && off > 2 && Math.abs(lineEnd - right) > 2) out.add(text + ' has its code ' + Math.round(off) + ' px off the edge of its figure')
+    }
+    return { measured: amounts.size, wrong: [...out].slice(0, 12) }
+  })
+  return { measured, wrong: [...wrong, ...(await coveredAmounts(page))] }
+}
+
+// The amounts a box covers, with text or without: each amount is brought to the middle of the window (the page only is
+// scrolled, so no box that hides its content moves) and asked what is drawn on top at points across it. A box counts when it
+// paints something; one that only takes presses (a stretched link) does not.
+async function coveredAmounts(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const [x0, y0] = [window.scrollX, window.scrollY]
+    const style = document.createElement('style')
+    // A box that lets presses through covers all the same.
+    style.textContent = '* { pointer-events: auto !important; scroll-behavior: auto !important }'
+    document.head.append(style)
+    const clear = (c: string) => c === 'transparent' || /(,|\/)\s*0\)$/.test(c)
+    const paints = (e: Element) => {
+      if (['IMG', 'svg', 'CANVAS', 'VIDEO', 'INPUT'].includes(e.tagName)) return true
+      return [null, '::before', '::after'].some((pseudo) => {
+        const s = getComputedStyle(e, pseudo)
+        if (pseudo && s.content === 'none') return false
+        return !clear(s.backgroundColor) || s.backgroundImage !== 'none' || (parseFloat(s.borderTopWidth) > 0 && !clear(s.borderTopColor) && parseFloat(s.height) < 4)
+      })
+    }
+    const stays = (e: Element) => { for (let p: Element | null = e; p; p = p.parentElement) if (['fixed', 'sticky'].includes(getComputedStyle(p).position)) return true; return false }
+    const out = new Set<string>()
+    for (const amount of document.querySelectorAll('[data-amount="visual"]')) {
+      if (!amount.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      // Text for screen readers only is in a 1 px box.
+      let forReaders = false
+      for (let p = amount.parentElement; p && p !== document.body; p = p.parentElement) {
+        const b = p.getBoundingClientRect()
+        const d = getComputedStyle(p).display
+        if (d !== 'inline' && d !== 'contents' && (b.width <= 1 || b.height <= 1)) forReaders = true
+      }
+      if (forReaders) continue
+      const first = amount.getBoundingClientRect()
+      window.scrollTo(x0, window.scrollY + first.top + first.height / 2 - window.innerHeight / 2)
+      for (const r of amount.getClientRects()) {
+        if (r.width <= 1 || r.height <= 1) continue
+        // Every few px, so that a narrow box is not missed.
+        const across = Math.ceil(r.width / 8)
+        for (let i = 0; i <= across; i++) {
+          const x = r.left + 2 + (i * (r.width - 4)) / across
+          for (const y of [r.top + r.height * 0.3, r.top + r.height / 2, r.top + r.height * 0.7]) {
+            for (const hit of document.elementsFromPoint(x, y)) {
+              if (amount.contains(hit) || hit.contains(amount)) break
+              // A bar that stays in place while the page scrolls under it covers no amount for good.
+              if (stays(hit) && !stays(amount)) continue
+              if (paints(hit)) out.add('"' + (amount.textContent ?? '').trim() + '" is covered by ' + hit.tagName.toLowerCase() + '.' + String(hit.getAttribute('class')).slice(0, 60))
+            }
+          }
+        }
+      }
+    }
+    style.remove()
+    window.scrollTo(x0, y0)
+    return [...out].slice(0, 8)
+  })
+}
+
+// No text is cut by its own box ("Emergency fu…"): every box that hides what does not fit holds all of its words. `but`
+// names what may be cut: text that is not Ledger's own, such as a bank's name for a payee.
+export async function expectNothingCut(page: Page, label: string, but: string) {
+  const cut = await page.evaluate((but) =>
+    [...document.querySelectorAll('body *')]
+      .filter((e) => {
+        // Text for screen readers only is in a 1 px box.
+        if (e.clientWidth <= 2 || !(e.textContent ?? '').trim() || e.matches(but) || !e.checkVisibility()) return false
+        const s = getComputedStyle(e)
+        const hides = (o: string) => o === 'hidden' || o === 'clip'
+        return (hides(s.overflowX) && e.scrollWidth > e.clientWidth + 1) || (hides(s.overflowY) && e.scrollHeight > e.clientHeight + 1)
+      })
+      .map((e) => (e.textContent ?? '').trim().slice(0, 40) + ' ' + e.scrollWidth + '>' + e.clientWidth), but)
+  expect(cut, label + ': cut text').toEqual([])
+}
+
+// The session notice's button lies over no words: it stands on a solid strip as wide as the notice, and words that are
+// scrolled behind the strip are hidden by it altogether. Returns how many pieces of text are behind it now.
+export async function expectNoticeButtonClear(page: Page, label: string) {
+  const { behind, wrong } = await page.locator('[data-session-ended]').evaluate((notice) => {
+    const strip = notice.querySelector('[data-notice-action]')!
+    const button = strip.querySelector('button')!.getBoundingClientRect()
+    const s = strip.getBoundingClientRect()
+    const n = notice.getBoundingClientRect()
+    const wrong: string[] = []
+    let behind = 0
+    const walker = document.createTreeWalker(notice, NodeFilter.SHOW_TEXT)
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (strip.contains(t)) continue
+      const range = document.createRange()
+      range.selectNodeContents(t)
+      for (const r of range.getClientRects()) {
+        if (r.bottom <= s.top + 0.5 || r.top >= s.bottom - 0.5) {
+          if (r.bottom > button.top + 0.5 && r.top < button.bottom - 0.5) wrong.push('beside the strip: ' + t.textContent)
+          continue
+        }
+        behind++
+        const y = (Math.max(r.top, s.top) + Math.min(r.bottom, s.bottom)) / 2
+        if (y > window.innerHeight) continue
+        for (const x of [r.left + 1, (r.left + r.right) / 2, r.right - 1]) if (!strip.contains(document.elementFromPoint(x, y))) wrong.push('not hidden: ' + t.textContent)
+      }
+    }
+    // An opaque colour computes to rgb(), one with an alpha to rgba() or a slash.
+    const fill = getComputedStyle(strip).backgroundColor
+    if (behind > 0 && !/^rgb\([^/]*\)$/.test(fill)) wrong.push('the strip is not solid: ' + fill)
+    if (behind > 0 && s.width < n.width - 5) wrong.push('the strip is narrower than the notice')
+    return { behind, wrong }
+  })
+  expect(wrong, label).toEqual([])
+  return behind
 }

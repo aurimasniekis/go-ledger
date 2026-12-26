@@ -1,23 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, Outlet, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
-import { CalendarCheck, WifiOff } from 'lucide-react'
+import { Outlet, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
+import { useQueryClient, type Query } from '@tanstack/react-query'
+import { WifiOff } from 'lucide-react'
 import { AnnouncerProvider, useAnnounce } from '@/components/announcer'
 import { ToastProvider } from '@/components/toast'
+import { MeUnreadLine, MeUnreadProvider } from '@/components/me-unread'
 import { DisconnectedState } from '@/components/state-panels'
-import { useOnline } from '@/lib/connection'
+import { OfflineSaid, isNetworkError, useOnline } from '@/lib/connection'
+import { cn } from '@/lib/utils'
 import { oidcErrorMessage } from '@/lib/oidc'
 import { useMe, useSession } from '@/lib/auth'
 import { ReportingZoneContext } from '@/lib/reporting-zone'
 import { Button } from '@/components/ui/button'
 import { FormError } from '@/components/form-error'
+import { SteadyLabel } from '@/components/steady-label'
 import { AreaNav, Rail, TabBar } from '@/components/shell/navigation'
-import { AccountMenu, SearchPlaceholder, ThemeToggle } from '@/components/shell/top-bar'
+import { CommandHost, SearchTrigger } from '@/components/shell/palette'
+import { AccountMenu, ThemeToggle } from '@/components/shell/top-bar'
 import { FreshnessPill } from '@/components/shell/freshness-pill'
-import { ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
+import { SLOT_ON_DESKTOP, ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
+import { SignedOutHeader } from '@/components/signed-out'
 import { MoneyScope } from '@/components/money'
 import { documentTitle } from '@/components/shell/nav-model'
+import { isSignInPath } from '@/lib/way-back'
 
 /**
  * The app shell (spec v2 3, ADR-0091): the icon rail on desktop, the tab bar and More sheet on phones, and the top bar
@@ -43,62 +49,55 @@ export function AppShell() {
     }),
     [],
   )
-  usePageTitleAndFocus()
+  usePageTitleAndFocus(signedIn)
+  const { said, trying, retry } = useOfflineMissing(navigable)
   return (
     <AnnouncerProvider>
       <ReportingZoneContext.Provider value={zone}>
         <ShellSlotsContext.Provider value={navigable ? slots : null}>
           <ToastProvider>
-            <div className="min-h-screen">
-              <a
-                href="#main"
-                className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-xl focus:bg-surface focus:px-3 focus:py-2 focus:shadow-card"
-              >
-                Skip to content
-              </a>
-              {navigable && <Rail />}
-              <div className={navigable ? 'lg:pr-3 lg:pl-[6.75rem]' : undefined}>
-                <div className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-5xl px-4 pt-4 pb-8'}>
-                  {signedIn ? <TopBar navigable={navigable} /> : <SignedOutHeader />}
-                  <OfflineBanner />
-                  <OidcOutcome />
-                  <main id="main" tabIndex={-1} className="focus:outline-none">
-                    {navigable && <OfflineUnavailable />}
-                    {navigable && !slot && (
-                      // At least 12rem wide (or the column): beside the floated avatar on a page without a title above it (a
-                      // transaction at 200 % text), the slot moves under the avatar instead of squeezing the pill.
-                      <div data-shell-after-title className="mb-4 flex min-w-[min(12rem,100%)] flex-col items-start gap-3 empty:hidden lg:[&:not(:has(>nav))]:hidden">
-                        <UnderTitle />
-                      </div>
-                    )}
-                    {/* The page's money figures keep their order (hero, tile, stat) at any text size: see MoneyScope. */}
-                    <MoneyScope>
-                      <Outlet />
-                    </MoneyScope>
-                  </main>
-                  {navigable && slot && createPortal(<UnderTitle />, slot)}
+            <MeUnreadProvider me={me}>
+              <div className="min-h-screen">
+                <a
+                  href="#main"
+                  className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-xl focus:bg-surface focus:px-3 focus:py-2 focus:shadow-card"
+                >
+                  Skip to content
+                </a>
+                {navigable && <Rail />}
+                <div className={navigable ? 'lg:pr-3 lg:pl-[6.75rem]' : undefined}>
+                  <div className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-[1320px] px-4 pt-4 pb-8 lg:pt-5'}>
+                    {signedIn ? <TopBar navigable={navigable} /> : <SignedOutHeader />}
+                    {/* Signed out, the sign-in card says these itself. */}
+                    {signedIn && <OfflineBanner said={said} />}
+                    {signedIn && <OidcOutcome />}
+                    <main id="main" tabIndex={-1} className="focus:outline-none">
+                      {said && <OfflineUnavailable trying={trying} retry={retry} />}
+                      {navigable && !slot && (
+                        // At least 12rem wide (or the column): beside the floated avatar on a page without a title above it (a
+                        // transaction at 200 % text), the slot moves under the avatar instead of squeezing the pill.
+                        <div data-shell-after-title className={cn('mb-4 flex min-w-[min(12rem,100%)] flex-col items-start gap-3 empty:hidden', SLOT_ON_DESKTOP)}>
+                          <UnderTitle />
+                        </div>
+                      )}
+                      {/* The page's money figures keep their order (hero, tile, stat) at any text size: see MoneyScope. */}
+                      <OfflineSaid value={said}>
+                        <MoneyScope>
+                          <Outlet />
+                        </MoneyScope>
+                      </OfflineSaid>
+                    </main>
+                    {navigable && slot && createPortal(<UnderTitle />, slot)}
+                  </div>
                 </div>
+                {navigable && <TabBar />}
+                {navigable && <CommandHost />}
               </div>
-              {navigable && <TabBar />}
-            </div>
+            </MeUnreadProvider>
           </ToastProvider>
         </ShellSlotsContext.Provider>
       </ReportingZoneContext.Provider>
     </AnnouncerProvider>
-  )
-}
-
-function SignedOutHeader() {
-  return (
-    <header className="mb-6 flex flex-wrap items-center gap-3">
-      <Link to="/" className="flex min-h-11 items-center gap-2 rounded-xl font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-        <span aria-hidden className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground">
-          <CalendarCheck className="size-5" />
-        </span>
-        Ledger
-      </Link>
-      <ThemeToggle className="ml-auto" />
-    </header>
   )
 }
 
@@ -111,7 +110,7 @@ function SignedOutHeader() {
 function TopBar({ navigable }: { navigable: boolean }) {
   return (
     <header data-shell-topbar className="float-right mb-2 ml-3 flex max-w-full items-center gap-2 lg:ml-6">
-      {navigable && <SearchPlaceholder className="min-w-11 shrink-[100000] max-lg:hidden" />}
+      {navigable && <SearchTrigger className="min-w-11 shrink-[100000] max-lg:hidden" />}
       {navigable && <FreshnessPill className="max-w-96 min-w-0 max-lg:hidden" />}
       <ThemeToggle className="max-lg:hidden" />
       <AccountMenu />
@@ -125,6 +124,7 @@ function UnderTitle() {
     <>
       <FreshnessPill compact className="lg:hidden" />
       <AreaNav />
+      <MeUnreadLine />
     </>
   )
 }
@@ -133,13 +133,13 @@ function UnderTitle() {
  * Every route sets a unique "<Page> - Ledger" title, and after a navigation focus moves to the new page's h1 (spec v2 8,
  * S2b), so a screen reader starts at the new page. A first load keeps the browser's focus. A page that has already put
  * focus inside itself, or an open dialog, keeps it. A query-only change (filters, the month) is not a navigation.
+ * Until there is a session the title is only "Ledger", so it does not tell a known address from an unknown one.
  */
-function usePageTitleAndFocus() {
+function usePageTitleAndFocus(signedIn: boolean) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const notFound = useRouterState({ select: (s) => s.matches.some((m) => m.status === 'notFound') || s.matches.at(-1)?.routeId === '__root__' })
   useEffect(() => {
-    document.title = documentTitle(pathname, notFound)
-  }, [pathname, notFound])
+    document.title = signedIn || isSignInPath(pathname) ? documentTitle(pathname) : 'Ledger'
+  }, [pathname, signedIn])
   // Focus waits for the new page to be rendered (the resolved location), not just for the address to change.
   // The first resolved page (after any redirect, such as "/" to the month) is the initial load: focus stays put.
   const shown = useRouterState({ select: (s) => s.resolvedLocation?.pathname })
@@ -152,14 +152,20 @@ function usePageTitleAndFocus() {
     }
     const main = document.getElementById('main')
     if (!main) return
+    let obs: MutationObserver | undefined
+    // Where focus was once the navigation was over: anywhere else later, the person has put it there.
+    let before: Element | null = null
     const tryFocus = () => {
       const h1 = main.querySelector('h1')
-      if (!h1) return false
+      // The heading over a page that is still loading stands in for the one to come: wait until the page has settled
+      // (loaded, failed or not found), so that one heading is focused and announced.
+      if (!h1 || h1.hasAttribute('data-heading-pending')) return false
       const active = document.activeElement
       // Focus the page put inside itself stays; focus on the shell's own links under the title (the area's pages row,
       // the pill) does not count: they persist across pages, so the new page's h1 takes it (S2b code review).
       if (active && active !== main && main.contains(active) && !active.closest('[data-shell-after-title]')) return true
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return true
+      if (active !== before && active !== document.body) return true
       if (!h1.hasAttribute('tabindex')) {
         h1.setAttribute('tabindex', '-1')
         h1.setAttribute('data-route-focus', '')
@@ -169,20 +175,25 @@ function usePageTitleAndFocus() {
       h1.focus({ preventScroll: true })
       return true
     }
-    let obs: MutationObserver | undefined
+    // A key, a press or a scroll while the page loads: the person has moved on, and focus is not taken from them.
+    const INPUT = ['keydown', 'pointerdown', 'wheel'] as const
+    const stop = () => {
+      obs?.disconnect()
+      for (const type of INPUT) document.removeEventListener(type, stop, true)
+    }
     // After the frame, so a closing sheet or menu has given focus back first.
     const frame = requestAnimationFrame(() => {
+      before = document.activeElement
       if (tryFocus()) return
       obs = new MutationObserver(() => {
-        if (tryFocus()) obs?.disconnect()
+        if (tryFocus()) stop()
       })
-      obs.observe(main, { childList: true, subtree: true })
+      obs.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-heading-pending'] })
+      for (const type of INPUT) document.addEventListener(type, stop, true)
     })
-    const stop = setTimeout(() => obs?.disconnect(), 5000)
     return () => {
       cancelAnimationFrame(frame)
-      clearTimeout(stop)
-      obs?.disconnect()
+      stop()
     }
   }, [shown])
 }
@@ -197,7 +208,7 @@ function OidcOutcome() {
   const search = useSearch({ strict: false }) as { oidc?: unknown; oidc_error?: unknown }
   const path = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
-  const own = path === '/sign-in' || path === '/account/security'
+  const own = isSignInPath(path) || path === '/account/security'
   const error = typeof search.oidc_error === 'string' && !own ? oidcErrorMessage(search.oidc_error) : null
   const reauthed = search.oidc === 'reauthenticated'
   if (!error && !reauthed) return null
@@ -222,7 +233,7 @@ function OidcOutcome() {
 }
 
 /** Shown while the browser reports no network. Screens keep showing what they last loaded, labelled with its age. */
-function OfflineBanner() {
+function OfflineBanner({ said }: { said: boolean }) {
   const online = useOnline()
   const announce = useAnnounce()
   const first = useRef(true)
@@ -233,7 +244,7 @@ function OfflineBanner() {
     }
     announce(online ? 'Connection restored.' : 'You are offline. Changes cannot be saved until the connection is back.', online ? 'polite' : 'assertive')
   }, [online, announce])
-  if (online) return null
+  if (online || said) return null
   return (
     <div className="clear-both mb-4">
       <DisconnectedState what="the network">
@@ -244,19 +255,35 @@ function OfflineBanner() {
 }
 
 /**
- * A page opened while offline that has nothing cached yet (spec v2 8, S2b): its queries are paused until the network
- * returns, so instead of an endless "Loading" the page says it is not available offline. It loads by itself when the
- * connection is back.
+ * Whether something of a page opened while offline has nothing to show (spec v2 8, S2b): the browser reports no network and
+ * a request of the page really failed to reach the server (ADR-0116). One box then says it for the banner and for every
+ * part of the page. It loads by itself when the network returns, or with "Try again": Ledger may answer on this machine
+ * while the browser reports no network.
  */
-function OfflineUnavailable() {
+function useOfflineMissing(navigable: boolean) {
   const online = useOnline()
   const qc = useQueryClient()
+  const path = useRouterState({ select: (s) => s.location.pathname })
   const cache = qc.getQueryCache()
   const subscribe = useCallback((fn: () => void) => cache.subscribe(fn), [cache])
-  const waiting = useSyncExternalStore(subscribe, () =>
-    cache.getAll().some((q) => q.getObserversCount() > 0 && q.state.fetchStatus === 'paused' && q.state.data === undefined),
-  )
-  if (online || !waiting) return null
+  const failed = useSyncExternalStore(subscribe, () => cache.getAll().some((q) => q.getObserversCount() > 0 && neverLoaded(q)))
+  // The query library only notices a return of a network it saw go: a page opened without one is loaded again here.
+  useEffect(() => {
+    if (online) void qc.refetchQueries({ type: 'active', predicate: neverLoaded }, { cancelRefetch: false })
+  }, [online, qc])
+  // The page a try runs for: a query that is asked again has no error meanwhile, and the box would go and come back.
+  const [tryingFor, setTryingFor] = useState<string>()
+  const trying = tryingFor === path
+  const retry = () => {
+    if (trying) return
+    setTryingFor(path)
+    void qc.refetchQueries({ type: 'active', predicate: neverLoaded }).finally(() => setTryingFor((p) => (p === path ? undefined : p)))
+  }
+  return { said: navigable && !online && (failed || trying), trying, retry }
+}
+const neverLoaded = (q: Query) => q.state.data === undefined && isNetworkError(q.state.error)
+
+function OfflineUnavailable({ trying, retry }: { trying: boolean; retry: () => void }) {
   return (
     <section aria-labelledby="offline-unavailable" role="status" className="clear-both mb-4 flex items-start gap-3 rounded-card border border-border bg-surface p-4 shadow-card">
       <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
@@ -267,8 +294,11 @@ function OfflineUnavailable() {
           Not available offline
         </h2>
         <p className="mt-0.5 text-small text-muted-foreground">
-          This page has not been loaded while you were online, so there is nothing to show yet. It loads by itself when the connection is back.
+          Ledger could not be reached. What is missing here was not loaded before; it loads by itself when the network returns. Nothing can be saved until then.
         </p>
+        <Button type="button" variant="outline" size="sm" className="mt-3 aria-disabled:*:opacity-50" aria-disabled={trying || undefined} onClick={retry}>
+          <SteadyLabel now={trying ? 'Trying again…' : 'Try again'} others={['Try again', 'Trying again…']} />
+        </Button>
       </div>
     </section>
   )

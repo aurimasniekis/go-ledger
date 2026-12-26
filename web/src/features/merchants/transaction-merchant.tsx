@@ -1,4 +1,6 @@
 import { useId, useState } from 'react'
+import { useLeaveGuard } from '@/components/leave-guard'
+import { kindOfUnsaved, useSave, mayBeSaved } from '@/lib/saves'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Store } from 'lucide-react'
 import { holds, useMe } from '@/lib/auth'
@@ -19,6 +21,9 @@ import type { MerchantSource, TransactionMerchant } from './types'
 export function confidenceText(permille: number): string {
   return `${Math.floor(permille / 10)}.${permille % 10}%`
 }
+
+/** There may be no merchant to reload: the transaction is where to look. */
+const DECISION_UNKNOWN = 'It may be saved: check the merchant on this transaction before you try again.'
 
 const WHY: Record<TransactionMerchant['state'], string> = {
   confirmed: 'You confirmed the name the source found.',
@@ -90,9 +95,9 @@ function Panel({ m, sources, canWrite }: { m: TransactionMerchant; sources: Merc
     setForm(null)
     setSaved(text)
   }
-  const confirm = useMutation({ mutationFn: () => reviewTransactionMerchant(m.transaction_id, { decision: 'confirmed' }), onMutate: () => setSaved(undefined), onSuccess: done('Confirmed.') })
-  const reject = useMutation({ mutationFn: () => reviewTransactionMerchant(m.transaction_id, { decision: 'rejected' }), onMutate: () => setSaved(undefined), onSuccess: done('Marked as having no merchant.') })
-  const clear = useMutation({ mutationFn: () => clearTransactionMerchantReview(m.transaction_id), onMutate: () => setSaved(undefined), onSuccess: done('Your decision was taken back.') })
+  const confirm = useMutation({ meta: { what: 'The merchant confirmation' }, mutationFn: () => reviewTransactionMerchant(m.transaction_id, { decision: 'confirmed' }), onMutate: () => setSaved(undefined), onSuccess: done('Confirmed.') })
+  const reject = useMutation({ meta: { what: 'The choice of no merchant' }, mutationFn: () => reviewTransactionMerchant(m.transaction_id, { decision: 'rejected' }), onMutate: () => setSaved(undefined), onSuccess: done('Marked as having no merchant.') })
+  const clear = useMutation({ meta: { what: 'The taking back of your merchant decision' }, mutationFn: () => clearTransactionMerchantReview(m.transaction_id), onMutate: () => setSaved(undefined), onSuccess: done('Your decision was taken back.') })
   const busy = confirm.isPending || reject.isPending || clear.isPending
   const error = confirm.error ?? reject.error ?? clear.error
   const canConfirm = e?.status === 'identified' && (m.state === 'uncertain' || m.state === 'reliable' || m.confirmation_outdated)
@@ -133,9 +138,9 @@ function Panel({ m, sources, canWrite }: { m: TransactionMerchant; sources: Merc
       {e?.last_failed_at && <p className="text-xs text-muted-foreground">The last lookup failed at <DateText value={e.last_failed_at} />; the earlier answer is kept.</p>}
       {e?.retrieved_at && <p className="text-xs text-muted-foreground">Source answer from <DateText value={e.retrieved_at} />.</p>}
 
-      <FormError message={error ? merchantProblem(error) : undefined} />
+      <FormError message={error ? merchantProblem(error, DECISION_UNKNOWN) : undefined} />
       {saved && <p role="status" className="text-xs font-medium">{saved}</p>}
-      {busy && <p role="status" className="text-xs text-muted-foreground">Saving… not saved until the server confirms.</p>}
+      {busy && <p role="status" className="text-xs text-muted-foreground">Saving… not confirmed until the server answers.</p>}
       {shown && m.merchant_id && <MerchantOrganise merchantId={m.merchant_id} name={m.name} />}
       {canWrite ? (
         <div className="space-y-3">
@@ -161,10 +166,13 @@ function CorrectForm({ m, onDone, onCancel }: { m: TransactionMerchant; onDone: 
   const [local, setLocal] = useState<string>()
   const list = useMerchants(false)
   useLoadAll(list)
-  const mut = useMutation({
+  const mut = useSave<TransactionMerchant>({
+    what: 'The correction',
     mutationFn: () => reviewTransactionMerchant(m.transaction_id, pick ? { decision: 'corrected', merchant_id: pick } : { decision: 'corrected', name: name.trim() }),
     onSuccess: onDone,
   })
+  // A save that is out, or got no answer, may be stored: emptying the fields does not make leaving silent (ADR-0118).
+  const leaveDialog = useLeaveGuard(name.trim() !== '' || pick !== '' || mut.isPending || (mut.isError && mayBeSaved(mut.error)), () => kindOfUnsaved([mut.tracked]), mut.tracked.drop)
   return (
     <form
       className="space-y-3 rounded-md border border-border p-3"
@@ -176,7 +184,7 @@ function CorrectForm({ m, onDone, onCancel }: { m: TransactionMerchant; onDone: 
         if (!l) mut.mutate()
       }}
     >
-      <FormError message={mut.error ? merchantProblem(mut.error) : undefined} />
+      <FormError message={mut.error ? merchantProblem(mut.error, DECISION_UNKNOWN) : undefined} />
       <Field label="Merchant name" name="correct_name" hint="A name that is already an alias of a merchant uses that merchant; otherwise a new merchant is created." error={local}>
         {(p) => <Input {...p} maxLength={200} value={name} disabled={!!pick || mut.isPending} onChange={(e) => setName(e.target.value)} />}
       </Field>
@@ -194,6 +202,7 @@ function CorrectForm({ m, onDone, onCancel }: { m: TransactionMerchant; onDone: 
         <Button type="button" size="sm" variant="outline" onClick={onCancel} disabled={mut.isPending}>Cancel</Button>
         <Button type="submit" size="sm" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Save correction'}</Button>
       </div>
+      {leaveDialog}
     </form>
   )
 }

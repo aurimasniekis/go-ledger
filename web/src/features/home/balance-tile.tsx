@@ -9,10 +9,11 @@ import { FreshnessChip, FreshnessLine } from '@/components/chips'
 import { cardLinkClass } from '@/components/card'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
+import { useApplicationOff } from '@/features/banking/application-off'
 import { Button } from '@/components/ui/button'
 import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
-import { balanceCaption, balanceLines, convertedNote, countedLine, plural, uncountedLine } from './home-model'
+import { balanceCaption, balanceLines, convertedNote, countedLine, countsInBalance, emptyTotal, leftOutNote, NOT_IN_BALANCE, plural, uncountedLine } from './home-model'
 
 const accountsLink = (
   <Link to="/accounts" className={cardLinkClass}>
@@ -30,6 +31,7 @@ const accountsLink = (
  */
 export function BalanceTile({ query, reporting, canConnect, className }: { query: UseQueryResult<Outlook>; reporting?: string | null; canConnect: boolean; className?: string }) {
   const caption = balanceCaption(query.data)
+  const bank = useApplicationOff()
   const frame = (value: ReactNode, rest?: ReactNode) => (
     <StatTile variant="hero" icon={Wallet} label="Balance" caption={caption} action={accountsLink} value={value} className={className}>
       {rest}
@@ -53,15 +55,18 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
     )
   }
   const o = query.data
-  const lines = balanceLines(o, reporting)
+  const lines = balanceLines(o, reporting, bank)
+  const disconnected = leftOutNote(o, NOT_IN_BALANCE, countsInBalance(o))
   if (lines.length === 0) {
     const none = o.accounts.length === 0
+    // Null without any account. With a balance that no total counts (a savings or card account), "not reported yet" would be untrue.
+    const empty = emptyTotal(o)
     return frame(
       <EmptyState
         bare
         id="balance-empty"
         icon={Landmark}
-        title={none ? 'No bank connected' : 'No balance reported yet'}
+        title={none ? 'No bank connected' : disconnected ? 'No balance counted' : empty?.title}
         action={
           none && canConnect ? (
             <Button asChild>
@@ -70,7 +75,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
           ) : undefined
         }
       >
-        {none ? 'Connect a bank to see what it reports.' : 'The bank has not reported a balance for any account yet.'}
+        {none ? 'Connect a bank to see what it reports.' : (disconnected ?? empty?.text)}
       </EmptyState>,
     )
   }
@@ -107,15 +112,24 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
         </>
       }
       footer={
-        uncounted ? (
-          <p data-testid="balance-uncounted">
-            {uncounted}{' '}
-            <Link to="/admin/settings/purposes" className="font-medium text-link underline-offset-4 hover:underline">
-              See what counts
-            </Link>
-          </p>
-        ) : counted ? (
-          <p data-testid="balance-counted">{counted}</p>
+        uncounted || counted || disconnected ? (
+          <>
+            {disconnected && (
+              <p data-testid="balance-disconnected" className="text-foreground [overflow-wrap:anywhere]">
+                {disconnected}
+              </p>
+            )}
+            {uncounted ? (
+              <p data-testid="balance-uncounted">
+                {uncounted}{' '}
+                <Link to="/admin/settings/purposes" className="font-medium text-link underline-offset-4 hover:underline">
+                  See what counts
+                </Link>
+              </p>
+            ) : counted ? (
+              <p data-testid="balance-counted">{counted}</p>
+            ) : null}
+          </>
         ) : undefined
       }
     >
@@ -140,10 +154,14 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
         </ul>
       )}
       {converted && (
-        <p data-testid="balance-converted" className="mt-2 rounded-xl border border-dashed border-border-control px-3 py-2 text-xs text-muted-foreground">
-          <span className="font-semibold text-foreground">
-            ≈ <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" />
-          </span>{' '}
+        <p data-testid="balance-converted" className="@container mt-2 rounded-xl border border-dashed border-border-control px-3 py-2 text-xs text-muted-foreground">
+          {converted.amount && (
+            <>
+              <span className="font-semibold text-foreground">
+                ≈ <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" fit />
+              </span>{' '}
+            </>
+          )}
           {converted.text}
         </p>
       )}

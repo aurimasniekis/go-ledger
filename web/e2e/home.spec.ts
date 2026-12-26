@@ -1,17 +1,19 @@
+import { boxesTogether } from './boxes'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
-import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
+import { expectAmountsInside, expectAmountsWhole, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectNothingCut, expectRowMenuInReach, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectWholeWords } from './settings-screens'
+import { HOME_LEDGER_PORT, HOME_READER, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
 // seed of site/scripts/screenshots.mjs): one simulated bank, commitments overdue from last month, upcoming ones next
 // month, a deferral plan, a recorded payment and a matching run. The bank runs the "home" scenario of journey-server.mjs:
 // six invented accounts (day-to-day, one without a bank type, savings, an emergency fund, a card, a GBP account) with
 // this month's salary, spending, a pending payment and two transfers between the accounts. Its own server instance (playwright.config.ts, port 18105).
-// What needs fixtures the demo seed cannot make (failures, a read-only role, null attention members, a 30-day-old bank
+// What needs fixtures the demo seed cannot make (failures, null attention members, a 30-day-old bank
 // date) is covered by the unit tests in src/features/home.
 test.use({ baseURL: `http://127.0.0.1:${HOME_LEDGER_PORT}`, timezoneId: 'UTC' })
 // One worker runs the file in order: the seed first.
@@ -82,13 +84,13 @@ test('seed: connect the simulated bank, record the demo commitments, a plan and 
   await page.goto('/connections')
   await page.getByRole('button', { name: 'Connect a bank' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
-  await dialog.getByLabel('Country of the bank').fill('FI')
-  await page.keyboard.press('Enter')
-  await dialog.getByLabel('Bank', { exact: true }).selectOption('Example Bank')
+  await dialog.getByLabel('Country of the bank').selectOption('FI')
+  await dialog.getByRole('button', { name: 'Find banks' }).click()
+  await dialog.getByRole('radio', { name: /^Example Bank/ }).check()
   await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
-  await page.getByRole('button', { name: 'Fetch accounts now' }).click()
-  await expect(page.getByText('Fetched 6 account(s).')).toBeVisible()
+  await page.getByRole('button', { name: 'Fetch accounts' }).click()
+  await expect(page.getByText('6 accounts were fetched.')).toBeVisible()
   const session = await (await page.request.get('/api/v1/auth/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token }
   const make = async (data: object) => {
@@ -290,6 +292,22 @@ test('Money in and Money out are the cash-flow figures: marked transfers out, th
   }
 })
 
+test('a read-only person is told that bank connections cannot be read, never that there is no account', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Username').fill(HOME_READER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  for (const [path, heading] of [['/', 'Home'], ['/accounts', 'Accounts'], ['/outlook', 'Outlook']] as const) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+    await expect(page.getByRole('note').filter({ hasText: 'You cannot read bank connections.' })).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    // The bank has six accounts: a sentence saying there is none would be wrong.
+    await expect(page.getByRole('main')).not.toContainText(/No (account|card|counted account|bank)/)
+  }
+})
+
 test('records a payment from a Next due row in a sheet, then Undo brings the row back', async ({ page }) => {
   await signIn(page)
   const next = page.getByTestId('next-due-list')
@@ -333,8 +351,7 @@ test('on a phone the parts follow the agreed order, and nothing scrolls sideways
     page.getByRole('region', { name: 'Accounts by purpose' }),
     page.getByRole('region', { name: 'Latest bank transactions' }),
   ]
-  const tops: number[] = []
-  for (const r of order) tops.push((await r.boundingBox())!.y)
+  const tops = (await boxesTogether(page, ...order)).map((b) => b.y)
   expect(tops).toEqual([...tops].sort((a, b) => a - b))
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
   expect(scroll).toBeLessThanOrEqual(client)
@@ -363,6 +380,17 @@ for (const theme of reflowThemes) {
     }
   })
 }
+
+test.describe('row menu', () => {
+  test.use({ hasTouch: true })
+  test('every entry can be reached on a small screen with large text', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await signIn(page)
+    // An upcoming row: the seed has one on every day of the month, and it offers every entry.
+    const trigger = page.getByTestId('next-due-list').getByRole('button', { name: /^Actions for / }).first()
+    await expectRowMenuInReach(page, trigger, ['Record payment', 'Plan a later date', 'Open in Monthly view'], 'Home')
+  })
+})
 
 // Last: it changes the seed. An account's purpose moves its balance out of Balance and into Savings once the server
 // confirms, and back when the person's choice is removed.
@@ -544,15 +572,142 @@ async function guardPage(page: Page, path: string, name: string, check: Check) {
   await check(() => expectMoneyOrder(page, name + ' at 1440 px'))
 }
 
-test('Bento type scale: text on every page doubles at 200%, and nothing scrolls sideways at 320 and 390 px', async ({ page }) => {
-  test.setTimeout(360_000)
-  await page.setViewportSize({ width: 390, height: 844 })
+// One test for each page, so that each is short and a failure names its page.
+test.describe('Bento type scale: text on every page doubles at 200%, and nothing scrolls sideways at 320 and 390 px', () => {
+  for (const name of [...bentoPages.map(([, n]) => n), 'account', 'transaction']) {
+    test(name, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await signIn(page)
+      // Every guard runs before the test fails, so one run names everything that breaks.
+      const failures: string[] = []
+      const path = (await withAccount(page)).find(([, n]) => n === name)![0]
+      await guardPage(page, path, name, collector(failures))
+      expect(failures).toEqual([])
+    })
+  }
+})
+
+/** The outlook with a second line in KWD (three decimals), a copy of the euro one, and a converted total in EUR. */
+function withConvertedTotal(o: { currencies: { currency: string; still_due: M; overdue: M }[]; converted?: unknown }) {
+  const eur = o.currencies.find((l) => l.currency === 'EUR')!
+  const kwd = JSON.parse(JSON.stringify(eur).replaceAll('"currency":"EUR"', '"currency":"KWD"').replace(/("amount":"-?\d+\.\d\d)"/g, '$15"'))
+  const rate = { base: 'KWD', quote: 'EUR', value: '2.9', date: d.day(1), provider: 'frankfurter', source: 'ECB', retrieved_at: d.day(1) + 'T00:00:00Z' }
+  const total = (amount: string) => ({ amount, currency: 'EUR' })
+  return {
+    ...o,
+    currencies: [...o.currencies, kwd],
+    converted: {
+      currency: 'EUR', complete: true, still_due: eur.still_due, overdue: eur.overdue,
+      balance: total('3893815.34'), balance_less_still_due: total('-3891234.56'), balance_account_count: 2, stale_balance_account_count: 0,
+      included: [{ currency: 'EUR', rate: null, age_seconds: null, from_cache: false, refresh_failed: false }, { currency: 'KWD', rate, age_seconds: 0, from_cache: true, refresh_failed: false }],
+      excluded: [],
+    },
+  }
+}
+
+// Amounts on the pages that show money, with the demo figures and with seven-digit ones (every amount of every API
+// answer is lengthened: a million and more). The demo run is before the tests that add commitments, so that its figures
+// are the demo's; the seven-digit run is after the partly paid and overdue rows, so that Month, Outlook and Commitments
+// show those too. AMOUNT_PAGES, when set, names the pages to check (comma separated).
+function amountsAreWhole(figures: 'demo' | 'seven-digit') {
+  test('every amount is whole from 320 to 1440 px and 100 to 200% text, ' + figures + ' figures', async ({ page }) => {
+    test.setTimeout(900_000)
+    // What the demo lacks comes with the long figures: a second currency with three decimals (KWD), so a converted total,
+    // and a transaction in it.
+    let rail = ''
+    if (figures === 'seven-digit')
+      await page.route('**/api/v1/**', async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback()
+        const res = await route.fetch()
+        let body = (await res.text()).replace(/("amount":\s*"-?)([1-9]\d*)/g, '$11234$2')
+        const { pathname } = new URL(route.request().url())
+        if (res.ok() && pathname === '/api/v1/outlook') body = JSON.stringify(withConvertedTotal(JSON.parse(body)))
+        if (res.ok() && pathname === '/api/v1/transactions/' + rail) body = JSON.stringify({ ...JSON.parse(body), amount: { amount: '-1234321.125', currency: 'KWD' } })
+        await route.fulfill({ response: res, body })
+      })
+    await signIn(page)
+    rail = await transactionNamed(page, 'Example Rail')
+    const matched = ((await (await page.request.get('/api/v1/payment-matches?limit=50')).json()).items as { state: string; transaction_id?: string }[]).find((m) => m.state === 'suggested' && m.transaction_id)
+    const paths: [string, string][] = [
+      ['/transactions', 'transactions'],
+      ['/transactions/' + rail, 'transaction'],
+      ['/transactions/' + matched!.transaction_id, 'transaction-match'],
+      ['/', 'home'],
+      // The demo commitments start next month or ended with the last: this month has rows only once the overdue rows exist.
+      ['/month?month=' + d.nextMonth, 'month'],
+      ...(figures === 'seven-digit' ? [['/month', 'month'] as [string, string]] : []),
+      ['/accounts', 'accounts'],
+      ['/accounts/' + (await accountNamed(page, 'Emergency fund')), 'account'],
+      ['/matches', 'matches'],
+      ['/matches?view=confirmed', 'matches-confirmed'],
+      ['/outlook', 'outlook'],
+      ['/commitments', 'commitments'],
+    ]
+    const only = process.env.AMOUNT_PAGES?.split(',')
+    for (const width of [320, 390, 768, 1024, 1280, 1440]) {
+      await page.setViewportSize({ width, height: width < 1024 ? 844 : 900 })
+      for (const [path, name] of paths) {
+        if (only && !only.includes(name)) continue
+        await settled(page, path)
+        for (const size of [100, 150, 200]) {
+          await page.addStyleTag({ content: 'html { font-size: ' + size + '% }' })
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+          const label = name + ' at ' + width + ' px, ' + size + '%'
+          if (process.env.SHOTS && figures === process.env.SHOTS_FIGURES && process.env.SHOTS_AT!.split(',').includes(width + '-' + size)) await page.screenshot({ path: process.env.SHOTS + '/' + name + '-' + width + '-' + size + '.png', fullPage: true })
+          // A confirmed match's whole card too.
+          if (name === 'matches-confirmed') {
+            const details = page.getByRole('button', { name: 'Details' }).first()
+            if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click()
+            await page.waitForLoadState('networkidle')
+          }
+          // Nor without the match, or the converted total.
+          if (name === 'transaction-match') await expect(page.getByTestId('match-block').first(), label + ': the match').toBeVisible()
+          if (figures === 'seven-digit' && (name === 'home' || name === 'accounts')) await expect(page.getByTestId('balance-converted'), label + ': the converted total').toBeVisible()
+          if (figures === 'seven-digit' && name === 'outlook') await expect(page.getByText('Converted to EUR (secondary)'), label + ': the converted total').toBeVisible()
+          // Not an empty state: these pages are checked with their rows.
+          if (['month', 'outlook', 'commitments', 'matches'].includes(name)) await expect(page.getByRole('main').locator('[data-amount="visual"]').nth(1), label + ': rows are loaded').toBeAttached({ timeout: 15_000 })
+          // Month rows at 1024 px with 200 % text squeeze their columns (a task of their own): an amount's box there is
+          // narrower than its figure, and the code under it has no edge to share.
+          const known = name === 'month' && width === 1024 && size === 200 ? /px off the edge of its figure/ : undefined
+          const measured = await expectAmountsWhole(page, label, known)
+          if (name === 'transactions') {
+            expect(measured, label + ': amounts are measured').toBeGreaterThan(10)
+            // A payee has room for a word at least; shortened, its row opens the whole name.
+            const narrow = await page.evaluate(() => {
+              const names = [...document.querySelectorAll('[data-transaction-id] [data-payee]')] as HTMLElement[]
+              const em = parseFloat(getComputedStyle(document.documentElement).fontSize)
+              return names.filter((n) => n.clientWidth < 4 * em && n.scrollWidth > n.clientWidth).map((n) => n.textContent + ' ' + n.clientWidth + 'px')
+            })
+            expect.soft(narrow, label + ': payees with no room').toEqual([])
+          }
+        }
+      }
+    }
+  })
+}
+amountsAreWhole('demo')
+
+test('captures of Transactions with 200% text at 1024 and 1280', async ({ page }) => {
+  const dir = process.env.AMOUNT_SHOTS_DIR
+  test.skip(!dir, 'AMOUNT_SHOTS_DIR is not set')
   await signIn(page)
-  // Every page is checked before the test fails, so one run names every page that breaks.
-  const failures: string[] = []
-  const check = collector(failures)
-  for (const [path, name] of await withAccount(page)) await guardPage(page, path, name, check)
-  expect(failures).toEqual([])
+  for (const theme of reflowThemes) {
+    await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+    for (const width of [1024, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const size of [100, 200]) {
+        await settled(page, '/transactions')
+        if (size === 200) await text200(page)
+        const table = page.getByRole('table', { name: /Bank transactions/ })
+        await table.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 16))
+        await page.screenshot({ path: dir + '/' + ['transactions', width, size, theme].join('-') + '.png' })
+        if (size === 100) await table.screenshot({ path: dir + '/' + ['table', width, size, theme].join('-') + '.png' })
+        // Stacked or not, it stays a table to assistive technology.
+        await expect(table.getByRole('row')).toHaveCount(15)
+        await expect(table.getByRole('columnheader', { name: /Amount/ })).toBeVisible()
+      }
+    }
+  }
 })
 
 test('Home overdue rows: a partly paid overdue commitment and an overdue one stay inside their rows at 320 and 390 px, 200% text; Month, Outlook and Commitments keep them inside their cards', async ({ page }) => {
@@ -785,6 +940,8 @@ async function expectFiguresApart(page: Page, label: string) {
   }
 }
 
+amountsAreWhole('seven-digit')
+
 test('Home figures keep a gap at 320 and 390 px, 100% and 200% text, and the overdue chip groups its amount', async ({ page }) => {
   // Paid, Upcoming and Overdue (the commitments card) are apart at every size: see expectFiguresApart.
   test.setTimeout(120_000)
@@ -940,6 +1097,33 @@ test('Bento type scale: captures of every page', async ({ page }) => {
   }
 })
 
+// LABEL_SHOTS_DIR, when set, receives each page at each size in both themes.
+test('no label of Ledger’s own is cut on Home, Accounts and Outlook, at 100% and 200% text', async ({ page }) => {
+  test.setTimeout(240_000)
+  const dir = process.env.LABEL_SHOTS_DIR
+  await signIn(page)
+  const failures: string[] = []
+  const check = collector(failures)
+  for (const theme of dir ? reflowThemes : (['light'] as const)) {
+    await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+    for (const [path, name] of [['/', 'home'], ['/accounts', 'accounts'], ['/outlook', 'outlook']] as const)
+      for (const width of [320, 390, 1024, 1440])
+        for (const size of [100, 200]) {
+          await page.setViewportSize({ width, height: width < 1024 ? 844 : 900 })
+          await settled(page, path)
+          if (size === 200) await text200(page)
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+          const label = name + ' at ' + width + ' px, ' + size + '%'
+          // The payee of a transaction is the bank's text.
+          await check(() => expectNothingCut(page, label, '[data-testid="latest-transactions"] a'))
+          await check(() => expectWholeWords(page, label))
+          await check(() => expectChipOutlines(page, label))
+          if (dir) await page.screenshot({ path: dir + '/' + [name, width, size, theme].join('-') + '.png', fullPage: true })
+        }
+  }
+  expect(failures).toEqual([])
+})
+
 test('Home at 1440 with 200% text: Savings and December figures are no smaller than the Accounts rows', async ({ page }) => {
   // Decision C-UI-TS-3: the stat cap comes from the hero and the primary tile figures, so a secondary-currency well
   // (Balance's further currency) does not pull Savings and the December figures below the Accounts rows.
@@ -967,4 +1151,71 @@ test('Home at 1440 with 200% text: Savings and December figures are no smaller t
   const rowPx = Math.min(...rows.map((r) => r.px))
   const small = stats.filter((s) => s.px < rowPx - 0.01).map((s) => s.text + ' at ' + s.px + 'px')
   expect(small, 'Home stat figures smaller than the Accounts rows at ' + rowPx + 'px').toEqual([])
+})
+
+// Sideways scrolling with 200% text between the phone and the widest desktop (not browser zoom, which narrows the viewport):
+// the rail and the desktop layouts are on screen there, while every rem-sized column is twice as wide. A table wider than
+// its card scrolls inside the card, is a named region that takes focus, and says so. WIDTH_SHOTS_DIR, when set, receives
+// the Outlook and Commitments at 1024 with 100% and 200% text, in both themes.
+test('no main page scrolls sideways at 768, 1024 and 1280 px with 200% text; a wide table scrolls inside its card', async ({ page }) => {
+  test.setTimeout(420_000)
+  const dir = process.env.WIDTH_SHOTS_DIR
+  await signIn(page)
+  const failures: string[] = []
+  const check = collector(failures)
+  const pages: [string, string][] = [
+    ...(await withAccount(page)),
+    ['/connections', 'connections'],
+    ['/suggestions', 'suggestions'],
+    ['/suggestions?tab=alerts', 'alerts'],
+    ['/admin/settings', 'settings'],
+    ['/admin/settings/purposes', 'purposes'],
+    ['/admin/bank-applications', 'bank-applications'],
+    ['/rates', 'rates'],
+    ['/settings/decisions', 'decision-settings'],
+    ['/admin/users', 'users'],
+    ['/admin/roles', 'roles'],
+    ['/admin/tokens', 'all-tokens'],
+    ['/account/security', 'security'],
+    ['/account/sessions', 'sessions'],
+    ['/account/tokens', 'tokens'],
+  ]
+  for (const width of [768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const [path, name] of pages) {
+      await settled(page, path)
+      await text200(page)
+      await check(() => expectNoSideways(page, name + ' at ' + width + ' px'))
+    }
+  }
+  await page.setViewportSize({ width: 1024, height: 900 })
+  for (const [path, name, region] of [
+    ['/outlook', 'outlook', 'Accounts counted, scrolls sideways'],
+    ['/commitments', 'commitments', 'Commitments, scrolls sideways'],
+  ] as const) {
+    await settled(page, path)
+    await text200(page)
+    const box = page.getByRole('region', { name: region })
+    await check(async () => {
+      await box.focus({ timeout: 5_000 })
+      await expect(box, name).toBeFocused()
+      // The last column can be brought into view.
+      await box.evaluate((el) => el.scrollTo(el.scrollWidth, 0))
+      await expect(box, name + ': at the end').not.toHaveAttribute('data-overflow', 'more')
+      const [cell, frame] = [await box.locator('tbody tr').first().locator('td').last().boundingBox(), await box.boundingBox()]
+      expect(cell!.x + cell!.width, name + ': the last column').toBeLessThanOrEqual(frame!.x + frame!.width + 1)
+    })
+  }
+  if (dir)
+    for (const theme of reflowThemes) {
+      await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+      for (const [path, name] of [['/outlook', 'outlook'], ['/commitments', 'commitments']] as const)
+        for (const size of [100, 200]) {
+          await settled(page, path)
+          if (size === 200) await text200(page)
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+          await page.screenshot({ path: dir + '/' + [name, 1024, size, theme].join('-') + '.png', fullPage: true })
+        }
+    }
+  expect(failures).toEqual([])
 })

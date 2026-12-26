@@ -1,7 +1,10 @@
-import { screen, within, waitFor } from '@testing-library/react'
+import { act, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installApi, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
+import { connection, reconnectRequired, run } from '@/features/banking/fixtures'
+import type { BankConnection } from '@/features/banking/types'
+import { STALE_AFTER_MS } from '@/features/month/month-board'
+import { installApi, ok, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
 import type { FreshnessState, Outlook, OutlookAccount } from './types'
 
 const PATH = '/api/v1/outlook'
@@ -50,6 +53,9 @@ function withState(a: OutlookAccount, state: FreshnessState, id = a.id): Outlook
   return { ...a, id, freshness: { ...a.freshness, state, stale: state !== 'fresh' } }
 }
 
+const banks = (...items: BankConnection[]) => ok({ items, next_cursor: null })
+const noProvider = { state: 'no_provider' as const, next_attempt_at: null, consecutive_failures: 0 }
+
 let calls: Req[]
 let responder: (r: Req) => Reply
 
@@ -59,11 +65,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Outlook page', () => {
-  it('the fetched text carries the exact UTC instant as title and in the accessible name', async () => {
+  it('says when the page read the outlook as "updated", with the exact UTC instant as title and in the accessible name', async () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')
-    // The header says when the page fetched the outlook (spec v2 6.6); the freshness strip appears only when something is off.
-    const section = await screen.findByTestId('outlook-fetched')
+    // The header says when the page read the outlook (spec v2 6.6); the freshness strip appears only when something is off.
+    // It is not a fetch from a bank, so it does not say "fetched".
+    const section = await screen.findByTestId('outlook-updated')
+    expect(section).toHaveTextContent(/^updated just now/)
     const time = section.querySelector('time[title$=" UTC"]')!
     expect(time).not.toBeNull()
     const iso = time.getAttribute('dateTime')!
@@ -212,10 +220,13 @@ describe('Outlook page', () => {
   })
 
   it('says balances are not shown without the grant', async () => {
+    calls = installApi({ ...signedIn(undefined, ['commitments:read']), ['GET ' + PATH]: (r) => responder(r) })
     responder = () => ({ status: 200, json: outlook({ balances: { shown: false, note: 'Bank balances are not shown: they need the connections:read grant.', stale_after_seconds: null }, accounts: [], converted: null,
       currencies: outlook().currencies.map((l) => ({ ...l, balance: null, balance_less_still_due: null, account_count: 0, stale_account_count: 0, oldest_balance_obtained_at: null, balance_as_of: null, payments_after_balance: null })) }) })
     renderApp('/outlook')
     expect(await screen.findByText(/need the connections:read grant/)).toBeInTheDocument()
+    // Said above the figures too, not only under "About these figures".
+    expect(screen.getByRole('note')).toHaveTextContent('You cannot read bank connections.')
     expect(within(screen.getByTestId('outlook-EUR')).getByText('Not shown')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: /^Accounts counted/ })).toBeNull()
     // Without balances there is nothing to draw against the commitments: no bars.
@@ -309,9 +320,10 @@ describe('Outlook page', () => {
       currencies: base.currencies.map((l) => (l.currency === 'EUR' ? { ...l, account_count: 3, stale_account_count: 2 } : l)),
       accounts: [...base.accounts, withState(eur, 'disconnected', 'a6'), withState(eur, 'stale', 'a7')],
     }) })
+    installApi({ ...signedIn(), ['GET ' + PATH]: (r) => responder(r), 'GET /api/v1/bank-connections': banks(connection({ id: 'c1', status: 'disconnected' })) })
     renderApp('/outlook')
     const e = within(await screen.findByTestId('outlook-EUR'))
-    expect(e.getByTestId('outlook-stale-EUR')).toHaveTextContent('2 of 3 balances not fresh: 1 disconnected, 1 stale.')
+    await waitFor(() => expect(e.getByTestId('outlook-stale-EUR')).toHaveTextContent('2 of 3 balances not fresh: 1 disconnected, 1 stale.'))
     expect(e.queryByText(/not refreshed in/)).toBeNull()
   })
 
@@ -322,6 +334,59 @@ describe('Outlook page', () => {
     }) })
     renderApp('/outlook')
     expect(within(await screen.findByTestId('outlook-GBP')).getByTestId('outlook-stale-GBP')).toHaveTextContent('1 of 1 balance not fresh: 1 last refresh failed.')
+  })
+
+  // The note reads each balance as the line above it does: the account read with its bank's access.
+  const AT = '2026-11-13T08:00:00Z'
+  const RENEWED = '2026-11-14T08:00:00Z'
+  const refusal = { kind: 'reconnect_required' as const, code: 'EXPIRED_SESSION' }
+  const renewed = connection({ id: 'c1', consent_granted_at: RENEWED, freshness: 'failed', last_refresh_run: run({ started_at: AT, outcome: 'failed', error: refusal }) })
+  const refusedAt = (a: OutlookAccount, lastSuccess: string | null): OutlookAccount => ({ ...a, freshness: { ...a.freshness, state: 'failed', stale: true, last_success_at: lastSuccess, last_attempt_at: AT, last_error_kind: 'reconnect_required' } })
+
+  it.each<[string, BankConnection, (a: OutlookAccount) => OutlookAccount, string, RegExp]>([
+    ['renewed, figures from before', renewed, (a) => refusedAt(a, AT), '1 of 1 balance not fresh: 1 not fetched since renewal.', /stale/i],
+    ['renewed, never fetched', renewed, (a) => refusedAt(a, null), '1 of 1 balance not fresh: 1 not fetched yet.', /not fetched/i],
+    ['never fetched', connection({ id: 'c1' }), (a) => withState(a, 'never_refreshed'), '1 of 1 balance not fresh: 1 not fetched yet.', /not fetched/i],
+    ['application off', connection({ id: 'c1', status: 'disconnected', schedule: noProvider }), (a) => withState(a, 'disconnected'), '1 of 1 balance not fresh: 1 with application off.', /application off/i],
+    ['access ended', reconnectRequired({ id: 'c1' }), (a) => a, '1 of 1 balance not fresh: 1 needs reconnect.', /reconnect/i],
+  ])('says in the note what the balance line says: %s', async (_, c, change, note, line) => {
+    const base = outlook()
+    installApi({
+      ...signedIn(),
+      ['GET ' + PATH]: ok(outlook({ accounts: base.accounts.map((a) => (a.id === 'a2' ? change(a) : a)) })),
+      'GET /api/v1/bank-connections': banks(c),
+    })
+    renderApp('/outlook')
+    const g = within(await screen.findByTestId('outlook-GBP'))
+    await waitFor(() => expect(g.getByTestId('outlook-stale-GBP')).toHaveTextContent(note))
+    expect(g.getByTestId('outlook-balance-meta-GBP')).toHaveTextContent(line)
+  })
+
+  it('gives the count only when why one balance reads as disconnected is not known', async () => {
+    const base = outlook()
+    responder = () => ({ status: 200, json: outlook({
+      currencies: base.currencies.map((l) => (l.currency === 'EUR' ? { ...l, account_count: 3, stale_account_count: 2 } : l)),
+      accounts: [...base.accounts, withState(base.accounts[0]!, 'disconnected', 'a6'), withState(base.accounts[0]!, 'stale', 'a7')],
+    }) })
+    renderApp('/outlook')
+    const e = within(await screen.findByTestId('outlook-EUR'))
+    expect(e.getByTestId('outlook-stale-EUR')).toHaveTextContent(/^2 of 3 balances not fresh\.$/)
+  })
+
+  it('orders the states worst first', async () => {
+    const base = outlook()
+    const eur = base.accounts[0]!
+    installApi({
+      ...signedIn(),
+      ['GET ' + PATH]: ok(outlook({
+        currencies: base.currencies.map((l) => (l.currency === 'EUR' ? { ...l, account_count: 4, stale_account_count: 4 } : l)),
+        accounts: [withState(eur, 'never_refreshed', 'n'), refusedAt({ ...eur, id: 'r1' }, AT), refusedAt({ ...eur, id: 'r2' }, AT), { ...withState(eur, 'reconnect_required', 'x'), connection_id: 'c2' }],
+      })),
+      'GET /api/v1/bank-connections': banks(renewed, reconnectRequired({ id: 'c2' })),
+    })
+    renderApp('/outlook')
+    const e = within(await screen.findByTestId('outlook-EUR'))
+    await waitFor(() => expect(e.getByTestId('outlook-stale-EUR')).toHaveTextContent('4 of 4 balances not fresh: 1 needs reconnect, 2 not fetched since renewal, 1 not fetched yet.'))
   })
 
   it('falls back to a plain "not fresh" when the states cannot be matched to the count', async () => {
@@ -368,6 +433,37 @@ describe('Outlook page', () => {
     expect(row.parentElement).toHaveTextContent(/This difference may be too high\. 2 payments \(35\.00/)
     // The GBP line has no payments after its balance, so its row has no caveat.
     expect(within(screen.getByTestId('outlook-GBP')).queryByRole('note')).toBeNull()
+  })
+
+  it('says "updated", not "fetched", for the page\'s own time when it is offline, stale or could not refresh', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let n = 0
+      responder = () => (n++ === 0 ? { status: 200, json: outlook() } : { status: 400, json: { code: 'invalid', message: 'boom', request_id: 'r' } })
+      renderApp('/outlook')
+      await screen.findByTestId('outlook-EUR')
+      await act(() => vi.advanceTimersByTimeAsync(STALE_AFTER_MS + 60_000))
+      const strip = screen.getByRole('region', { name: 'Data freshness' })
+      expect(strip).toHaveTextContent(/Stale, updated \d+ min ago/)
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      act(() => void window.dispatchEvent(new Event('offline')))
+      expect(strip).toHaveTextContent(/Showing the outlook updated \d+ min ago/)
+      onLine.mockRestore()
+      act(() => void window.dispatchEvent(new Event('online')))
+      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Refresh' }))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/last data received, updated \d+ min ago/))
+      expect(strip).not.toHaveTextContent('fetched')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('offers no bank to connect in the empty state when the outlook shows no balances, whatever /me says', async () => {
+    // As for the read-only role before /me has arrived: only the outlook's own answer is there.
+    responder = () => ({ status: 200, json: outlook({ currencies: [], converted: null, accounts: [], balances: { shown: false, note: 'Bank balances are not shown.', stale_after_seconds: null } }) })
+    renderApp('/outlook')
+    expect(await screen.findByRole('heading', { name: 'Nothing to compare yet' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /connect a bank/ })).toBeNull()
   })
 
   it('points the empty state at the Connections page', async () => {

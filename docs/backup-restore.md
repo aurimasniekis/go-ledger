@@ -93,14 +93,16 @@ Upgrading means starting a newer binary on an existing database. Migrations only
 
 Ledger keeps bank facts (accounts, balances, transactions) indefinitely; the only way to delete them is the explicit purge
 of one connection ([ADR-0082](decisions/0082-explicit-purge-of-bank-facts.md)). A purge cannot be undone except by
-restoring a backup, so:
+restoring a backup. The steps below are for the host command; "In the web UI" and "Through the Management API" follow
+them.
 
 1. **Take a backup** and keep it somewhere safe: `ledger backup --output /safe/place/ledger-before-purge.db`. The purge
    also writes its own verified backup next to the database (`<database>.pre-purge-<UTC time>.db`, mode `0600`)
    unless you pass `--no-backup` (not recommended); like every backup it holds the bank data you are about to delete,
    so delete it yourself once you no longer need the way back.
 2. **Disconnect** the connection while `ledger serve` runs (`ledger bank disconnect <connection-id>` or the web UI).
-   This ends access at the bank. The purge refuses a connection that is not disconnected, and one with a refresh still
+   This ends access at the bank while the bank application works. When it is turned off, removed or not working, Ledger
+   cannot end the access: the disconnect says so, and you can end it at your bank. The purge refuses a connection that is not disconnected, and one with a refresh still
    running.
 3. **Stop `ledger serve`**. The purge takes the instance lock and refuses while the server holds it.
 4. **Dry run**: `ledger purge connection <connection-id>`. It changes nothing and prints, as counts:
@@ -110,7 +112,7 @@ restoring a backup, so:
      within a tolerance or replace a manual payment), other match history (reversed, rejected, confirmed but not
      counting), and suggestions you had acted on, which are closed as rejected; and how many occurrences they belong to;
    - which of **your decisions** on the purged facts would be **removed**: merchant decisions, categories and labels you
-     set, accounts in your buckets, own-transfer marks;
+     set, accounts in your buckets, own-transfer marks, account purposes you chose;
    - what would **change**: pending decision suggestions become superseded, open alerts about the connection are
      resolved.
 
@@ -125,9 +127,49 @@ provider, whether it counted as money moved, and "bank evidence purged on `<UTC 
 and provider identifiers are not kept. The occurrence keeps its payment status; the monthly view, the outlook and the
 match list show it as paid with the purged-evidence note. Such a match can no longer be unmatched, corrected or reversed.
 Your merchant decisions, categories, labels and bucket memberships on the purged transactions and accounts are removed
-with them. One account cannot be purged on its own, and there is no API endpoint or MCP tool for this. After a purge the
+with them. One account cannot be purged on its own, and there is no MCP tool or Terraform resource for this. After a purge the
 outlook no longer shows the purged accounts' balances; commitments, occurrences, their payment status and manual
 payments are unchanged, and the audit log keeps its entries. No Pulse event is published.
+
+### In the web UI
+
+An administrator can delete a disconnected bank while `ledger serve` runs. It is the same purge through the Management API,
+with the same backup file:
+
+1. Under **Bank connections**, disconnect the bank if it still is connected.
+2. Under **Not connected**, open the bank's ⋯ menu and choose **Delete bank and data…**. The panel says what is deleted, what
+   changes and what stays.
+3. Type the bank's name, choose **Delete bank and data** and confirm your password (or sign in again at your identity provider,
+   and then start again: nothing is deleted by coming back).
+4. The result names the backup file. **It still holds the bank's data** until someone deletes it on the host.
+
+If the panel says **Not confirmed**, the answer was lost and the bank may or may not be deleted: choose **Check now**. It
+deletes nothing. If it says that this has to be done on the host, nothing was deleted; the panel shows the commands. A bank
+whose application is turned off, removed or not working has to be disconnected first: choose **Disconnect** in the bank's ⋯
+menu, then delete it. **Ledger does not end the access at your bank then**, and does not try again later. If it is still open, it ends on its end date
+unless you end it at your bank. If you can turn the application on again, do that before you
+disconnect, so that Ledger can end the access.
+
+### Through the Management API
+
+An administrator can purge while `ledger serve` runs ([ADR-0111](decisions/0111-purge-through-the-management-api.md)). It
+is the same purge with the same results:
+
+1. **Disconnect** the connection.
+2. **Preview**: `GET /api/v1/bank-connections/{id}/purge-preview` returns the counts of the dry run and a `confirmation`.
+   When the purge would be refused, `refusals` says why and `confirmation` is null.
+3. **Purge**: `POST /api/v1/bank-connections/{id}/purge` with that `confirmation` and the connection's version
+   (`If-Match` or `version`). If anything the preview covers has changed, it answers 409 `purge_preview_changed`: read a
+   new preview. It needs a recent sign-in, or the root token of the root account.
+
+The server always writes the backup first and names it in `backup_file`. It is next to the database, on the host. **It
+still holds the bank data you just deleted: delete the file yourself once you no longer need the way back.** The server
+log names the file too, in case the answer is lost. If the server is killed during a purge, the backup can be left next to
+the database, possibly partial and with a `-journal` file. Those files can hold bank data: look for
+`<database>.pre-purge-*`, check whether the connection is still there (a complete backup is the only way back if it is
+not), and delete what you no longer need. On 503
+`purge_backup_failed` or `dependency_unavailable` nothing was deleted. The second means the backup and the purge did not
+fit in the time a request has (`http.write_timeout`): use the host command.
 
 ## File permissions
 

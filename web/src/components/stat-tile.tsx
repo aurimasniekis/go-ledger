@@ -101,7 +101,7 @@ export function StatTile({
           </H>
           {caption && <div className={cn('text-muted-foreground', hero ? 'text-xs' : 'text-label')}>{caption}</div>}
         </div>
-        {action && <div className="ml-auto flex shrink-0 items-center gap-2 text-xs">{action}</div>}
+        {action && <div className="ml-auto flex max-w-full shrink-0 items-center gap-2 text-xs">{action}</div>}
       </div>
       {/* A size container, so a hero or tile Money figure fits the tile's width (see FIT in money.tsx). */}
       <div className="@container max-w-full min-w-0">{value}</div>

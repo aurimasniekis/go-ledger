@@ -1,11 +1,14 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { asksAndKeeps, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
+import { clickWhenClickable } from '@/test/click-when-clickable'
 import { ACC1, ACC2, account, tx } from './fixtures'
+import { connection } from '@/features/banking/fixtures'
 import { merchant, mid } from '@/features/merchants/fixtures'
 import { byDay, dayHeading, activePill, PILLS, refinements } from './transactions-model'
 import type { BankTransaction } from './types'
@@ -46,6 +49,12 @@ afterEach(() => {
 const CAT1 = '01JD3Y4C8V9M2Q7W5R6T0XZC01'
 const table = () => screen.findByRole('table', { name: /Bank transactions/ })
 const bodyRows = (t: HTMLElement) => within(t).getAllByRole('row').slice(1)
+
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
 
 describe('model', () => {
   it('counts only the refinements the list applies: the search and the category need their grants', () => {
@@ -234,12 +243,50 @@ it('never sends a text or category filter from the address without its grant (th
     start('/transactions', {
       'GET /api/v1/bank-accounts': ok({ items: [account(ACC1, { freshness: { state: 'disconnected', stale: true, last_success_at: '2026-11-01T08:00:00Z', last_attempt_at: null, last_error: null, notice_code: null } })], next_cursor: null }),
       'GET /api/v1/transactions': txRoute([tx('t1', { freshness: { ...tx('x').freshness, state: 'disconnected', stale: true } })]),
+      'GET /api/v1/bank-connections': ok({ items: [connection({ id: 'conn-1', status: 'disconnected', freshness: 'disconnected' })], next_cursor: null }),
     })
     const summary = await screen.findByTestId('freshness-summary')
-    expect(summary).toHaveTextContent('Bank disconnected')
+    await waitFor(() => expect(summary).toHaveTextContent('Disconnected'))
+    expect(summary).not.toHaveTextContent('Bank disconnected')
     expect(summary).toHaveTextContent('2026-11-01 08:00 UTC')
     expect(summary).toHaveTextContent(/out of date/)
     expect(await table()).toBeInTheDocument()
+  })
+
+  // As Accounts reads it: fetched not long ago, but the bank's own date for the balance is more than 3 days behind.
+  it('names a bank whose balance date is old, although its fetch is fresh', async () => {
+    const dated = (date: string) => [{ type: 'booked' as const, amount: { amount: '1124.19', currency: 'EUR' }, reference_date: date, obtained_at: '2026-11-21T10:00:00Z' }]
+    start('/transactions', {
+      'GET /api/v1/bank-accounts': ok({ items: [account(ACC1, { balances: dated('2026-11-01') }), account(ACC2, { name: 'Savings' })], next_cursor: null }),
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+    })
+    const summary = await screen.findByTestId('freshness-summary')
+    expect(summary).toHaveTextContent('Old bank date')
+    expect(summary).toHaveTextContent('bank date 2026-11-01')
+    expect(summary).not.toHaveTextContent('Fresh')
+    expect(summary).toHaveTextContent('1 of 2 accounts may be out of date')
+  })
+
+  const dated = (date: string) => [{ type: 'booked' as const, amount: { amount: '1124.19', currency: 'EUR' }, reference_date: date, obtained_at: '2026-11-21T10:00:00Z' }]
+  it('names the oldest of the old bank dates, and no "Up to date" beside them', async () => {
+    start('/transactions', {
+      'GET /api/v1/bank-accounts': ok({ items: [account(ACC1, { balances: dated('2026-11-05') }), account(ACC2, { name: 'Savings', balances: dated('2026-11-01') })], next_cursor: null }),
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+    })
+    const summary = await screen.findByTestId('freshness-summary')
+    expect(summary).toHaveTextContent('oldest bank date 2026-11-01')
+    expect(summary).not.toHaveTextContent('Up to date')
+  })
+
+  // A stale fetch says so itself: its bank date is not a second complaint.
+  it('names no old bank date for a fetch that is not fresh', async () => {
+    start('/transactions', {
+      'GET /api/v1/bank-accounts': ok({ items: [account(ACC1, { balances: dated('2026-11-01'), freshness: { state: 'stale', stale: true, last_success_at: '2026-11-18T08:00:00Z', last_attempt_at: null, last_error: null, notice_code: null } })], next_cursor: null }),
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+    })
+    const summary = await screen.findByTestId('freshness-summary')
+    expect(summary).toHaveTextContent('Stale')
+    expect(summary).not.toHaveTextContent('Old bank date')
   })
 
   it('has a clear empty state and a failed state with a retry', async () => {
@@ -248,7 +295,8 @@ it('never sends a text or category filter from the address without its grant (th
   })
   it('shows a failed load as an error with a retry', async () => {
     start('/transactions', { 'GET /api/v1/transactions': fail(400, 'bad_request', 'cursor refused') })
-    expect(await screen.findByText(/Could not load transactions: cursor refused/)).toBeInTheDocument()
+    expect(await screen.findByText('Could not load transactions')).toBeInTheDocument()
+    expect(screen.getByText(/cursor refused/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 })
@@ -278,6 +326,13 @@ describe('grants', () => {
 describe('transfer mark', () => {
   const marked = (mark: 'own_transfer' | 'not_own_transfer', version: number) => ({ transaction_id: 't1', mark, by: { kind: 'user', user_id: 'u', via: 'session' }, decided_at: '2026-11-21T10:00:00Z', version })
 
+  it.each(foreign)('does not read a 404 %s for the transfer mark as "not marked"', async (_, reply) => {
+    start('/transactions/t1', { 'GET /api/v1/transactions': txRoute([tx('t1')]), 'GET /api/v1/transactions/t1': ok(tx('t1')), 'GET /api/v1/transactions/t1/transfer-mark': reply })
+    const panel = await screen.findByTestId('transaction-panel')
+    expect(await within(panel).findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Mark as own transfer' })).not.toBeInTheDocument()
+  })
+
   it('marks as own transfer: Saving… until the server confirms, then a Toast whose Undo removes the mark', async () => {
     const user = userEvent.setup()
     let release: () => void = () => {}
@@ -304,7 +359,7 @@ describe('transfer mark', () => {
     const listReads = list().length
     await user.click(mark)
     expect(await within(panel).findByText('Saving…')).toBeInTheDocument()
-    expect(within(panel).getByText('Not saved yet')).toBeInTheDocument()
+    expect(within(panel).getByText('Not confirmed yet')).toBeInTheDocument()
     const put = calls.find((c) => c.method === 'PUT')!
     expect(put.body).toEqual({ mark: 'own_transfer' })
     expect(put.headers['If-Match']).toBeUndefined()
@@ -334,6 +389,21 @@ describe('transfer mark', () => {
     expect(await within(panel).findByText(/changed elsewhere/)).toBeInTheDocument()
     const del = calls.find((c) => c.method === 'DELETE')!
     expect(del.headers['If-Match']).toBe('"3"')
+  })
+
+  it('a mark removal with no answer is not said to be unsaved', async () => {
+    const user = userEvent.setup()
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': ok(marked('own_transfer', 3)),
+      'DELETE /api/v1/transactions/t1/transfer-mark': fail(500, 'internal', 'boom'),
+    })
+    const panel = await screen.findByTestId('transaction-panel')
+    await user.click(await within(panel).findByRole('button', { name: 'Remove mark' }))
+    const alert = await within(panel).findByRole('alert')
+    expect(alert).toHaveTextContent('Transfer mark not confirmed')
+    expect(alert).toHaveTextContent('It may be saved')
   })
 
   it('a mark offers one way back: Remove mark, and its Undo puts the mark back as it was (PUT, no version: there is none)', async () => {
@@ -427,7 +497,7 @@ it('Undo after Remove mark puts the previous own-transfer mark back (PUT with no
     await waitClickable(undoButton)
     await user.click(undoButton)
     const failed = await screen.findByText('Could not undo', { selector: '[data-toast] *' })
-    expect(within(failed.closest('[data-toast]') as HTMLElement).getByText(/changed elsewhere; showing the latest\. Nothing was undone\./)).toBeInTheDocument()
+    expect(within(failed.closest('[data-toast]') as HTMLElement).getByText(/This transfer mark has changed since this notice\. It is marked “Not a transfer” now\. Nothing was undone\./)).toBeInTheDocument()
     // The latest mark was read again and is what the panel shows.
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length).toBeGreaterThan(markReads))
     await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Not a transfer (set by you)'))
@@ -506,10 +576,21 @@ describe('category in the panel', () => {
     const lists = list().length
     const counts = calls.filter((c) => c.path === '/api/v1/transactions/counts').length
     const reads = calls.filter((c) => c.path === '/api/v1/transactions/t1').length
+    // C-S10-UI-8: a choice that is not applied asks before it is dropped, and stays for Keep editing.
+    await asksAndKeeps(user, sheet, within(sheet).getByLabelText(/Category for/))
     await user.click(within(sheet).getByRole('button', { name: 'Set category' }))
     await waitFor(() => expect(list().length).toBeGreaterThan(lists))
     await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions/counts').length).toBeGreaterThan(counts))
     await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions/t1').length).toBeGreaterThan(reads))
+    await closesAtOnce(user, sheet)
+
+    await user.click(within(panel).getByRole('button', { name: /Change the category of/ }))
+    const again = await screen.findByRole('dialog', { name: 'Organise' })
+    await closesAtOnce(user, again)
+    await user.click(within(panel).getByRole('button', { name: /Change the category of/ }))
+    const third = await screen.findByRole('dialog', { name: 'Organise' })
+    await user.selectOptions(await within(third).findByLabelText(/Category for/), 'No category')
+    await discards(user, third)
   })
 })
 
@@ -535,6 +616,31 @@ describe('payment match in the panel', () => {
     await user.click(within(block).getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/confirm') && c.headers['If-Match'] === '"2"')).toBe(true))
     expect(await screen.findByText('Payment confirmed for Coffee club')).toBeInTheDocument()
+  })
+
+  it('a reject offers Undo; a refused one says why in plain words and drops it', async () => {
+    const user = userEvent.setup()
+    const pm = { id: 'm2', occurrence_id: 'o2', transaction_id: 't2', amount: { amount: '3.20', currency: 'EUR' }, origin: 'auto_rule', state: 'suggested', counts_as_evidence: false, needs_review: false, bank_text_redacted: false, created_by: { kind: 'system', user_id: null }, decided_by: null, decided_at: null, reason: null, transaction: null, history: [], version: 2, created_at: 'x', updated_at: 'x' }
+    start('/transactions/t2', {
+      'GET /api/v1/transactions': txRoute(three()),
+      'GET /api/v1/transactions/t2': ok(three()[1]!),
+      'GET /api/v1/payment-matches/m2': ok(pm),
+      'GET /api/v1/occurrences/o2': ok({ id: 'o2', commitment_id: 'c1', month: '2026-11', due_date: '2026-11-12', amount: { amount: '3.20', currency: 'EUR' }, version: 1, cancelled_at: null }),
+      'GET /api/v1/commitments/c1': ok({ id: 'c1', name: 'Coffee club' }),
+      'POST /api/v1/payment-matches/m2/reject': ok({ ...pm, state: 'rejected', version: 3, undo: 'unreject', undo_matches: null }),
+      'POST /api/v1/payment-matches/m2/unreject': fail(409, 'match_undo_window_closed', 'raw server text'),
+    })
+    const reject = within(await screen.findByTestId('match-block')).getByRole('button', { name: 'Reject' })
+    await waitFor(() => expect(reject).toBeEnabled())
+    await user.click(reject)
+    const notice = (await screen.findByText('Rejected: Coffee club')).closest<HTMLElement>('[data-toast]')!
+    expect(notice).toHaveTextContent('until you decide another match or something else changes this occurrence.')
+    // Only here: the panel has no control left once the notification closes, so it names the other place.
+    expect(notice).toHaveTextContent('You can undo this here, or in Review under Recently decided,')
+    await clickWhenClickable('Undo', async () => within(notice).getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(notice).toHaveTextContent('Not undone. Another match was decided or corrected since, or this occurrence changed'))
+    expect(calls.find((c) => c.path.endsWith('/unreject'))!.headers['If-Match']).toBe('"3"')
+    expect(within(notice).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })
 })
 
@@ -589,6 +695,14 @@ describe('merchant filter', () => {
     expect(screen.queryByTestId('merchant-filter')).toBeNull()
     expect(list().at(-1)!.query.get('merchant_id')).toBeNull()
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it.each(foreign)('does not call the filtered merchant not found on a 404 %s', async (_, reply) => {
+    start('/transactions?merchant_id=' + M.id, { ['GET /api/v1/merchants/' + M.id]: reply, 'GET /api/v1/transactions': txRoute([]) })
+    const chip = await screen.findByTestId('merchant-filter')
+    await waitFor(() => expect(chip).toHaveTextContent('could not be loaded'))
+    expect(within(chip).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Merchant not found' })).not.toBeInTheDocument()
   })
 
   it('says a merchant that is gone is not found (no retry), and its empty state clears the filter', async () => {
@@ -647,6 +761,19 @@ describe('phone', () => {
     await waitFor(() => expect(to).toHaveValue(''))
     expect(screen.queryByText('Not applied: write the date as YYYY-MM-DD.')).toBeNull()
     await waitFor(() => expect(list().at(-1)!.query.get('direction')).toBeNull())
+  })
+
+  it('does not blame the connections in the panel on the phone while the accounts are missing', async () => {
+    phone()
+    start('/transactions/t1', {
+      'GET /api/v1/transactions/t1': ok(tx('t1', { freshness: { ...tx('t1').freshness, state: 'disconnected', stale: true } })),
+      'GET /api/v1/bank-accounts': fail(500, 'internal', 'boom'),
+    })
+    await screen.findByTestId('transaction-panel')
+    // Read the panel again on every check: it may be re-rendered while the accounts settle.
+    await waitFor(() => expect(screen.getByTestId('transaction-panel')).toHaveTextContent('The accounts could not be read, so the reason is not known.'))
+    expect(screen.getByTestId('transaction-panel')).toHaveTextContent('Bank state not read')
+    expect(screen.getByTestId('transaction-panel')).not.toHaveTextContent('bank connections could not be read')
   })
 
   it('opens /transactions/:id as a page with the panel content, an h1 and the way back', async () => {

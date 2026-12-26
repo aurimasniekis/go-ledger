@@ -35,7 +35,7 @@ and open <http://127.0.0.1:8080/>. See [sign in and two-factor](/guide/sign-in).
 
 Open **Bank connections** and choose **Connect a bank**. This needs an Enable Banking application, which you register yourself: [connect Enable Banking](/guide/enable-banking) covers both modes. Ledger never asks for your bank credentials; you authorise at your bank.
 
-After consent, choose **Fetch accounts now**. The imported accounts and transactions appear under [accounts and transactions](/guide/accounts-transactions), each with where it came from and when it was fetched.
+After consent, choose **Fetch accounts**. The imported accounts and transactions appear under [accounts and transactions](/guide/accounts-transactions), each with where it came from and when it was fetched.
 
 ## 4. Record commitments
 

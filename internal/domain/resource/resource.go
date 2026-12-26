@@ -125,6 +125,19 @@ func ValidID(s string) bool {
 // caller). The HTTP layer answers it with 404.
 var ErrNotFound = errors.New("not found")
 
+// RemovalSupersededError means a write that undoes a removal named one that is
+// no longer the last thing that happened to the record: it was made again, or
+// made and removed again. Nothing was changed. The HTTP layer answers it with
+// 409.
+type RemovalSupersededError struct {
+	// Current is the version of the record that exists now, 0 when none does.
+	Current int64
+}
+
+func (e *RemovalSupersededError) Error() string {
+	return "the removal to be undone is no longer the last change"
+}
+
 // VersionConflictError means a write named a version that is no longer the
 // object's current version: someone else changed it first. The HTTP layer
 // answers it with 409 and reconciliation details.

@@ -91,6 +91,15 @@ func (s *Store) purposeAudit(ctx context.Context, tx *sql.Tx, action audit.Actio
 
 // SetAccountPurpose implements [banking.AccountPurposeStore].
 func (s *Store) SetAccountPurpose(ctx context.Context, actor audit.Actor, id banking.AccountID, purpose banking.AccountPurpose, at time.Time, expected int64) error {
+	return s.setAccountPurpose(ctx, actor, id, purpose, at, expected, 0)
+}
+
+// RestoreAccountPurpose implements [banking.AccountPurposeStore].
+func (s *Store) RestoreAccountPurpose(ctx context.Context, actor audit.Actor, id banking.AccountID, purpose banking.AccountPurpose, at time.Time, removed int64) error {
+	return s.setAccountPurpose(ctx, actor, id, purpose, at, 0, removed)
+}
+
+func (s *Store) setAccountPurpose(ctx context.Context, actor audit.Actor, id banking.AccountID, purpose banking.AccountPurpose, at time.Time, expected, removed int64) error {
 	if !purpose.Valid() {
 		return fmt.Errorf("bankfacts: invalid account purpose %q", purpose)
 	}
@@ -101,6 +110,14 @@ func (s *Store) SetAccountPurpose(ctx context.Context, actor audit.Actor, id ban
 		provider, override, version, err := purposeStateTx(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if removed != 0 {
+			if override != "" {
+				return &resource.RemovalSupersededError{Current: version}
+			}
+			if err := store.CheckLastRemoval(ctx, tx, store.RemovedAccountPurpose, string(id), removed); err != nil {
+				return err
+			}
 		}
 		if version != expected {
 			return &resource.VersionConflictError{Expected: expected, Current: version}

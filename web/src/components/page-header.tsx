@@ -20,6 +20,7 @@ export function PageHeader({
   className,
   titleId,
   titleRef,
+  pending = false,
 }: {
   title: ReactNode
   description?: ReactNode
@@ -29,6 +30,8 @@ export function PageHeader({
   /** The title's id (for aria-labelledby) and a ref to it, so a page can return focus to its h1 (tabIndex -1). */
   titleId?: string
   titleRef?: Ref<HTMLHeadingElement>
+  /** The heading stands in while the page loads: the shell waits for the settled page before it moves focus there. */
+  pending?: boolean
 }) {
   const H = level === 1 ? 'h1' : 'h2'
   // Below lg a text title fits its longest word on one line (a phone at 200 % text: "Commitments" is wider than the
@@ -45,6 +48,7 @@ export function PageHeader({
         <H
           id={titleId}
           ref={titleRef}
+          data-heading-pending={pending ? '' : undefined}
           tabIndex={titleRef ? -1 : undefined}
           data-title-fit={longest > 0 ? '' : undefined}
           className={cn(

@@ -20,9 +20,11 @@ describe('required-2FA gate', () => {
       'GET /api/v1/auth/two-factor': ok({ enabled: false, method: null, enabled_at: null, recovery_codes_remaining: 0, required: true, pending_enrollment_until: null }),
     })
     renderApp('/account/tokens')
-    expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument()
+    const heading = await screen.findByRole('heading', { name: 'Account security' })
     expect(screen.getByRole('note')).toHaveTextContent('requires two-factor');
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
+    // The shell focuses the heading a frame after the navigation; a menu opened before that closes again.
+    await waitFor(() => expect(heading).toHaveFocus())
     await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
     expect(screen.queryByRole('navigation', { name: 'Account' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Sessions' })).not.toBeInTheDocument()
@@ -74,14 +76,14 @@ describe('required-2FA gate', () => {
     },
   )
 
-  // Lookalikes that match no page get "Page not found": no protected page is shown and nothing is asked for.
+  // Lookalikes that match no page are behind the gate like every address: they lead to enrolment and ask for nothing else.
   it.each(['/account/security/x', '/account/security.', '/account/securityx', '/account%2Fsecurity', '/account/security%2F', '/account/security%2F..%2Ftokens', '/account/security%3F', '/account/security/../tokens'])(
     'keeps %s closed',
     async (path) => {
-      const { calls } = open(path)
-      expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
-      await waitFor(() => expect(calls.map((c) => c.path)).toContain('/api/v1/me'))
-      expect(screen.queryByRole('button', { name: 'Set up an authenticator' })).not.toBeInTheDocument()
+      const { calls, history } = open(path)
+      expect(await screen.findByRole('button', { name: 'Set up an authenticator' })).toBeInTheDocument()
+      await waitFor(() => expect(history.location.pathname).toBe('/account/security'))
+      expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument()
       onlyEnrolmentAsked(calls)
     },
   )

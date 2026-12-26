@@ -78,6 +78,8 @@ export interface BankConnection {
   last_error: BankError | null
   accounts: BankAccount[]
   last_refresh_run: BankRefreshRun | null
+  /** The last successful fetch (an empty account list counts); null when none ever succeeded. */
+  last_success_at: string | null
   /** A refresh is still going on in the background: poll until false. */
   refresh_running: boolean
   /** While in the future, a refresh on request is refused (429 refresh_cooldown) until then; null when allowed now. */
@@ -87,6 +89,10 @@ export interface BankConnection {
   version: number
   created_at: string
   updated_at: string
+  /** Only from completing a consent: a reconnect replaced an access at the bank that could not be ended, so it may still be open. */
+  previous_session_end_failed?: boolean
+  /** Only from a disconnect: the bank application is not in force, so the access at the bank was not ended. */
+  session_not_ended?: boolean
 }
 export interface BankApplication {
   provider: string

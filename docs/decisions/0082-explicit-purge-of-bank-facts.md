@@ -1,6 +1,6 @@
 # ADR-0082: Explicit purge of a connection's bank facts: evidence snapshot, then purge
 
-Status: Accepted (2026-11-29); amended (own-transfer marks are removed and counted, ADR-0088). The data policy of points 3 to 6 is **the operator's decision** ("evidence snapshot, then
+Status: Accepted (2026-11-29); amended (own-transfer marks are removed and counted, ADR-0088; the purge is also available through the Management API, [ADR-0111](0111-purge-through-the-management-api.md)). The data policy of points 3 to 6 is **the operator's decision** ("evidence snapshot, then
 purge", option (b) of the question this ADR first asked). It amends [ADR-0035](0035-payment-matches-and-corrections.md)
 (a match may lose its transaction reference, once, to a purge) and [ADR-0049](0049-confirm-match-replacing-manual-payments.md)
 (a replacing match keeps replacing on its snapshot); those ADRs are not rewritten. Numbered 0082 because the bank-data
@@ -42,8 +42,8 @@ each payment match and purge.
    repeat the id; the purge applies at the connection version the plan read.
 3. **Refusals** (`PurgePlan.Refusal`, checked again inside the write transaction, nothing written on refusal):
    - the connection is not `disconnected` (`ErrPurgeConnected`): access at the bank is ended first by the disconnect
-     (`ledger bank disconnect` or the UI, with the server running), which ends the provider session, so the purge
-     makes no provider call;
+     (`ledger bank disconnect` or the UI, with the server running), which ends the provider session while the bank
+     application works ([ADR-0040](0040-bank-connection-api-and-ui.md), point 7); the purge makes no provider call;
    - a refresh run of the connection started less than the run lease ago is still running (`ErrRefreshInProgress`,
      the lease of ADR-0020). An older running run belongs to a stopped process and is deleted with the other runs.
 

@@ -1,14 +1,18 @@
 import { useRef, useState } from 'react'
+import { lostAnswer, isGone } from '@/lib/saves'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Laptop, LogOut, Smartphone } from 'lucide-react'
-import { ApiError, apiFetch, setCsrfToken } from '@/lib/api'
+import { apiFetch, setCsrfToken } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import type { Page, Session } from '@/lib/types'
 import { describeAgent } from '@/lib/user-agent'
 import { Card, IconBox } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { SignOutDialog } from '@/components/sign-out-dialog'
+import { releasePerson } from '@/lib/page-person'
+import { keepLateSaves, useSignOutRequest } from '@/lib/sign-out'
 import { InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
@@ -55,6 +59,7 @@ export function SessionsPage() {
   })
   const [ending, setEnding] = useState<Session | 'others' | null>(null)
   const [notice, setNotice] = useState<string>()
+  const signOut = useSignOutRequest()
   const titleRef = useRef<HTMLHeadingElement>(null)
   /** The button that opened the question is gone once the session is. */
   const ended = useRef(false)
@@ -140,7 +145,8 @@ export function SessionsPage() {
           </Card>
         )}
       </QueryState>
-      <ConfirmDialog
+      <SignOutDialog
+        signsOut={!!one?.current}
         open={one !== null}
         onOpenChange={(o) => !o && setEnding(null)}
         title={one?.current ? 'Sign out of this session?' : 'End this session?'}
@@ -150,22 +156,31 @@ export function SessionsPage() {
             : 'The browser using it is signed out on its next request. This cannot be undone; it would sign in again.'
         }
         confirmLabel={one?.current ? 'Sign out' : 'End session'}
+        check={one?.current ? undefined : 'It is not known whether this session was ended: check the list before you try again.'}
+        reread={() => qc.invalidateQueries({ queryKey: ['sessions'] })}
         onCloseAutoFocus={toTitle}
         onConfirm={async () => {
+          const { id, current } = one!
+          const send = () => apiFetch(api(`/auth/sessions/${id}`), { method: 'DELETE' })
+          let unsaved: (() => number) | undefined
           try {
-            await apiFetch(api(`/auth/sessions/${one!.id}`), { method: 'DELETE' })
+            if (current) unsaved = await signOut(send)
+            else await send()
           } catch (e) {
             // It had already ended: the question says so, and the list behind it must not show it any longer.
-            if (e instanceof ApiError && e.status === 404) {
+            if (isGone(e)) {
               ended.current = true
               void qc.invalidateQueries({ queryKey: ['sessions'] })
             }
+            if (current && e instanceof Error && !lostAnswer(e)) throw new Error(`Sign-out failed: ${e.message}`, { cause: e })
             throw e
           }
-          if (one!.current) {
+          if (unsaved) {
             setCsrfToken(null)
+            releasePerson()
+            keepLateSaves({ count: unsaved() })
             qc.clear()
-            await navigate({ to: '/sign-in' })
+            await navigate({ to: '/sign-in', search: { notice: 'signed_out' } })
           } else {
             ended.current = true
             await qc.invalidateQueries({ queryKey: ['sessions'] })
@@ -178,6 +193,8 @@ export function SessionsPage() {
         title="End all other sessions?"
         description="Every other browser you are signed in on is signed out on its next request. This one stays signed in. Your API tokens are not sessions: they keep working until you revoke them."
         confirmLabel="End other sessions"
+        check="It is not known whether the other sessions were ended: check the list before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: ['sessions'] })}
         onCloseAutoFocus={toTitle}
         onConfirm={async () => {
           const { sessions_ended: n } = await apiFetch<{ sessions_ended: number }>(api('/auth/sessions/end-others'), { method: 'POST' })

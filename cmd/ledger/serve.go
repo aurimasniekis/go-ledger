@@ -466,7 +466,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	bankTimeout, bankGrace := refreshBudget(cfg.HTTP.WriteTimeout)
 	connSvc := &bankconnect.Service{Facts: facts, Providers: providerMap(bankProviders), Engine: engine, Audit: auditLog, RedirectURL: cfg.Banking.RedirectURL,
 		ConsentTTL: cfg.Banking.ConsentTTL, StaleAfter: cfg.Banking.StaleAfter, Log: log, RefreshTimeout: bankTimeout, RefreshStartGrace: bankGrace, RefreshCooldown: cfg.Banking.Refresh.RequestCooldown,
-		Live: bankLive.Connect, LiveProviders: bankLive.Providers}
+		Live: bankLive.Connect, LiveProviders: bankLive.Providers,
+		PurgeBackup: purgeBackup(cfg.Database.Path, cfg.Database.BusyTimeout), PurgeTimeout: refreshTimeout(cfg.HTTP.WriteTimeout)}
 	connSvc.Schedule = sched.Status
 	parts.banking = connSvc
 	parts.facts, parts.bankStaleAfter, parts.bankStaleAfterFn = facts, cfg.Banking.StaleAfter, bankLive.StaleAfter

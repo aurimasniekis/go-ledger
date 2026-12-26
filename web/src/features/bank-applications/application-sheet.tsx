@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { splitErrors, ApiError } from '@/lib/api'
+import { useSave, type Sent } from '@/lib/saves'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import { Button } from '@/components/ui/button'
@@ -39,6 +40,13 @@ const MEMBERS: FormMembers<ManagedApplication, ApplicationDraft> = {
 }
 /** Connections record these, so they cannot change while any uses the application. */
 const RECORDED: (keyof ApplicationDraft)[] = ['name', 'mode', 'environment', 'app_id']
+
+/** What one press sends, all read at the press: a save that waits for the network takes nothing changed after it. */
+interface Press {
+  app: ManagedApplication | undefined
+  /** The new application, or the merge patch of `app`. */
+  body: Record<string, unknown>
+}
 
 /** The merge patch of what changed. The private key is included only when one was typed; base_url empty returns to the shared address. */
 export function buildPatch(a: ManagedApplication, d: ApplicationDraft): Record<string, unknown> {
@@ -89,17 +97,13 @@ export function ApplicationSheet({
 }) {
   const qc = useQueryClient()
   const [local, setLocal] = useState<Record<string, string>>({})
-  const mut = useMutation({
+  const mut = useSave<ManagedApplication, Press>({
+    what: 'The bank application',
     gcTime: 0,
-    mutationFn: async (): Promise<ManagedApplication> => {
-      if (!app) {
-        const body: Record<string, unknown> = { name: d.name.trim(), mode: d.mode, environment: d.environment, app_id: d.app_id.trim(), enabled: d.enabled, private_key: d.private_key }
-        if (d.base_url.trim() !== '') body.base_url = d.base_url.trim()
-        return createApplication(body)
-      }
-      return updateApplication(app.name, app.version!, patch, { leaveTold: true })
-    },
-    onSuccess: (saved) => {
+    // A key cannot be found again in what the server shows, so a save with one is not compared.
+    sends: ({ app, body }): Sent | undefined => (app && !('private_key' in body) ? { version: app.version!, values: body } : undefined),
+    mutationFn: ({ app, body }) => (app ? updateApplication(app.name, app.version!, body, { leaveTold: true }) : createApplication(body)),
+    onSuccess: (saved, { app }) => {
       void qc.invalidateQueries({ queryKey: ['bank-applications'] })
       void qc.invalidateQueries({ queryKey: ['bank-connections'] })
       // A new name, by create or rename, may be one that existing connections recorded: they are served by this application now.
@@ -119,6 +123,7 @@ export function ApplicationSheet({
     locked: (m, a) => a !== undefined && RECORDED.includes(m) && countOf(a.name) > 0,
     error: mut.error,
     pending: mut.isPending,
+    save: mut.tracked,
     onClose,
   })
   const app = f.s
@@ -129,7 +134,8 @@ export function ApplicationSheet({
   }
   const connections = app ? countOf(app.name) : 0
   const pinned = app !== undefined && connections > 0
-  const patch = app ? buildPatch(app, d) : {}
+  // With what a save without an answer would have changed: putting that back is a change to save.
+  const patch: Record<string, unknown> = app ? Object.assign({}, ...[...mut.tracked.unanswered.lefts(app.version, app), app].map((x) => buildPatch(x as ManagedApplication, d))) : {}
   const { fields, form } = splitErrors(mut.error, FIELDS)
   const err = mut.error
   const inUse = err instanceof ApiError && err.code === 'bank_application_name_in_use'
@@ -145,7 +151,10 @@ export function ApplicationSheet({
     setLocal(l)
     if (Object.keys(l).length > 0) return f.refused()
     if (app && Object.keys(patch).length === 0) return
-    mut.mutate()
+    if (app) return mut.mutate({ app, body: patch })
+    const body: Record<string, unknown> = { name: d.name.trim(), mode: d.mode, environment: d.environment, app_id: d.app_id.trim(), enabled: d.enabled, private_key: d.private_key }
+    if (d.base_url.trim() !== '') body.base_url = d.base_url.trim()
+    mut.mutate({ app, body })
   }
   const plain = { autoCapitalize: 'none', autoComplete: 'off', spellCheck: false } as const
   return (
@@ -164,7 +173,7 @@ export function ApplicationSheet({
         }}
         footer={
           <>
-            <Button type="button" variant="outline" disabled={mut.isPending} onClick={onClose}>
+            <Button type="button" variant="outline" onClick={f.cancel}>
               Cancel
             </Button>
             <Button type="submit" disabled={mut.isPending || (app !== undefined && Object.keys(patch).length === 0)}>
@@ -185,7 +194,7 @@ export function ApplicationSheet({
             <Fixed label="Name">{app.name}</Fixed>
           ) : (
             <Field label="Name" name="name" error={nameError} hint="Connections record this name. Lower-case letters, digits, hyphens and underscores.">
-              {(p) => <Input {...p} {...plain} data-autofocus={atKey ? undefined : ''} value={d.name} maxLength={64} onChange={(e) => set({ name: e.target.value })} />}
+              {(p) => <Input {...p} {...plain} data-autofocus={atKey ? undefined : ''} value={d.name} maxLength={64} readOnly={mut.isPending} onChange={(e) => set({ name: e.target.value })} />}
             </Field>
           )}
           <FieldPair>
@@ -198,7 +207,7 @@ export function ApplicationSheet({
               <>
                 <Field label="Mode" name="mode" error={fields.mode}>
                   {(p) => (
-                    <Select {...p} value={d.mode} onChange={(e) => set({ mode: e.target.value as ApplicationDraft['mode'] })}>
+                    <Select {...p} value={d.mode} disabled={mut.isPending} onChange={(e) => set({ mode: e.target.value as ApplicationDraft['mode'] })}>
                       <option value="app">{MODE.app}</option>
                       <option value="developer">{MODE.developer}</option>
                     </Select>
@@ -206,7 +215,7 @@ export function ApplicationSheet({
                 </Field>
                 <Field label="Environment" name="environment" error={fields.environment}>
                   {(p) => (
-                    <Select {...p} value={d.environment} onChange={(e) => set({ environment: e.target.value as ApplicationDraft['environment'] })}>
+                    <Select {...p} value={d.environment} disabled={mut.isPending} onChange={(e) => set({ environment: e.target.value as ApplicationDraft['environment'] })}>
                       <option value="production">{ENVIRONMENT.production}</option>
                       <option value="sandbox">{ENVIRONMENT.sandbox}</option>
                     </Select>
@@ -222,7 +231,7 @@ export function ApplicationSheet({
             </Fixed>
           ) : (
             <Field label="Application id" name="app_id" error={local.app_id ?? fields.app_id} hint="A UUID from the Enable Banking control panel.">
-              {(p) => <Input {...p} {...plain} value={d.app_id} onChange={(e) => set({ app_id: e.target.value })} />}
+              {(p) => <Input {...p} {...plain} value={d.app_id} readOnly={mut.isPending} onChange={(e) => set({ app_id: e.target.value })} />}
             </Field>
           )}
           <Field
@@ -232,21 +241,22 @@ export function ApplicationSheet({
             hint={'PEM, RSA, 2048 bits or more. Sealed when you save and never shown again.' + (app ? ' Leave empty to keep the stored key.' : '')}
           >
             {(p) => (
-              <textarea {...p} {...plain} data-secret data-autofocus={atKey || pinned ? '' : undefined} className={areaClass + ' [-webkit-text-security:disc]'} value={d.private_key} onChange={(e) => set({ private_key: e.target.value })} />
+              <textarea {...p} {...plain} data-secret data-autofocus={atKey || pinned ? '' : undefined} className={areaClass + ' [-webkit-text-security:disc]'} readOnly={mut.isPending} value={d.private_key} onChange={(e) => set({ private_key: e.target.value })} />
             )}
           </Field>
           <Field label="API address (optional)" name="base_url" error={fields.base_url} hint="Leave empty to use the shared Enable Banking address from the banking settings. https only, except on this machine.">
-            {(p) => <Input {...p} {...plain} inputMode="url" value={d.base_url} onChange={(e) => set({ base_url: e.target.value })} />}
+            {(p) => <Input {...p} {...plain} inputMode="url" value={d.base_url} readOnly={mut.isPending} onChange={(e) => set({ base_url: e.target.value })} />}
           </Field>
           <CheckRow
             label="Enabled"
-            hint="A disabled application stays listed but cannot start a connection. Its existing connections keep their data and show as disconnected until it is enabled again."
+            hint="A disabled application stays listed but cannot start a connection. Its existing connections keep their data and show as Application off until it is turned on again. Their last balances still count."
             error={fields.enabled}
             checked={d.enabled}
+            disabled={mut.isPending}
             onChange={(enabled) => set({ enabled })}
           />
           {mut.isPending && (
-            <p role="status" className="text-small text-muted-foreground">Not saved yet</p>
+            <p role="status" className="text-small text-muted-foreground">Not confirmed yet</p>
           )}
         </div>
       </SheetContent>

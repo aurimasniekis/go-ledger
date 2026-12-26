@@ -2,28 +2,33 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Inbox, RefreshCw } from 'lucide-react'
+import { askBeforeLeaving } from '@/components/leave-guard'
+import { HeldHeight } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { QueryState } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
 import { UndoRefused, useToast, type ToastInput } from '@/components/toast'
 import { AfterTitle } from '@/components/shell/header-slots'
+import { useKeepPlace } from '@/lib/keep-place'
 import { ApiError } from '@/lib/api'
 import { useOnline } from '@/lib/connection'
 import { formatDate } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
+import { isGone, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { matchAction, matchesKey, runMatching, useLatestRun, useMatchCounts, type PaymentMatchCounts } from './api'
+import { matchAction, matchesKey, refreshMatches, runMatching, useLatestRun, useMatchCounts, type PaymentMatchCounts } from './api'
 import { ReplacedNotice } from './replace-manual'
 import { OFFLINE_NOTE_ID, subjectText, type Subject } from './match-card'
 import { ClosedList } from './closed-list'
 import { MatchTable } from './match-table'
-import { DecidedCard, HowMatchesWork, KeyHints, LostMatchCard, OccurrenceCard, RecentlyDecided, amountText, bankWords, undoConfirmation, useReviewKeys, type GroupProps } from './review-queue'
-import { HeldHeight } from './held-height'
+import { DecidedCard, HowMatchesWork, KeyHints, LostMatchCard, OccurrenceCard, RecentlyDecided, amountText, bankWords, useReviewKeys, type GroupProps } from './review-queue'
 import { arrange, sameSlots, type Decision, type Decisions, type Slot } from './stable-queue'
 import { RulesIncompleteNote, RulesRunState } from './rules-run-state'
+import { REJECT_UNDO_RULE, undoOffer } from './undo'
+import { useAsked, type Asked } from './asked'
 import type { MatchAction, MatchingRunResult, PaymentMatch } from './types'
 
 type View = 'suggested' | 'confirmed' | 'closed'
@@ -38,16 +43,13 @@ export const HINT_LINE = 'A suggestion is a proposal: a similar description or a
 
 /**
  * The toast for a decision the server has saved (spec v2 6.5): what changed, in words, with Undo where the server has a
- * way back: a confirmation through unconfirm (ADR-0045), a correction by correcting back. Reject, Unmatch and Reverse
- * are final and say so. A refusal that can never succeed drops the Undo and says why (UndoRefused).
+ * way back: a confirmation or a reject through the undo it reports (ADR-0045), a correction by correcting back.
+ * Unmatch and Reverse are final and say so. A refusal that can never succeed drops the Undo and says why (UndoRefused).
  */
 export function savedToast(saved: PaymentMatch, action: MatchAction, before: PaymentMatch, subject: Subject, qc: QueryClient, show: (t: ToastInput) => void): ToastInput {
   const where = subjectText(subject)
   const name = subject.name ?? 'this commitment'
-  const reload = () => {
-    void qc.invalidateQueries({ queryKey: matchesKey })
-    void qc.invalidateQueries({ queryKey: ['occurrences'] })
-  }
+  const reload = () => void refreshMatches(qc)
   const t = saved.transaction
   if (action === 'confirm') {
     const who = t ? bankWords(t, saved.bank_text_redacted) : null
@@ -56,14 +58,7 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
       // One line in the title (C-UI-S6-3); which payment and what it pays go in the description.
       title: 'Payment confirmed',
       description: name + ' paid by ' + what + '. ' + (saved.counts_as_evidence ? 'It now counts as payment for ' + where + '.' : 'It does not count as payment right now.'),
-      undo: async () => {
-        try {
-          await undoConfirmation(saved)
-        } finally {
-          reload()
-        }
-        show({ title: 'Undone: ' + name + ' is a suggestion again', description: 'It waits under To review and no longer pays ' + where + '.' })
-      },
+      ...undoOffer(saved, qc, show, name, where),
     }
   }
   if (action === 'correct')
@@ -74,15 +69,26 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
           await matchAction(saved.id, { action: 'correct', version: saved.version, amount: before.amount.amount, currency: before.amount.currency })
         } catch (e) {
           if (e instanceof ApiError && e.code === 'invalid_match_state') throw new UndoRefused('This match is no longer confirmed, so its amount cannot be put back. Reload the list to see its current state.')
-          if (isVersionConflict(e)) throw new UndoRefused('Something else changed this match since you saved it, so the undo was not applied and is no longer offered here. The match stays as it is now; reload the list to see its current state.')
-          throw e
+          if (isGone(e)) throw new UndoRefused('This match no longer exists: its commitment or occurrence was removed. There is nothing to undo.')
+          if (!isVersionConflict(e)) throw e
+          // The conflict carries the match as it is: an earlier try that went through shows as the old amount.
+          const now = e.reconciliation?.current as Partial<PaymentMatch> | undefined
+          const counts = now?.state === 'confirmed' ? now.amount : undefined
+          if (!counts || counts.amount !== before.amount.amount || counts.currency !== before.amount.currency)
+            throw new UndoRefused('This match has changed since you saved it, so this Undo was not applied and is no longer offered here. ' + (counts ? 'It counts ' + amountText(counts) + ' now.' : 'Reload the list to see its current state.'))
         } finally {
           reload()
         }
         show({ title: 'Undone: the amount for ' + where + ' is back to ' + amountText(before.amount) })
       },
     }
-  if (action === 'reject') return { title: 'Rejected: ' + where, description: 'Final: the pair will not be suggested again.' }
+  if (action === 'reject')
+    return {
+      title: 'Rejected: ' + where,
+      description: 'It will not be suggested again.',
+      undoNote: REJECT_UNDO_RULE,
+      ...undoOffer(saved, qc, show, name, where),
+    }
   if (action === 'unmatch') return { title: 'Unmatched: ' + where, description: 'Final: the pair will not be suggested again, and the occurrence is no longer paid by it.' }
   if (action === 'reverse') return { title: 'Reversed: ' + where, description: 'Final: the payment was returned, so the occurrence reopens.' }
   return { title: 'Saved: ' + where }
@@ -100,8 +106,9 @@ export function pillCounts(c: PaymentMatchCounts | undefined, filtered: boolean)
 }
 
 /** Asks the engine to run now. Its automatic confirmations follow the safeguards of ADR-0039; each can be corrected or unmatched from the Confirmed list. */
-function RunMatching({ offline, onResult, onFailed }: { offline?: boolean; onResult: (r: MatchingRunResult | null) => void; onFailed: (e: Error | null, retry: () => void) => void }) {
+function RunMatching({ offline, noted, onResult, onFailed }: { offline?: boolean; /** The page's offline note is there to point to. */ noted?: boolean; onResult: (r: MatchingRunResult | null) => void; onFailed: (e: Error | null, retry: () => void) => void }) {
   const save = useOptimisticSave<void, MatchingRunResult>({
+    what: 'The matching run',
     queryKey: matchesKey,
     mutationFn: () => runMatching(),
     onSaved: (r) => onResult(r),
@@ -113,13 +120,13 @@ function RunMatching({ offline, onResult, onFailed }: { offline?: boolean; onRes
   useEffect(() => onFailed(failed ? (error ?? new Error('The request failed.')) : null, () => run()), [failed, error, run, onFailed])
   return (
     <>
-      <Button variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal bg-surface py-1 text-left font-semibold aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:size-11 max-sm:p-0" aria-disabled={pending || undefined} disabled={!!offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
+      <Button variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal bg-surface py-1 text-left font-semibold aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:size-11 max-sm:p-0" aria-disabled={pending || undefined} disabled={!!offline} aria-describedby={noted ? OFFLINE_NOTE_ID : undefined}
         onClick={() => { if (pending) return; onResult(null); save.save() }}>
         <RefreshCw aria-hidden className={cn('size-4', pending && 'motion-safe:animate-spin')} />
         {/* An icon button beside the pills on a phone (design review R1); the name stays the words. */}
         <span className="max-sm:sr-only">{pending ? 'Running…' : 'Run matching'}</span>
       </Button>
-      {pending && <span role="status" className="text-small text-muted-foreground">Running matching. Nothing has changed yet.</span>}
+      {pending && <span role="status" className="text-small text-muted-foreground">Running matching. Not confirmed yet.</span>}
     </>
   )
 }
@@ -137,7 +144,11 @@ function ViewPills({ state, set, counts }: { state: View; set: (v: View) => void
             type="button"
             aria-pressed={on}
             data-pill={v.state}
-            onClick={() => set(v.state)}
+            // Another view takes the forms of this one away, and the address does not change: asked here (ADR-0118).
+            onClick={(e) => {
+              const pill = e.currentTarget
+              if (!on) askBeforeLeaving(() => set(v.state), () => pill.focus(), true)
+            }}
             className={cn(
               'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-3.5 lg:h-9',
               on ? 'border-transparent bg-primary text-primary-foreground' : 'border-border bg-surface text-foreground hover:bg-muted',
@@ -184,6 +195,10 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
   const [held, setHeld] = useState<Record<string, { match: PaymentMatch; view: View }>>({})
   const viewRef = useRef<View>(state)
   const [queueState, setQueueState] = useState<QueueState>(emptyQueue)
+  /** Matches whose Unmatch was sent from here and got no answer. */
+  const [unanswered, setUnanswered] = useState<ReadonlySet<string>>(new Set())
+  const onUnanswered = useCallback((id: string) => setUnanswered((s) => new Set(s).add(id)), [])
+  const { asked, send, dismiss } = useAsked()
   useEffect(() => {
     viewRef.current = state
   }, [state])
@@ -222,9 +237,12 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
     [qc, toast, onHold, decide],
   )
   const onRejected = useCallback((rejected: PaymentMatch[]) => {
-    for (const m of rejected) decide(m.id, { kind: 'rejected', version: m.version })
+    for (const m of rejected) decide(m.id, { kind: 'rejected', version: m.version, saved: m })
   }, [decide])
   const offline = !online
+  // The offline note speaks of the matches on the page: with none loaded, the app's "Not available offline" box says it all.
+  const [closedLoaded, setClosedLoaded] = useState(false)
+  const offlineNote = offline && (state === 'closed' ? closedLoaded : q.data !== undefined)
 
   // The review queue: J/K/C/X, the focused card is current, and focus stays in the queue when a decided card leaves it.
   const queue = useRef<HTMLDivElement>(null)
@@ -240,11 +258,19 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
     const kept = Object.values(held)
       .filter((h) => !ids.has(h.match.id) && h.view === state && (!occurrence || h.match.occurrence_id === occurrence))
       .map((h) => h.match)
-    return { shown: [...items.map((m) => (held[m.id] && !ids.has(m.id) ? held[m.id]!.match : m)), ...kept], kept: new Set(kept.map((m) => m.id)) }
+    // A decision that is out keeps its card too, and is not "no longer in this list": the list may show it already made.
+    const out = state === 'suggested' ? [...asked.values()].filter((a) => a.out && !ids.has(a.match.id) && (!occurrence || a.match.occurrence_id === occurrence)).map((a) => a.match) : []
+    const sending = new Set(out.map((m) => m.id))
+    return {
+      shown: [...items, ...kept, ...out.filter((m) => !kept.some((k) => k.id === m.id))],
+      kept: new Set(kept.map((m) => m.id).filter((id) => !sending.has(id))),
+    }
   }
 
   // The queue keeps its cards in place until the view is left, reloaded or filtered differently (stable-queue.ts).
   const scope = [state, occurrence ?? '', JSON.stringify(orgFilters.params)].join('|')
+  // Notices above the queue come and go: the card the person pressed on stays put.
+  useKeepPlace(queue, scope)
   if (queueState.scope !== scope) setQueueState({ ...emptyQueue, scope })
   else if (reviewing && q.data) {
     // Until the first lists have settled (they may be an earlier visit's cache) the order is still the server's.
@@ -285,9 +311,9 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
               rather than being drawn over a pill. */}
           <div className="flex min-w-0 flex-auto flex-wrap items-start gap-3">
             <ViewPills state={state} set={setState} counts={counts} />
-            <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
+            <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-3">
               {reviewing && <KeyHints />}
-              {state !== 'closed' && <RunMatching offline={offline} onResult={setRunResult} onFailed={onRunFailed} />}
+              {state !== 'closed' && <RunMatching offline={offline} noted={offlineNote} onResult={setRunResult} onFailed={onRunFailed} />}
             </div>
           </div>
         </div>
@@ -295,8 +321,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-3">
-          {/* The notices above the queue never give back height: a card must not move up under a resting pointer. */}
-          <HeldHeight key={scope} never className="space-y-3 empty:hidden">
+          <div className="space-y-3 empty:hidden">
             {runResult && (
               <p role="status" className="text-small" data-testid="run-result">
                 Looked at {runResult.candidates} candidate pairs: {runResult.confirmed} confirmed automatically, {runResult.suggested} new suggestions, {runResult.dropped} stale suggestions dropped, {runResult.skipped} skipped.
@@ -305,7 +330,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
             {runResult && <RulesIncompleteNote run={runResult} />}
             {runFailure && state !== 'closed' && (
               <p role="alert" className="text-small">
-                <StatusBadge status="save_failed" label="Matching did not run" /> {runFailure.error.message} Nothing was saved from this request; if the run had started, actions it already applied stay applied.{' '}
+                <StatusBadge status="save_failed" label={mayBeSaved(runFailure.error) ? 'Matching not confirmed' : 'Matching did not run'} /> {mayBeSaved(runFailure.error) ? maybeSavedText(runFailure.error.message, 'Matching may have run: check the lists before you try again.') : `${runFailure.error.message} Nothing was saved from this request.`}{' '}
                 <Button size="sm" variant="ghost" onClick={runFailure.retry}>Try again</Button>
               </p>
             )}
@@ -316,7 +341,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                 Showing only matches whose bank transaction has {orgFilters.describe}. Categories and labels group transactions; they do not change what counts as payment.
               </p>
             )}
-            {offline && (
+            {offlineNote && (
               <p id={OFFLINE_NOTE_ID} className="text-small text-muted-foreground">
                 You are offline. The matches below are the last ones that loaded; every action is off until the connection is back.
               </p>
@@ -331,9 +356,9 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                 </Link>
               </p>
             )}
-          </HeldHeight>
+          </div>
           {state === 'closed' ? (
-            <ClosedList offline={offline} occurrence={occurrence} />
+            <ClosedList offline={offline} occurrence={occurrence} onLoaded={setClosedLoaded} />
           ) : (
             <QueryState query={q} label="payment matches">
               {(items) => {
@@ -350,7 +375,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                 // Integrity first: a lost-match list that is still loading or failed is said, never silently left out.
                 const lostState = lost.isError ? (
                   <p role="alert" className="text-small" data-testid="lost-state">
-                    <StatusBadge status="save_failed" label="Not loaded" /> Could not check for confirmed matches whose bank transaction is gone, so some may need review and are not shown here. Nothing was changed.{' '}
+                    <StatusBadge status="save_failed" label="Not loaded" /> Could not check for confirmed matches whose bank transaction is gone, so some may need review and are not shown here.{' '}
                     <Button size="sm" variant="ghost" onClick={() => void lost.refetch()}>Try again</Button>
                   </p>
                 ) : lost.isPending ? (
@@ -371,11 +396,14 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                     {lostState}
                     <div ref={queue} className="space-y-3" role="list" aria-label="To review">
                       {slots.map((s, i) => (
-                        <HeldHeight role="listitem" key={s.key} hold={s.hold} className="flex flex-col">
+                        <HeldHeight role="listitem" data-place="" key={s.key} className="flex flex-col">
                           {/* Above the card and never shorter: after its Undo the card's buttons come back lower than the Undo was. */}
                           {!s.lost && s.ids.map((id) => queueState.decisions[id]?.replaced && <ReplacedInCard key={id + queueState.decisions[id].version} decision={queueState.decisions[id]} />)}
                           <QueueCard slot={s} decisions={queueState.decisions} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} decide={decide}
-                            current={current === s.key} onFocus={() => focusCard(s.key, i)} others={waiting(s.matches[0]!.occurrence_id, s.key)} />
+                            current={current === s.key} onFocus={() => focusCard(s.key, i)} others={waiting(s.matches[0]!.occurrence_id, s.key)}
+                            left={slots.slice(i + 1).filter((x) => x.status === 'open').length} more={q.hasNextPage || lost.hasNextPage}
+                            unanswered={unanswered} onUnanswered={onUnanswered}
+                            send={send} asked={asked} onDismissAsked={dismiss} />
                         </HeldHeight>
                       ))}
                     </div>
@@ -392,7 +420,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
             </QueryState>
           )}
         </div>
-        <aside aria-label="About payment matches" className="min-w-0 space-y-4">
+        <aside data-beside-list aria-label="About payment matches" className="min-w-0 space-y-4">
           <RecentlyDecided offline={offline} occurrence={occurrence} />
           <HowMatchesWork />
         </aside>
@@ -410,29 +438,35 @@ interface QueueState {
 const emptyQueue: QueueState = { scope: '', settled: false, slots: [], decisions: {} }
 
 /** One place in the queue: the open card, or what became of it. */
-function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold, onRejected, decide, current, onFocus, others }: Pick<GroupProps, 'kept' | 'onSaved' | 'onAnswered' | 'onHold' | 'onRejected' | 'current' | 'onFocus'> & {
+function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold, onRejected, decide, current, onFocus, others, left, more, unanswered, onUnanswered, send, asked, onDismissAsked }: Pick<GroupProps, 'kept' | 'onSaved' | 'onAnswered' | 'onHold' | 'onRejected' | 'current' | 'onFocus' | 'send' | 'onDismissAsked'> & {
+  asked: ReadonlyMap<string, Asked>
   slot: Slot
   decisions: Decisions
   offline: boolean
   decide: (id: string, d: Decision) => void
   others: number
+  left: number
+  more: boolean
+  unanswered: ReadonlySet<string>
+  onUnanswered: (id: string) => void
 }) {
+  const mine = slot.ids.flatMap((id) => asked.get(id) ?? [])
   if (slot.status !== 'open') {
     const decision = slot.ids.map((id) => decisions[id]).find((d) => d && d.kind !== 'corrected')
     return (
-      <DecidedCard matches={slot.matches} decision={slot.status === 'decided' ? decision : undefined} offline={offline} current={current} onFocus={onFocus} others={slot.lost ? 0 : others} />
+      <DecidedCard matches={slot.matches} decision={slot.status === 'decided' ? decision : undefined} offline={offline} current={current} onFocus={onFocus} others={slot.lost ? 0 : others} left={left} more={more} unanswered={slot.ids.some((id) => unanswered.has(id))} asked={mine} />
     )
   }
   const first = slot.matches[0]!
-  if (slot.lost) return <LostMatchCard match={first} offline={offline} current={current} onFocus={onFocus} onDecided={(saved) => decide(saved.id, { kind: 'rejected', version: saved.version, saved })} />
-  return <OccurrenceCard matches={slot.matches} elsewhere={others} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} current={current} onFocus={onFocus} />
+  if (slot.lost) return <LostMatchCard match={first} offline={offline} current={current} onFocus={onFocus} onDecided={(saved) => decide(saved.id, { kind: 'rejected', version: saved.version, saved })} onUnanswered={() => onUnanswered(first.id)} />
+  return <OccurrenceCard matches={slot.matches} elsewhere={others} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} current={current} onFocus={onFocus} send={send} asked={mine} onDismissAsked={onDismissAsked} />
 }
 
 /** "This is the payment I recorded" keeps its notice and Undo (ADR-0049), inside the decided card. */
 function ReplacedInCard({ decision }: { decision: Decision }) {
   const [open, setOpen] = useState(true)
   return (
-    <HeldHeight never className="mb-3 empty:hidden">
+    <HeldHeight evenPending className="mb-3">
       {open && <ReplacedNotice saved={decision.saved!} replaced={decision.replaced!} where={subjectText(decision.subject!)} onDone={() => setOpen(false)} />}
     </HeldHeight>
   )

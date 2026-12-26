@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
 
 // ErrNotFound is returned when a connection or account does not exist.
@@ -25,6 +26,11 @@ var ErrPurgeBlocked = errors.New("banking: bank facts are still referenced by us
 // disconnected: access to the bank is ended first, then the facts are
 // purged (ADR-0082).
 var ErrPurgeConnected = errors.New("banking: disconnect the connection before purging its bank facts")
+
+// ErrPurgeChanged is returned by a purge whose [PurgeRequest.Confirmation] is
+// not the fingerprint of the plan it would carry out: what would be deleted
+// or kept changed since the person saw the preview (ADR-0111).
+var ErrPurgeChanged = errors.New("banking: the purge preview is out of date")
 
 // IDs are ULIDs assigned by the store; they are Ledger's stable identifiers,
 // independent of provider identifiers.
@@ -171,6 +177,10 @@ type AccountPurposeStore interface {
 	// the choice it replaces, 0 for a first choice. Setting the purpose the
 	// account already has is a no-op: no audit entry, no new version.
 	SetAccountPurpose(ctx context.Context, actor audit.Actor, id AccountID, purpose AccountPurpose, at time.Time, expected int64) error
+	// RestoreAccountPurpose makes the choice again, undoing its removal at
+	// version removed: only while the account has no choice and that was the
+	// last removal, else a *resource.RemovalSupersededError.
+	RestoreAccountPurpose(ctx context.Context, actor audit.Actor, id AccountID, purpose AccountPurpose, at time.Time, removed int64) error
 	// ResetAccountPurpose removes the choice at version expected, falling back
 	// to the default purpose; [ErrNoChoice] when the account has none.
 	ResetAccountPurpose(ctx context.Context, actor audit.Actor, id AccountID, at time.Time, expected int64) error
@@ -292,6 +302,12 @@ type PurgePlan struct {
 	// RefreshRunning is true while a refresh run of the connection younger
 	// than the lease is running.
 	RefreshRunning bool
+	// Fingerprint identifies exactly this plan (SHA-256, hex): the connection
+	// and its version, every count above, the accounts and transactions to
+	// delete, and each payment match on them with its version. A purge asked
+	// for with it as [PurgeRequest.Confirmation] runs only while it still
+	// holds (ADR-0111). It carries no bank data.
+	Fingerprint string
 }
 
 // PurgeSnapshots counts the payment matches on purged transactions that are
@@ -356,6 +372,24 @@ func (p PurgePlan) Refusal() error {
 	return nil
 }
 
+// Check reports why a purge at version expected, confirmed with confirmation,
+// may not carry out the plan: a version conflict, the plan's
+// [PurgePlan.Refusal], or [ErrPurgeChanged]. An empty confirmation is the host
+// command's, which reads and carries out the plan under the instance lock
+// (ADR-0082).
+func (p PurgePlan) Check(expected int64, confirmation string) error {
+	if p.Connection.Version != expected {
+		return &resource.VersionConflictError{Expected: expected, Current: p.Connection.Version}
+	}
+	if err := p.Refusal(); err != nil {
+		return err
+	}
+	if confirmation != "" && confirmation != p.Fingerprint {
+		return ErrPurgeChanged
+	}
+	return nil
+}
+
 // PurgeAudit is the audit entry of a purge carried out as plan: action
 // bank_connection.purged on the connection, the provider and application
 // names, who ran it (by) and the counts. It names no account, description or
@@ -381,6 +415,10 @@ type PurgeRequest struct {
 	Connection ConnectionID
 	// Expected is the connection version the person saw in the dry run.
 	Expected int64
+	// Confirmation is the [PurgePlan.Fingerprint] of the preview the person
+	// confirmed; when set, a plan that differs is refused with
+	// [ErrPurgeChanged].
+	Confirmation string
 	// At is when the purge happens (UTC); Lease is how long a running
 	// refresh run blocks it (<= 0 means [DefaultRunLease]).
 	At    time.Time
@@ -424,6 +462,9 @@ type FactStore interface {
 
 	AddBalances(ctx context.Context, id AccountID, balances []Balance, obtainedAt time.Time) error
 	Balances(ctx context.Context, id AccountID) ([]StoredBalance, error)
+	// LatestBalances returns the newest snapshot of each balance type, at a
+	// cost that does not grow with the history.
+	LatestBalances(ctx context.Context, id AccountID) ([]StoredBalance, error)
 
 	UpsertTransactions(ctx context.Context, id AccountID, txs []KeyedTransaction, seenAt time.Time) ([]TransactionUpsert, error)
 	Transactions(ctx context.Context, id AccountID) ([]StoredTransaction, error)
@@ -446,6 +487,10 @@ type FactStore interface {
 	// RefreshRuns lists a connection's runs, newest first, at most limit
 	// (limit <= 0: all).
 	RefreshRuns(ctx context.Context, id ConnectionID, limit int) ([]RefreshRun, error)
+	// LastFetchedRunAt returns when the latest run of the connection that
+	// fetched something ended: one that succeeded (also with an empty account
+	// list) or was partial. It is zero when there is none.
+	LastFetchedRunAt(ctx context.Context, id ConnectionID) (time.Time, error)
 
 	// MarkAccountsNoLongerReported marks the connection's accounts that are
 	// not in reported as no longer reported (decision D8: never deleted),

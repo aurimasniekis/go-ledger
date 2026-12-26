@@ -113,6 +113,10 @@ type Store interface {
 	// or 0 to create one where there is none; a mismatch is a
 	// *resource.VersionConflictError naming the current version (0: none).
 	SetMark(ctx context.Context, actor audit.Actor, id banking.TransactionID, mark Mark, expected int64) (TransferMark, error)
+	// RestoreMark sets the mark again, undoing its removal at version removed:
+	// only while there is no mark and that was the last removal, else a
+	// *resource.RemovalSupersededError.
+	RestoreMark(ctx context.Context, actor audit.Actor, id banking.TransactionID, mark Mark, removed int64) (TransferMark, error)
 	// ClearMark removes the mark at version expected; [ErrNoMark] when none.
 	ClearMark(ctx context.Context, actor audit.Actor, id banking.TransactionID, expected int64) error
 }

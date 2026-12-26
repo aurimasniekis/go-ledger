@@ -4,12 +4,16 @@ import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CornerDownRight, FolderTree, Plus, Tag, Tags } from 'lucide-react'
 import { ApiError, NetworkError, splitErrors } from '@/lib/api'
+import { WaitingNote } from '@/components/waiting-note'
+import { useSaysMeUnread } from '@/components/me-unread'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
+import { goneToast, isGone, mayBeSaved, notConfirmedText, Unanswered, useSave } from '@/lib/saves'
+import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { DialogContent } from '@/components/ui/dialog'
 import { AboutThis } from '@/components/about-this'
 import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
 import { Card } from '@/components/card'
@@ -27,6 +31,7 @@ import {
   archiveDefinition,
   createDefinition,
   deleteDefinition,
+  getDefinition,
   orgKey,
   patchDefinition,
   removeBucketMember,
@@ -37,9 +42,9 @@ import {
 } from './api'
 import { KIND_NAME, KINDS, type BucketMember, type Definition, type Kind, type ListedDefinition } from './types'
 
-/** Why a change was not saved, in words: nothing is shown as saved until the server accepted it. */
+/** Why a change was not saved, or is not confirmed, in words: nothing is shown as saved until the server accepted it. */
 export function problemText(e: unknown): string {
-  if (e instanceof NetworkError) return 'Not saved: there is no connection to the server. Nothing was changed.'
+  if (e instanceof NetworkError || (e instanceof ApiError && mayBeSaved(e))) return notConfirmedText(e)
   if (e instanceof ApiError && e.code === 'merchant_archived') return 'This merchant is archived or merged, so nothing new can be put on it. Unarchive it first (a merged merchant stays merged). Nothing was changed.'
   if (e instanceof ApiError && e.code === 'version_conflict') return 'This was changed elsewhere. The list is reloaded: check it and try again. Nothing was changed.'
   return e instanceof Error ? e.message : 'Something went wrong. Nothing was changed.'
@@ -63,6 +68,7 @@ const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreg
  */
 export function OrganisationPage({ kind = 'category' }: { kind?: Kind }) {
   const me = useMe()
+  useSaysMeUnread(!me.data)
   const navigate = useNavigate()
   const canRead = holds(me.data?.grants, 'organisation:read')
   const canWrite = holds(me.data?.grants, 'organisation:write')
@@ -104,7 +110,7 @@ export function OrganisationPage({ kind = 'category' }: { kind?: Kind }) {
         description="Categories and labels describe transactions, commitments and bank accounts; buckets group commitments and bank accounts. A bucket holds no money and allocates none."
         actions={
           canWrite ? (
-            <Button onClick={(e) => add.current?.(e.currentTarget)}>
+            <Button data-command={kind} onClick={(e) => add.current?.(e.currentTarget)}>
               <Plus aria-hidden className="size-4" />
               Add {KIND_NAME[kind].one}
             </Button>
@@ -201,6 +207,13 @@ function DefinitionSection({
       addRef.current = null
     }
   }, [addRef])
+  // A dialog closed over a save leaves focus on the row's ⋯ button. When the reload takes the row away, the card takes it.
+  useEffect(() => {
+    if (!opener.current || opener.current.isConnected || document.activeElement !== document.body) return
+    opener.current = null
+    const pressed = header.current?.querySelector<HTMLElement>('[data-segment][aria-pressed="true"]')
+    ;(pressed ?? heading.current)?.focus()
+  }, [list.data])
   // Children for the parent hint come from the whole list, not the filtered one: archived children and a name filter must not hide them.
   const everyCategory = useAllDefinitions('category', undefined, canRead && kind === 'category')
   const refresh = () => qc.invalidateQueries({ queryKey: orgKey })
@@ -215,18 +228,20 @@ function DefinitionSection({
   // Archiving is reversible, so it needs no confirmation: it says what happened and offers Undo. The notice appears only
   // after the server has accepted the change.
   const archive = useMutation({
-    mutationFn: (v: { d: Definition; archive: boolean }) => archiveDefinition(kind, v.d, v.archive),
+    meta: { what: (v: { d: Definition; archive: boolean }) => (v.archive ? 'The archiving of ' : 'The unarchiving of ') + v.d.name },
+    mutationFn: (v: { d: Definition; archive: boolean; undo?: boolean }) => archiveDefinition(kind, v.d, v.archive),
     onMutate: () => setRowError(undefined),
     onSuccess: async (d, v) => {
       await refresh()
       setNotice({
         text: v.archive ? `${d.name} is archived. Everything assigned to it is kept and says archived; nothing new can use it.` : `${d.name} is active again.`,
-        undo: () => archive.mutate({ d, archive: !v.archive }),
+        undo: () => archive.mutate({ d, archive: !v.archive, undo: true }),
       })
     },
-    onError: (e) => {
+    onError: (e, v) => {
       setNotice(null)
-      setRowError(problemText(e))
+      // An Undo refused because the definition changed since its notice: say so, not that it changed elsewhere.
+      setRowError(v.undo && e instanceof ApiError && e.code === 'version_conflict' ? `${v.d.name} has changed since that notice. The list is reloaded: check it and try again. Nothing was changed.` : problemText(e))
       void refresh()
     },
   })
@@ -283,7 +298,7 @@ function DefinitionSection({
         <div className="space-y-3 px-4 pt-3 sm:px-5">
           <FormError message={rowError} />
           {notice && (
-            <div ref={noticeBox} tabIndex={-1} role="status" data-testid="org-notice" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted p-3 text-sm focus:outline-none focus-visible:outline-2 focus-visible:outline-ring">
+            <div ref={noticeBox} tabIndex={-1} role="status" data-testid="org-notice" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted p-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               <span className="min-w-0 flex-[1_1_12rem]">{notice.text}</span>
               {notice.undo && (
                 <Button
@@ -315,12 +330,12 @@ function DefinitionSection({
           )}
           {archive.isPending && (
             <p role="status" className="text-xs text-muted-foreground">
-              Saving… this change is not saved until the server confirms it.
+              Saving… this change is not confirmed until the server answers.
             </p>
           )}
         </div>
-        <div className="px-4 pt-3 pb-1 sm:px-5">
-          <QueryState query={list} label={names.many} stamp="none">
+        <div className="px-4 pt-3 pb-1 has-[[role=alert]]:pb-4 sm:px-5">
+          <QueryState bare query={list} label={names.many} stamp="none">
             {() =>
               items.length === 0 ? (
                 <div className="pb-4">
@@ -446,7 +461,7 @@ function DefinitionSection({
         </div>
       </section>
 
-      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+      <GuardedDialog open={editing !== null} onClose={() => setEditing(null)}>
         <DialogContent
           focusInstead={() => toNotice() || backTo(opener.current)()}
           title={editing === null || editing.d === 'new' ? `Add a ${names.one}` : `Rename ${editing.d.name}`}
@@ -457,8 +472,10 @@ function DefinitionSection({
               kind={kind}
               definition={editing.d === 'new' ? undefined : editing.d}
               hasChildren={editing.d !== 'new' && everyCategory.items.some((c) => c.parent_id === (editing.d as Definition).id)}
-              onDone={async (d, created) => {
+              onDone={async (d, created, stillOpen) => {
                 await refresh()
+                // Closed over while the list reloaded: the toast says it, and a form opened since is left alone.
+                if (!stillOpen()) return
                 producedNotice.current = true
                 setNotice({ text: created ? `${d.name} was added.` : `${d.name} was saved.` })
                 setEditing(null)
@@ -468,8 +485,8 @@ function DefinitionSection({
             />
           )}
         </DialogContent>
-      </Dialog>
-      <Dialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
+      </GuardedDialog>
+      <GuardedDialog open={deleting !== null} onClose={() => setDeleting(null)}>
         <DialogContent
           focusInstead={() => toNotice() || backTo(opener.current)()}
           title={`Delete ${deleting?.d.name ?? names.one}`}
@@ -479,19 +496,28 @@ function DefinitionSection({
             <DeleteForm
               kind={kind}
               definition={deleting.d}
-              onDone={async (n) => {
+              onDone={async (n, gone, stillOpen) => {
                 const d = deleting.d
                 await refresh()
+                if (!stillOpen()) return
                 producedNotice.current = true
-                setNotice({ text: `${d.name} was deleted${n > 0 ? `; ${n} assignment${n === 1 ? '' : 's'} moved to the replacement` : ''}.` })
+                const moved = n > 0 ? `; ${n} assignment${n === 1 ? '' : 's'} moved to the replacement` : ''
+                setNotice({ text: gone === 'already' ? `${d.name} was already deleted.` : `${d.name} was deleted${gone ? ', perhaps by your earlier try' : moved}.` })
                 setDeleting(null)
               }}
               onCancel={() => setDeleting(null)}
-              onConflict={refresh}
+              onConflict={() => {
+                void refresh()
+                // Pressed again, the delete names the version and the name read now.
+                void getDefinition(kind, deleting.d.id).then(
+                  (d) => setDeleting((was) => (was?.d.id === d.id ? { ...was, d } : was)),
+                  () => {},
+                )
+              }}
             />
           )}
         </DialogContent>
-      </Dialog>
+      </GuardedDialog>
       <Sheet open={members !== null} onOpenChange={(o) => !o && setMembers(null)}>
         {members && (
           <SheetContent
@@ -518,7 +544,7 @@ function State({ d, pending }: { d: Definition; pending: boolean }) {
 
 function DefinitionForm({
   kind,
-  definition,
+  definition: opened,
   hasChildren,
   onDone,
   onCancel,
@@ -527,33 +553,59 @@ function DefinitionForm({
   kind: Kind
   definition?: Definition
   hasChildren: boolean
-  onDone: (d: Definition, created: boolean) => void | Promise<void>
+  onDone: (d: Definition, created: boolean, stillOpen: () => boolean) => void | Promise<void>
   onCancel: () => void
   onConflict: () => void
 }) {
   const names = KIND_NAME[kind]
+  /** This form's saves that got no answer, and the definition it is about: the opened one, or the one an earlier save stored. */
+  const [unanswered] = useState(() => new Unanswered())
+  /** The names, each under its parent, that an add sent and got no answer for. */
+  const [tried] = useState(() => new Set<string>())
+  const nameBox = useRef<HTMLInputElement>(null)
+  const [definition, setDefinition] = useState(opened)
   const [name, setName] = useState(definition?.name ?? '')
   const [parent, setParent] = useState(definition?.parent_id ?? '')
   const [local, setLocal] = useState<Record<string, string>>({})
   const parents = useAllDefinitions('category', 'false', kind === 'category')
-  const m = useMutation({
-    mutationFn: () => {
-      if (!definition) return createDefinition(kind, { name: name.trim(), ...(kind === 'category' && parent ? { parent_id: parent } : {}) })
+  const m = useSave<Definition, { definition: Definition | undefined; named: string; parent: string }>({
+    what: `The ${names.one}`,
+    // All read at the press: a save that waits for the network takes nothing changed after it.
+    mutationFn: ({ definition, named, parent }) => {
+      if (!definition) {
+        const key = parent + '/' + named.toLowerCase()
+        return createDefinition(kind, { name: named, ...(kind === 'category' && parent ? { parent_id: parent } : {}) }).catch((e: unknown) => {
+          if (mayBeSaved(e)) tried.add(key)
+          if (!(e instanceof ApiError && e.code === 'duplicate_name' && tried.has(key))) throw e
+          throw new ApiError(e.status, { code: e.code, message: `A ${names.one} named ${named} already exists, perhaps from your earlier try: check the list.` })
+        })
+      }
       // Merge patch: only what changed.
       const patch: { name?: string; parent_id?: string | null } = {}
-      if (name.trim() !== definition.name) patch.name = name.trim()
+      if (named !== definition.name) patch.name = named
       if (kind === 'category' && parent !== (definition.parent_id ?? '')) patch.parent_id = parent || null
-      return patchDefinition(kind, definition, patch)
+      // Compared by all the form says, not by the patch: a name put back to the opened one is in no patch and is still typed.
+      const says = { name: named, ...(kind === 'category' ? { parent_id: parent || null } : {}) }
+      return unanswered.save({ version: definition.version, values: says }, () => patchDefinition(kind, definition, patch), () => getDefinition(kind, definition.id), (now) => {
+        setDefinition(now)
+        onConflict()
+      })
     },
-    onSuccess: (d) => onDone(d, !definition),
+    onSuccess: (d, v): void | Promise<void> => onDone(d, !v.definition, m.tracked.heard),
     onError: (e) => {
-      if (e instanceof ApiError && e.code === 'version_conflict') onConflict()
+      // A name that is taken is in the list behind once that is read again.
+      if (e instanceof ApiError && (e.code === 'version_conflict' || e.code === 'duplicate_name')) onConflict()
     },
   })
+  useSheetUnsaved(name.trim() !== (definition?.name ?? '') || parent !== (definition?.parent_id ?? ''), m.tracked)
   const { fields, form } = splitErrors(m.error, ['name', 'parent_id'])
   const err = { ...fields, ...local }
   const conflict = m.error instanceof ApiError && m.error.code === 'version_conflict'
   const duplicate = m.error instanceof ApiError && m.error.code === 'duplicate_name'
+  // Said at the field, and the button that was pressed was off meanwhile: the field takes the focus.
+  useEffect(() => {
+    if (duplicate) nameBox.current?.focus()
+  }, [duplicate, m.error])
   return (
     <form
       className="space-y-4"
@@ -563,12 +615,12 @@ function DefinitionForm({
         const l: Record<string, string> = {}
         if (!name.trim()) l.name = `Enter a name for the ${names.one}.`
         setLocal(l)
-        if (!l.name) m.mutate()
+        if (!l.name && !m.tracked.busy()) m.mutate({ definition, named: name.trim(), parent })
       }}
     >
-      <FormError message={conflict ? problemText(m.error) : duplicate ? undefined : form} />
+      <FormError message={conflict || (m.error && mayBeSaved(m.error)) ? problemText(m.error) : duplicate ? undefined : form} />
       <Field label="Name" name="name" hint="Free text, at most 80 characters." error={err.name ?? (duplicate ? (m.error as Error).message : undefined)}>
-        {(p) => <Input {...p} autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
+        {(p) => <Input {...p} ref={nameBox} autoFocus maxLength={80} readOnly={m.isPending} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       {kind === 'category' && (
         <Field
@@ -578,7 +630,7 @@ function DefinitionForm({
           error={err.parent_id}
         >
           {(p) => (
-            <Select {...p} value={parent} disabled={hasChildren} onChange={(e) => setParent(e.target.value)}>
+            <Select {...p} value={parent} disabled={hasChildren || m.isPending} onChange={(e) => setParent(e.target.value)}>
               <option value="">None (top level)</option>
               {parents.items
                 .filter((c) => c.parent_id === null && c.id !== definition?.id)
@@ -592,9 +644,9 @@ function DefinitionForm({
         </Field>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={m.isPending}>
+        <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>
           Cancel
-        </Button>
+        </SheetCancel>
         <Button type="submit" disabled={m.isPending}>
           {m.isPending ? 'Saving…' : definition ? 'Save changes' : `Add ${names.one}`}
         </Button>
@@ -604,17 +656,32 @@ function DefinitionForm({
 }
 
 /** Delete, and when the definition is still assigned (409 definition_in_use) the choice of a replacement to move to. */
-function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: Kind; definition: Definition; onDone: (reassigned: number) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
+function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: Kind; definition: Definition; onDone: (reassigned: number, gone: 'earlier' | 'already' | undefined, stillOpen: () => boolean) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
   const names = KIND_NAME[kind]
   const [to, setTo] = useState('')
   const candidates = useAllDefinitions(kind, 'false')
-  const m = useMutation({
-    mutationFn: () => deleteDefinition(kind, definition, to || undefined),
-    onSuccess: (r) => onDone(r.reassigned),
+  /** The deletes that got no answer. */
+  const [unanswered] = useState(() => new Unanswered())
+  const m = useSave<{ reassigned: number; gone: 'earlier' | 'already' | undefined }, { definition: Definition; to: string }>({
+    what: `The deletion of ${definition.name}`,
+    deletes: definition.name,
+    late: (r) => (r.gone === 'already' ? goneToast(definition.name) : { title: `${definition.name} was deleted` }),
+    // The replacement is read at the press: a delete that waits for the network moves the assignments to that one.
+    mutationFn: ({ definition, to }) =>
+      unanswered
+        .send({ version: definition.version, values: {} }, () => deleteDefinition(kind, definition, to || undefined))
+        .then((r) => ({ ...r, gone: undefined }))
+        .catch((e: unknown) => {
+          // Not there any more: after a delete that got no answer, perhaps by that one.
+          if (!isGone(e)) throw e
+          return { reassigned: 0, gone: unanswered.on(definition.version) ? ('earlier' as const) : ('already' as const) }
+        }),
+    onSuccess: (r): void | Promise<void> => onDone(r.reassigned, r.gone, m.tracked.heard),
     onError: (e) => {
       if (e instanceof ApiError && e.code === 'version_conflict') onConflict()
     },
   })
+  useSheetUnsaved(to !== '', m.tracked)
   const inUse = m.error instanceof ApiError && m.error.code === 'definition_in_use'
   const others = candidates.items.filter((c) => c.id !== definition.id)
   return (
@@ -623,7 +690,7 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        m.mutate()
+        if (!m.tracked.busy()) m.mutate({ definition, to })
       }}
     >
       {inUse ? (
@@ -636,7 +703,7 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
       {(inUse || to !== '') && (
         <Field label={`Move the assignments to`} name="reassign_to" hint={`Only an active ${names.one} can take them. The people's own choices stay theirs; automatic ones stay automatic.`}>
           {(p) => (
-            <Select {...p} value={to} onChange={(e) => setTo(e.target.value)}>
+            <Select {...p} value={to} disabled={m.isPending} onChange={(e) => setTo(e.target.value)}>
               <option value="">Choose a {names.one}</option>
               {others.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -647,10 +714,11 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
           )}
         </Field>
       )}
+      <WaitingNote show={m.isPaused} />
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={m.isPending}>
+        <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>
           Cancel
-        </Button>
+        </SheetCancel>
         <Button type="submit" variant="destructive" disabled={m.isPending || (inUse && to === '')}>
           {m.isPending ? 'Deleting…' : inUse ? 'Move assignments and delete' : `Delete ${definition.name}`}
         </Button>
@@ -673,6 +741,7 @@ function MembersList({ bucket, canWrite }: { bucket: Definition; canWrite: boole
   const q = useBucketMembers(bucket.id)
   useLoadAll(q)
   const remove = useMutation({
+    meta: { what: 'The removal of a member from ' + bucket.name },
     mutationFn: (m: BucketMember) => removeBucketMember(bucket.id, m.object_type, m.object_id),
     onSettled: () => qc.invalidateQueries({ queryKey: orgKey }),
   })

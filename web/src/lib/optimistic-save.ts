@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useAnnounce } from '@/components/announcer'
 import { ApiError } from '@/lib/api'
+import { mayBeSaved, useSave, maybeSavedText, type Sent } from '@/lib/saves'
 
 /**
- * Where a save stands. "pending" means sent and not confirmed: the UI must call it "Not saved yet"
+ * Where a save stands. "pending" means sent and not confirmed: the UI must call it "Not confirmed yet"
  * (StatusBadge status="pending") and never show it as saved. "failed" means the server refused or was
- * unreachable and everything shown for it has been rolled back. "saved" means the server confirmed
+ * unreachable and everything shown for it has been rolled back; after no answer or a 5xx it may be saved all the same (mayBeSaved). "saved" means the server confirmed
  * and the cached data was reconciled with the server's answer.
  */
 export type SavePhase = 'idle' | 'pending' | 'failed' | 'saved'
@@ -17,6 +18,10 @@ export interface OptimisticSaveOptions<TVars, TServer, TCache> {
   /** Other cached queries the save changes (another screen's figures); refetched with queryKey, and the save stays pending until they are. */
   alsoInvalidate?: QueryKey[]
   mutationFn: (vars: TVars) => Promise<TServer>
+  /** For a form in a Sheet: what is saved ("The payment"), in the notice about a save whose Sheet was closed. onSaved says a success itself, also then. */
+  what?: string
+  /** For a form that names a version: what the save writes on which one (useSave). */
+  sends?: (vars: TVars) => Sent | undefined
   /**
    * Optional: show the change in the cache at once. Leave it out for money-facing changes (a recorded
    * payment): the hook then only reports "pending" and nothing is shown as changed before the server confirms.
@@ -50,7 +55,7 @@ export const isVersionConflict = (e: unknown): e is ApiError => e instanceof Api
  * A failed save keeps its variables so retry() resends exactly what the user asked for, except after a
  * version conflict, where the cache is refetched and retry() only resends variables rebuilt by `rebase`;
  * discard() drops it. Every failure invalidates the affected queries. Failure and the confirmed save are
- * announced through the live region (pending is shown by the caller as "Not saved yet", not announced).
+ * announced through the live region (pending is shown by the caller as "Not confirmed yet", not announced).
  *
  * The stale-version protection covers retry() only. save() sends the variables it is given, so a caller that calls
  * save() again with a version it already holds resends that version. A consumer of a versioned object must take the
@@ -66,7 +71,13 @@ export function useOptimisticSave<TVars, TServer = unknown, TCache = unknown>(o:
     opts.current = o
   })
 
-  const m = useMutation<TServer, Error, TVars, { previous: TCache | undefined; applied: boolean }>({
+  const m = useSave<TServer, TVars, { previous: TCache | undefined; applied: boolean }>({
+    what: o.what ?? 'The change',
+    late: 'itself',
+    sends: o.sends,
+    onDrop: () => {
+      inFlight.current = false
+    },
     mutationFn: (vars) => opts.current.mutationFn(vars),
     onMutate: async (vars) => {
       const { queryKey, apply } = opts.current
@@ -82,7 +93,7 @@ export function useOptimisticSave<TVars, TServer = unknown, TCache = unknown>(o:
       // Whatever went wrong, what is cached may no longer be what the server holds: fetch it again.
       void qc.invalidateQueries({ queryKey })
       for (const k of alsoInvalidate ?? []) void qc.invalidateQueries({ queryKey: k })
-      const text = messages?.failed?.(error) ?? (isVersionConflict(error) ? 'Not saved: this changed elsewhere. The latest version has been loaded; review it and save again.' : `Not saved: ${error.message}`)
+      const text = messages?.failed?.(error) ?? (isVersionConflict(error) ? 'Not saved: this changed elsewhere. The latest version has been loaded; review it and save again.' : mayBeSaved(error) ? `Not confirmed: ${maybeSavedText(error.message)}` : `Not saved: ${error.message}`)
       // A session that ended says so itself (lib/session-end); the server's words would read as a second problem.
       if (text && !(error instanceof ApiError && error.code === 'unauthenticated')) announce(text, 'assertive')
     },
@@ -133,5 +144,7 @@ export function useOptimisticSave<TVars, TServer = unknown, TCache = unknown>(o:
     save,
     retry,
     discard: m.reset,
+    /** For the close guard of a Sheet (lib/saves). */
+    tracked: m.tracked,
   }
 }

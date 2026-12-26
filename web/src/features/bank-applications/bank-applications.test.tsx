@@ -295,6 +295,101 @@ describe('bank applications', () => {
     expect(sent(calls, 'PATCH').map((c) => c.headers['If-Match'])).toEqual(['"2"', '"5"'])
   })
 
+  it.each([
+    ['the values alone', false],
+    ['a key, which cannot be found again', true],
+  ])('after a lost answer to a save of %s', async (_what, withKey) => {
+    const user = userEvent.setup()
+    let current = stored()
+    const calls = installApi(
+      withApps([], {
+        'GET /api/v1/bank-applications': () => ok({ items: [current] }),
+        'PATCH /api/v1/bank-applications/personal': (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version! } })
+          current = stored({ version: current.version! + 1, environment: 'sandbox', ...(withKey ? { private_key_set_at: '2026-11-21T10:00:00Z' } : {}) })
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Change')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
+    await user.selectOptions(dlg.getByLabelText('Environment'), 'sandbox')
+    if (withKey) {
+      await user.click(dlg.getByLabelText('New private key (optional)'))
+      await user.paste(SENTINEL)
+    }
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await dlg.findByRole('alert')
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    if (withKey) expect(await dlg.findByRole('region', { name: 'Changed elsewhere' })).toHaveTextContent('Private key. It was written again or cleared elsewhere.')
+    else {
+      expect(await dlg.findByText('Your earlier save was stored. There is nothing left to save.')).toBeInTheDocument()
+      expect(dlg.queryByText(/changed elsewhere/i)).toBeNull()
+    }
+    expect(sent(calls, 'PATCH')).toHaveLength(2)
+  })
+
+  it('saves a value put back to what it was after a lost answer', async () => {
+    const user = userEvent.setup()
+    let current = stored()
+    const calls = installApi(
+      withApps([], {
+        'GET /api/v1/bank-applications': () => ok({ items: [current] }),
+        'PATCH /api/v1/bank-applications/personal': (r) => {
+          if (r.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version! } })
+          current = stored({ ...(r.body as Partial<ManagedApplication>), version: current.version! + 1 })
+          if (sent(calls, 'PATCH').length === 1) throw new TypeError('Failed to fetch')
+          return ok(current)
+        },
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Change')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
+    const environment = () => dlg.getByLabelText('Environment')
+    const was = (environment() as HTMLSelectElement).value
+    const press = () => user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await user.selectOptions(environment(), was === 'sandbox' ? 'production' : 'sandbox')
+    await press()
+    await dlg.findByRole('alert')
+    await user.selectOptions(environment(), was)
+    await press()
+    expect(await dlg.findByText('Your earlier save was stored. What you changed after it is not saved yet: save again.')).toBeInTheDocument()
+    await press()
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(3))
+    expect(current.environment).toBe(was)
+  })
+
+  it('still sends a value put back, when that save lost its answer too', async () => {
+    const user = userEvent.setup()
+    const calls = installApi(
+      withApps([], {
+        'GET /api/v1/bank-applications': () => ok({ items: [stored()] }),
+        'PATCH /api/v1/bank-applications/personal': () => {
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Change')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
+    const environment = () => dlg.getByLabelText('Environment')
+    const was = (environment() as HTMLSelectElement).value
+    const press = () => user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    await user.selectOptions(environment(), was === 'sandbox' ? 'production' : 'sandbox')
+    await press()
+    await dlg.findByRole('alert')
+    await user.selectOptions(environment(), was)
+    await press()
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(2))
+    // And once more: the first one may be stored, so what it changed still goes along.
+    await waitFor(() => expect(dlg.getByRole('button', { name: 'Save changes' })).toBeEnabled())
+    await press()
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(3))
+    expect(sent(calls, 'PATCH')[2]!.body).toHaveProperty('environment', was)
+  })
+
   it('tells of a key replaced meanwhile, and closing with a typed key asks first', async () => {
     const user = userEvent.setup()
     let current = stored()
@@ -360,7 +455,8 @@ describe('bank applications', () => {
     renderApp('/admin/bank-applications')
     await choose(user, 'personal', 'Disable')
     const dlg = await screen.findByRole('alertdialog', { name: 'Disable personal?' })
-    expect(dlg).toHaveTextContent('show as disconnected until it is enabled again')
+    expect(dlg).toHaveTextContent('show as Application off until it is turned on again. Their last balances still count.')
+    expect(dlg).not.toHaveTextContent('show as disconnected')
     expect(sent(calls, 'PATCH')).toHaveLength(0)
     await user.click(within(dlg).getByRole('button', { name: 'Disable application' }))
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1))
@@ -368,7 +464,7 @@ describe('bank applications', () => {
     expect(await within(await row('personal')).findByText('Disabled')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: /personal, stored here/ })).toHaveFocus())
     await choose(user, 'old', 'Enable')
-    expect(await screen.findByRole('alert')).toHaveTextContent('old was not enabled. This application was changed elsewhere')
+    expect(await screen.findByRole('alert')).toHaveTextContent('old was not enabled. This application changed since this page was read')
   })
 
   it('leads from the details to the change sheet, and back to the row', async () => {
@@ -420,6 +516,25 @@ describe('bank applications', () => {
     expect(sent(calls, 'DELETE')[0]!.headers['If-Match']).toBe('"2"')
     expect(await screen.findByText(/No bank application is set up/)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Bank applications' })).toHaveFocus())
+  })
+
+  it('does not call an application deleted that may have been renamed', async () => {
+    const user = userEvent.setup()
+    let items = [stored()]
+    installApi(
+      withApps([], {
+        'GET /api/v1/bank-applications': () => ok({ items }),
+        'DELETE /api/v1/bank-applications/personal': () => ((items = []), fail(404, 'not_found', 'no such resource')),
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Delete')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete application' }))
+    expect((await screen.findAllByText('There is no bank application called personal any more.'))[0]).toBeInTheDocument()
+    expect(screen.getAllByText('It was deleted or renamed: check the list.')[0]).toBeInTheDocument()
+    expect(screen.queryByText(/already deleted/)).toBeNull()
+    expect(await screen.findByText(/No bank application is set up/)).toBeInTheDocument()
+    expect(screen.queryByText(/no such resource/)).toBeNull()
   })
 
   it('lets a stored application shadowed by a configured slot be disabled and deleted by its id, not changed', async () => {

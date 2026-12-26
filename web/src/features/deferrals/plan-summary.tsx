@@ -10,12 +10,13 @@ import type { DeferralPlan } from './types'
  * the overdue status, the planned catch-up date and a documented grace period stay distinguishable without colour.
  * A plan changes when an amount is planned, not whether it is owed: the text says so.
  */
-export function PlanSummary({ plan, ownMonth }: { plan: DeferralPlan; ownMonth: string }) {
+export function PlanSummary({ plan, ownMonth, notRecorded }: { plan: DeferralPlan; ownMonth: string; notRecorded?: boolean }) {
   const moved = monthOfDate(plan.planned_date) !== ownMonth
   const feeOnly = plan.occurrence_status === 'paid'
   return (
-    <div data-testid="plan-summary" className="space-y-1 rounded-md border border-border-control p-2 text-sm">
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5">
+    <div data-testid="plan-summary" className="@container space-y-1 rounded-md border border-border-control p-2 text-sm">
+      {/* One column where the two would not fit (large text on a small screen); rem, so it follows the text size. */}
+      <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-2 gap-y-0.5 @min-[18rem]:grid-cols-[auto_minmax(0,1fr)]">
         <dt className="flex items-center gap-1 font-medium">
           <CalendarDays aria-hidden className="size-4" />
           Original due date
@@ -52,11 +53,15 @@ export function PlanSummary({ plan, ownMonth }: { plan: DeferralPlan; ownMonth: 
             : 'The planned date has passed and the amount is still owed. You can plan a new date.'}
         </p>
       )}
-      {!feeOnly && (
+      {notRecorded ? (
+        <p className="text-muted-foreground">
+          Not recorded: it was due before this commitment was created, so it is not counted as outstanding and the plan cannot be changed.
+        </p>
+      ) : !feeOnly && (
         <p className="text-muted-foreground">
           {moved ? (
             <>
-              Still owed in {monthLabel(ownMonth)} ({<Amount amount={plan.outstanding_amount.amount} currency={plan.outstanding_amount.currency} />}); planned in{' '}
+              Still owed in {monthLabel(ownMonth)} ({<Amount amount={plan.outstanding_amount.amount} currency={plan.outstanding_amount.currency} wrapCode className="@min-[12rem]:whitespace-nowrap" />}); planned in{' '}
               {monthLabel(plan.planned_month)}.{' '}
             </>
           ) : null}

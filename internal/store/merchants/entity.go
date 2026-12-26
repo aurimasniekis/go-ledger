@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -462,9 +463,9 @@ func (s *Store) RemoveAlias(ctx context.Context, actor audit.Actor, id string, a
 // are counted in Kept. from is left archived with merged_into_id = into (so
 // its id still resolves), and merchants merged into from earlier now point at
 // into. into must be active and at version expected; from may be archived but
-// not merged. One audit event (merchant.merged, target into) records the
+// not merged, and is at version expectedFrom unless that is 0. One audit event (merchant.merged, target into) records the
 // counts.
-func (s *Store) Merge(ctx context.Context, actor audit.Actor, into string, expected int64, from string) (merchants.MergeResult, error) {
+func (s *Store) Merge(ctx context.Context, actor audit.Actor, into string, expected int64, from string, expectedFrom int64) (merchants.MergeResult, error) {
 	if into == from {
 		return merchants.MergeResult{}, merchants.ErrMergeSelf
 	}
@@ -491,6 +492,11 @@ func (s *Store) Merge(ctx context.Context, actor audit.Actor, into string, expec
 		}
 		if source.MergedInto != "" {
 			return merchants.ErrMerged
+		}
+		if expectedFrom != 0 {
+			if err := checkVersion(source, expectedFrom); err != nil {
+				return fmt.Errorf("%w: %w", merchants.ErrSourceChanged, err)
+			}
 		}
 		exec := func(q string, args ...any) (int, error) {
 			r, err := tx.ExecContext(ctx, q, args...)

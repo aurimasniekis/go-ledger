@@ -121,6 +121,8 @@ var permissionMatrix = map[string]string{
 	"POST /api/v1/payment-matches/{id}/reverse":                           "commitments:write",
 	"POST /api/v1/payment-matches/{id}/unconfirm":                         "commitments:write",
 	"POST /api/v1/payment-matches/{id}/unreject":                          "commitments:write",
+	"POST /api/v1/payment-matches/reject-group":                           "commitments:write",
+	"POST /api/v1/payment-matches/unreject-group":                         "commitments:write",
 	"POST /api/v1/payment-matches/{id}/confirm-replacing":                 "commitments:write",
 	"GET /api/v1/deferral-plans":                                          "commitments:read",
 	"POST /api/v1/deferral-plans":                                         "commitments:write",
@@ -146,6 +148,8 @@ var permissionMatrix = map[string]string{
 	"POST /api/v1/bank-connections/{id}/reconnect":                            "connections:write",
 	"POST /api/v1/bank-connections/{id}/refresh":                              "connections:write",
 	"POST /api/v1/bank-connections/{id}/disconnect":                           "connections:write",
+	"GET /api/v1/bank-connections/{id}/purge-preview":                         "connections:read",
+	"POST /api/v1/bank-connections/{id}/purge":                                "connections:write+recent+root-token",
 	"GET /api/v1/bank-accounts":                                               "connections:read",
 	"GET /api/v1/bank-accounts/{id}":                                          "connections:read",
 	"PUT /api/v1/bank-accounts/{id}/purpose":                                  "connections:write",
@@ -817,6 +821,7 @@ func newFakeBanking(db *store.DB, al interface {
 	dev = bankingtest.New(bankingtest.Options{Mode: banking.ModeDeveloper, Now: clock}, bankingtest.Standard())
 	facts := bankfacts.New(db, nil).WithAudit(al)
 	svc = &bankconnect.Service{Facts: facts, Providers: map[string]banking.Provider{app.Capabilities().Application: app, dev.Capabilities().Application: dev},
-		Engine: bankimport.New(facts, bankimport.Options{Now: clock, Sleep: func(context.Context, time.Duration) error { return nil }}), Audit: al, RedirectURL: "https://ledger.example/connections/callback", Now: clock}
+		Engine: bankimport.New(facts, bankimport.Options{Now: clock, Sleep: func(context.Context, time.Duration) error { return nil }}), Audit: al, RedirectURL: "https://ledger.example/connections/callback", Now: clock,
+		PurgeBackup: purgeBackup(db.Path(), 0)}
 	return app, dev, svc
 }

@@ -2,7 +2,8 @@ import { Fragment, useId, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
 import { ChevronRight, Ellipsis, Info, Sparkles } from 'lucide-react'
-import { MenuRoot, PopoverRoot } from '@/components/menu-roots'
+import { MenuContent } from '@/components/menu-content'
+import { MenuRoot, PopoverContent, PopoverRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
@@ -26,7 +27,7 @@ import { kindIcon } from '@/features/commitments/kind-icon'
 export const OFFLINE_NOTE_ID = 'record-offline-note'
 
 /**
- * How old fetched data may get before the view calls it stale. A placeholder:
+ * How old the page's data may get before the view calls it stale. A placeholder:
  * the freshness thresholds are an unresolved product decision.
  */
 export const STALE_AFTER_MS = 5 * 60 * 1000
@@ -41,7 +42,7 @@ export interface MonthBoardProps {
   data?: MonthSummary
   error?: Error | null
   isFetching: boolean
-  /** When the data was fetched (ms since epoch). */
+  /** When the page last read the data (ms since epoch). */
   dataUpdatedAt: number
   now: number
   onRetry: () => void
@@ -74,7 +75,7 @@ export function MonthBoard(p: MonthBoardProps) {
   if (p.status === 'pending') return <LoadingState label={label} />
   if (!p.data) {
     return isNetworkError(p.error) ? (
-      <DisconnectedState onRetry={p.onRetry}>No month has loaded yet, so there is nothing to show. Nothing was changed.</DisconnectedState>
+      <DisconnectedState onRetry={p.onRetry}>No month has loaded yet, so there is nothing to show.</DisconnectedState>
     ) : (
       <FailedState title="Could not load this month" error={p.error} onRetry={p.onRetry}>
         Another month may still load.
@@ -118,7 +119,7 @@ export function MonthBoard(p: MonthBoardProps) {
  * failed data does not turn saving off: only offline does (C-UI-STALE-SAVE-1, ADR-0095).
  */
 function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
-  const fetchedAge = ageLabel(p.dataUpdatedAt, p.now)
+  const age = ageLabel(p.dataUpdatedAt, p.now)
   const failedRefresh = p.status === 'error'
   const stale = !failedRefresh && p.now - p.dataUpdatedAt > STALE_AFTER_MS
   if (!p.offline && !failedRefresh && !stale && !p.isFetching) return null
@@ -132,13 +133,13 @@ function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
         ) : failedRefresh ? (
           <StatusBadge status="error" label="Refresh failed" />
         ) : stale ? (
-          <StatusBadge status="stale" label={'Stale, fetched ' + fetchedAge} />
+          <StatusBadge status="stale" label={'Stale, updated ' + age} />
         ) : null}
         {p.isFetching && <span role="status">Refreshing…</span>}
       </div>
       {failedRefresh && (
         <p role="alert">
-          The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, fetched {fetchedAge}; it may be out of date.
+          The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, updated {age}; it may be out of date.
         </p>
       )}
     </section>
@@ -158,12 +159,13 @@ function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | 
   if (!t) return null
   const n = t.occurrence_count
   return (
-    <section aria-labelledby="month-totals" className="space-y-4">
+    <section aria-labelledby="month-totals" className="@container space-y-4">
       <h2 id="month-totals" className="sr-only">
         Recorded commitments, {t.currency}
       </h2>
-      {/* Two by two on a phone, four across from lg; one column when the text is large enough that two would not fit (10rem). */}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-3 lg:grid-cols-4 lg:gap-4">
+      {/* Two by two on a phone, four across where the section has 42rem (from lg at 100 % text); fewer when large text leaves
+          less, one column when two would not fit (10rem). Four narrow tiles would squeeze their figures out of reading. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-3 @min-[42rem]:grid-cols-4 lg:gap-4">
         <StatTile
           level={3}
           tone="neutral"
@@ -190,7 +192,7 @@ function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | 
               {/* Carried-in rows are not in this month's overdue: name the month, so an Overdue group of carried-in rows below never contradicts it. */}
               {hasAmount(t.overdue) ? (
                 <>
-                  includes <Money amount={t.overdue.amount} currency={t.overdue.currency} size="inline" code={false} /> overdue
+                  includes <Money amount={t.overdue.amount} currency={t.overdue.currency} size="inline" fit code={false} /> overdue
                 </>
               ) : (
                 'nothing overdue from ' + monthNameOf(data.month)
@@ -229,7 +231,7 @@ const GROUP = 'inline-block max-w-full'
 
 function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
   // Inline Money without the code: the line starts with its currency.
-  const money = (m: MoneyT) => <Money amount={m.amount} currency={m.currency} size="inline" code={false} />
+  const money = (m: MoneyT) => <Money amount={m.amount} currency={m.currency} size="inline" fit code={false} />
   const nothingPaidOrOverdue = !hasAmount(t.paid) && !hasAmount(t.overdue)
   return (
     <div data-testid={'currency-' + t.currency} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 text-small">
@@ -239,7 +241,7 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
       ) : t.upcoming && nothingPaidOrOverdue ? (
         <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
           <span className={GROUP}>
-            <Money amount={t.upcoming.amount} currency={t.upcoming.currency} size="inline" /> upcoming
+            <Money amount={t.upcoming.amount} currency={t.upcoming.currency} size="inline" fit /> upcoming
           </span>
           {' · '}
           <span className={GROUP}>nothing paid yet</span>
@@ -279,8 +281,8 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
         <span className="flex min-w-0 basis-full items-start gap-2 text-muted-foreground sm:basis-auto">
           <span data-testid={'plan-figures-' + t.currency} className="min-w-0">
             Planned this month{' '}
-            <strong data-testid={'planned-' + t.currency} className="font-semibold whitespace-nowrap text-foreground">
-              <Money amount={t.planned.amount} currency={t.planned.currency} size="inline" />
+            <strong data-testid={'planned-' + t.currency} className="font-semibold text-foreground">
+              <Money amount={t.planned.amount} currency={t.planned.currency} size="inline" fit />
             </strong>
             {t.deferred_out && (
               <>
@@ -308,7 +310,7 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
         <p className="basis-full text-label text-muted-foreground">
           {hasAmount(t.overpaid) && (
             <>
-              Includes <Money amount={t.overpaid.amount} currency={t.overpaid.currency} size="inline" /> paid above the amounts due.{' '}
+              Includes <Money amount={t.overpaid.amount} currency={t.overpaid.currency} size="inline" fit /> paid above the amounts due.{' '}
             </>
           )}
           {t.unconverted_evidence_count > 0 && (
@@ -380,12 +382,7 @@ function PlannedHelp({ t }: { t: MonthTotals }) {
         <Info aria-hidden className="size-3.5" />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={6}
-          collisionPadding={12}
-          className="z-50 w-80 max-w-[calc(100vw-24px)] space-y-2 rounded-xl border border-border bg-surface-raised p-4 text-small text-foreground shadow-card"
-        >
+        <PopoverContent align="end" className="w-80 space-y-2 text-small text-foreground">
           <p className="font-semibold">Planned this month, {t.currency}</p>
           <p className="text-muted-foreground">Planned this month = still due − deferred to a later month + carried in + fees still planned. A plan changes when an amount is planned, not whether it is owed.</p>
           <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1">
@@ -401,7 +398,7 @@ function PlannedHelp({ t }: { t: MonthTotals }) {
               ))}
           </dl>
           <p className="text-label text-muted-foreground">Each currency is totalled on its own; amounts in different currencies are never added together or converted. {CAVEAT}</p>
-        </Popover.Content>
+        </PopoverContent>
       </Popover.Portal>
     </PopoverRoot>
   )
@@ -499,7 +496,7 @@ const moneyFact = (before: string, m: MoneyT, after: string, more: Partial<Fact>
   node: (
     <>
       {before}
-      <Money amount={m.amount} currency={m.currency} size="inline" />
+      <Money amount={m.amount} currency={m.currency} size="inline" fit />
       {after}
     </>
   ),
@@ -647,15 +644,17 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
       data-group={group}
       className={cn('@container relative px-4 sm:px-5', isManual(provenance) && 'border-l-2 border-dashed border-l-manual pl-[calc(1rem-2px)] sm:pl-[calc(1.25rem-2px)]')}
     >
-      {/* The date block, the icon and the ⋯ keep their own columns; only the middle wraps (the amount moves under the name when it does not fit). */}
-      <div className="flex min-h-14 items-center gap-x-3 py-2 @max-[12rem]:flex-wrap lg:gap-x-4 lg:py-2.5">
+      {/* The date block, the icon and the ⋯ keep their own columns; only the middle wraps (the amount moves under the name when it does not fit).
+          From lg a row has the wide layout (the icon, Record payment beside it) only while it has 30rem: with large text the same window
+          leaves it less, and it takes the phone's layout, with Record payment in the ⋯ menu. */}
+      <div className="flex min-h-14 items-center gap-x-3 py-2 @max-[12rem]:flex-wrap lg:@min-[30rem]:gap-x-4 lg:py-2.5">
         <div aria-hidden className="w-9 shrink-0 text-center leading-tight">
           <div className="text-base font-semibold tabular-nums">{day}</div>
           <div className="text-label font-medium tracking-wide text-muted-foreground uppercase">{month}</div>
         </div>
         {/* One icon per row: the overdue tint says overdue; the triangle is the status pill's. */}
-        <IconBox icon={kindIcon(i.commitment_kind)} size="md" className={cn('max-lg:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')} />
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 @max-[12rem]:order-last @max-[12rem]:basis-full lg:gap-x-4 lg:@min-[48rem]:flex-nowrap">
+        <IconBox icon={kindIcon(i.commitment_kind)} size="md" className={cn('hidden lg:@min-[30rem]:grid', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')} />
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 @max-[12rem]:order-last @max-[12rem]:basis-full lg:@min-[30rem]:gap-x-4 lg:@min-[48rem]:flex-nowrap">
           <div className="min-w-0 flex-1 basis-24">
             <Link
               to="/commitments/$id"
@@ -680,25 +679,25 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
             </SubLine>
           </div>
           {/* A part payment stacks at every width: what is paid as the figure, "of" the amount muted under it. */}
-          <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-1 max-lg:max-w-[min(7rem,100%)] lg:@min-[48rem]:flex-row-reverse lg:@min-[48rem]:items-center lg:@min-[48rem]:gap-4">
+          <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-1 max-lg:max-w-[min(7rem,100%)] lg:@max-[30rem]:max-w-[min(7rem,100%)] lg:@min-[48rem]:flex-row-reverse lg:@min-[48rem]:items-center lg:@min-[48rem]:gap-4">
             <span className="max-w-full text-right lg:@min-[48rem]:w-36" data-testid="row-amount">
               {pay.status === 'partially_paid' || overriddenShort(i) ? (
                 <span className="flex flex-col items-end">
-                  <Money amount={pay.paid_amount.amount} currency={pay.paid_amount.currency} size="row" wrapCode className="text-small leading-5 lg:text-base lg:leading-6" />{' '}
+                  <Money amount={pay.paid_amount.amount} currency={pay.paid_amount.currency} size="row" fit alignEnd wrapCode className="text-small leading-5 lg:text-base lg:leading-6" />{' '}
                   <span data-testid="row-amount-of" className="text-label leading-4 text-muted-foreground lg:text-small lg:leading-5 lg:whitespace-nowrap">
-                    of <Money amount={i.amount.amount} currency={i.amount.currency} size="inline" code={false} />
+                    of <Money amount={i.amount.amount} currency={i.amount.currency} size="inline" fit code={false} />
                   </span>
                 </span>
               ) : (
-                <Money amount={i.amount.amount} currency={i.amount.currency} size="row" wrapCode className="text-small lg:text-base" />
+                <Money amount={i.amount.amount} currency={i.amount.currency} size="row" fit alignEnd wrapCode className="text-small lg:text-base" />
               )}
             </span>
-            <StatusPill status={pay.status} timing={pay.timing} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:rounded-md max-lg:leading-[1.18] max-lg:whitespace-normal max-lg:justify-end max-lg:text-right lg:h-6 lg:px-2" />
+            <StatusPill status={pay.status} timing={pay.timing} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:rounded-md max-lg:leading-[1.18] max-lg:whitespace-normal max-lg:justify-end max-lg:text-right lg:@max-[30rem]:h-auto lg:@max-[30rem]:justify-end lg:@max-[30rem]:rounded-md lg:@max-[30rem]:py-0 lg:@max-[30rem]:text-right lg:@max-[30rem]:leading-[1.18] lg:@max-[30rem]:whitespace-normal lg:@min-[30rem]:h-6 lg:@min-[30rem]:px-2" />
           </div>
         </div>
         {/* Record payment sits on the name's first line, not centred on a tall row (1440 px at 200 % text). The 2 rem button over
             the 1.5 rem line is nudged up 0.25 rem ((1.5 rem - 2 rem) / 2), which centres it on the first line of a tall row at 200 % text. */}
-        <div className="hidden shrink-0 justify-end lg:flex lg:@min-[48rem]:w-36 lg:self-start lg:-mt-1">
+        <div className="hidden shrink-0 justify-end lg:@min-[30rem]:flex lg:@min-[48rem]:w-36 lg:self-start lg:-mt-1">
           {canRecord && (
             <Button
               variant={group === 'overdue' ? 'outline' : 'ghost'}
@@ -722,7 +721,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
             <Ellipsis aria-hidden className="size-4" />
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 min-w-52 rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
+            <MenuContent>
               {canRecord && (
                 <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('record', i, trigger())}>
                   Record payment
@@ -757,7 +756,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
               <DropdownMenu.Item className={MENU_ITEM} onSelect={() => p.onAction('details', i, trigger())}>
                 Details
               </DropdownMenu.Item>
-            </DropdownMenu.Content>
+            </MenuContent>
           </DropdownMenu.Portal>
         </MenuRoot>
       </div>
@@ -774,7 +773,7 @@ export function SuggestionPointer({ item, suggestions }: { item: MonthItem; sugg
   const one = suggestions.length === 1 ? suggestions[0] : undefined
   const tx = one?.transaction
   return (
-    <div className="pb-2.5 lg:pl-[6.5rem]">
+    <div className="pb-2.5 lg:@min-[30rem]:pl-[6.5rem]">
       <Link
         to="/matches"
         search={{ occurrence: item.id }}

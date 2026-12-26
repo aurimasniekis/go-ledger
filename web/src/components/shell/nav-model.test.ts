@@ -94,6 +94,10 @@ describe('document titles', () => {
   })
   it('an unknown address is Page not found', () => {
     expect(documentTitle('/no/such/page')).toBe('Page not found - Ledger')
-    expect(documentTitle('/month', true)).toBe('Page not found - Ledger')
+    expect(documentTitle('/sign-in-foo')).toBe('Page not found - Ledger')
+  })
+  it('knows a page whatever the letter case and trailing slash of its address', () => {
+    expect(documentTitle('/Sign-In')).toBe('Sign in - Ledger')
+    expect(documentTitle('/Account/Security/')).toBe('Account security - Ledger')
   })
 })

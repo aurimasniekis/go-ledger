@@ -295,7 +295,8 @@ func TestMCPClientListsToolsAndCallsReadTool(t *testing.T) {
 	}
 
 	sum := call(t, cs, "get_month_summary", map[string]any{"month": "2026-11"})
-	if sum.IsError || !strings.Contains(resultText(sum), "freshness") || !strings.Contains(resultText(sum), "12.50") {
+	if sum.IsError || !strings.Contains(resultText(sum), "freshness") || !strings.Contains(resultText(sum), "12.50") ||
+		!strings.Contains(resultText(sum), `"reading"`) || !strings.Contains(resultText(sum), `"banks_affected"`) {
 		t.Fatalf("get_month_summary: %s", resultText(sum))
 	}
 	occ := call(t, cs, "list_occurrences", map[string]any{"month": "2026-11"})
@@ -572,7 +573,14 @@ func routeOfTool(routes map[string]httpapi.Route, tl mcpserver.Tool) (httpapi.Ro
 // TestMCPHTTPGrantParity: the grant a tool declares is the grant of the route it
 // maps to, and for every tool and every kind of token the MCP outcome (allowed
 // or permission error) is the HTTP outcome (not 403, or 403).
-const fakeID = "01JD3Y4C8V9M2Q7W5R6T0XZBNT"
+const (
+	fakeID  = "01JD3Y4C8V9M2Q7W5R6T0XZBNT"
+	fakeID2 = "01JD3Y4C8V9M2Q7W5R6T0XZBNV"
+)
+
+func fakeGroup() []map[string]any {
+	return []map[string]any{{"id": fakeID, "version": 1}, {"id": fakeID2, "version": 1}}
+}
 
 func createMatchArgs() map[string]any {
 	return map[string]any{"transaction_id": fakeID, "occurrence_id": fakeID, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}}
@@ -703,6 +711,12 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		},
 		"unreject_payment_match": func() (string, string, string) {
 			return "POST", "/payment-matches/" + fakeID + "/unreject", `{"version":1}`
+		},
+		"reject_payment_match_group": func() (string, string, string) {
+			return "POST", "/payment-matches/reject-group", `{"matches":[{"id":"` + fakeID + `","version":1},{"id":"` + fakeID2 + `","version":1}]}`
+		},
+		"unreject_payment_match_group": func() (string, string, string) {
+			return "POST", "/payment-matches/unreject-group", `{"matches":[{"id":"` + fakeID + `","version":1},{"id":"` + fakeID2 + `","version":1}]}`
 		},
 		"confirm_payment_match_replacing": func() (string, string, string) {
 			return "POST", "/payment-matches/" + fakeID + "/confirm-replacing", `{"version":1,"manual_payment_ids":["` + fakeID + `"]}`
@@ -955,6 +969,8 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"reverse_payment_match":               {"id": fakeID, "version": 1},
 		"unconfirm_payment_match":             {"id": fakeID, "version": 1},
 		"unreject_payment_match":              {"id": fakeID, "version": 1},
+		"reject_payment_match_group":          {"matches": fakeGroup()},
+		"unreject_payment_match_group":        {"matches": fakeGroup()},
 		"confirm_payment_match_replacing":     {"id": fakeID, "version": 1, "manual_payment_ids": []string{fakeID}},
 		"run_payment_matching":                nil,
 		"get_latest_payment_matching_run":     nil,

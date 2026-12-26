@@ -1,10 +1,16 @@
 import { ApiError, NetworkError } from '@/lib/api'
+import { mayBeSaved, NotSent, notConfirmedText } from '@/lib/saves'
 
 const UNKNOWN = 'The result is unknown: reload the merchant to check before trying again.'
 
+/** A save that may be stored and could not be checked, in its own words. */
+export class Unconfirmed extends Error {}
+
 /** Why a merchant change was not saved, in words: nothing is shown as saved until the server accepted it. */
-export function merchantProblem(e: unknown): string {
-  if (e instanceof NetworkError) return `Not confirmed: there is no connection to the server. ${UNKNOWN}`
+export function merchantProblem(e: unknown, open = UNKNOWN): string {
+  if (e instanceof NotSent || e instanceof Unconfirmed) return e.message
+  // Only a refusal proves nothing was changed (lib/saves, mayBeSaved).
+  if (e instanceof NetworkError || (e instanceof ApiError && mayBeSaved(e))) return notConfirmedText(e, open)
   if (e instanceof ApiError) {
     switch (e.code) {
       case 'version_conflict':
@@ -22,11 +28,9 @@ export function merchantProblem(e: unknown): string {
       case 'forbidden':
         return 'Not saved: your token or role does not hold merchants:write. Nothing was changed.'
     }
-    // Only a validated refusal (4xx) proves nothing was changed; a 5xx may have been applied before it failed.
-    const said = e.message.replace(/[.\s]+$/, '')
-    return e.status >= 400 && e.status < 500 ? `${said}. Nothing was changed.` : `${said}. ${UNKNOWN}`
+    return `${e.message.replace(/[.\s]+$/, '')}. Nothing was changed.`
   }
-  return e instanceof Error ? `${e.message.replace(/[.\s]+$/, '')}. ${UNKNOWN}` : `Something went wrong. ${UNKNOWN}`
+  return e instanceof Error ? `${e.message.replace(/[.\s]+$/, '')}. ${open}` : `Something went wrong. ${open}`
 }
 
 export const isConflict = (e: unknown) => e instanceof ApiError && e.code === 'version_conflict'

@@ -18,6 +18,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking/bankingtest"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions/decisionstest"
+	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
@@ -469,5 +470,22 @@ func TestConsentRecordsTheFieldSet(t *testing.T) {
 		if _, err := f.ds.Grant(f.ctx, alice, "openai", decisions.TaskAlerts, "v1", bad); err == nil {
 			t.Errorf("accepted fields %v", bad)
 		}
+	}
+}
+
+// TestNoSuggestionAboutAPurgedTransaction: the bank can be deleted while a
+// model is being asked (ADR-0111); its answer is not recorded.
+func TestNoSuggestionAboutAPurgedTransaction(t *testing.T) {
+	f := newFixture(t, true)
+	for _, typ := range []string{"transaction", "account"} {
+		_, err := f.ds.Record(f.ctx, decisions.NewSuggestion{Task: decisions.TaskCategorisation, Provider: "openai", Model: "m",
+			Object: decisions.ObjectRef{Type: typ, ID: "01JZ0000000000000000000009"}, Decision: decisions.Decision{Text: "x"}, CreatedAt: t0})
+		if !errors.Is(err, resource.ErrNotFound) {
+			t.Errorf("%s: %v", typ, err)
+		}
+	}
+	all, err := f.ds.Suggestions(f.ctx, decstore.SuggestionFilter{})
+	if err != nil || len(all) != 0 {
+		t.Errorf("suggestions %v %v", all, err)
 	}
 }

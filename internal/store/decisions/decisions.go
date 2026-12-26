@@ -371,6 +371,9 @@ func (s *Store) Record(ctx context.Context, ns decisions.NewSuggestion) (decisio
 		response = ns.ResponseID
 	}
 	err = s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := bankObjectExists(ctx, tx, ns.Object); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE decision_suggestions SET state = 'superseded', decided_at = ?, version = version + 1 WHERE task = ? AND object_type = ? AND object_id = ? AND state = 'pending'",
 			store.Timestamp{Time: sg.CreatedAt}, string(ns.Task), ns.Object.Type, ns.Object.ID); err != nil {
 			return err
@@ -383,6 +386,30 @@ func (s *Store) Record(ctx context.Context, ns decisions.NewSuggestion) (decisio
 		return decisions.Suggestion{}, err
 	}
 	return sg, nil
+}
+
+// bankObjectExists returns [resource.ErrNotFound] for a transaction or an
+// account that is not stored. The object of a suggestion has no foreign key,
+// and a purge can delete the connection while a model is being asked
+// (ADR-0111): the answer must not leave a suggestion about nothing.
+func bankObjectExists(ctx context.Context, tx *sql.Tx, o decisions.ObjectRef) error {
+	var q string
+	switch o.Type {
+	case "transaction":
+		q = "SELECT count(*) FROM bank_transactions WHERE id = ?"
+	case "account":
+		q = "SELECT count(*) FROM bank_accounts WHERE id = ?"
+	default:
+		return nil
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, q, o.ID).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("decisions: %s %s: %w", o.Type, o.ID, resource.ErrNotFound)
+	}
+	return nil
 }
 
 // SuggestionFilter selects suggestions, newest first.

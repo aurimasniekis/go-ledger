@@ -6,6 +6,7 @@ import { useSessionEnd } from '@/lib/session-end'
 import { cn } from '@/lib/utils'
 import { useMe } from '@/lib/auth'
 import { reviewCount, useAttention, type Attention } from '@/lib/attention'
+import { SearchTrigger, openPalette } from './palette'
 import { RemProbe, TabLabelViewer, useTabLabelViewer, type ViewerShown } from './tab-label-viewer'
 import { ACCOUNT_PAGES, activeArea, moreAreas, phoneTabs, visibleAreas, type AreaPage, type VisibleArea } from './nav-model'
 
@@ -145,6 +146,36 @@ const TAB_HELD = 'bg-secondary text-secondary-foreground'
 const held = (shown: ViewerShown, key: string) => shown?.via === 'touch' && shown.key === key
 
 /**
+ * For a text field reached with Tab the browser only brings the caret into view, so the rest of the field can stay under
+ * the bar. This brings the whole field up, once the browser has done its part; the scroll padding in index.css says how
+ * far. A press or a tap is left alone, and so is everything from lg up, where there is no bar, except on a page with the
+ * unsaved bar (settings), which covers the foot of the page at every width.
+ */
+function useWholeFieldOnTab() {
+  useEffect(() => {
+    let tabbed = false
+    const key = (e: KeyboardEvent) => (tabbed = e.key === 'Tab')
+    const press = () => (tabbed = false)
+    // Leaving the window forgets the Tab: coming back focuses the field again, and that must not scroll the page.
+    const leave = () => (tabbed = false)
+    const focus = ({ target }: FocusEvent) => {
+      if (!tabbed || !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return
+      if (window.matchMedia?.('(width < 64rem)').matches || document.querySelector('[data-unsaved-bar]')) requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }))
+    }
+    document.addEventListener('keydown', key, true)
+    document.addEventListener('pointerdown', press, true)
+    document.addEventListener('focusin', focus)
+    window.addEventListener('blur', leave)
+    return () => {
+      document.removeEventListener('keydown', key, true)
+      document.removeEventListener('pointerdown', press, true)
+      document.removeEventListener('focusin', focus)
+      window.removeEventListener('blur', leave)
+    }
+  }, [])
+}
+
+/**
  * The phone tab bar (spec v2 1.2): Home, Accounts, Transactions, Month and More, each at least 44 px tall (56 here),
  * a 20 px icon over an 11 px label. More opens the More sheet and carries the Review count. Above 100 % text, holding a
  * tab or keeping keyboard focus on it shows its label at the text size above the bar (tab-label-viewer.tsx).
@@ -157,6 +188,7 @@ export function TabBar() {
   const more = moreAreas(areas)
   const moreCurrent = (!!current && more.some((a) => a.key === current)) || ACCOUNT_PAGES.some((p) => pageCurrent(p.to, pathname))
   const viewer = useTabLabelViewer()
+  useWholeFieldOnTab()
   return (
     <nav
       aria-label="Main"
@@ -240,6 +272,7 @@ export function MoreSheet({ areas, review, current, held = false }: { areas: Vis
   if (over && openAt !== null) setOpenAt(null)
   const open = !over && openAt === pathname
   const navigating = useRef(false)
+  const finding = useRef(false)
   const pick = (to: string) => {
     // Only a real navigation hands focus to the new page's h1; the same page would leave it on <body> (S2b code review).
     navigating.current = clean(to) !== clean(pathname)
@@ -266,6 +299,11 @@ export function MoreSheet({ areas, review, current, held = false }: { areas: Vis
               navigating.current = false
               e.preventDefault()
             }
+            // The palette opens once More has the focus again, so that closing it leads back there.
+            if (finding.current) {
+              finding.current = false
+              setTimeout(openPalette)
+            }
           }}
           className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-[20px] border-t border-border bg-surface-raised px-[min(1rem,5vw)] pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-card focus:outline-none"
         >
@@ -279,7 +317,15 @@ export function MoreSheet({ areas, review, current, held = false }: { areas: Vis
               <X aria-hidden className="size-5" />
             </Dialog.Close>
           </div>
-          <nav aria-label="More" className="mt-2 space-y-4 @container">
+          <SearchTrigger
+            inSheet
+            className="mt-1 h-auto min-h-11 w-full py-2 xl:w-full"
+            onClick={() => {
+              finding.current = true
+              setOpenAt(null)
+            }}
+          />
+          <nav aria-label="More" className="mt-3 space-y-4 @container">
             {single.length > 0 && (
               <ul className="space-y-1">
                 {single.map((a) => (

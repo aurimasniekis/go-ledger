@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Undo2 } from 'lucide-react'
+import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
 import { ApiError } from '@/lib/api'
 import { useFocusRestore } from '@/lib/focus'
 import { useOptimisticSave } from '@/lib/optimistic-save'
+import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { ProvenanceMarker, ReplacedMarker } from '@/features/month/provenance'
 import { useManualPayments } from '@/features/month/api'
 import type { ManualPayment } from '@/features/month/types'
-import { confirmReplacing, matchAction, matchesKey } from './api'
+import { confirmReplacing, matchesKey, refreshMatches } from './api'
+import { UndoRefused } from '@/components/toast'
+import { takeBack } from './undo'
 import type { PaymentMatch } from './types'
+import type { Said } from './asked'
 
 /** The manual records of the match's occurrence that this bank payment could be: not replaced already, same currency. Empty while unknown. */
 export function useReplaceableRecords(m: PaymentMatch, enabled: boolean): ManualPayment[] {
@@ -31,9 +36,6 @@ export function replacedIds(m: PaymentMatch): string[] {
 
 /** Refusals that repeating cannot change: the records or the match are not what the form was built on. */
 export const FINAL_REPLACE_CODES = ['manual_payment_not_replaceable', 'manual_payment_other_occurrence', 'validation_failed']
-/** Undo refusals that repeating cannot change (the window is closed, it is not the person's decision, the match moved on). */
-export const FINAL_UNDO_CODES = ['match_undo_window_closed', 'match_undo_not_decider', 'invalid_match_state', 'version_conflict']
-
 /** Our own sentence for the refusals of confirm-replacing; undefined for any other error. */
 export function replaceRefusal(code: string | undefined): string | undefined {
   switch (code) {
@@ -67,25 +69,37 @@ export interface ReplaceManualProps {
   onStart?: () => void
   /** Called as soon as the server has answered, before the lists are loaded again. */
   onAnswered?: (saved: PaymentMatch) => void
+  /** Sends the request so that the review queue remembers it while it is out or unanswered (asked.tsx). */
+  send?: (request: () => Promise<PaymentMatch>) => Promise<PaymentMatch>
+  /** Told while this form itself says what became of its request. */
+  onSaying?: (saying: boolean) => void
+  /** What the review queue says of a try whose answer was lost; `first` words it beside the refusal of a later one. */
+  lost?: Said & { read: boolean; first: Said }
+  /** The person has dismissed what this form said about a try. */
+  onDismiss?: () => void
 }
 
 /**
  * "This is the payment I recorded" (D45): a button and its form, rendered inside the card's action row. The save is not
- * optimistic: until the server answers the card says "Not saved yet", and a failure says nothing changed.
+ * optimistic: until the server answers the card says "Not confirmed yet", and a refusal says nothing changed (a lost answer or a 5xx, that it may be saved).
  */
-export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered }: ReplaceManualProps) {
+export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered, send, onSaying, lost, onDismiss }: ReplaceManualProps) {
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const first = useRef<HTMLInputElement>(null)
   const focus = useFocusRestore()
   const qc = useQueryClient()
   const save = useOptimisticSave<{ ids: string[]; allowOverpayment?: boolean }, PaymentMatch>({
+    what: 'The confirmation of a payment match',
     queryKey: matchesKey,
     mutationFn: async (v) => {
       try {
-        const saved = await confirmReplacing(m.id, { version: m.version, manualPaymentIds: v.ids, allowOverpayment: v.allowOverpayment })
-        onAnswered?.(saved)
-        return saved
+        const request = async () => {
+          const saved = await confirmReplacing(m.id, { version: m.version, manualPaymentIds: v.ids, allowOverpayment: v.allowOverpayment })
+          onAnswered?.(saved)
+          return saved
+        }
+        return await (send ? send(request) : request())
       } catch (e) {
         // A final refusal means the records changed under us: other cards offering the same record are stale too.
         if (e instanceof ApiError && FINAL_REPLACE_CODES.includes(e.code ?? '')) {
@@ -97,7 +111,7 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
       }
     },
     onSaved: (saved, v) => {
-      void qc.invalidateQueries({ queryKey: ['occurrences'] })
+      void refreshMatches(qc)
       setOpen(false)
       onSaved(saved, records.filter((r) => v.ids.includes(r.id)))
     },
@@ -111,6 +125,14 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
   useEffect(() => {
     if (open) first.current?.focus()
   }, [open])
+  const saying = open && (pending || failed)
+  useEffect(() => onSaying?.(saying), [saying, onSaying])
+  useEffect(() => () => onSaying?.(false), [onSaying])
+  /** At the press, so that the card never says it beside the form for a moment. */
+  const sendPicked = (go: () => void) => {
+    onSaying?.(true)
+    go()
+  }
   const close = () => {
     setOpen(false)
     save.discard()
@@ -144,7 +166,7 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
           onSubmit={(e) => {
             e.preventDefault()
             if (pending || offline || none) return
-            save.save({ ids: picked })
+            sendPicked(() => save.save({ ids: picked }))
           }}
         >
           <p className="text-muted-foreground">{REPLACE_EXPLAIN}</p>
@@ -167,19 +189,23 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
               {pending ? 'Confirming…' : 'Confirm and replace my record'}
             </Button>
             <Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 py-1" aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-            {pending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
           </div>
-          {pending && <p className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: the match is still a suggestion and your record still counts.</p>}
+          {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Not confirmed yet: the card still shows a suggestion and your record as counted.</p>}
           {failed && (
             <div role="alert" className="space-y-2">
-              <StatusBadge status="save_failed" label="Not saved" />
+              <StatusBadge status={lost?.status === 'stale' ? 'stale' : 'save_failed'} label={lost?.label ?? (mayBeSaved(save.error) ? 'Not confirmed' : 'Not saved')} />
               <p>
-                {replaceRefusal(err?.code) ?? save.error?.message} Nothing was saved: the match and your records are unchanged.
+                {mayBeSaved(save.error)
+                  ? lost?.read ? lost.pre + lost.post : maybeSavedText(save.error?.message)
+                  : lost
+                    ? `${replaceRefusal(err?.code) ?? save.error?.message} This try was refused. ${lost.first.pre}${lost.first.post}`
+                    : `${replaceRefusal(err?.code) ?? save.error?.message} Nothing was saved: the match and your records are unchanged.`}
               </p>
               <div className="flex flex-wrap gap-2">
-                {!overpaid && !final && err?.code !== 'version_conflict' && <Button size="sm" className="h-auto min-h-8 py-1" onClick={() => save.retry()}>Try again</Button>}
-                {overpaid && save.vars && <Button size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1" onClick={() => save.save({ ...save.vars!, allowOverpayment: true })}>Allow overpayment and try again</Button>}
-                <Button size="sm" variant="ghost" className="h-auto min-h-8 py-1" onClick={() => save.discard()}>Dismiss</Button>
+                {!overpaid && !final && err?.code !== 'version_conflict' && <Button type="button" size="sm" className="h-auto min-h-8 py-1" onClick={() => sendPicked(() => save.retry())}>Try again</Button>}
+                {overpaid && save.vars && <Button type="button" size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1" onClick={() => save.save({ ...save.vars!, allowOverpayment: true })}>Allow overpayment and try again</Button>}
+                <Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 py-1" onClick={() => { save.discard(); onDismiss?.(); first.current?.focus() }}>Dismiss</Button>
               </div>
             </div>
           )}
@@ -196,15 +222,24 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
 export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: PaymentMatch; replaced: ManualPayment[]; where: string; onDone: () => void }) {
   const qc = useQueryClient()
   const box = useRef<HTMLDivElement>(null)
+  /** A press got no answer that says what became of it: a later refusal does not say the match stays confirmed. */
+  const [unsure, setUnsure] = useState(false)
   const undo = useMutation({
-    mutationFn: () => matchAction(saved.id, { action: 'unconfirm', version: saved.version, reason: 'Undone right after confirming as the recorded payment' }),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: matchesKey })
-      void qc.invalidateQueries({ queryKey: ['occurrences'] })
+    meta: { what: 'The Undo of a confirmed match' },
+    mutationFn: async () => {
+      try {
+        // An earlier try that went through is found here: the server then answers with the suggestion.
+        await takeBack({ ...saved, undo: 'unconfirm' }, 'Undone right after confirming as the recorded payment')
+      } catch (e) {
+        if (!(e instanceof UndoRefused) && mayBeSaved(e)) setUnsure(true)
+        throw e
+      }
     },
+    onSettled: () => void refreshMatches(qc),
   })
   useEffect(() => box.current?.focus(), [undo.isSuccess])
-  const undoFinal = undo.error instanceof ApiError && FINAL_UNDO_CODES.includes(undo.error.code ?? '')
+  const undoFinal = undo.error instanceof UndoRefused
+  const unconfirmed = !!undo.error && !undoFinal && (unsure || mayBeSaved(undo.error))
   const records = (
     <ul className="space-y-1">
       {replaced.map((r) => (
@@ -245,13 +280,26 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
               {undo.isPending ? 'Undoing…' : 'Undo: bring my record back'}
             </Button>
             <Button variant="ghost" size="sm" aria-disabled={undo.isPending || undefined} onClick={() => { if (!undo.isPending) onDone() }}>Dismiss</Button>
-            {undo.isPending && <StatusBadge status="pending" label="Not confirmed yet" />}
+            {undo.isPending && <span {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
           </div>
         </>
       )}
       {undo.isError && (
         <p role="alert">
-          <StatusBadge status="save_failed" label="Undo not saved" /> The match stays confirmed and your record stays replaced. {undoFinal ? 'Undo is not available any more.' : undo.error.message} Unmatch on the Confirmed list brings your record back too, but it closes this pair for good.
+          {unconfirmed ? (
+            <>
+              <StatusBadge status="save_failed" label="Undo not confirmed" /> {maybeSavedText(undo.error.message, 'The match may be a suggestion again and your record may count again: check before you try again.')}
+            </>
+          ) : undoFinal ? (
+            <>
+              <StatusBadge status="save_failed" label={unsure ? 'Undo no longer offered' : 'Undo not saved'} /> {undo.error.message}
+              {!unsure && ' Unmatch on the Confirmed list brings your record back too, but it closes this pair for good.'}
+            </>
+          ) : (
+            <>
+              <StatusBadge status="save_failed" label="Undo not saved" /> The match stays confirmed and your record stays replaced. {undo.error.message} Unmatch on the Confirmed list brings your record back too, but it closes this pair for good.
+            </>
+          )}
         </p>
       )}
     </div>

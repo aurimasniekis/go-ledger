@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { DropdownMenu } from 'radix-ui'
 import { Ellipsis } from 'lucide-react'
+import { MenuContent } from '@/components/menu-content'
 import { MenuRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 
@@ -19,6 +20,8 @@ export interface MenuAction {
   why?: string
   /** A choice that removes or cannot be undone in place: shown in the error colour, still words first. */
   destructive?: boolean
+  /** Set apart by a line from the entries above it. */
+  apart?: boolean
 }
 
 /**
@@ -42,32 +45,34 @@ export function ActionsMenu({ id, name, actions, className, label }: { id: strin
         {label}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] min-w-[min(13rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
-          {actions.map((a) =>
-            a.link ? (
-              <DropdownMenu.Item key={a.key} className={MENU_ITEM} disabled={a.disabled} asChild>
-                {a.link}
-              </DropdownMenu.Item>
-            ) : (
-              <DropdownMenu.Item
-                key={a.key}
-                className={cn(MENU_ITEM, a.destructive && !a.why && 'text-status-error')}
-                disabled={a.disabled}
-                aria-disabled={a.disabled || a.why !== undefined || undefined}
-                onSelect={(e) => (a.why ? e.preventDefault() : a.onSelect?.(document.getElementById(id)))}
-              >
-                {a.why ? (
-                  <span className="min-w-0 py-1">
-                    <span className="opacity-50">{a.label}</span>
-                    <span className="block text-xs text-muted-foreground">{a.why}</span>
-                  </span>
-                ) : (
-                  a.label
-                )}
-              </DropdownMenu.Item>
-            ),
-          )}
-        </DropdownMenu.Content>
+        <MenuContent>
+          {actions.map((a) => (
+            <Fragment key={a.key}>
+              {a.apart && <DropdownMenu.Separator className="mx-1 my-1 h-px bg-border" />}
+              {a.link ? (
+                <DropdownMenu.Item className={MENU_ITEM} disabled={a.disabled} asChild>
+                  {a.link}
+                </DropdownMenu.Item>
+              ) : (
+                <DropdownMenu.Item
+                  className={cn(MENU_ITEM, a.destructive && !a.why && 'text-status-error')}
+                  disabled={a.disabled}
+                  aria-disabled={a.disabled || a.why !== undefined || undefined}
+                  onSelect={(e) => (a.why ? e.preventDefault() : a.onSelect?.(document.getElementById(id)))}
+                >
+                  {a.why ? (
+                    <span className="min-w-0 py-1">
+                      <span className="opacity-50">{a.label}</span>
+                      <span className="block text-xs text-muted-foreground">{a.why}</span>
+                    </span>
+                  ) : (
+                    a.label
+                  )}
+                </DropdownMenu.Item>
+              )}
+            </Fragment>
+          ))}
+        </MenuContent>
       </DropdownMenu.Portal>
     </MenuRoot>
   )

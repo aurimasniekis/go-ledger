@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -28,6 +28,12 @@ async function fillNew(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('Start date'), '2026-11-01')
 }
 
+// A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
+const foreign = [
+  ['without an error body', () => ({ status: 404, json: {} })],
+  ['with another code', () => fail(404, 'route_not_found', 'no route')],
+] as const
+
 describe('create a commitment', () => {
   it('sends the exact decimal text and shows the created commitment', async () => {
     const user = userEvent.setup()
@@ -48,6 +54,21 @@ describe('create a commitment', () => {
     })
     expect(screen.getAllByText('Commitment created.').length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'monthly view' })).toHaveAttribute('href', '/month?month=2026-11')
+  })
+
+  it('opens the created commitment even when it cannot be read back', async () => {
+    const user = userEvent.setup()
+    installApi({
+      ...signedIn(),
+      'POST /api/v1/commitments': ok(commitment({ id: 'c-new', name: 'Hosting' }), 201),
+      'GET /api/v1/commitments/c-new': fail(400, 'read_failed', 'the commitment could not be read'),
+    })
+    renderApp('/commitments/new')
+    await fillNew(user)
+    await user.click(screen.getByRole('button', { name: 'Create commitment' }))
+    expect(await screen.findByRole('heading', { name: 'Hosting' })).toBeInTheDocument()
+    expect(screen.getAllByText('Commitment created.').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Could not load this commitment')).toBeNull()
   })
 
   it('checks the form before sending and names every problem next to its field', async () => {
@@ -94,7 +115,9 @@ describe('create a commitment', () => {
     // Cut the network after sign-in data loaded.
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
     await user.click(screen.getByRole('button', { name: 'Create commitment' }))
-    expect(await screen.findByText(/Cannot reach the server. Nothing was saved/)).toBeInTheDocument()
+    expect(await screen.findByText(/Cannot reach the server. It may be saved/)).toBeInTheDocument()
+    expect(screen.getByText('Not confirmed')).toBeInTheDocument()
+    expect(screen.queryByText(/Nothing was saved|Not saved/)).not.toBeInTheDocument()
     expect(screen.getByLabelText('Name')).toHaveValue('Hosting')
     expect(screen.getByRole('button', { name: 'Create commitment' })).toBeEnabled()
   })
@@ -107,7 +130,7 @@ describe('create a commitment', () => {
     await fillNew(user)
     await user.click(screen.getByRole('button', { name: 'Create commitment' }))
     expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
-    expect(screen.getByText('Not saved yet')).toBeInTheDocument()
+    expect(screen.getByText('Not confirmed yet')).toBeInTheDocument()
     release({ status: 422, json: { code: 'validation_failed', message: 'name: x', errors: [{ field: 'name', message: 'name is taken' }], request_id: 'r' } })
     expect(await screen.findByText('name is taken')).toBeInTheDocument()
   })
@@ -209,6 +232,13 @@ describe('edit a commitment', () => {
     expect(screen.queryByRole('button', { name: 'Delete commitment' })).toBeNull()
   })
 
+  it.each(foreign)('does not call a commitment not found on a 404 %s', async (_, reply) => {
+    installApi({ ...signedIn(), 'GET /api/v1/commitments/c-rent': reply })
+    renderApp('/commitments/c-rent')
+    expect(await screen.findByText('Could not load this commitment')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Commitment not found' })).not.toBeInTheDocument()
+  })
+
   it('says so when the commitment does not exist', async () => {
     installApi({ ...signedIn(), 'GET /api/v1/commitments/c-rent': fail(404, 'not_found', 'no such commitment') })
     renderApp('/commitments/c-rent')
@@ -251,6 +281,38 @@ describe('end and delete', () => {
     expect(calls.filter((c) => c.method === 'PATCH')[1]!.body).toEqual({ end_date: null, version: 4 })
   })
 
+  // Kept on the page from one commitment to the next, the notice and its Undo would act on the second one.
+  it('drops the End notice and its Undo when the browser goes back over several entries to another commitment', async () => {
+    const user = userEvent.setup()
+    let rent = commitment()
+    // At the version the notice names: its Undo would be accepted here.
+    const gym = commitment({ id: 'c-gym', name: 'Gym', version: 4 })
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/commitments': page([]),
+      'GET /api/v1/commitments/c-gym': ok(gym),
+      'GET /api/v1/commitments/c-rent': () => ok(rent),
+      'PATCH /api/v1/commitments/c-rent': () => ok((rent = commitment({ end_date: '2026-12-31', version: 4 }))),
+    })
+    const { history } = renderApp('/commitments/c-gym')
+    await screen.findByRole('heading', { name: 'Gym' })
+    act(() => history.push('/commitments'))
+    await screen.findByRole('heading', { name: 'Commitments' })
+    act(() => history.push('/commitments/c-rent'))
+    await screen.findByRole('heading', { name: 'Rent' })
+    await user.click(await screen.findByRole('button', { name: 'End commitment' }))
+    const dialog = await screen.findByRole('dialog', { name: 'End Rent' })
+    await user.clear(within(dialog).getByLabelText('End date'))
+    await user.type(within(dialog).getByLabelText('End date'), '2026-12-31')
+    await user.click(within(dialog).getByRole('button', { name: 'End commitment' }))
+    await screen.findByText(/now ends on/)
+    act(() => history.go(-2))
+    await screen.findByRole('heading', { name: 'Gym' })
+    expect(screen.queryByText(/now ends on/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Undo/ })).toBeNull()
+    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.path)).toEqual(['/api/v1/commitments/c-rent'])
+  })
+
   it('refuses an end date before the start date without asking the server, and shows a server refusal in the dialog', async () => {
     const user = userEvent.setup()
     const calls = installApi({
@@ -288,6 +350,17 @@ describe('end and delete', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete commitment' }))
     expect(await screen.findByRole('heading', { name: 'Commitments' })).toBeInTheDocument()
     expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"3"')
+  })
+
+  it('says that the commitment was already deleted, and goes to the list', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/commitments/c-rent': ok(commitment()), 'DELETE /api/v1/commitments/c-rent': fail(404, 'not_found', 'no such resource'), 'GET /api/v1/commitments': page([]) })
+    renderApp('/commitments/c-rent')
+    await user.click(await screen.findByRole('button', { name: 'Delete commitment' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete commitment' }))
+    expect((await screen.findAllByText('Rent was already deleted'))[0]).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Commitments' })).toBeInTheDocument()
+    expect(screen.queryByText(/no such resource/)).toBeNull()
   })
 
   it('keeps the commitment and says why when the server refuses the delete', async () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Landmark } from 'lucide-react'
@@ -20,6 +20,8 @@ import { CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChi
 import { CAVEAT, Caveat } from '@/components/caveat'
 import { cn } from '@/lib/utils'
 import { waitClickable } from '@/test/clickable'
+import { endsUndo } from '@/lib/undo-window'
+import { ApiError, NetworkError } from '@/lib/api'
 
 const NNBSP = String.fromCharCode(0x202f)
 
@@ -371,6 +373,10 @@ describe('StatTile, Section and PageHeader', () => {
     const { container } = render(<Skeleton className="h-4" />)
     expect(container.firstElementChild).toHaveAttribute('aria-hidden', 'true')
     expect(container.firstElementChild!.className).toMatch(/motion-safe:animate-pulse/)
+    // Its own token: muted is nearly the colour of a sheet. contrast.test.ts checks the token on every surface.
+    expect(container.firstElementChild).toHaveClass('bg-skeleton')
+    const { container: card } = render(<Skeleton className="rounded-card" />)
+    expect(card.firstElementChild).not.toHaveClass('rounded-md')
   })
 })
 
@@ -422,7 +428,7 @@ describe('Toast', () => {
   it('a failed Undo on the oldest of three toasts keeps that toast and its Undo, in place (S0 review)', async () => {
     let fail = true
     const undo = vi.fn(async () => {
-      if (fail) throw new Error('409')
+      if (fail) throw new ApiError(409, {})
     })
     function Many() {
       const toast = useToast()
@@ -445,7 +451,7 @@ describe('Toast', () => {
     await waitClickable(undoButton)
     await userEvent.click(undoButton)
     // The same toast now says the undo failed; no fourth toast was added, so nothing was evicted.
-    expect(await screen.findByText('Could not undo')).toBeInTheDocument()
+    expect(await screen.findByText('Could not undo.')).toBeInTheDocument()
     expect(screen.getByText('First')).toBeInTheDocument()
     expect(screen.getByText('Second')).toBeInTheDocument()
     expect(screen.getByText('Third')).toBeInTheDocument()
@@ -453,7 +459,7 @@ describe('Toast', () => {
     // A new toast evicts the oldest evictable one (Second), never the failed Undo.
     await userEvent.click(screen.getByRole('button', { name: 'fourth' }))
     expect(await screen.findByText('Fourth')).toBeInTheDocument()
-    expect(screen.getByText('Could not undo')).toBeInTheDocument()
+    expect(screen.getByText('Could not undo.')).toBeInTheDocument()
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300))
     })
@@ -467,7 +473,7 @@ describe('Toast', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300))
     })
-    expect(screen.queryByText('Could not undo')).not.toBeInTheDocument()
+    expect(screen.queryByText('Could not undo.')).not.toBeInTheDocument()
   })
   it('cancels a pending removal when the provider unmounts, so no timer is left to fire later', async () => {
     vi.useFakeTimers()
@@ -499,7 +505,7 @@ describe('Toast', () => {
     vi.useFakeTimers()
     try {
       const undo = vi.fn(async () => {
-        throw new Error('409')
+        throw new ApiError(409, {})
       })
       render(
         <ToastProvider>
@@ -511,7 +517,7 @@ describe('Toast', () => {
       // A click that neither focuses nor hovers the toast (a touch tap): its 8 s timer is running, not paused.
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
       await act(async () => {})
-      expect(screen.getByText('Could not undo')).toBeInTheDocument()
+      expect(screen.getByText('Could not undo.')).toBeInTheDocument()
       await act(async () => {
         vi.advanceTimersByTime(20_000)
       })
@@ -600,6 +606,15 @@ describe('freshness: two clocks', () => {
     expect(container).not.toHaveTextContent('Fresh')
     render(<FreshnessChip state="fresh" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
     expect(screen.queryByText('Fresh')).not.toBeInTheDocument()
+  })
+  it('an old bank date beside unknown connections says its age, not the unknown reason', () => {
+    const line = render(<FreshnessLine state="bank_unreadable" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
+    expect(line.container).toHaveTextContent('30 days old')
+    expect(line.container).not.toHaveTextContent('Bank state not read')
+    line.unmount()
+    const chip = render(<FreshnessChip state="bank_loading" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
+    expect(chip.container).toHaveTextContent('Old bank date')
+    expect(chip.container).not.toHaveTextContent('Bank state loading')
   })
   it('a stale or failed fetch of an old bank date says the age as well as its state', () => {
     const stale = render(<FreshnessLine state="stale" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
@@ -711,7 +726,7 @@ describe('Toast failure', () => {
     expect(ids(capToasts([{ ...mk(1), open: false }, mk(2)], mk(3)))).toEqual([2, 3])
   })
   it('a rejected Retry keeps the failed save and says the retry failed', async () => {
-    const retry = vi.fn().mockRejectedValue(new Error('offline'))
+    const retry = vi.fn().mockRejectedValue(new ApiError(400, {}))
     render(
       <ToastProvider>
         <Fail retry={retry} />
@@ -719,14 +734,56 @@ describe('Toast failure', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'Fail' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
-    expect(await screen.findByText('Retry failed')).toBeInTheDocument()
+    expect(await screen.findByText('Retry failed.')).toBeInTheDocument()
     expect(screen.getByText('Could not save')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+  })
+  it.each([
+    ['retry', 'Retry', 'Retry not confirmed.', /Still not saved/],
+    ['undo', 'Undo', 'Undo not confirmed.', /still stands/],
+  ] as const)('a %s with no answer is not said to have changed nothing', async (kind, button, title, untrue) => {
+    const lost = () => Promise.reject(new NetworkError())
+    function U() {
+      const toast = useToast()
+      return <button onClick={() => toast(kind === 'retry' ? { title: 'Could not save', tone: 'error', retry: lost } : { title: 'Marked Rent as paid', undo: lost })}>Do it</button>
+    }
+    render(
+      <ToastProvider>
+        <U />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
+    const press = await screen.findByRole('button', { name: button })
+    await waitClickable(press)
+    await userEvent.click(press)
+    expect(await screen.findByText(title)).toBeInTheDocument()
+    expect(screen.queryByText(untrue)).not.toBeInTheDocument()
+  })
+  it('after an Undo with no answer, a refusal of the next press does not say the change still stands', async () => {
+    let n = 0
+    function U() {
+      const toast = useToast()
+      return <button onClick={() => toast({ title: 'Marked Rent as paid', undo: () => Promise.reject(++n === 1 ? new NetworkError() : new ApiError(429, { code: 'rate_limited' })) })}>Do it</button>
+    }
+    render(
+      <ToastProvider>
+        <U />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
+    const press = await screen.findByRole('button', { name: 'Undo' })
+    await waitClickable(press)
+    await userEvent.click(press)
+    await screen.findByText('Undo not confirmed.')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(n).toBe(2))
+    expect(screen.getByText('Undo not confirmed.')).toBeInTheDocument()
+    expect(screen.queryByText(/still stands/)).not.toBeInTheDocument()
   })
   it('a rejected Undo is reported, not swallowed', async () => {
     function U() {
       const toast = useToast()
-      return <button onClick={() => toast({ title: 'Marked Rent as paid', undo: () => Promise.reject(new Error('offline')) })}>Do it</button>
+      return <button onClick={() => toast({ title: 'Marked Rent as paid', undo: () => Promise.reject(new ApiError(403, {})) })}>Do it</button>
     }
     render(
       <ToastProvider>
@@ -737,8 +794,41 @@ describe('Toast failure', () => {
     const undoButton = await screen.findByRole('button', { name: 'Undo' })
     await waitClickable(undoButton)
     await userEvent.click(undoButton)
-    expect(await screen.findByText('Could not undo')).toBeInTheDocument()
+    expect(await screen.findByText('Could not undo.')).toBeInTheDocument()
     expect(screen.getByText('Marked Rent as paid')).toBeInTheDocument()
+  })
+  it('closes when something else ends its Undo, but not while its own Undo runs or for another subject', async () => {
+    let finish!: () => void
+    const undo = vi.fn(() => new Promise<void>((r) => (finish = r)))
+    function Two() {
+      const toast = useToast()
+      return (
+        <>
+          <button onClick={() => toast({ title: 'Rejected: Rent', undo, undoEnds: ['decision', 'occurrence:1'] })}>one</button>
+          <button onClick={() => toast({ title: 'Amount corrected', undo: () => undefined })}>two</button>
+        </>
+      )
+    }
+    render(
+      <ToastProvider>
+        <Two />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'one' }))
+    act(() => void endsUndo('occurrence:2')(null))
+    expect(screen.getByText('Rejected: Rent')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(button)
+    await userEvent.click(button)
+    // The server's answer to its own Undo is such an end too: the toast stays to say how it went.
+    act(() => void endsUndo('decision')(null))
+    expect(screen.getByText('Rejected: Rent')).toBeInTheDocument()
+    await act(async () => finish())
+    await userEvent.click(screen.getByRole('button', { name: 'one' }))
+    await userEvent.click(screen.getByRole('button', { name: 'two' }))
+    act(() => void endsUndo('decision')(null))
+    expect(screen.queryByText('Rejected: Rent')).not.toBeInTheDocument()
+    expect(screen.getByText('Amount corrected')).toBeInTheDocument()
   })
   it('the toast action and close targets are 44 px below lg', async () => {
     render(
@@ -747,8 +837,8 @@ describe('Toast failure', () => {
       </ToastProvider>,
     )
     await userEvent.click(screen.getByRole('button', { name: 'Fail' }))
-    expect((await screen.findByRole('button', { name: 'Retry' })).className).toMatch(/(^| )h-11 .*lg:h-8/)
-    expect(screen.getByRole('button', { name: 'Dismiss notification' }).className).toMatch(/(^| )size-11 .*lg:size-8/)
+    expect((await screen.findByRole('button', { name: 'Retry' })).className).toMatch(/(^| )min-h-\[44px\] .*lg:min-h-\[32px\]/)
+    expect(screen.getByRole('button', { name: 'Dismiss notification' }).className).toMatch(/(^| )size-\[44px\] .*lg:size-\[32px\]/)
   })
   it('a failed save offers Retry and stays until it is dismissed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })

@@ -1,18 +1,18 @@
 import { Fragment, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { Bot, ChevronDown, KeyRound, ListFilter, OctagonX, Sparkles, Undo2, User } from 'lucide-react'
+import { Bot, ChevronDown, KeyRound, ListFilter, OctagonX, Sparkles, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { RelativeTime } from '@/components/relative-time'
-import { useToast } from '@/components/toast'
 import { useSession } from '@/lib/auth'
+import { formatAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { actorPhrase } from './explain'
-import { matchesKey } from './api'
 import { MatchCard, OFFLINE_NOTE_ID, type MatchCardProps } from './match-card'
-import { MatchName, mayUndo, undoConfirmation } from './review-queue'
+import { MatchName } from './review-queue'
 import type { MatchAction, PaymentMatch } from './types'
+import { canUndo } from './undo'
+import { UndoButton } from './undo-button'
 
 /** How a match began, as an icon and a word (spec v2 6.5: engine, rule, you, token). */
 export function originOf(m: PaymentMatch, me?: string): { Icon: typeof Bot; label: string } {
@@ -28,14 +28,14 @@ const TD = 'px-3 py-2.5 align-top'
 /**
  * The Confirmed and Closed lists as a table (spec v2 6.5): date, commitment, bank transaction, amount, origin, who
  * decided and when. Details opens the match's full card in the row below, with every action its state allows; Undo
- * shows while the server may still allow it, and Unmatch (final) opens its own confirmation in the card.
+ * shows while the server says it would take the decision back, and Unmatch (final) opens its own confirmation in the card.
  */
 export function MatchTable({ items, label, offline, onSaved, onHold = noop, kept }: { items: PaymentMatch[]; label: string; offline: boolean; onSaved: MatchCardProps['onSaved']; onHold?: MatchCardProps['onHold']; kept?: ReadonlySet<string> }) {
   const me = useSession().data?.user_id
   const box = useRef<HTMLDivElement>(null)
   const narrow = useNarrow(box)
   // Undo and Details sit on one line (design review R1): the actions column is as wide as they need, no wider.
-  const anyUndo = items.some((m) => mayUndo(m, me))
+  const anyUndo = items.some(canUndo)
   if (narrow)
     return (
       <div ref={box} className="relative min-w-0 overflow-hidden rounded-card border border-border bg-surface shadow-card">
@@ -46,6 +46,9 @@ export function MatchTable({ items, label, offline, onSaved, onHold = noop, kept
         </ul>
       </div>
     )
+  // The amount column holds the longest amount whole: it widens past w-28 only for a figure longer than "2 318.45".
+  const longest = Math.max(0, ...items.map((m) => formatAmount(m.amount.amount).length))
+  const amountWidth = longest > 9 ? { width: longest * 0.5 + 3.75 + 'rem' } : undefined
   return (
     <div ref={box} className="@container relative min-w-0 overflow-hidden rounded-card border border-border bg-surface shadow-card">
       <table className="w-full table-fixed border-collapse text-sm" aria-label={label}>
@@ -54,7 +57,7 @@ export function MatchTable({ items, label, offline, onSaved, onHold = noop, kept
             <th scope="col" className={cn(TH, 'hidden w-28 @min-[40rem]:table-cell')}>Date</th>
             <th scope="col" className={TH}>Commitment</th>
             <th scope="col" className={cn(TH, 'hidden @min-[48rem]:table-cell')}>Bank transaction</th>
-            <th scope="col" className={cn(TH, 'w-28 text-right')}>Amount</th>
+            <th scope="col" className={cn(TH, 'w-28 text-right')} style={amountWidth}>Amount</th>
             {/* Origin and who decided share a column, so the bank transaction gets the width (design review R1). */}
             <th scope="col" className={cn(TH, 'hidden w-44 @min-[56rem]:table-cell')}>Decided</th>
             <th scope="col" className={cn(TH, anyUndo ? 'w-52' : 'w-32')}><span className="sr-only">Actions</span></th>
@@ -75,8 +78,6 @@ type RowProps = { m: PaymentMatch; me?: string; offline: boolean; onSaved: Match
 /** What a row and a list item share: the facts in words, the Undo button, the Details toggle and the full card. */
 function useRow({ m, me, offline, onSaved, onHold, kept }: RowProps) {
   const uid = useId()
-  const qc = useQueryClient()
-  const toast = useToast()
   // A row kept only because its save failed opens with its card, so the failure stays in view.
   const [open, setOpen] = useState<{ form?: MatchAction } | null>(kept ? {} : null)
   const t = m.transaction
@@ -85,23 +86,7 @@ function useRow({ m, me, offline, onSaved, onHold, kept }: RowProps) {
   const origin = originOf(m, me)
   const actions = (
     <div className="flex flex-wrap justify-end gap-1 @min-[36rem]:flex-nowrap">
-      {mayUndo(m, me) && (
-        <Button size="sm" variant="ghost" className="text-link" disabled={offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
-          onClick={async () => {
-            try {
-              await undoConfirmation(m)
-              toast({ title: 'Undone: the match is a suggestion again', description: 'It waits under To review; the occurrence is no longer paid by this transaction.' })
-            } catch (e) {
-              toast({ title: 'Not undone', tone: 'error', description: e instanceof Error ? e.message : 'The request failed.' })
-            } finally {
-              void qc.invalidateQueries({ queryKey: matchesKey })
-              void qc.invalidateQueries({ queryKey: ['occurrences'] })
-            }
-          }}>
-          <Undo2 aria-hidden className="size-4" />
-          Undo<span className="sr-only"> this confirmation</span>
-        </Button>
-      )}
+      <UndoButton m={m} offline={offline} describedBy={OFFLINE_NOTE_ID} />
       <Button size="sm" variant="outline" aria-expanded={!!open} aria-controls={open ? uid : undefined} onClick={() => setOpen((o) => (o ? null : {}))}>
         Details
         <ChevronDown aria-hidden className={cn('size-4 transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
@@ -117,9 +102,10 @@ function MatchItem(p: RowProps) {
   const { m, me } = p
   const { uid, date, bank, origin, actions, card } = useRow(p)
   return (
-    <li data-match-row={m.id} data-state={m.state} className="space-y-2 p-3">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+    <li data-match-row={m.id} data-state={m.state} className="@container space-y-2 p-3">
+      {/* The amount goes under the facts when there is no room beside them (large text). */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <div className="min-w-0 flex-1 basis-32">
           <p className="font-semibold break-words"><MatchName m={m} /></p>
           {m.needs_review && <LostMark />}
           <p className="text-small break-words text-muted-foreground">{date && <DateText value={date} />} · {bank}</p>
@@ -129,7 +115,7 @@ function MatchItem(p: RowProps) {
             {m.decided_at && <> · <RelativeTime value={m.decided_at} /></>}
           </p>
         </div>
-        <Money amount={m.amount.amount} currency={m.amount.currency} className="shrink-0" />
+        <Money amount={m.amount.amount} currency={m.amount.currency} className="ml-auto max-w-full" fit />
       </div>
       {actions}
       {card && <div id={uid}>{card}</div>}

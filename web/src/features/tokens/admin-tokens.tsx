@@ -13,7 +13,7 @@ import { QueryState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 import { useLoadAll } from '@/features/organisation/api'
-import { NoReadBand, ReadOnlyBand } from '@/features/settings/shared'
+import { NoReadBand, ReadOnlyBand } from '@/components/band'
 import { TokenTable } from '@/features/tokens/token-table'
 
 /** Every user's API tokens (tokens:read); revoking needs tokens:write. */
@@ -59,7 +59,7 @@ export function AdminTokensPage() {
           )}
           {/* The table runs to the card's edge; what is said while it loads or fails does not. */}
           <div className={list.data && !list.isError ? undefined : 'px-[min(1rem,5vw)] py-4 sm:px-5'}>
-            <QueryState query={list} label="tokens" stamp="none">
+            <QueryState bare query={list} label="tokens" stamp="none">
               {(tokens) => (
                 <div>
                   <TokenTable
@@ -88,6 +88,8 @@ export function AdminTokensPage() {
         title={`Revoke “${revoking?.name ?? ''}”?`}
         description={`Anything using this token stops working at once, whoever owns it${revoking ? ` (${names.get(revoking.owner_id) ?? revoking.owner_id})` : ''}. This cannot be undone.`}
         confirmLabel="Revoke token"
+        check="It is not known whether this token was revoked: check the list before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: ['all-tokens'] })}
         onCloseAutoFocus={(e) => {
           // A revoked token has no Revoke button to go back to.
           if (!revoked.current) return

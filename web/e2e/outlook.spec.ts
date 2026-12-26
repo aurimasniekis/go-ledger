@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
@@ -57,6 +58,13 @@ type Body = typeof outlook
 // The EUR balance below zero (staff finding: an e2e fixture for the case), and EUR on its own.
 const below: Body = { ...outlook, currencies: outlook.currencies.map((l) => (l.currency === 'EUR' ? { ...l, balance: eur('-150.00'), balance_less_still_due: eur('-1485.00') } : l)) }
 const one: Body = { ...outlook, currencies: [outlook.currencies[0]!], accounts: outlook.accounts.filter((a) => a.currency === 'EUR'), converted: { ...outlook.converted, included: [outlook.converted.included[0]!] } }
+
+// The figures each axe check and capture runs on: name, part of the capture's file name, part of the axe label.
+const figureSets: [string, string, string, Body][] = [
+  ['below zero', 'below-', 'below zero ', below],
+  ['one currency', 'one-', 'one currency ', one],
+  ['all currencies', '', '', outlook],
+]
 
 // Two bank connections for the shell's FreshnessPill, the Example Bank one stale (as its accounts above).
 const bankAccount = (a: (typeof outlook.accounts)[number]) => ({
@@ -246,31 +254,23 @@ test.describe('1440x900', () => {
   test('one currency: the card and the accounts it counts side by side', async ({ page }) => {
     await stub(page, one)
     await open(page)
-    const card = await page.getByTestId('outlook-EUR').boundingBox()
-    const accounts = await page.getByRole('region', { name: /^Accounts counted/ }).boundingBox()
+    const [card, accounts] = await boxesTogether(page, page.getByTestId('outlook-EUR'), page.getByRole('region', { name: /^Accounts counted/ }))
     expect(accounts!.x, 'the accounts sit right of the card').toBeGreaterThan(card!.x + card!.width)
     expect(Math.abs(accounts!.y - card!.y)).toBeLessThan(2)
     await expect(page.getByRole('region', { name: 'Accounts counted 2' })).toBeVisible()
   })
 
+  // A test for each set of figures: all three in one came close to the 30 s limit on a loaded machine.
   for (const theme of ['light', 'dark'] as const) {
-    test('axe-clean and captured, ' + theme, async ({ page }) => {
-      await stub(page, below)
-      await open(page, theme)
-      await axe(page, '1440 below zero ' + theme)
-      await shot(page, 'outlook-below-1440-' + theme)
-      await page.unrouteAll({ behavior: 'ignoreErrors' })
-      await stub(page, one)
-      await open(page, theme)
-      await axe(page, '1440 one currency ' + theme)
-      await shot(page, 'outlook-one-1440-' + theme)
-      await page.unrouteAll({ behavior: 'ignoreErrors' })
-      await stub(page)
-      await open(page, theme)
-      await axe(page, '1440 ' + theme)
-      await shot(page, 'outlook-1440-' + theme)
-      await shot(page, 'outlook-1440-' + theme + '-full', true)
-    })
+    for (const [what, slug, label, data] of figureSets) {
+      test('axe-clean and captured, ' + theme + ', ' + what, async ({ page }) => {
+        await stub(page, data)
+        await open(page, theme)
+        await axe(page, '1440 ' + label + theme)
+        await shot(page, 'outlook-' + slug + '1440-' + theme)
+        if (data === outlook) await shot(page, 'outlook-1440-' + theme + '-full', true)
+      })
+    }
   }
 })
 
@@ -310,24 +310,17 @@ test.describe('390x844', () => {
     await noSideways(page)
   })
 
+  // A test for each set of figures: all three in one came close to the 30 s limit on a loaded machine.
   for (const theme of ['light', 'dark'] as const) {
-    test('axe-clean and captured, ' + theme, async ({ page }) => {
-      await stub(page, below)
-      await open(page, theme)
-      await axe(page, '390 below zero ' + theme)
-      await shot(page, 'outlook-below-390-' + theme)
-      await page.unrouteAll({ behavior: 'ignoreErrors' })
-      await stub(page, one)
-      await open(page, theme)
-      await axe(page, '390 one currency ' + theme)
-      await shot(page, 'outlook-one-390-' + theme)
-      await page.unrouteAll({ behavior: 'ignoreErrors' })
-      await stub(page)
-      await open(page, theme)
-      await axe(page, '390 ' + theme)
-      await shot(page, 'outlook-390-' + theme)
-      await shot(page, 'outlook-390-' + theme + '-full', true)
-    })
+    for (const [what, slug, label, data] of figureSets) {
+      test('axe-clean and captured, ' + theme + ', ' + what, async ({ page }) => {
+        await stub(page, data)
+        await open(page, theme)
+        await axe(page, '390 ' + label + theme)
+        await shot(page, 'outlook-' + slug + '390-' + theme)
+        if (data === outlook) await shot(page, 'outlook-390-' + theme + '-full', true)
+      })
+    }
   }
 })
 
@@ -437,8 +430,7 @@ test.describe('1440x900 cards', () => {
   test('the GBP card is as tall as its own rows, not stretched to the EUR card', async ({ page }) => {
     await stub(page)
     await open(page)
-    const eur = await page.getByTestId('outlook-EUR').boundingBox()
-    const gbp = await page.getByTestId('outlook-GBP').boundingBox()
+    const [eur, gbp] = await boxesTogether(page, page.getByTestId('outlook-EUR'), page.getByTestId('outlook-GBP'))
     expect(eur && gbp).toBeTruthy()
     expect(gbp!.height, 'GBP card height ' + gbp!.height + ' vs EUR ' + eur!.height).toBeLessThan(eur!.height - 40)
   })

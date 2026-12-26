@@ -1,14 +1,20 @@
+import { useLeaveGuard } from '@/components/leave-guard'
+import { changedSince, goneToast, isGone, kindOfUnsaved, mayBeSaved, orGone, StoredBefore, Unanswered, useSave, type TrackedSave, lostAnswer, NotSent } from '@/lib/saves'
+import { changesSince } from './changes'
+import { useToast } from '@/components/toast'
+import { WaitingNote } from '@/components/waiting-note'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CountWord } from '@/components/count'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
-import { ApiError, splitErrors } from '@/lib/api'
+import { ApiError, NetworkError, splitErrors } from '@/lib/api'
+import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { holds, useMe } from '@/lib/auth'
 import { useMediaQuery } from '@/lib/media'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { DialogContent } from '@/components/ui/dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { InstantText } from '@/components/formatted'
 import { Field } from '@/components/field'
@@ -18,20 +24,23 @@ import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { Chip } from '@/components/chips'
 import { useAllDefinitions, useLoadAll, useObjectOrganisation } from '@/features/organisation/api'
 import { OrganiseDisclosure } from '@/features/organisation/organise-panel'
-import { addAlias, archiveMerchant, deleteMerchant, mergeMerchants, merchantKey, merchantsKey, removeAlias, renameMerchant, useMerchant, useMerchants } from './api'
+import { addAlias, archiveMerchant, deleteMerchant, getMerchant, mergeMerchants, merchantKey, merchantsKey, removeAlias, renameMerchant, useMerchant, useMerchants } from './api'
 import { Badge } from './merchants-page'
-import { isConflict, merchantProblem } from './problems'
+import { isConflict, merchantProblem, Unconfirmed } from './problems'
 import type { ListedMerchantRecord, MergeResult, MerchantRecord, MerchantUsage } from './types'
 import { MerchantTransactions } from './merchant-transactions'
 import { ActionsMenu, type MenuAction } from '@/components/actions-menu'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
+import { NoAccess, PageState } from '@/components/page-state'
 import { EmptyState } from '@/components/state-panels'
 
 type Notice = { text: string; undo?: () => void }
 
 const ORIGIN = { user: 'added by you', decision: 'from a decision of yours', upgrade: 'from an earlier version' } as const
+
+const BACK = { to: '/merchants', label: 'Merchants' }
 
 /** /merchants/$id: one merchant record: its name, aliases, archive state, and merging another merchant into it. */
 export function MerchantDetailPage({ id }: { id: string }) {
@@ -40,15 +49,12 @@ export function MerchantDetailPage({ id }: { id: string }) {
   const canWrite = holds(me.data?.grants, 'merchants:write')
   if (me.data && !holds(me.data.grants, 'merchants:read')) {
     return (
-      <section aria-labelledby="merchant-title">
-        <PageHeader titleId="merchant-title" title="Merchant" />
-        <p role="status" className="text-small text-muted-foreground">
-          Merchants are shown to administrators only. Your token or role does not hold merchants:read.
-        </p>
-      </section>
+      <PageState back={BACK} titleId="merchant-title" title="Merchant">
+        <NoAccess>Merchants are shown to administrators only. Your token or role does not hold merchants:read.</NoAccess>
+      </PageState>
     )
   }
-  if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
+  if (q.isError && isGone(q.error)) {
     return (
       <section aria-labelledby="merchant-title">
         <Breadcrumb>
@@ -65,8 +71,8 @@ export function MerchantDetailPage({ id }: { id: string }) {
         <Link to="/merchants">Merchants</Link>
       </Breadcrumb>
       {/* The "updated" stamp sits in the record's description line, not between the breadcrumb and the name. */}
-      <QueryState query={q} label="the merchant" stamp="none">
-        {(m) => <Detail m={m} canWrite={canWrite} stamp={<UpdatedStamp query={q} label="the merchant" inline />} />}
+      <QueryState query={q} label="the merchant" stamp="none" head={<PageHeader titleId="merchant-title" title="Merchant" pending={q.isPending} />}>
+        {(m) => <Detail key={m.id} m={m} canWrite={canWrite} stamp={<UpdatedStamp query={q} label="the merchant" inline />} />}
       </QueryState>
     </section>
   )
@@ -136,6 +142,9 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
   const noticeBox = useRef<HTMLDivElement>(null)
   const pendingBox = useRef<HTMLParagraphElement>(null)
   const undoing = useRef(false)
+  const toast = useToast()
+  /** The merchant a delete got no answer for. */
+  const unansweredDelete = useRef<string>(undefined)
   // Set by a dialog's onDone just before it closes: only a change that produced a notice moves focus to it.
   const producedNotice = useRef(false)
   const merged = m.merged_into !== null
@@ -163,25 +172,42 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
     qc.setQueryData<ListedMerchantRecord>(merchantKey(r.id), (old) => (old ? { ...old, ...r } : old))
     return qc.invalidateQueries({ queryKey: merchantsKey })
   }
+  /** After the delete, here or before: to the list. */
+  const leave = async () => {
+    qc.removeQueries({ queryKey: merchantKey(m.id) })
+    await qc.invalidateQueries({ queryKey: merchantsKey })
+    deleted.current = true
+    // The merchant's page is gone, so focus would fall to BODY: the list's heading takes it when it mounts (one-shot router state).
+    // What is typed on the page went with the merchant: nothing to ask (ADR-0118).
+    await navigate({ to: '/merchants', state: { focusTitle: true } as never, ignoreBlocker: true })
+  }
   const failed = (e: unknown) => {
     setNotice(null)
     setRowError(merchantProblem(e))
     if (isConflict(e)) void qc.invalidateQueries({ queryKey: merchantKey(m.id) })
   }
   const archive = useMutation({
-    mutationFn: (v: { to: boolean }) => archiveMerchant(m, v.to),
+    meta: { what: (v: { to: boolean }) => (v.to ? 'The archiving of ' : 'The unarchiving of ') + m.display_name },
+    mutationFn: (v: { to: boolean; undo?: boolean }) => archiveMerchant(m, v.to),
     onMutate: () => setRowError(undefined),
     onSuccess: async (r, v) => {
       await accepted(r)
       setNotice({
         text: v.to ? `${r.display_name} is archived. Everything that refers to it is kept; nothing new can be attached to it.` : `${r.display_name} is active again.`,
-        undo: () => archive.mutate({ to: !v.to }),
+        undo: () => archive.mutate({ to: !v.to, undo: true }),
       })
     },
-    onError: failed,
+    onError: (e, v) => {
+      if (!v.undo || !isConflict(e)) return failed(e)
+      // An Undo refused because the merchant changed since its notice: say so, and load it again.
+      setNotice(null)
+      setRowError(`${m.display_name} has changed since that notice. It is reloaded: check it and try again. Nothing was changed.`)
+      void qc.invalidateQueries({ queryKey: merchantKey(m.id) })
+    },
   })
-  const alias = useMutation({
-    mutationFn: (v: { add: string } | { remove: string; name: string }) => ('add' in v ? addAlias(m, v.add) : removeAlias(m, v.remove)),
+  const alias = useSave<MerchantRecord, { add: string } | { remove: string; name: string }>({
+    what: 'The alias',
+    mutationFn: (v) => ('add' in v ? addAlias(m, v.add) : removeAlias(m, v.remove)),
     onMutate: () => setRowError(undefined),
     onSuccess: async (r, v) => {
       await accepted(r)
@@ -269,7 +295,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
         </p>
         <FormError message={rowError} />
         {notice && (
-          <div ref={noticeBox} tabIndex={-1} role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card focus:outline-none focus-visible:outline-2 focus-visible:outline-ring">
+          <div ref={noticeBox} tabIndex={-1} role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             <span className="min-w-0 flex-[1_1_12rem]">{notice.text}</span>
             {notice.undo && (
               <Button
@@ -292,13 +318,13 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
           </div>
         )}
         {pending && (
-          <p ref={pendingBox} tabIndex={-1} role="status" className="text-xs text-muted-foreground focus:outline-none">
-            Saving… this change is not saved until the server confirms it.
+          <p ref={pendingBox} tabIndex={-1} role="status" className="rounded-sm text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            Saving… this change is not confirmed until the server answers.
           </p>
         )}
 
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          <Aliases m={m} canWrite={canWrite && !merged} pending={pending} onAdd={(name) => alias.mutateAsync({ add: name })} onRemove={(a) => alias.mutate({ remove: a.id, name: a.name })} />
+          <Aliases key={m.id} m={m} canWrite={canWrite && !merged} save={alias.tracked} pending={pending} onAdd={(name) => alias.mutateAsync({ add: name })} onRemove={(a) => alias.mutate({ remove: a.id, name: a.name })} />
           {!merged && (
             <Section title="Category and labels" icon={Tags}>
               <p className="mb-3 text-small text-muted-foreground">
@@ -318,15 +344,17 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
         </div>
       </div>
 
-      <Dialog open={renaming} onOpenChange={setRenaming}>
+      <GuardedDialog open={renaming} onClose={() => setRenaming(false)}>
         <DialogContent focusInstead={toNotice} title={`Rename ${m.display_name}`} description="The new name is also added as an alias. A name another merchant already has is refused: merge the two instead.">
           {renaming && (
             <RenameForm
               m={m}
               onCancel={() => setRenaming(false)}
               onConflict={() => void qc.invalidateQueries({ queryKey: merchantKey(m.id) })}
-              onDone={async (r) => {
+              onDone={async (r, stillOpen) => {
                 await accepted(r)
+                // Closed over while the merchant reloaded: the toast says it, and a form opened since is left alone.
+                if (!stillOpen()) return
                 setNotice({ text: `Renamed to ${r.display_name}.` })
                 producedNotice.current = true
                 setRenaming(false)
@@ -334,27 +362,35 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
             />
           )}
         </DialogContent>
-      </Dialog>
-      <Dialog open={merging} onOpenChange={setMerging}>
+      </GuardedDialog>
+      <GuardedDialog open={merging} onClose={() => setMerging(false)}>
         <DialogContent focusInstead={toNotice} title={`Merge another merchant into ${m.display_name}`} description="Choose the merchant to absorb. Nothing changes until you confirm the merge.">
           {merging && (
             <MergeForm
               into={m}
               onCancel={() => setMerging(false)}
-              onConflict={() => void qc.invalidateQueries({ queryKey: merchantKey(m.id) })}
-              onDone={async (r, fromName) => {
-                await accepted(r.merchant)
-                const mv = r.moved
-                setNotice({
-                  text: `${fromName} was merged into ${r.merchant.display_name} and archived. Moved: ${mv.aliases} alias${mv.aliases === 1 ? '' : 'es'}, ${mv.decisions} decision${mv.decisions === 1 ? '' : 's'}, ${mv.enrichments} source answer${mv.enrichments === 1 ? '' : 's'}, ${mv.categories} category and ${mv.labels} label assignment${mv.labels === 1 ? '' : 's'}. Left where they were because ${r.merchant.display_name} already had one: ${r.kept}. This cannot be undone in place.`,
-                })
+              onConflict={() => void qc.invalidateQueries({ queryKey: merchantsKey })}
+              onDone={async (r, fromName, stillOpen) => {
+                // An earlier try's answer is lost, and with it what it moved.
+                const now = 'earlier' in r ? r.earlier : r.merchant
+                await (now ? accepted(now) : qc.invalidateQueries({ queryKey: merchantsKey }))
+                if (!stillOpen()) return
+                const into = now?.display_name ?? m.display_name
+                const merged = `${fromName} was merged into ${into} and archived.`
+                if ('earlier' in r) setNotice({ text: `${fromName} was merged into ${into} and archived, perhaps by your earlier try. This cannot be undone in place.` })
+                else {
+                  const mv = r.moved
+                  setNotice({
+                    text: `${merged} Moved: ${mv.aliases} alias${mv.aliases === 1 ? '' : 'es'}, ${mv.decisions} decision${mv.decisions === 1 ? '' : 's'}, ${mv.enrichments} source answer${mv.enrichments === 1 ? '' : 's'}, ${mv.categories} category and ${mv.labels} label assignment${mv.labels === 1 ? '' : 's'}. Left where they were because ${into} already had one: ${r.kept}. This cannot be undone in place.`,
+                  })
+                }
                 producedNotice.current = true
                 setMerging(false)
               }}
             />
           )}
         </DialogContent>
-      </Dialog>
+      </GuardedDialog>
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -374,6 +410,19 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
           )
         }
         confirmLabel={`Delete ${m.display_name}`}
+        check="It is not known whether the merchant was deleted: check the list of merchants before you try again."
+        reread={() => qc.invalidateQueries({ queryKey: merchantsKey, refetchType: 'none' })}
+        version={m.version}
+        standing={async () => {
+          const now = await orGone(getMerchant(m.id))
+          if (now) {
+            void accepted(now)
+            return { version: now.version, changed: changedSince('Not deleted', 'this merchant', 'It is still there. Check it before you try again.') }
+          }
+          const done = String(goneToast(m.display_name, unansweredDelete.current === m.id).title)
+          await leave()
+          return { done }
+        }}
         destructive
         // Once deleted, the list heading takes focus when it mounts: the closing dialog must not pull it back to the main region.
         onCloseAutoFocus={(e) => {
@@ -388,14 +437,13 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
           try {
             await deleteMerchant(m)
           } catch (e) {
-            if (isConflict(e)) void qc.invalidateQueries({ queryKey: merchantKey(m.id) })
-            throw new Error(merchantProblem(e), { cause: e })
+            if (!isGone(e)) {
+              if (mayBeSaved(e)) unansweredDelete.current = m.id
+              throw lostAnswer(e) ? e : new Error(merchantProblem(e), { cause: e })
+            }
+            toast(goneToast(m.display_name, unansweredDelete.current === m.id))
           }
-          qc.removeQueries({ queryKey: merchantKey(m.id) })
-          await qc.invalidateQueries({ queryKey: merchantsKey })
-          deleted.current = true
-          // The merchant's page is gone, so focus would fall to BODY: the list's heading takes it when it mounts (one-shot router state).
-          await navigate({ to: '/merchants', state: { focusTitle: true } as never })
+          await leave()
         }}
       />
     </div>
@@ -457,11 +505,14 @@ function OrganisationChips({ m }: { m: MerchantRecord }) {
   )
 }
 
-function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord; canWrite: boolean; pending: boolean; onAdd: (name: string) => Promise<unknown>; onRemove: (a: MerchantRecord['aliases'][number]) => void }) {
+function Aliases({ m, canWrite, save, pending, onAdd, onRemove }: { m: MerchantRecord; canWrite: boolean; save: TrackedSave; pending: boolean; onAdd: (name: string) => Promise<unknown>; onRemove: (a: MerchantRecord['aliases'][number]) => void }) {
   const [name, setName] = useState('')
   const [local, setLocal] = useState<string>()
   const [err, setErr] = useState<string>()
   const [adding, setAdding] = useState(false)
+  // An add that got no answer may be stored, so emptying the field does not make leaving silent (ADR-0118).
+  const [unanswered, setUnanswered] = useState(false)
+  const leaveDialog = useLeaveGuard(canWrite && (name.trim() !== '' || adding || unanswered), () => (unanswered ? 'sent' : kindOfUnsaved([save])), save.drop)
   return (
     <Section title="Aliases" icon={Store} count={m.aliases.length}>
       <p className="mb-3 text-small text-muted-foreground">A transaction whose merchant name matches an alias (ignoring capital letters and extra spaces; accents and other characters must match exactly) resolves to this merchant. An alias belongs to one merchant at most.</p>
@@ -494,8 +545,14 @@ function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord;
             setLocal(undefined)
             setAdding(true)
             onAdd(name.trim()).then(
-              () => setName(''),
-              (e2) => setErr(merchantProblem(e2)),
+              () => {
+                setName('')
+                setUnanswered(false)
+              },
+              (e2) => {
+                setErr(merchantProblem(e2))
+                if (mayBeSaved(e2)) setUnanswered(true)
+              },
             ).finally(() => setAdding(false))
           }}
         >
@@ -506,20 +563,26 @@ function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord;
           <div className="basis-full"><FormError message={err} /></div>
         </form>
       )}
+      {leaveDialog}
     </Section>
   )
 }
 
-function RenameForm({ m, onDone, onCancel, onConflict }: { m: MerchantRecord; onDone: (r: MerchantRecord) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
+function RenameForm({ m, onDone, onCancel, onConflict }: { m: MerchantRecord; onDone: (r: MerchantRecord, stillOpen: () => boolean) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
   const [name, setName] = useState(m.display_name)
   const [local, setLocal] = useState<string>()
-  const mut = useMutation({
-    mutationFn: () => renameMerchant(m, name.trim()),
-    onSuccess: onDone,
+  /** The renames that got no answer: one that was stored is not a change made elsewhere (ADR-0116, point 8). */
+  const [unanswered] = useState(() => new Unanswered())
+  const mut = useSave<MerchantRecord, { m: MerchantRecord; name: string }>({
+    what: 'The new name',
+    // Read at the press: a save that waits for the network takes nothing that changed after it.
+    mutationFn: ({ m, name }) => unanswered.save({ version: m.version, values: { display_name: name } }, () => renameMerchant(m, name), () => getMerchant(m.id), onConflict),
+    onSuccess: (r): void | Promise<void> => onDone(r, mut.tracked.heard),
     onError: (e) => {
       if (isConflict(e)) onConflict()
     },
   })
+  useSheetUnsaved(name.trim() !== m.display_name, mut.tracked)
   const { fields } = splitErrors(mut.error, ['display_name'])
   return (
     <form
@@ -529,91 +592,260 @@ function RenameForm({ m, onDone, onCancel, onConflict }: { m: MerchantRecord; on
         e.preventDefault()
         const l = name.trim() ? undefined : 'Enter a display name.'
         setLocal(l)
-        if (!l) mut.mutate()
+        if (!l && !mut.tracked.busy()) mut.mutate({ m, name: name.trim() })
       }}
     >
       <FormError message={mut.error && !fields.display_name ? merchantProblem(mut.error) : undefined} />
       <Field label="Display name" name="display_name" hint="At most 200 characters." error={local ?? fields.display_name}>
-        {(p) => <Input {...p} autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
+        {(p) => <Input {...p} autoFocus maxLength={200} readOnly={mut.isPending} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={mut.isPending}>Cancel</Button>
+        <SheetCancel variant="outline" onCancel={onCancel} busy={mut.isPending}>Cancel</SheetCancel>
         <Button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Save name'}</Button>
       </div>
     </form>
   )
 }
 
-/** Choose the merchant to absorb, read what moves, acknowledge that it cannot be undone in place, then merge. */
-function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecord; onDone: (r: MergeResult, fromName: string) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
+/** The two merchants could not be read, so what the form shows may be old. */
+class NotReread extends NotSent {}
+
+/** A merge refusal that another change to one of the two can explain: a new read says which and how. */
+const refusedByAChange = (e: unknown): e is ApiError =>
+  e instanceof ApiError && (isConflict(e) || isGone(e) || e.code === 'merchant_archived' || (e.status === 400 && e.field === 'merchant_id'))
+
+/** A merge's answer, or that an earlier try turns out to have merged: then the merchant that remains, if it could be read. */
+type Merged = MergeResult | { earlier: MerchantRecord | undefined }
+
+/**
+ * Choose the merchant to absorb, read what moves, acknowledge that it cannot be undone in place, then merge. The tick is
+ * for the two merchants as shown: when either changes, the form says what did, takes the tick away and sends nothing.
+ */
+function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecord; onDone: (r: Merged, fromName: string, stillOpen: () => boolean) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
   const [fromId, setFromId] = useState('')
   const [ack, setAck] = useState(false)
   const list = useMerchants(false)
   useLoadAll(list)
   const candidates = (list.data ?? []).filter((c) => c.id !== into.id)
-  const from = candidates.find((c) => c.id === fromId)
-  const mut = useMutation({
-    mutationFn: () => mergeMerchants(into, fromId),
-    onSuccess: (r) => onDone(r, from?.display_name ?? 'The merchant'),
+  const listed = candidates.find((c) => c.id === fromId)
+  /** The two as the form shows them: what the tick is about, and what is sent. */
+  const [shown, setShown] = useState<{ into: MerchantRecord; from?: MerchantRecord }>({ into })
+  const from = shown.from
+  /** The one that remains was found deleted: nothing can be merged into it, and the page reads it again once the form closes. */
+  const [intoGone, setIntoGone] = useState(false)
+  const deletedInto = useRef(false)
+  useEffect(
+    () => () => {
+      if (deletedInto.current) onConflict()
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the form goes.
+    [],
+  )
+  /** What a read of the page's own found changed, until the next choice or press. */
+  const [notice, setNotice] = useState<{ said: string[]; then: string }>({ said: [], then: '' })
+  /** The merges that got no answer: the absorbed merchant and its name. */
+  const [lost] = useState(() => new Map<string, string>())
+  /**
+   * A refusal after a lost answer says nothing about the merge sent earlier, which may be why it is refused: each
+   * merchant it was to absorb is read (ADR-0116, point 8). Nothing is sent again.
+   */
+  const merge = async (from: MerchantRecord): Promise<Merged> => {
+    const fromId = from.id
+    try {
+      // Read just before sending: the lists may be old, and reading says what changed in words.
+      await check(from)
+      return await mergeMerchants(shown.into, from)
+    } catch (e) {
+      if (mayBeSaved(e)) {
+        lost.set(fromId, from.display_name)
+        throw e
+      }
+      for (const [id, name] of lost) {
+        const unchecked = `Not confirmed: your earlier merge of ${name} may be saved, and it could not be checked. Reload the page to check before you try again.`
+        // A merged merchant cannot be deleted: one that is gone was not merged.
+        const was = await getMerchant(id).catch((e2: unknown) => (isGone(e2) ? null : undefined))
+        if (was === undefined) throw new Unconfirmed(unchecked)
+        if (was?.merged_into !== into.id) {
+          // Merging the one that remains into a third moves what it absorbed there too: that does not tell whether ours was stored.
+          if (was?.merged_into) {
+            const kept = await getMerchant(into.id).catch(() => undefined)
+            if (!kept) throw new Unconfirmed(unchecked)
+            if (kept.merged_into === was.merged_into) {
+              const third = (await getMerchant(kept.merged_into).catch(() => undefined))?.display_name
+              onConflict()
+              throw new Unconfirmed(`Not confirmed: your earlier merge of ${name} may be saved. Since then ${into.display_name} was itself merged into ${third ?? 'another merchant'}, so it cannot be checked here. Check ${third ?? 'that merchant'} before you try again.`)
+            }
+          }
+          continue
+        }
+        if (id === fromId) return { earlier: await getMerchant(into.id).catch(() => undefined) }
+        lost.delete(id)
+        onConflict()
+        throw new StoredBefore(`${name} was merged into ${into.display_name}, perhaps by your earlier try. This one was not saved: check it and press Merge again.`)
+      }
+      if (refusedByAChange(e)) {
+        // Changed after the read above: read both again and show them as they are now. Nothing is sent again.
+        // Only a refusal that names the absorbed merchant proves that no request merged them: a request that arrived
+        // twice is refused the second time.
+        // Nor "elsewhere", or "not merged": the change may be the one this request made, the first time it arrived.
+        const refused = `The merge was refused: ${e.field === 'merchant_version' || e.field === 'merchant_id' ? from.display_name : e.code === 'merchant_archived' ? 'one of the two merchants' : shown.into.display_name} was changed`
+        await check(from, refused)
+      }
+      throw e
+    }
+  }
+  /**
+   * Takes over what was read, and says how it differs from what was shown and what to do then. A merchant that cannot be
+   * merged any more is unchosen.
+   */
+  const take = async (was: MerchantRecord | undefined, nowInto: MerchantRecord | null, nowFrom: MerchantRecord | null | undefined) => {
+    const active = !!nowInto && !nowInto.archived && !nowInto.merged_into
+    const here = active && nowFrom?.merged_into === shown.into.id
+    // After a merge of this pair, what the remaining one gained is the merge itself: only a new name is news.
+    const said = here && nowInto.display_name === shown.into.display_name ? [] : await changesSince(shown.into, here ? { ...shown.into, version: nowInto.version, display_name: nowInto.display_name } : nowInto, shown.into)
+    if (was && nowFrom === undefined) said.push(`${was.display_name} is no longer listed among the active merchants.`)
+    else if (was && nowFrom !== undefined) said.push(...(await changesSince(was, nowFrom, shown.into, lost.has(was.id))))
+    const keep = nowFrom && !nowFrom.archived && !nowFrom.merged_into ? nowFrom : undefined
+    let then = ''
+    if (said.length) {
+      setAck(false)
+      setShown({ into: nowInto ?? shown.into, from: keep })
+      if (!keep) setFromId('')
+      if (nowInto === null) {
+        deletedInto.current = true
+        setIntoGone(true)
+        then = 'There is nothing to merge into.'
+      } else if (!active) then = 'Only an active merchant can remain.'
+      else if (was && !here) then = keep ? 'Check what the merge does and tick the box again.' : 'Choose a merchant again.'
+    }
+    return { said, then, here }
+  }
+  /** Reads both and throws when either is not as shown. `refused`: what to say of a merge the server has just refused. */
+  const check = async (from: MerchantRecord, refused?: string) => {
+    const [nowInto, nowFrom] = await Promise.all([orGone(getMerchant(into.id)), orGone(getMerchant(from.id))]).catch((e: unknown) => {
+      const why = e instanceof NetworkError ? 'there is no connection to the server' : e instanceof Error ? e.message.replace(/[.\s]+$/, '') : 'the read failed'
+      if (!refused) throw new NotReread(`Not merged: the two merchants could not be checked first (${why}), so nothing was sent. Try again.`)
+      onConflict()
+      throw new NotReread(`${refused}, and the two merchants could not be read again (${why}), so it is not known whether they are merged. Try again.`)
+    })
+    const { said, then, here } = await take(from, nowInto, nowFrom)
+    if (said.length === 0) return
+    // A deleted merchant's page would take the form, and what it says, with it: it is read again when the form closes.
+    if (nowInto) onConflict()
+    const nothing = refused ? 'Nothing was merged.' : 'Nothing was sent.'
+    // Both in the same third merchant: they may have been merged with each other on the way there.
+    const together = !!refused && !!nowFrom?.merged_into && (nowFrom.merged_into === nowInto?.merged_into || nowFrom.merged_into === into.id)
+    throw new NotSent([...said, lost.size || here || together ? '' : nothing, then].filter(Boolean).join(' '))
+  }
+  const mut = useSave({
+    what: 'The merge',
+    late: () => ({ title: `The merge into ${into.display_name} was saved` }),
+    mutationFn: merge,
+    onSuccess: (r, from): void | Promise<void> => onDone(r, from.display_name, mut.tracked.heard),
     onError: (e) => {
       if (isConflict(e)) onConflict()
     },
   })
+  // With the one that remains deleted there is no choice left to lose.
+  useSheetUnsaved(fromId !== '' && !intoGone, mut.tracked)
+  // The page's own reads (on focus, after a change) can find either one changed behind the open form.
+  const gone = !!from && !!list.data && !list.isFetching && !list.isError && !list.hasNextPage && !listed
+  const moved = into.version > shown.into.version || gone || (!!from && !!listed && listed.version > from.version)
+  const busy = mut.isPending || mut.isSuccess
+  useEffect(() => {
+    if (!moved || busy) return
+    let stale = false
+    void (async () => {
+      // One that left the list is read, to say why.
+      const nowFrom = from && (gone ? await orGone(getMerchant(from.id)).catch(() => undefined) : (listed ?? from))
+      if (stale) return
+      const now = await take(from, into, nowFrom)
+      setNotice((before) => ({ said: [...before.said, ...now.said], then: now.then }))
+      // The read has answered what the lost answer left open, or what a failed read could not.
+      if (now.said.some((s) => s.endsWith('perhaps by your earlier try.')) || (now.said.length && mut.error instanceof NotReread)) mut.reset()
+    })()
+    return () => {
+      stale = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- what was read decides; the rest is read as it then is.
+  }, [moved, busy, into.version, listed?.version, gone])
+  const usable = !intoGone && !shown.into.archived && !shown.into.merged_into
   return (
     <form
       className="space-y-4"
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        if (from && ack) mut.mutate()
+        if (!from || !ack || moved || !usable || mut.tracked.busy()) return
+        setNotice({ said: [], then: '' })
+        mut.mutate(from)
       }}
     >
       <FormError message={mut.error ? merchantProblem(mut.error) : undefined} />
-      {list.isError && !list.data && <FormError message={`Could not load the merchants: ${list.error.message}`} />}
-      <Field label="Merchant to merge into this one" name="merge_from" hint="Only active merchants are listed. Merging an archived merchant is not offered here.">
-        {(p) => (
-          <Select
-            {...p}
-            value={fromId}
-            disabled={mut.isPending}
-            onChange={(e) => {
-              setFromId(e.target.value)
-              setAck(false)
-            }}
-          >
-            <option value="">{list.isPending ? 'Loading…' : 'Choose a merchant'}</option>
-            {candidates.map((c) => (
-              <option key={c.id} value={c.id}>{c.display_name}</option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      {from && (
-        <div className="space-y-3 text-sm sm:rounded-md sm:border sm:border-border sm:bg-muted sm:p-3" aria-label="What the merge does">
-          <p className="font-medium">
-            <span>{from.display_name}</span> will be merged into <span>{into.display_name}</span>, which remains.
-          </p>
-          <ul className="list-disc space-y-1 pl-5">
-            <li>
-              Its {from.aliases.length} alias{from.aliases.length === 1 ? '' : 'es'} move to {into.display_name}: {from.aliases.length ? from.aliases.map((a) => a.name).join(', ') : 'none'}.
-            </li>
-            <li>Your confirmations and corrections that name it, the source answers that resolve to it, and the categories and labels you assigned to it move too. The server counts them and tells you when it is done.</li>
-            <li>If both have an assignment for the same category or label, {into.display_name}&apos;s stands, unless the other one is yours and {into.display_name}&apos;s is automatic. Anything left behind is counted.</li>
-            <li>{from.display_name} is archived and points to {into.display_name}. It keeps its identifier so older references still resolve.</li>
-          </ul>
-          <p className="font-medium" role="note">
-            A merge cannot be undone in place. The audit log keeps what moved; separating them again means creating a merchant and re-assigning by hand.
-          </p>
-          <label className="flex items-start gap-2">
-            <input type="checkbox" className="mt-1" checked={ack} disabled={mut.isPending} onChange={(e) => setAck(e.target.checked)} />
-            <span>I understand this merge cannot be undone in place.</span>
-          </label>
+      <FormError message={notice.said.length ? [...notice.said, notice.then].filter(Boolean).join(' ') : undefined} />
+      {intoGone ? (
+        // Nothing can be merged into a deleted merchant: only the message above, and the way out.
+        <div className="flex justify-end">
+          <SheetCancel variant="outline" onCancel={onCancel} busy={mut.isPending}>Close</SheetCancel>
         </div>
+      ) : (
+        <>
+          {list.isError && !list.data && <FormError message={`Could not load the merchants: ${list.error.message}`} />}
+          <Field label="Merchant to merge into this one" name="merge_from" hint="Only active merchants are listed. Merging an archived merchant is not offered here.">
+            {(p) => (
+              <Select
+                {...p}
+                value={fromId}
+                disabled={mut.isPending}
+                onChange={(e) => {
+                  setFromId(e.target.value)
+                  setAck(false)
+                  setNotice({ said: [], then: '' })
+                  setShown({ into, from: candidates.find((c) => c.id === e.target.value) })
+                }}
+              >
+                <option value="">{list.isPending ? 'Loading…' : 'Choose a merchant'}</option>
+                {candidates.map((c) => (
+                  <option key={c.id} value={c.id}>{c.display_name}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          {from && (
+            <div className="space-y-3 text-sm sm:rounded-md sm:border sm:border-border sm:bg-muted sm:p-3" aria-label="What the merge does">
+              <p className="font-medium">
+                <span>{from.display_name}</span> will be merged into <span>{shown.into.display_name}</span>, which remains.
+              </p>
+              <ul className="list-disc space-y-1 pl-5">
+                <li>
+                  Its {from.aliases.length} {from.aliases.length === 1 ? 'alias moves' : 'aliases move'} to {shown.into.display_name}: {from.aliases.length ? from.aliases.map((a) => a.name).join(', ') : 'none'}.
+                </li>
+                <li>Your confirmations and corrections that name it, the source answers that resolve to it, and the categories and labels you assigned to it move too. The server counts them and tells you when it is done.</li>
+                <li>If both have an assignment for the same category or label, {shown.into.display_name}&apos;s stands, unless the other one is yours and {shown.into.display_name}&apos;s is automatic. Anything left behind is counted.</li>
+                <li>{from.display_name} is archived and points to {shown.into.display_name}. It keeps its identifier so older references still resolve.</li>
+              </ul>
+              <p className="font-medium" role="note">
+                A merge cannot be undone in place. The audit log keeps what moved; separating them again means creating a merchant and re-assigning by hand.
+              </p>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-1" checked={ack && !moved} disabled={mut.isPending} onChange={(e) => {
+                    setAck(e.target.checked)
+                    // Ticked again: what changed has been read.
+                    setNotice({ said: [], then: '' })
+                    if (mut.error instanceof NotSent) mut.reset()
+                  }}
+                />
+                <span>I understand this merge cannot be undone in place.</span>
+              </label>
+            </div>
+          )}
+          <WaitingNote show={mut.isPaused} />
+          <div className="flex flex-wrap justify-end gap-2">
+            <SheetCancel variant="outline" onCancel={onCancel} busy={mut.isPending}>Cancel</SheetCancel>
+            <Button type="submit" disabled={mut.isPending || !from || !ack || moved || !usable}>{mut.isPending ? 'Merging…' : 'Merge'}</Button>
+          </div>
+        </>
       )}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={mut.isPending}>Cancel</Button>
-        <Button type="submit" disabled={mut.isPending || !from || !ack}>{mut.isPending ? 'Merging…' : 'Merge'}</Button>
-      </div>
     </form>
   )
 }

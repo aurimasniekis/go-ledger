@@ -3,17 +3,21 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, CircleCheck, History, Info, RefreshCw, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
+import { NoReadBand } from '@/components/band'
 import { PageHeader } from '@/components/page-header'
 import { Section } from '@/components/card'
 import { Caveat } from '@/components/caveat'
 import { Money } from '@/components/money'
+import { SideScroll } from '@/components/side-scroll'
 import { SameScaleBars } from '@/components/charts'
 import { CorrectionChip, FreshnessLine } from '@/components/chips'
+import { supersededByRenewal, shownFreshness } from '@/features/banking/diagnosis'
 import { StatusBadge } from '@/components/status-badge'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { DateText } from '@/components/formatted'
 import { RelativeTime } from '@/components/relative-time'
 import { isNetworkError, useOnline } from '@/lib/connection'
+import { useApplicationOff, type BankOff } from '@/features/banking/application-off'
 import { holds, useMe } from '@/lib/auth'
 import { SEP, formatAmount } from '@/lib/format'
 import { useMediaQuery, DESKTOP } from '@/lib/media'
@@ -25,7 +29,7 @@ import { useAllDefinitions } from '@/features/organisation/api'
 import { STALE_AFTER_MS } from '@/features/month/month-board'
 import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from '@/features/month/month'
 import type { Money as MoneyT } from '@/features/month/types'
-import { balanceCaption, balanceLines, plural, worstFetch, type BalanceLine } from '@/features/home/home-model'
+import { balanceCaption, balanceLines, countsInBalance, leftOutNote, isOwedPurpose, NOT_IN_BALANCE, NOT_IN_OWED, plural, accountsFetch, type BalanceLine } from '@/features/home/home-model'
 import { bankTypeText, purposeLabel } from '@/features/bank-data/purposes'
 import { sliceBucket, useOutlook } from './api'
 import type { ExchangeRate, FreshnessState, Outlook, OutlookAccount, OutlookConverted, OutlookCurrency } from './types'
@@ -38,26 +42,46 @@ function durationLabel(seconds: number): string {
   return seconds + ' s'
 }
 
-type NotFresh = Exclude<FreshnessState, 'fresh'>
+/** What a balance that is not fresh is counted as: what its account reads as, and a renewal not yet fetched apart. */
+type NotFresh = Exclude<FreshnessState, 'fresh'> | 'application_off' | 'renewed'
 
-/** How each state that is not fresh reads in a count: "1 needs reconnect". */
+/** How each of them reads in a count: "1 needs reconnect". */
 const NOT_FRESH_WORD: Record<NotFresh, string> = {
-  stale: 'stale',
-  never_refreshed: 'never refreshed',
-  failed: 'last refresh failed',
-  reconnect_required: 'needs reconnect',
   disconnected: 'disconnected',
+  reconnect_required: 'needs reconnect',
+  failed: 'last refresh failed',
+  application_off: 'with application off',
+  renewed: 'not fetched since renewal',
+  stale: 'stale',
+  never_refreshed: 'not fetched yet',
+}
+/** Worst first, the order of the parts of a note. */
+const NOT_FRESH_ORDER = Object.keys(NOT_FRESH_WORD) as NotFresh[]
+
+/**
+ * What one account counts as, read as its own freshness line reads it (accountsFetch). Undefined when it reads as
+ * disconnected and it is not known why: the bank may only have its application turned off.
+ */
+function notFreshState(a: OutlookAccount, bank: BankOff): NotFresh | undefined {
+  if (bank.behind.has(a.connection_id)) return 'application_off'
+  const c = bank.of?.(a.connection_id)
+  const shown = shownFreshness(a.freshness, a.freshness.last_error_kind, c)
+  if (shown === 'disconnected') return c?.status === 'disconnected' ? 'disconnected' : undefined
+  // A renewal supersedes an old refusal: the figures are from before it, and no threshold made them old.
+  if (shown === 'stale' && c && supersededByRenewal(a.freshness, a.freshness.last_error_kind, c)) return 'renewed'
+  return shown === 'fresh' ? undefined : shown
 }
 
 /**
  * The states of the counted accounts that hold a balance in one of the currencies and whose data is not fresh, one
  * entry per balance. It mirrors the server's count (stale_account_count, stale_balance_account_count).
  */
-function notFreshStates(accounts: OutlookAccount[], currencies: string[]): NotFresh[] {
-  const out: NotFresh[] = []
+function notFreshStates(accounts: OutlookAccount[], currencies: string[], bank: BankOff): (NotFresh | undefined)[] {
+  const out: (NotFresh | undefined)[] = []
   for (const a of accounts) {
     if (!a.counted || !a.freshness.stale || a.freshness.state === 'fresh') continue
-    for (const b of a.balances) if (currencies.includes(b.amount.currency)) out.push(a.freshness.state)
+    const state = notFreshState(a, bank)
+    for (const b of a.balances) if (currencies.includes(b.amount.currency)) out.push(state)
   }
   return out
 }
@@ -65,23 +89,23 @@ function notFreshStates(accounts: OutlookAccount[], currencies: string[]): NotFr
 /**
  * Says what is not fresh, by state, so that an account that was refreshed recently but is now disconnected or needs
  * reconnecting is never described as "not refreshed in 24 h". "Not refreshed in <threshold>" is used only when every
- * one is stale; when the states cannot be matched to the server's count, the count is said without a reason.
+ * one is stale; when the states cannot be matched to the server's count, or one is not known, the count is said without
+ * a reason.
  */
-function notFreshLabel(stale: number, total: number, staleAfter: number | null, states: NotFresh[]): string {
+function notFreshLabel(stale: number, total: number, staleAfter: number | null, states: (NotFresh | undefined)[]): string {
   const head = stale + ' of ' + total + (total === 1 ? ' balance' : ' balances')
-  if (states.length !== stale) return head + ' not fresh'
+  if (states.length !== stale || states.includes(undefined)) return head + ' not fresh'
   if (staleAfter && states.every((s) => s === 'stale')) return head + ' not refreshed in ' + durationLabel(staleAfter)
-  const counts = new Map<NotFresh, number>()
-  for (const s of states) counts.set(s, (counts.get(s) ?? 0) + 1)
-  const parts = [...counts].map(([s, n]) => n + ' ' + NOT_FRESH_WORD[s])
+  const parts = NOT_FRESH_ORDER.map((s) => [s, states.filter((x) => x === s).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([s, n]) => n + ' ' + NOT_FRESH_WORD[s])
   return head + ' not fresh: ' + parts.join(', ')
 }
-
-const FETCH_STATE = { fresh: 'fresh', stale: 'stale', failed: 'failed', reconnect_required: 'reconnect', disconnected: 'disconnected', never_refreshed: 'never' } as const
 
 const NOT_COUNTED: Record<NonNullable<OutlookAccount['not_counted_reason']>, string> = {
   no_balance: 'Not counted: the bank has reported no balance for this account.',
   no_longer_reported: 'Not counted: the bank no longer reports this account.',
+  disconnected: 'Not counted: the bank is disconnected.',
   unsupported_balance_type: 'Not counted: the bank reports only a balance type Ledger cannot interpret.',
   purpose_not_counted: "Not counted: this account's purpose does not count toward the balance.",
   owed: 'Not counted: a credit card or loan is money owed and is never added to the balance.',
@@ -104,7 +128,8 @@ const EXCLUDED_REASON: Record<string, string> = {
 const ROW = 'grid grid-cols-1 items-baseline gap-x-4 gap-y-0.5 border-t border-border py-3 first:border-t-0 @min-[16rem]:grid-cols-[minmax(0,1fr)_auto]'
 const ROW_LABEL = 'min-w-0 text-sm font-semibold text-foreground'
 const SUB_ROW = 'grid grid-cols-1 items-baseline gap-x-4 gap-y-0.5 py-1 pl-4 text-small @min-[16rem]:grid-cols-[minmax(0,1fr)_auto]'
-const FIGURE = '@min-[16rem]:text-right'
+// Stacked under its label, the figure's cell is the box it fits (Money, `fit`).
+const FIGURE = '@min-[16rem]:text-right @max-[16rem]:@container'
 const PILLISH = 'h-11 w-auto min-w-0 max-w-full rounded-xl pr-8 pl-3 text-small font-medium lg:h-9'
 
 /** The months the "through" select offers: from the month of as_of to twelve months on, and the one shown if later. */
@@ -131,6 +156,8 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
   const me = useMe()
   const grants = me.data?.grants
   const canReadOrganisation = holds(grants, 'organisation:read')
+  // Without connections:read the server leaves every balance and account out; the page says so above the figures.
+  const noBankRead = !!me.data && !holds(grants, 'connections:read')
   const buckets = useAllDefinitions('bucket', undefined, canReadOrganisation)
   // The rates page is administrator-only (D-FX-R): the totals above carry their own rates, so only the link depends on the grant.
   const canSeeRates = holds(grants, 'rates:read')
@@ -227,10 +254,15 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
         actions={actions}
       />
       <div className="space-y-4">
+        {noBankRead && (
+          <NoReadBand grant="connections:read" what="bank connections">
+            Bank balances and accounts are not shown.
+          </NoReadBand>
+        )}
         {q.status === 'pending' && <LoadingState label="the outlook" />}
         {q.status === 'error' && !data &&
           (isNetworkError(q.error) ? (
-            <DisconnectedState onRetry={() => void q.refetch()}>No outlook has loaded yet, so there is nothing to show. Nothing was changed.</DisconnectedState>
+            <DisconnectedState onRetry={() => void q.refetch()}>No outlook has loaded yet, so there is nothing to show.</DisconnectedState>
           ) : (
             <FailedState title="Could not load the outlook" error={q.error} onRetry={() => void q.refetch()} />
           ))}
@@ -263,13 +295,19 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
                 </p>
               </section>
             )}
+            <Disconnected data={data} />
             {data.currencies.length === 0 ? (
               <EmptyState id="outlook-empty" level={2} title="Nothing to compare yet">
-                No commitment is still due in this window{data.balances.shown ? ' and no bank balance is counted' : ''}. Add commitments, or{' '}
-                <Link to="/connections" className="underline">
-                  connect a bank on the Connections page
-                </Link>
-                , to see the outlook.
+                No commitment is still due in this window{data.balances.shown ? ' and no bank balance is counted' : ''}. Add commitments{data.balances.shown && (
+                  <>
+                    , or{' '}
+                    <Link to="/connections" className="underline">
+                      connect a bank on the Connections page
+                    </Link>
+                    ,
+                  </>
+                )}{' '}
+                to see the outlook.
               </EmptyState>
             ) : beside ? (
               // One currency on a wide screen: the card and the accounts it counts side by side, so the card's right
@@ -292,6 +330,22 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
         )}
       </div>
     </section>
+  )
+}
+
+/** The accounts the figures leave out because of their bank (ADR-0112), above them and when there are none. */
+function Disconnected({ data }: { data: Outlook }) {
+  const notes = [
+    leftOutNote(data, NOT_IN_BALANCE, countsInBalance(data)),
+    leftOutNote(data, NOT_IN_OWED, isOwedPurpose),
+  ].filter((n): n is string => !!n)
+  if (notes.length === 0) return null
+  return (
+    <div data-testid="outlook-disconnected" className="space-y-1 rounded-card border border-border-control bg-surface px-4 py-3 text-small">
+      {notes.map((n) => (
+        <p key={n} className="[overflow-wrap:anywhere]">{n}</p>
+      ))}
+    </div>
   )
 }
 
@@ -324,7 +378,7 @@ function BucketSelect({ value, onChange, children }: { value: string; onChange: 
 
 /**
  * The second line of the header: the window ("Everything still owed since your first commitment started (December
- * 2025), through November 2026"), the date the statuses are as of, and when this page last fetched them.
+ * 2025), through November 2026"), the date the statuses are as of, and when this page last read them: "updated", as "fetched" means a fetch from a bank.
  */
 function Description({ data, dataUpdatedAt, now }: { data: Outlook; dataUpdatedAt: number; now: number }) {
   return (
@@ -338,8 +392,8 @@ function Description({ data, dataUpdatedAt, now }: { data: Outlook; dataUpdatedA
         Statuses as of <DateText value={data.as_of} /> (reporting time zone)
       </span>
       <span aria-hidden>{SEP}</span>
-      <span data-testid="outlook-fetched">
-        fetched <RelativeTime value={new Date(dataUpdatedAt).toISOString()} now={now} />
+      <span data-testid="outlook-updated">
+        updated <RelativeTime value={new Date(dataUpdatedAt).toISOString()} now={now} />
       </span>
     </p>
   )
@@ -351,7 +405,7 @@ function Description({ data, dataUpdatedAt, now }: { data: Outlook; dataUpdatedA
  * header (as on the Monthly view).
  */
 function Freshness(p: { data: Outlook; status: 'pending' | 'error' | 'success'; error: Error | null; isFetching: boolean; dataUpdatedAt: number; now: number; offline: boolean }) {
-  const fetchedAge = ageLabel(p.dataUpdatedAt, p.now)
+  const age = ageLabel(p.dataUpdatedAt, p.now)
   const failed = p.status === 'error'
   const stale = !failed && p.now - p.dataUpdatedAt > STALE_AFTER_MS
   if (!p.offline && !failed && !stale && !p.isFetching && !p.data.window.truncated) return null
@@ -363,14 +417,14 @@ function Freshness(p: { data: Outlook; status: 'pending' | 'error' | 'success'; 
         ) : failed ? (
           <StatusBadge status="error" label="Refresh failed" />
         ) : stale ? (
-          <StatusBadge status="stale" label={'Stale, fetched ' + fetchedAge} />
+          <StatusBadge status="stale" label={'Stale, updated ' + age} />
         ) : null}
-        {p.offline && <span>Showing the outlook fetched {fetchedAge}; Refresh is off until you're back online.</span>}
+        {p.offline && <span>Showing the outlook updated {age}; Refresh is off until you're back online.</span>}
         {p.isFetching && <span role="status">Refreshing…</span>}
       </div>
       {failed && (
         <p role="alert">
-          The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, fetched {fetchedAge}; it may be out of date.
+          The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, updated {age}; it may be out of date.
         </p>
       )}
       {p.data.window.truncated && <p>Occurrences more than 240 months before the last month counted are not included.</p>}
@@ -395,7 +449,8 @@ function NotRecorded({ n }: { n: number }) {
 }
 
 function Currencies({ data, sliceName, reporting }: { data: Outlook; sliceName?: string; reporting?: string | null }) {
-  const lines = balanceLines(data, reporting)
+  const bank = useApplicationOff()
+  const lines = balanceLines(data, reporting, bank)
   // The reporting currency's card first, then the server's order; each card stands alone.
   const all = [...data.currencies].sort((a, b) => (a.currency === reporting ? -1 : b.currency === reporting ? 1 : 0))
   return (
@@ -405,7 +460,7 @@ function Currencies({ data, sliceName, reporting }: { data: Outlook; sliceName?:
       </h2>
       <ul className={cn('grid grid-cols-1 items-start gap-4', all.length > 1 && 'xl:grid-cols-2')}>
         {all.map((l) => (
-          <CurrencyCard key={l.currency} l={l} data={data} line={lines.find((x) => x.currency === l.currency)} />
+          <CurrencyCard key={l.currency} l={l} data={data} line={lines.find((x) => x.currency === l.currency)} bank={bank} />
         ))}
       </ul>
       {all.length > 1 && <p className="text-small text-muted-foreground">Each currency is compared on its own; amounts in different currencies are never added together here.</p>}
@@ -422,11 +477,11 @@ function staleNote(notFresh: string): string {
   return notFresh + '.'
 }
 
-function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; line?: BalanceLine }) {
+function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlook; line?: BalanceLine; bank: BankOff }) {
   const through = data.window.through
   const shown = data.balances.shown
   const counted = data.accounts.filter((a) => a.counted && a.currency === l.currency)
-  const note = l.balance && l.stale_account_count > 0 ? staleNote(notFreshLabel(l.stale_account_count, l.account_count, data.balances.stale_after_seconds, notFreshStates(data.accounts, [l.currency]))) : null
+  const note = l.balance && l.stale_account_count > 0 ? staleNote(notFreshLabel(l.stale_account_count, l.account_count, data.balances.stale_after_seconds, notFreshStates(data.accounts, [l.currency], bank))) : null
   const after = l.payments_after_balance && l.payments_after_balance.count > 0 ? l.payments_after_balance : null
   const overdue = !isZeroAmount(l.overdue.amount)
   return (
@@ -441,7 +496,7 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
                 {'Bank balance, ' + balanceCaption(data)}
               </dt>
               <dd className={FIGURE}>
-                {l.balance ? <Money amount={l.balance.amount} currency={l.balance.currency} size="stat" /> : <span className="text-small text-muted-foreground">{shown ? 'No balance in ' + l.currency : 'Not shown'}</span>}
+                {l.balance ? <Money amount={l.balance.amount} currency={l.balance.currency} size="stat" fit /> : <span className="text-small text-muted-foreground">{shown ? 'No balance in ' + l.currency : 'Not shown'}</span>}
               </dd>
               {l.balance && (
                 <dd data-testid={'outlook-balance-meta-' + l.currency} className="col-span-full text-xs text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
@@ -450,7 +505,7 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
                   {line ? (
                     <FreshnessLine state={line.fetch} fetchedAt={line.fetchedAt} bankDate={line.bankDate} oldest={line.oldest} />
                   ) : (
-                    <FreshnessLine state={counted.length ? worstFetch(counted.map((a) => a.freshness.state)) : 'never'} fetchedAt={l.oldest_balance_obtained_at ?? undefined} bankDate={l.balance_as_of ?? undefined} />
+                    <FreshnessLine state={accountsFetch(counted, bank)} fetchedAt={l.oldest_balance_obtained_at ?? undefined} bankDate={l.balance_as_of ?? undefined} />
                   )}
                                 </dd>
               )}
@@ -460,7 +515,7 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
                 Commitments still due through {monthLabel(through)}
               </dt>
               <dd className={FIGURE}>
-                <Money amount={l.still_due.amount} currency={l.still_due.currency} size="stat" />
+                <Money amount={l.still_due.amount} currency={l.still_due.currency} size="stat" fit />
               </dd>
             </div>
             <div className={SUB_ROW}>
@@ -469,7 +524,7 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
                 Overdue (past original due date)
               </dt>
               <dd className={FIGURE}>
-                <Money amount={l.overdue.amount} currency={l.overdue.currency} size="inline" className={overdue ? 'font-semibold text-status-overdue' : undefined} />
+                <Money amount={l.overdue.amount} currency={l.overdue.currency} size="inline" fit className={overdue ? 'font-semibold text-status-overdue' : undefined} />
               </dd>
               {l.overdue_months.length > 0 && (
                 <dd className="col-span-full text-xs text-muted-foreground">
@@ -482,7 +537,7 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
                           {monthLabel(m.month)}
                         </Link>{' '}
                         <span>
-                          ({m.count} {m.count === 1 ? 'item' : 'items'}, <Money amount={m.amount.amount} currency={m.amount.currency} size="inline" />)
+                          ({m.count} {m.count === 1 ? 'item' : 'items'}, <Money amount={m.amount.amount} currency={m.amount.currency} size="inline" fit />)
                         </span>
                       </li>
                     ))}
@@ -493,7 +548,7 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
             <div className={cn(SUB_ROW, 'pb-3')}>
               <dt className="text-muted-foreground">Upcoming</dt>
               <dd className={FIGURE}>
-                <Money amount={l.upcoming.amount} currency={l.upcoming.currency} size="inline" />
+                <Money amount={l.upcoming.amount} currency={l.upcoming.currency} size="inline" fit />
               </dd>
             </div>
             {l.balance_less_still_due && (
@@ -502,15 +557,15 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
                   Balance minus commitments still due
                 </dt>
                 <dd className={FIGURE}>
-                  <Money amount={l.balance_less_still_due.amount} currency={l.balance_less_still_due.currency} size="stat" />
+                  <Money amount={l.balance_less_still_due.amount} currency={l.balance_less_still_due.currency} size="stat" fit />
                 </dd>
                 {after && (
                   // The caution sits in the row it qualifies, under its label and figure, across the card.
                   <dd className="col-span-full">
                     <p role="note" data-testid={'outlook-after-' + l.currency} className="mt-1 flex items-start gap-1.5 rounded-md bg-status-stale-bg px-2 py-1.5 text-xs font-normal text-foreground">
                       <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-status-stale" />
-                      <span>
-                        <strong className="font-semibold">This difference may be too high.</strong> {after.count} {after.count === 1 ? 'payment' : 'payments'} (<Money amount={after.amount.amount} currency={after.amount.currency} size="inline" wrapCode />) recorded as paid after this balance's date {after.count === 1 ? 'is' : 'are'} already off "still due" but may not be in the bank balance yet. The balance is shown as the bank reported it.
+                      <span className="@container min-w-0 flex-1">
+                        <strong className="font-semibold">This difference may be too high.</strong> {after.count} {after.count === 1 ? 'payment' : 'payments'} (<Money amount={after.amount.amount} currency={after.amount.currency} size="inline" fit wrapCode />) recorded as paid after this balance's date {after.count === 1 ? 'is' : 'are'} already off "still due" but may not be in the bank balance yet. The balance is shown as the bank reported it.
                       </span>
                     </p>
                   </dd>
@@ -557,7 +612,7 @@ function PlannedOutflows({ p, through }: { p: NonNullable<OutlookCurrency['plann
   const missed = p.missed_count ?? 0
   const amount = (m: MoneyT, testId?: string) => (
     <dd data-testid={testId} className={FIGURE}>
-      <Money amount={m.amount} currency={m.currency} size="inline" />
+      <Money amount={m.amount} currency={m.currency} size="inline" fit />
     </dd>
   )
   return (
@@ -621,12 +676,13 @@ function Approx({ m }: { m: MoneyT }) {
         ≈
       </span>
       <span className="sr-only">About </span>
-      <Money amount={m.amount} currency={m.currency} size="row" />
+      <Money amount={m.amount} currency={m.currency} size="row" fit />
     </>
   )
 }
 
 function Converted({ c, accounts, hasLine, balancesShown, staleAfter, canSeeRates }: { c: OutlookConverted; accounts: OutlookAccount[]; hasLine: boolean; balancesShown: boolean; staleAfter: number | null; canSeeRates: boolean }) {
+  const bank = useApplicationOff()
   const title = 'Converted to ' + c.currency + ' (secondary)'
   // Nothing besides the reporting currency converts: the figures would only repeat that currency's card, and beside
   // the list of what is left out they could be read as a total across currencies. Show the explanation alone.
@@ -688,7 +744,7 @@ function Converted({ c, accounts, hasLine, balancesShown, staleAfter, canSeeRate
       )}
       {balancesShown && c.stale_balance_account_count > 0 && (
         <div role="note" className="flex flex-wrap items-center gap-2">
-          <StatusBadge status="stale" label={notFreshLabel(c.stale_balance_account_count, c.balance_account_count, staleAfter, notFreshStates(accounts, c.included.map((u) => u.currency)))} />
+          <StatusBadge status="stale" label={notFreshLabel(c.stale_balance_account_count, c.balance_account_count, staleAfter, notFreshStates(accounts, c.included.map((u) => u.currency), bank))} />
           <span>The bank balances below include data that is not fresh.</span>
         </div>
       )}
@@ -733,7 +789,7 @@ function AccountBalances({ a }: { a: OutlookAccount }) {
     <ul className="space-y-0.5">
       {a.balances.map((b) => (
         <li key={b.amount.currency + b.type}>
-          <Money amount={b.amount.amount} currency={b.amount.currency} size="row" className="font-medium" />
+          <Money amount={b.amount.amount} currency={b.amount.currency} size="row" fit alignEnd className="font-medium" />
           <span className="block text-xs text-muted-foreground">
             {b.type}
             {several && b.reference_date ? <>, <DateText value={b.reference_date} /></> : null}
@@ -777,10 +833,10 @@ function CountedCell({ a }: { a: OutlookAccount }) {
   return <span className="text-muted-foreground">{a.not_counted_reason ? NOT_COUNTED[a.not_counted_reason] : 'Not counted.'}</span>
 }
 
-function AccountFreshness({ a, wrap = false }: { a: OutlookAccount; wrap?: boolean }) {
+function AccountFreshness({ a, bank, wrap = false }: { a: OutlookAccount; bank: BankOff; wrap?: boolean }) {
   return (
-    <span className={cn('text-xs text-muted-foreground', wrap && '[&_span.whitespace-nowrap]:whitespace-normal')}>
-      <FreshnessLine state={FETCH_STATE[a.freshness.state]} fetchedAt={a.freshness.last_success_at ?? undefined} bankDate={bankDateOf(a)} leadingState />
+    <span className={cn('block text-xs text-muted-foreground', wrap && '[&_span.whitespace-nowrap]:whitespace-normal')}>
+      <FreshnessLine state={accountsFetch([a], bank)} fetchedAt={a.freshness.last_success_at ?? undefined} bankDate={bankDateOf(a)} leadingState />
     </span>
   )
 }
@@ -792,6 +848,7 @@ function AccountFreshness({ a, wrap = false }: { a: OutlookAccount; wrap?: boole
  */
 function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceName?: string; compact?: boolean }) {
   const desktop = useMediaQuery(DESKTOP) && !compact
+  const bank = useApplicationOff()
   if (!data.balances.shown) return null
   const title = sliceName ? 'Accounts counted in the bucket ' + sliceName : 'Accounts counted'
   const n = data.accounts.length
@@ -803,53 +860,55 @@ function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceNa
       {n === 0 ? (
         <p className="text-small text-muted-foreground">{sliceName ? 'No bank account is in this bucket, so no balance is compared in this slice.' : 'No bank account is connected, so no balance is compared.'}</p>
       ) : desktop ? (
-        <table className="w-full text-left text-small">
-          <thead className="border-y border-border">
-            <tr className="text-label font-semibold tracking-wider text-muted-foreground uppercase">
-              <th scope="col" className="py-2 pr-3 pl-5 font-semibold">
-                Account
-              </th>
-              <th scope="col" className="px-3 py-2 font-semibold">
-                Purpose
-              </th>
-              <th scope="col" className="px-3 py-2 font-semibold">
-                Bank data
-              </th>
-              <th scope="col" className="px-3 py-2 text-right font-semibold">
-                Balance
-              </th>
-              <th scope="col" className="py-2 pr-5 pl-3 font-semibold">
-                In the balance above
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {data.accounts.map((a) => (
-              <tr key={a.id} data-testid={'account-' + a.id} className="align-top">
-                <td className="py-3 pr-3 pl-5">
-                  <span className="block font-medium break-words">{a.name || 'Unnamed account'}</span>
-                  <span className="block text-xs text-muted-foreground">{a.institution}</span>
-                </td>
-                <td className="px-3 py-3">
-                  <AccountPurposeCell a={a} />
-                </td>
-                <td className="px-3 py-3">
-                  <AccountFreshness a={a} />
-                </td>
-                <td className="px-3 py-3 text-right">
-                  <AccountBalances a={a} />
-                </td>
-                <td className="max-w-64 py-3 pr-5 pl-3">
-                  <CountedCell a={a} />
-                </td>
+        <SideScroll label={title} cue="Scroll sideways for every column" className="focus-visible:-outline-offset-2" cueClassName="px-5">
+          <table className="w-full text-left text-small">
+            <thead className="border-y border-border">
+              <tr className="text-label font-semibold tracking-wider text-muted-foreground uppercase">
+                <th scope="col" className="py-2 pr-3 pl-5 font-semibold">
+                  Account
+                </th>
+                <th scope="col" className="px-3 py-2 font-semibold">
+                  Purpose
+                </th>
+                <th scope="col" className="px-3 py-2 font-semibold">
+                  Bank data
+                </th>
+                <th scope="col" className="px-3 py-2 text-right font-semibold">
+                  Balance
+                </th>
+                <th scope="col" className="py-2 pr-5 pl-3 font-semibold">
+                  In the balance above
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {data.accounts.map((a) => (
+                <tr key={a.id} data-testid={'account-' + a.id} className="align-top">
+                  <td className="py-3 pr-3 pl-5">
+                    <span className="block font-medium break-words">{a.name || 'Unnamed account'}</span>
+                    <span className="block text-xs text-muted-foreground">{a.institution}</span>
+                  </td>
+                  <td className="px-3 py-3">
+                    <AccountPurposeCell a={a} />
+                  </td>
+                  <td className="px-3 py-3">
+                    <AccountFreshness a={a} bank={bank} />
+                  </td>
+                  <td className="px-3 py-3 text-right">
+                    <AccountBalances a={a} />
+                  </td>
+                  <td className="max-w-64 py-3 pr-5 pl-3">
+                    <CountedCell a={a} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </SideScroll>
       ) : (
         <ul className="divide-y divide-border border-t border-border">
           {data.accounts.map((a) => (
-            <li key={a.id} data-testid={'account-' + a.id} className="space-y-2 px-4 py-3 text-small">
+            <li key={a.id} data-testid={'account-' + a.id} className="@container space-y-2 px-4 py-3 text-small">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <span className="min-w-0">
                   <span className="block font-medium break-words">{a.name || 'Unnamed account'}</span>
@@ -860,7 +919,7 @@ function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceNa
                 </span>
               </div>
               <AccountPurposeCell a={a} />
-              <AccountFreshness a={a} wrap />
+              <AccountFreshness a={a} bank={bank} wrap />
               <p>
                 <CountedCell a={a} />
               </p>

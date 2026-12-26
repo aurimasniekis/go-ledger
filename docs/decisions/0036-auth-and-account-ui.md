@@ -59,17 +59,21 @@ session under an open page: a 401 without it, from a proxy for example, leaves t
 
 - **Nothing unsaved:** sign-in opens at once, says that the session ended, and returns to the same place. Everything
   loaded for that session is dropped first (the query cache, pending mutations, toasts, announcements to screen
-  readers, the CSRF token).
+  readers, the CSRF token). The way back is for the same person only: a tab that held somebody else loads Home ([ADR-0117](0117-another-person-in-another-tab.md), point 7).
 - **Something unsaved:** the page is kept with a notice that takes the focus, is announced and cannot be closed, in the
   topmost dialog when one is open. The page sends and loads nothing more. It is read-only (text can be read, selected and
   copied; links work; nothing else does), and an open "Close without saving?" or "Leave without saving?" question is
   closed, as is any open menu, popover or the phone's More sheet, which would otherwise lie over the notice. "Sign in
-  again", or following any link, leaves for sign-in. The notice says only what applies: that changes were not saved,
-  that passwords and codes were cleared, and what was taken off the screen. The server's refusal is not repeated in the
+  again", or following any link, leaves for sign-in. The notice says only what applies: that changes were not saved
+  (text only typed, a refused save, a change still waiting for the network), that they are not confirmed as saved (a
+  save from this page still out, or ended by no answer or a 5xx) or, with each kind on the page, both. Text or a
+  choice changed after a save was sent counts as not saved; a save sent again after a password check, or by a second
+  button after a refusal, still belongs to its form; that passwords and codes were cleared, and what was taken off the screen. The server's refusal is not repeated in the
   form or as a stale-data line. Locked fields and selects share one quiet look with their text at full strength. From
   `lg` the notice sticks to the top and the page keeps its place when it appears; below `lg` its top is brought into view.
 - **Unsaved** means what a leave or close guard reports (ADR-0108, ADR-0109), a field of a form that was edited, or
-  text in a Monthly view plan's fee or undo fields, which are not in a form and report it themselves. Search boxes,
+  text in a Monthly view plan's fee or undo fields or a choice not yet applied in an Organise picker, which report it
+  themselves. Search boxes,
   filters and page controls do not count. A choice made only in a custom control (no native field) on a form without a
   guard does not count either. A form that stays open after a save (a settings group, a rule, a commitment) reports its
   own unsaved state, so what was saved does not count; on a commitment this includes a value of the person's own that is

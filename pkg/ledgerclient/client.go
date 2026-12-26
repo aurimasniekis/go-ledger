@@ -57,8 +57,8 @@ func WithTimeout(d time.Duration) Option { return func(s *settings) { s.timeout 
 // refresh would be reported as a client timeout instead of refresh_running.
 const DefaultRefreshTimeout = 90 * time.Second
 
-// WithRefreshTimeout sets the per-request timeout of RefreshBankConnection (and
-// of a Raw call to POST /bank-connections/{id}/refresh). The effective value is
+// WithRefreshTimeout sets the per-request timeout of RefreshBankConnection and
+// PurgeBankConnection (and of a Raw call to their paths). The effective value is
 // never below the ordinary timeout. Set it above the server's write_timeout
 // when that was raised. Default [DefaultRefreshTimeout].
 func WithRefreshTimeout(d time.Duration) Option { return func(s *settings) { s.refresh = d } }
@@ -116,19 +116,19 @@ func New(baseURL, token string, opts ...Option) (*Client, error) {
 	return &Client{base: u.Scheme + "://" + u.Host, token: token, hc: hc, slow: &slow, ua: s.ua}, nil
 }
 
-// httpFor picks the HTTP client for a call: a refresh waits longer. Only POST /bank-connections/{id}/refresh qualifies;
-// a GET of that path, or any other path, keeps the ordinary timeout.
+// httpFor picks the HTTP client for a call: a refresh waits longer, and so does a purge, which writes a backup first. Only
+// POST /bank-connections/{id}/refresh and /purge qualify; a GET of such a path, or any other path, keeps the ordinary timeout.
 func (c *Client) httpFor(method, path string) *http.Client {
-	if strings.EqualFold(method, http.MethodPost) && isBankRefreshPath(path) {
+	if strings.EqualFold(method, http.MethodPost) && isSlowBankPath(path) {
 		return c.slow
 	}
 	return c.hc
 }
 
-// isBankRefreshPath reports whether path is /bank-connections/{id}/refresh with a non-empty id, segment by segment.
-func isBankRefreshPath(path string) bool {
+// isSlowBankPath reports whether path is /bank-connections/{id}/refresh or /purge with a non-empty id, segment by segment.
+func isSlowBankPath(path string) bool {
 	seg := strings.Split(path, "/")
-	return len(seg) == 4 && seg[0] == "" && seg[1] == "bank-connections" && seg[2] != "" && seg[3] == "refresh"
+	return len(seg) == 4 && seg[0] == "" && seg[1] == "bank-connections" && seg[2] != "" && (seg[3] == "refresh" || seg[3] == "purge")
 }
 
 func isLoopback(host string) bool {
