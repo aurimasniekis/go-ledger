@@ -308,6 +308,27 @@ describe('shell while signed in', () => {
     expect(button).toHaveFocus()
   })
 
+  it('does not scroll back to a field after a Tab when the window lost and regained the focus', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(width < 64rem)', media: q, addEventListener() {}, removeEventListener() {} }))
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => (cb(0), 0))
+    const scroll = vi.fn()
+    const had = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scroll
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = had
+    })
+    await open()
+    const field = document.createElement('input')
+    document.body.append(field)
+    onTestFinished(() => field.remove())
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(scroll).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('blur'))
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(scroll).toHaveBeenCalledTimes(1)
+  })
+
   it('the search placeholder is visibly disabled and says search comes later', async () => {
     await open()
     const search = screen.getByRole('button', { name: /Search or jump to/ })
