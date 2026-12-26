@@ -26,7 +26,6 @@
 // failed. After 1 or 2, throw the database and the bank folder away and build
 // again: nothing is repaired.
 
-import { spawn } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -35,6 +34,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { addDays, createBank, data, dayOfMonth, payments, settings } from './bank.mjs'
 import { tables } from './build.mjs'
+import { serve, spawnOwn } from './ledger-serve.mjs'
 
 export class Refusal extends Error {}
 
@@ -323,26 +323,6 @@ function backdate(path, made) {
 
 // ---- Ledger
 
-// GUARD is the program of a process that only stops a child of the seed: its
-// standard input ends when the seed ends, in whatever way, SIGKILL included.
-const GUARD = "process.stdin.resume().on('close', () => { try { process.kill(-process.argv[1], 'SIGKILL') } catch {} })"
-
-// spawnOwn starts a child in a process group of its own, so that Ctrl-C reaches
-// only the seed, which needs its Ledger to finish and to revoke the token. A
-// guard stops the child should the seed end first.
-function spawnOwn(file, args, options) {
-  const child = spawn(file, args, { ...options, detached: true })
-  if (child.pid) {
-    const guard = spawn(process.execPath, ['-e', GUARD, String(child.pid)], { cwd: '/', env: {}, stdio: ['pipe', 'ignore', 'ignore'], detached: true })
-    guard.on('error', () => {})
-    guard.stdin.on('error', () => {})
-    guard.unref()
-    guard.stdin.unref()
-    child.on('exit', () => guard.kill('SIGKILL'))
-  }
-  return child
-}
-
 // ledgerEnv is all the environment the seed's Ledger gets. Everything that
 // would reach another machine is switched off, whatever the stored settings
 // say. The reporting time zone is deliberately not set: a configured zone would
@@ -372,51 +352,6 @@ function ledgerEnv(path, env) {
     LEDGER_BANKING_REDIRECT_URL: 'http://127.0.0.1/connections/callback',
     LEDGER_BANKING_REFRESH_ENABLED: 'false',
     LEDGER_BANKING_REFRESH_REQUEST_COOLDOWN: '0s',
-  }
-}
-
-// serve starts "ledger serve" and waits for the address it says it listens on.
-// Only that address is ever sent the token.
-async function serve({ ledger, env, cwd }) {
-  // As a flag, because an empty variable counts as unset: with publishing off,
-  // Ledger refuses to start when a stored setting sends alerts to Pulse.
-  const child = spawnOwn(ledger, ['serve', '--alerts.channels='], { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-  const said = []
-  let listening
-  const address = new Promise((done, fail) => {
-    listening = done
-    child.on('error', (err) => fail(new Error('cannot run the ledger binary: ' + err.code)))
-    child.on('close', () => fail(new Error('ledger serve stopped:\n' + said.join('\n'))))
-  })
-  const exited = new Promise((done) => child.on('close', done).on('error', done))
-  for (const stream of [child.stdout, child.stderr]) {
-    let rest = ''
-    stream.setEncoding('utf8').on('data', (chunk) => {
-      const lines = (rest + chunk).split('\n')
-      rest = lines.pop()
-      for (const line of lines) {
-        said.push(line)
-        if (said.length > 20) said.shift()
-        try {
-          const record = JSON.parse(line)
-          if (record.msg === 'listening') listening(record.address)
-        } catch {
-          // not a log record
-        }
-      }
-    })
-  }
-  const stop = async () => {
-    child.kill('SIGTERM')
-    const kill = setTimeout(() => child.kill('SIGKILL'), 20_000)
-    await exited
-    clearTimeout(kill)
-  }
-  const late = setTimeout(() => child.kill('SIGKILL'), REQUEST_TIMEOUT)
-  try {
-    return { base: 'http://' + (await address) + '/api/v1', stop }
-  } finally {
-    clearTimeout(late)
   }
 }
 
@@ -573,12 +508,15 @@ export async function seed({ ledger, database, bankDir, bankPort = 8787, user, e
 
   const bank = createBank({ dir: folder, today })
   const run = { ledger: resolve(ledger), env: serveEnv, cwd: folder, owner }
+  // As a flag, because an empty variable counts as unset: with publishing off,
+  // Ledger refuses to start when a stored setting sends alerts to Pulse.
+  const serving = { ...run, args: ['--alerts.channels='] }
   let server
   let token
   let started = false
   const start = async () => {
     signal.throwIfAborted()
-    server = await serve(run)
+    server = await serve(serving)
     return client(server.base, token, signal)
   }
   // Ledger may have been stopped from outside, so it may have to be started
@@ -586,7 +524,7 @@ export async function seed({ ledger, database, bankDir, bankPort = 8787, user, e
   const revoke = async () => {
     for (let attempt = 1; ; attempt++) {
       try {
-        server ??= await serve(run)
+        server ??= await serve(serving)
         const call = client(server.base, token)
         await call('DELETE', '/tokens/' + token.id)
         await call('GET', '/me').then(
