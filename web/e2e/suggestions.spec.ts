@@ -315,3 +315,62 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     })
   })
 }
+
+// A dismissed alert keeps its place with its result: the next one does not move up under a second press (ADR-0101, point 12).
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test.describe('a double press on alerts at ' + size.width + 'x' + size.height, () => {
+    test.use({ viewport: size, hasTouch: true })
+    for (const how of ['double click', 'slow second click', 'double tap', 'Enter twice'] as const) {
+      test(how + ' on "Dismiss" dismisses one alert', async ({ page }) => {
+        await stub(page)
+        const alerts = ['a1', 'a2', 'a3', 'a4'].map((id) => ({ id, kind: 'consent_expiring', object_type: 'bank_connection', object_id: 'bc1', facts: { days_left: '5' }, message: 'The consent of alert ' + id + ' ends in 5 days.', model_text: null, state: 'open', created_at: now, closed_at: null as string | null, version: 1 }))
+        const posts: string[] = []
+        await page.route('**/api/v1/alerts?*', (r) => r.fulfill(json({ items: alerts.filter((a) => a.state === 'open'), next_cursor: null })))
+        await page.route('**/api/v1/alerts/*/dismiss', (r) => {
+          const id = new URL(r.request().url()).pathname.split('/').at(-2)!
+          posts.push(id)
+          const a = alerts.find((x) => x.id === id)!
+          Object.assign(a, { state: 'dismissed', closed_at: now, version: 2 })
+          return r.fulfill(json(a))
+        })
+        await page.goto('/suggestions?tab=alerts')
+        await expect(page.getByRole('article')).toHaveCount(4)
+        const card = page.getByRole('article').filter({ hasText: 'alert a2' })
+        const button = card.getByRole('button', { name: 'Dismiss' })
+        await button.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+        const b = (await button.boundingBox())!
+        const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+        const top = () => card.evaluate((e) => Math.round(e.getBoundingClientRect().top + window.scrollY))
+        const before = await top()
+        if (how === 'Enter twice') {
+          await button.focus()
+          await page.keyboard.press('Enter')
+          await expect(card.getByRole('status')).toBeFocused()
+          await page.waitForTimeout(700)
+          await page.keyboard.press('Enter')
+        } else if (how === 'double tap') {
+          await page.touchscreen.tap(at.x, at.y)
+          await page.waitForTimeout(400)
+          await page.touchscreen.tap(at.x, at.y)
+        } else {
+          await page.mouse.click(at.x, at.y)
+          await page.waitForTimeout(how === 'double click' ? 80 : 1500)
+          await page.mouse.click(at.x, at.y, { clickCount: how === 'double click' ? 2 : 1 })
+        }
+        await page.waitForTimeout(500)
+        expect(posts).toEqual(['a2'])
+        await expect(page.getByRole('article')).toHaveCount(4)
+        await expect(card).toContainText('Dismissed: "Bank consent expiring". It stays in the closed list.')
+        await expect(card.getByRole('button')).toHaveCount(0)
+        expect(await top()).toBe(before)
+        await noOverflow(page)
+        if (process.env.MATCHES_SHOTS_DIR && how === 'double click') {
+          for (const theme of ['light', 'dark'] as const) {
+            await page.emulateMedia({ colorScheme: theme })
+            await page.screenshot({ path: process.env.MATCHES_SHOTS_DIR + '/alerts-dismissed-' + size.width + '-' + theme + '.png' })
+          }
+        }
+      })
+    }
+  })
+}

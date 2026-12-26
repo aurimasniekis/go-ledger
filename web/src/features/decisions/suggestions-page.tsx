@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bell, BellOff, Bot, Inbox, Landmark, Sparkles, X, type LucideIcon } from 'lucide-react'
+import { useCallback, useRef, useState } from 'react'
+import { Bell, BellOff, Bot, Inbox, Landmark, Sparkles, type LucideIcon } from 'lucide-react'
 import { Section } from '@/components/card'
 import { HeldHeight } from '@/components/held-height'
 import { useKeepPlace } from '@/lib/keep-place'
@@ -37,14 +37,16 @@ const PARAMS: Record<View, { path: string; state: string[] }> = {
   'closed-alerts': { path: '/api/v1/alerts', state: ['dismissed', 'resolved'] },
 }
 
+type Item = Suggestion | Alert
+
 interface Queue {
   view: View
   settled: boolean
-  places: Place<Suggestion>[]
-  saved: Record<string, Suggestion>
+  places: Place<Item>[]
+  saved: Record<string, Item>
 }
 
-const samePlaces = (a: readonly Place<Suggestion>[], b: readonly Place<Suggestion>[]) => a.length === b.length && a.every((p, i) => p.id === b[i]!.id && p.item === b[i]!.item && p.gone === b[i]!.gone)
+const samePlaces = (a: readonly Place<Item>[], b: readonly Place<Item>[]) => a.length === b.length && a.every((p, i) => p.id === b[i]!.id && p.item === b[i]!.item && p.gone === b[i]!.gone)
 
 /**
  * Model suggestions to review and in-app alerts (ADR-0067, spec v2 6.8): two tabs of one route, as the Review pages row
@@ -59,17 +61,9 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
   const attention = useAttention(grants)
   const kind = tab === 'alerts' ? 'alerts' : 'suggestions'
   const [view, setView] = useState<View>(kind === 'alerts' ? 'alerts' : 'review')
-  // One notice for the alerts: a save, or a refusal. It lives here because the reload after an action can remove the card that raised it.
-  const [done, setDoneState] = useState<{ text: string; refused: boolean } | null>(null)
-  const setDone = (text: string | null) => setDoneState(text ? { text, refused: false } : null)
-  const setFailed = (text: string) => setDoneState({ text, refused: true })
-  const doneRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (done) doneRef.current?.focus()
-  }, [done])
   const isAlerts = kind === 'alerts'
   const cfg = PARAMS[view]
-  const q = usePagedList<Suggestion | Alert>([...decisionsKey, view], cfg.path, { state: cfg.state })
+  const q = usePagedList<Item>([...decisionsKey, view], cfg.path, { state: cfg.state })
   const orgRead = holds(grants, 'organisation:read')
   const cats = useAllDefinitions('category', undefined, orgRead && !isAlerts)
   const labs = useAllDefinitions('label', undefined, orgRead && !isAlerts)
@@ -80,17 +74,17 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
     // While /me is on its way the grant is not known yet, so the names are still loading.
     unavailable: me.isFetched && (!orgRead || cats.query.isError || labs.query.isError),
   }
-  // Suggestions keep their cards in place until the view is left (stable-queue.ts); what each came to is said on it.
+  // Cards keep their places until the view is left (stable-queue.ts); what each came to is said on it.
   const [queue, setQueue] = useState<Queue>({ view, settled: false, places: [], saved: {} })
   if (queue.view !== view) setQueue({ view, settled: false, places: [], saved: {} })
-  else if (!isAlerts && q.data) {
+  else if (q.data) {
     // Until the first list has settled (it may be an earlier visit's cache) the order is still the server's.
     const settled = queue.settled || !q.isFetching
-    const places = keepPlaces(settled && queue.settled ? queue.places : [], q.data as Suggestion[], queue.saved)
+    const places = keepPlaces(settled && queue.settled ? queue.places : [], q.data, queue.saved)
     if (settled !== queue.settled || !samePlaces(places, queue.places)) setQueue({ ...queue, settled, places })
   }
   const places = queue.view === view ? queue.places : []
-  const onAnswered = useCallback((s: Suggestion) => setQueue((c) => ({ ...c, settled: true, saved: { ...c.saved, [s.id]: s } })), [])
+  const onAnswered = useCallback((s: Item) => setQueue((c) => ({ ...c, settled: true, saved: { ...c.saved, [s.id]: s } })), [])
   const list = useRef<HTMLUListElement>(null)
   useKeepPlace(list, view)
   const views = VIEWS[kind]
@@ -131,10 +125,7 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
                   key={v.view}
                   type="button"
                   aria-pressed={on}
-                  onClick={() => {
-                    setView(v.view)
-                    setDone(null)
-                  }}
+                  onClick={() => setView(v.view)}
                   className={cn(
                     'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-9',
                     on ? 'border-transparent bg-primary text-primary-foreground' : 'border-border bg-surface text-foreground hover:bg-muted',
@@ -165,40 +156,29 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
             Category and label names could not be read{orgRead ? '' : ' (needs the organisation read grant)'}, so choices show as identifiers and giving your own answer is off.
           </p>
         )}
-        {done && (
-          <div ref={doneRef} tabIndex={-1} role={done.refused ? 'alert' : 'status'} className={cn('flex items-start gap-2 rounded-xl border bg-surface p-3 text-sm shadow-card', done.refused ? 'border-status-error/50' : 'border-border')}>
-            <span className="min-w-0 flex-1">{done.text}</span>
-            <Button variant="ghost" size="sm" onClick={() => setDone(null)}>
-              <X aria-hidden className="size-4" />
-              Dismiss
-            </Button>
-          </div>
-        )}
         <QueryState query={q} label={isAlerts ? 'alerts' : 'suggestions'}>
-          {(items) =>
-            (isAlerts ? items : places).length === 0 ? (
+          {() =>
+            places.length === 0 ? (
               <EmptyState level={2} id="suggestions-empty" title={isAlerts ? 'Nothing to look at' : 'Nothing to review'} icon={isAlerts ? Bell : Inbox}>
                 {current.empty}
               </EmptyState>
             ) : (
               <>
                 <ul ref={list} className="space-y-3" aria-label={isAlerts ? (view === 'alerts' ? 'Open alerts' : 'Closed alerts') : view === 'review' ? 'Suggestions to review' : 'Decided suggestions'}>
-                  {isAlerts
-                    ? items.map((it) => (
-                        <li key={it.id}>
-                          <AlertCard alert={it as Alert} grants={grants} offline={offline} onSaved={setDone} onFailed={setFailed} />
-                        </li>
-                      ))
-                    : places.map((p) => (
-                        <li key={p.id} data-place="">
-                          <HeldHeight className="flex flex-col">
-                            <SuggestionCard suggestion={p.item} gone={p.gone} names={names} grants={grants} offline={offline} onAnswered={onAnswered} />
-                          </HeldHeight>
-                        </li>
-                      ))}
+                  {places.map((p) => (
+                    <li key={p.id} data-place="">
+                      <HeldHeight className="flex flex-col">
+                        {isAlerts ? (
+                          <AlertCard alert={p.item as Alert} gone={p.gone} grants={grants} offline={offline} onAnswered={onAnswered} />
+                        ) : (
+                          <SuggestionCard suggestion={p.item as Suggestion} gone={p.gone} names={names} grants={grants} offline={offline} onAnswered={onAnswered} />
+                        )}
+                      </HeldHeight>
+                    </li>
+                  ))}
                 </ul>
-                {view === 'review' && !q.hasNextPage && places.every((p) => p.gone || p.item.state !== 'pending') && (
-                  <p className="text-small text-muted-foreground">Nothing left to review. The cards above stay until you leave this view.</p>
+                {(view === 'review' || view === 'alerts') && !q.hasNextPage && places.every((p) => p.gone || p.item.state !== (isAlerts ? 'open' : 'pending')) && (
+                  <p className="text-small text-muted-foreground">{isAlerts ? 'No alert is open any more.' : 'Nothing left to review.'} The cards above stay until you leave this view.</p>
                 )}
                 {q.hasNextPage && (
                   <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
