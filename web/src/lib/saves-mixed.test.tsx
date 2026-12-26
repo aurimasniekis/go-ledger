@@ -54,7 +54,10 @@ async function start(unanswered?: string) {
       </ToastProvider>
     </QueryClientProvider>,
   )
-  await screen.findByRole('dialog')
+  // The Sheet's dialog itself can still have pointer-events: none while it opens (Radix locks the page on body, which stays
+  // none, so the ancestors cannot be checked as waitClickable does): wait until the dialog takes clicks.
+  const sheet = await screen.findByRole('dialog')
+  await waitFor(() => expect(getComputedStyle(sheet).pointerEvents).not.toBe('none'))
   const user = userEvent.setup()
   const press = (name: string) => user.click(screen.getByRole('button', { name }))
   const ask = async () => {
