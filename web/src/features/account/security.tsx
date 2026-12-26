@@ -3,6 +3,7 @@ import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-ro
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, KeyRound, Link2, ShieldCheck } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
+import { useSaysMeUnread } from '@/components/me-unread'
 import { api, useMe, useSession } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { methodsQuery, navigation, oidcErrorMessage } from '@/lib/oidc'
@@ -234,6 +235,7 @@ const useLink = () => useQuery({ queryKey: ['oidc-link'], queryFn: () => apiFetc
 function Password({ onNotice }: { onNotice: (text: string | undefined) => void }) {
   const qc = useQueryClient()
   const me = useMe()
+  useSaysMeUnread(!me.data)
   const link = useLink()
   const [open, setOpen] = useState(false)
   const at = me.data?.password_changed_at

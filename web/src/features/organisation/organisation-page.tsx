@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CornerDownRight, FolderTree, Plus, Tag, Tags } from 'lucide-react'
 import { ApiError, NetworkError, splitErrors } from '@/lib/api'
 import { WaitingNote } from '@/components/waiting-note'
+import { useSaysMeUnread } from '@/components/me-unread'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
@@ -67,6 +68,7 @@ const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreg
  */
 export function OrganisationPage({ kind = 'category' }: { kind?: Kind }) {
   const me = useMe()
+  useSaysMeUnread(!me.data)
   const navigate = useNavigate()
   const canRead = holds(me.data?.grants, 'organisation:read')
   const canWrite = holds(me.data?.grants, 'organisation:write')

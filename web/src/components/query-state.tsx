@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useAnnounce } from '@/components/announcer'
+import { useSaysMeUnread } from '@/components/me-unread'
 import { DisconnectedState, FailedState, LoadingState, StaleNotice } from '@/components/state-panels'
 import { useSessionEnd } from '@/lib/session-end'
 import { formatInstantUtc } from '@/lib/format'
@@ -75,8 +76,10 @@ export function QueryState<T>({
  * In the place of whatever cannot be drawn until a query has answered, most often /me and its grants: loading, then why it
  * could not be read, with "Try again". Render it while `!query.data`, never on `isPending`: a failed query that is asked
  * again is pending again, so a page that swaps what it draws on that mounts new askers, for ever.
+ * Every use waits for /me (or for something that waits for /me), so the shell's own line about /me stands back for it.
  */
 export function Unread(props: Omit<Parameters<typeof QueryState>[0], 'children' | 'stamp' | 'head'>) {
+  useSaysMeUnread(props.query.data === undefined)
   return <QueryState {...props}>{() => null}</QueryState>
 }
 
