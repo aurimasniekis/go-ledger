@@ -2191,6 +2191,23 @@ describe('the queue and the letter shortcuts of the app', () => {
   })
 })
 
+describe('the decided card with the letters switched off', () => {
+  afterEach(() => localStorage.clear())
+
+  it('says how many cards are left without naming J', async () => {
+    localStorage.setItem('ledger.letter-keys', 'off')
+    store = [match('a'), match('b')]
+    extra['POST /api/v1/payment-matches/a/reject'] = () => {
+      store = [match('a', { state: 'rejected', version: 2 }), store[1]!]
+      return ok(store[0])
+    }
+    start()
+    const rent = (await screen.findAllByRole('article', { name: 'Rent' }))[0]!
+    await userEvent.click(within(rent).getByRole('button', { name: 'Reject' }))
+    expect(await screen.findByTestId('cards-left')).toHaveTextContent(/left to review below\.$/)
+  })
+})
+
 describe('X on the focused card', () => {
   it('rejects in one step, the same as its Reject button', async () => {
     extra['POST /api/v1/payment-matches/a/reject'] = () => {

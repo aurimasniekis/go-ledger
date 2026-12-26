@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, ReturningContent } from '@/components/ui/dialog'
 import { Kbd } from '@/components/kbd'
 import { Switch } from '@/components/switch'
+import { useToast } from '@/components/toast'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { setThemePreference, useThemePreference, type ThemePreference } from '@/lib/theme'
@@ -287,6 +288,7 @@ export function CommandHost() {
   if (over && state !== null) setOpen(null)
   const open = over ? null : state
   const single = useLetterKeys()
+  const toast = useToast()
   const navigate = useNavigate()
   const router = useRouter()
   const grants = useMe().data?.grants
@@ -301,7 +303,7 @@ export function CommandHost() {
     if (c.id.startsWith('do:theme-')) return setThemePreference(c.id.slice(9) as ThemePreference)
     const now = () => router.state.location
     const here = () => !c.to || (now().pathname.replace(/(.)\/+$/, '$1') === c.to && (now().search as { kind?: string }).kind === c.search?.kind)
-    if (c.press) pressWhenShown(c.press, here)
+    if (c.press) pressWhenShown(c.press, here, (why) => toast({ title: 'Nothing was refreshed', description: why }))
     // A press on the page already shown changes no address.
     if (c.to && !(c.press && here())) void navigate({ to: c.to, search: (c.search ?? {}) as never })
   }

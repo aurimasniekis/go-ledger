@@ -4,6 +4,7 @@ import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
+import { reconnectRequired } from '@/features/banking/fixtures'
 import { ALL_GRANTS, installApi, none, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
 
 // The palette, the list of shortcuts and the letters, in the whole app (ADR-0091, point 11).
@@ -327,5 +328,26 @@ describe('the letters', () => {
     // The entry stays, as the way to switch them on again.
     await user.keyboard('keyb{Enter}')
     expect(await screen.findByRole('switch', { name: 'Letter shortcuts' })).toHaveAttribute('aria-checked', 'false')
+  })
+})
+
+describe('Refresh all banks where Accounts has no Refresh all', () => {
+  it.each([
+    ['every bank needs reconnecting', [reconnectRequired({ id: 'conn-1', accounts: [] })], 'No bank can be refreshed now.'],
+    ['no bank is connected', [], 'No bank is connected.'],
+  ])('says that nothing was refreshed when %s', async (_, items, why) => {
+    const { user, calls } = await open('/commitments', ALL_GRANTS, {
+      'GET /api/v1/bank-connections': ok({ items, next_cursor: null }),
+      'GET /api/v1/bank-accounts': empty,
+      'GET /api/v1/bank-account-purposes': ok({ items: [] }),
+    })
+    await ctrlK(user)
+    await opened()
+    await user.type(input(), 'refresh all{Enter}')
+    await title('Accounts')
+    const toast = (await screen.findByText('Nothing was refreshed')).closest<HTMLElement>('[data-toast]')!
+    expect(toast).toHaveTextContent(why)
+    expect(screen.queryByRole('button', { name: 'Refresh all' })).toBeNull()
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([])
   })
 })

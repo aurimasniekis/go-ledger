@@ -356,6 +356,9 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
   const [busy, setBusy] = useState(false)
   useLoadAll(connections)
   const items = connections.data ?? []
+  const refreshable = items.some((c) => c.status === 'active' && !accessEnded(c))
+  // Why there is no Refresh all, for the command palette (press.ts). Not while banks are still being read.
+  const off = canWrite && !busy && !refreshable && connections.data && !connections.hasNextPage && !connections.isFetching ? (items.length === 0 ? 'No bank is connected.' : 'No bank can be refreshed now.') : undefined
   const refreshAll = async () => {
     setBusy(true)
     const active = items.filter((c) => c.status === 'active')
@@ -421,7 +424,7 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
           })}
         </ul>
         {/* Not while a refresh can help no bank: then the Reconnect links are what there is to do. */}
-        {canWrite && (busy || items.some((c) => c.status === 'active' && !accessEnded(c))) && (
+        {canWrite && (busy || refreshable) && (
           <Button data-command="refresh" aria-busy={busy || undefined} className="mt-3 w-full" onClick={() => void refreshAll()} disabled={busy || !online} title={!online ? 'Not available offline' : undefined}>
             <RefreshCw aria-hidden className={cn('size-4', busy && 'motion-safe:animate-spin')} />
             {busy ? 'Refreshing…' : 'Refresh all'}
@@ -432,6 +435,7 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
   return (
     <Section title="Banks" icon={Landmark} action={action}>
       {body}
+      {off && <span hidden data-command-off="refresh" data-why={off} />}
     </Section>
   )
 }
