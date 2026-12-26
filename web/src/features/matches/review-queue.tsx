@@ -17,6 +17,7 @@ import { changedSince, kindOfUnsaved, lostAnswer, mayBeSaved, maybeSavedText, us
 import { useLeaveGuard } from '@/components/leave-guard'
 import { holds, useMe, useSession } from '@/lib/auth'
 import { formatAmount } from '@/lib/format'
+import { useLetterKeys } from '@/lib/letter-keys'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
@@ -261,6 +262,7 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
  */
 function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, onSaying, onRejected, onSaved, onAnswered, send, asked }: Pick<GroupProps, 'matches' | 'kept' | 'offline' | 'onRejected' | 'onSaved' | 'onAnswered' | 'send' | 'asked'> & { name?: string; month?: string; busy?: boolean; onPending?: (pending: boolean) => void; onSaying: (saying: boolean) => void }) {
   const lost = asked.filter((a) => a.lost && !a.out)
+  const letters = useLetterKeys()
   // A match held on the page after a failed save may have changed elsewhere: it is settled on its own, never rejected here (C-UI-S6-2).
   const waiting = all.filter((m) => !kept.has(m.id))
   const matches = waiting.slice(0, GROUP_MAX)
@@ -333,10 +335,10 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
   const leaveDialog = useLeaveGuard(open && (reason.trim() !== '' || run.isPending || (!!failed && mayBeSaved(failed))), () => kindOfUnsaved([run.tracked]), run.tracked.drop)
   return (
     <>
-      <Button ref={opener} size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-key="x" aria-keyshortcuts="X" aria-expanded={open} aria-controls={open ? uid : undefined}
+      <Button ref={opener} size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-key={letters ? 'x' : undefined} aria-keyshortcuts={letters ? 'X' : undefined} aria-expanded={open} aria-controls={open ? uid : undefined}
         aria-disabled={busy || undefined} disabled={!!offline || matches.length === 0} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} onClick={(e) => { if (busy || e.detail > 1) return; if (open) close(); else { run.reset(); setOpen(true) } }}>
         {label}…
-        <span aria-hidden className="max-lg:hidden"><Kbd>X</Kbd></span>
+        {letters && <span aria-hidden className="max-lg:hidden"><Kbd>X</Kbd></span>}
       </Button>
       {open && (
         <form id={uid} noValidate aria-label={label} className="order-last basis-full space-y-2 rounded-xl border border-border-control p-3"
@@ -584,6 +586,7 @@ export function RecentlyDecided({ offline, occurrence }: { offline: boolean; occ
 export function DecidedCard({ matches, decision, offline, current, onFocus, others, unanswered, asked = [] }: { matches: PaymentMatch[]; decision?: Decision; offline: boolean; current: boolean; onFocus: () => void; others: number; /** An Unmatch of it was sent from this view and got no answer. */ unanswered?: boolean; asked?: readonly Asked[] }) {
   const uid = useId()
   const box = useRef<HTMLDivElement>(null)
+  const letters = useLetterKeys()
   const first = matches[0]!
   const occ = useOccurrence(first.occurrence_id)
   const name = useCommitmentName(occ.data?.commitment_id)
@@ -641,9 +644,11 @@ export function DecidedCard({ matches, decision, offline, current, onFocus, othe
             </p>
           )}
           {others > 0 && <p>{others === 1 ? 'Another suggestion' : numberWord(others) + ' other suggestions'} for this payment {others === 1 ? 'is' : 'are'} further down the list.</p>}
-          <p aria-hidden className="max-lg:hidden">
-            <Kbd>J</Kbd> goes to the next card to decide.
-          </p>
+          {letters && (
+            <p aria-hidden className="max-lg:hidden">
+              <Kbd>J</Kbd> goes to the next card to decide.
+            </p>
+          )}
         </div>
       </ReviewCard>
     </div>
@@ -684,15 +689,17 @@ const SKIP = 'input:not([type="radio"]), textarea, select, [contenteditable="tru
 /**
  * The review queue's keys (spec v2 6.5, AUDIT-ANSWERS 3): J and K move focus between cards; on a card, ↑ and ↓ change
  * its chosen transaction; C and X press the focused card's visible Confirm and Reject buttons (data-key), so a key
- * does exactly what its button does and nothing on a pending or disabled card. Off in text fields and dialogs.
+ * does exactly what its button does and nothing on a pending or disabled card. Off in text fields and dialogs. The
+ * switch in the list of shortcuts turns the letters off, not the arrows.
  */
 export function useReviewKeys(root: RefObject<HTMLElement | null>, enabled: boolean) {
+  const letters = useLetterKeys()
   useEffect(() => {
     if (!enabled) return
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
-      if (!['j', 'k', 'c', 'x', 'ArrowUp', 'ArrowDown'].includes(k)) return
+      if (!['j', 'k', 'c', 'x', 'ArrowUp', 'ArrowDown'].includes(k) || (!letters && k.length === 1)) return
       const target = e.target instanceof HTMLElement ? e.target : null
       if (target?.closest(SKIP)) return
       const box = root.current
@@ -731,11 +738,12 @@ export function useReviewKeys(root: RefObject<HTMLElement | null>, enabled: bool
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [root, enabled])
+  }, [root, enabled, letters])
 }
 
 /** The key hints of the header (desktop only): each names a key that a visible button also offers. */
 export function KeyHints() {
+  if (!useLetterKeys()) return null
   return (
     <p className="flex items-center gap-1.5 text-small text-muted-foreground max-lg:hidden">
       <span className="sr-only">Keys: J and K move between cards still to decide, C confirms, X rejects.</span>

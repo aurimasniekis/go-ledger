@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { RefreshCw } from 'lucide-react'
+import { Info, RefreshCw } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { AttentionStrip } from '@/components/attention-strip'
 import { MoneyFitRow } from '@/components/money'
@@ -23,8 +23,8 @@ import { PaymentPanel } from '@/features/month/payment-panel'
 import { useWaitingSuggestions } from '@/features/matches/api'
 import type { ManualPayment, MonthItem } from '@/features/month/types'
 import { canReadAttention, useAttention } from '@/lib/attention'
-import { FETCHED_KEYS, PAYMENT_KEYS, refreshHome, useDueRange, useLatestTransactions } from './api'
-import { attentionChips, endOfNextMonth, flowTileProps, isNotYetDue, longDate, nextDue, overdueRows, plural, staleBanks } from './home-model'
+import { DUE_RANGE_LIMIT, FETCHED_KEYS, PAYMENT_KEYS, refreshHome, useDueRange, useLatestTransactions } from './api'
+import { attentionChips, earlierOverdue, endOfNextMonth, flowTileProps, isNotYetDue, longDate, nextDue, overdueRows, plural, staleBanks } from './home-model'
 import { useApplicationOff } from '@/features/banking/application-off'
 import { BalanceTile } from './balance-tile'
 import { CommitmentsCard } from './commitments-card'
@@ -110,6 +110,15 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
   const unpaid = [...overdueRows(summary.data?.items, summary.data?.carried_in), ...(summary.data?.items ?? []).filter(isNotYetDue), ...nextDue(range.data, 50)].filter(
     (i, n, all) => all.findIndex((x) => x.id === i.id) === n,
   )
+  // Said only when Home knows it. Months before this one count too: their overdue occurrences may have no row here.
+  const known = !!summary.data && !!range.data && range.data.length < DUE_RANGE_LIMIT && !!outlook.data
+  const nothing = known && unpaid.length === 0
+  const earlier = nothing && earlierOverdue(outlook.data, month, []).length > 0
+  const [asked, setAsked] = useState(false)
+  if (asked && !nothing) setAsked(false)
+  const nothingText = earlier
+    ? 'Nothing is unpaid this month or next. A payment overdue from an earlier month is recorded on that month: follow its link under the commitments.'
+    : 'There is no payment to record: nothing is overdue, and nothing is unpaid this month or next.'
   const saved = (payment: ManualPayment, item: MonthItem) => {
     // It can be answered after its Sheet was closed (ADR-0116): it then leaves the one that is open now alone.
     setSheet((now) => (now === sheet ? null : now))
@@ -144,8 +153,16 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
             </Button>
             {canWrite && (
               <Button
-                onClick={(e) => unpaid[0] && setSheet({ item: unpaid[0], chooser: true, trigger: e.currentTarget })}
-                disabled={!online || unpaid.length === 0}
+                data-command="record"
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                onClick={(e) => {
+                  if (unpaid[0]) return setSheet({ item: unpaid[0], chooser: true, trigger: e.currentTarget })
+                  setAsked(true)
+                  announce(nothingText)
+                }}
+                // With nothing to pay it can still be pressed, by hand or by the palette, and says so.
+                disabled={!online || (unpaid.length === 0 && !nothing)}
+                aria-disabled={nothing || undefined}
                 title={!online ? 'Not available offline' : unpaid.length === 0 ? 'Nothing unpaid this month or next' : undefined}
               >
                 Record a payment
@@ -154,6 +171,12 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
           </>
         }
       />
+      {asked && nothing && (
+        <p data-testid="nothing-to-record" className="mb-4 flex items-start gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card">
+          <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          {nothingText}
+        </p>
+      )}
       {!canBank && (
         <NoReadBand grant="connections:read" what="bank connections">
           Balances, accounts, money in and out and bank transactions are not shown.

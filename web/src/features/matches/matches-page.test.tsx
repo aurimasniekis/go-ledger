@@ -2132,6 +2132,39 @@ describe('the review queue keys and the lost match (S6, spec v2 6.5)', () => {
   })
 })
 
+describe('the queue and the letter shortcuts of the app', () => {
+  afterEach(() => localStorage.clear())
+
+  it('G then C opens Commitments and does not confirm the focused card', async () => {
+    start()
+    const user = userEvent.setup()
+    const rent = await screen.findByRole('article', { name: 'Rent' })
+    await user.keyboard('j')
+    expect(rent).toHaveFocus()
+    await user.keyboard('gc')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Commitments' })).toBeInTheDocument()
+    expect(posts()).toEqual([])
+  })
+
+  it('with the letters switched off, J, C and X do nothing and no hint names them; the arrows still choose', async () => {
+    localStorage.setItem('ledger.letter-keys', 'off')
+    store = [match('a'), match('b', { occurrence_id: 'occ-a' })]
+    start()
+    const user = userEvent.setup()
+    const rent = await screen.findByRole('article', { name: 'Rent' })
+    await user.keyboard('j')
+    expect(rent).not.toHaveFocus()
+    act(() => rent.focus())
+    await user.keyboard('cx')
+    expect(posts()).toEqual([])
+    expect(document.querySelectorAll('kbd').length).toBe(document.querySelectorAll('[data-shell-topbar] kbd').length)
+    expect(document.querySelector('main [aria-keyshortcuts]')).toBeNull()
+    expect(screen.queryByText(/^Keys: J and K/)).toBeNull()
+    await user.keyboard('{ArrowDown}')
+    expect(within(rent).getAllByRole('radio')[1]).toBeChecked()
+  })
+})
+
 describe('X on the focused card', () => {
   it('rejects in one step, the same as its Reject button', async () => {
     extra['POST /api/v1/payment-matches/a/reject'] = () => {

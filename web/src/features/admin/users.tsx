@@ -170,7 +170,7 @@ export function UsersPage() {
         description="Who can sign in, and as what. A user is disabled, never deleted, so the history stays whole."
         actions={
           canWrite && (
-            <Button onClick={(e) => start({ what: 'add' })(e.currentTarget)}>
+            <Button data-command="user" onClick={(e) => start({ what: 'add' })(e.currentTarget)}>
               <Plus aria-hidden className="size-4 shrink-0" />
               Add user
             </Button>
