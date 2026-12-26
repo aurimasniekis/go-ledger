@@ -75,7 +75,7 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
       f.set({ key: true })
     },
   })
-  const confirm = useSave({
+  const confirm = useSave<RecoveryCodes, object>({
     what: 'The authenticator',
     asks: {
       sent: 'Your code was sent, so the authenticator may be in use already. If you close, its recovery codes are not shown. Ledger will tell you the result.',
@@ -87,8 +87,8 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
       duration: STICKY,
     }),
     gcTime: 0,
-    mutationFn: (): Promise<RecoveryCodes> =>
-      apiFetch(api('/auth/two-factor/totp/confirm'), { method: 'POST', json: replacing ? { code: d.code, ...factorBody(d.factor) } : { code: d.code }, leaveTold: true }),
+    // The codes are read at the press: a confirmation that waits for the network sends those.
+    mutationFn: (json) => apiFetch(api('/auth/two-factor/totp/confirm'), { method: 'POST', json, leaveTold: true }),
     onSuccess: (r) => {
       setEnrol(null)
       start.reset()
@@ -136,7 +136,7 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
     setLocal(missingCode ? 'Enter the 6-digit code from your authenticator.' : undefined)
     setFactorLocal(missingFactor ? factorMissing(d.factor) : undefined)
     if (missingCode || missingFactor) return f.refused()
-    confirm.mutate()
+    confirm.mutate(replacing ? { code: d.code, ...factorBody(d.factor) } : { code: d.code })
   }
   return (
     <Sheet open onOpenChange={f.onOpenChange}>
@@ -200,9 +200,9 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
             </p>
             <FormError message={codeError || factorError ? undefined : form} />
             <Field label={replacing ? 'Code from your new authenticator' : 'Code from your authenticator'} name="code" error={codeError}>
-              {(p) => <Input {...p} inputMode="numeric" autoComplete="one-time-code" autoFocus value={d.code} onChange={(e) => f.set({ code: e.target.value })} />}
+              {(p) => <Input {...p} inputMode="numeric" autoComplete="one-time-code" autoFocus readOnly={confirm.isPending} value={d.code} onChange={(e) => f.set({ code: e.target.value })} />}
             </Field>
-            {replacing && <CurrentFactorField value={d.factor} onChange={(factor) => f.set({ factor })} error={factorError} />}
+            {replacing && <CurrentFactorField value={d.factor} pending={confirm.isPending} onChange={(factor) => f.set({ factor })} error={factorError} />}
           </div>
         )}
       </SheetContent>

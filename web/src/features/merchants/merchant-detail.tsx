@@ -572,9 +572,10 @@ function RenameForm({ m, onDone, onCancel, onConflict }: { m: MerchantRecord; on
   const [local, setLocal] = useState<string>()
   /** The renames that got no answer: one that was stored is not a change made elsewhere (ADR-0116, point 8). */
   const [unanswered] = useState(() => new Unanswered())
-  const mut = useSave({
+  const mut = useSave<MerchantRecord, { m: MerchantRecord; name: string }>({
     what: 'The new name',
-    mutationFn: () => unanswered.save({ version: m.version, values: { display_name: name.trim() } }, () => renameMerchant(m, name.trim()), () => getMerchant(m.id), onConflict),
+    // Read at the press: a save that waits for the network takes nothing that changed after it.
+    mutationFn: ({ m, name }) => unanswered.save({ version: m.version, values: { display_name: name } }, () => renameMerchant(m, name), () => getMerchant(m.id), onConflict),
     onSuccess: (r): void | Promise<void> => onDone(r, mut.tracked.heard),
     onError: (e) => {
       if (isConflict(e)) onConflict()
@@ -590,12 +591,12 @@ function RenameForm({ m, onDone, onCancel, onConflict }: { m: MerchantRecord; on
         e.preventDefault()
         const l = name.trim() ? undefined : 'Enter a display name.'
         setLocal(l)
-        if (!l && !mut.tracked.busy()) mut.mutate()
+        if (!l && !mut.tracked.busy()) mut.mutate({ m, name: name.trim() })
       }}
     >
       <FormError message={mut.error && !fields.display_name ? merchantProblem(mut.error) : undefined} />
       <Field label="Display name" name="display_name" hint="At most 200 characters." error={local ?? fields.display_name}>
-        {(p) => <Input {...p} autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
+        {(p) => <Input {...p} autoFocus maxLength={200} readOnly={mut.isPending} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       <div className="flex flex-wrap justify-end gap-2">
         <SheetCancel variant="outline" onCancel={onCancel} busy={mut.isPending}>Cancel</SheetCancel>

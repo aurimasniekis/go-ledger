@@ -567,11 +567,11 @@ function DefinitionForm({
   const [parent, setParent] = useState(definition?.parent_id ?? '')
   const [local, setLocal] = useState<Record<string, string>>({})
   const parents = useAllDefinitions('category', 'false', kind === 'category')
-  const m = useSave({
+  const m = useSave<Definition, { definition: Definition | undefined; named: string; parent: string }>({
     what: `The ${names.one}`,
-    mutationFn: () => {
+    // All read at the press: a save that waits for the network takes nothing changed after it.
+    mutationFn: ({ definition, named, parent }) => {
       if (!definition) {
-        const named = name.trim()
         const key = parent + '/' + named.toLowerCase()
         return createDefinition(kind, { name: named, ...(kind === 'category' && parent ? { parent_id: parent } : {}) }).catch((e: unknown) => {
           if (mayBeSaved(e)) tried.add(key)
@@ -581,16 +581,16 @@ function DefinitionForm({
       }
       // Merge patch: only what changed.
       const patch: { name?: string; parent_id?: string | null } = {}
-      if (name.trim() !== definition.name) patch.name = name.trim()
+      if (named !== definition.name) patch.name = named
       if (kind === 'category' && parent !== (definition.parent_id ?? '')) patch.parent_id = parent || null
       // Compared by all the form says, not by the patch: a name put back to the opened one is in no patch and is still typed.
-      const says = { name: name.trim(), ...(kind === 'category' ? { parent_id: parent || null } : {}) }
+      const says = { name: named, ...(kind === 'category' ? { parent_id: parent || null } : {}) }
       return unanswered.save({ version: definition.version, values: says }, () => patchDefinition(kind, definition, patch), () => getDefinition(kind, definition.id), (now) => {
         setDefinition(now)
         onConflict()
       })
     },
-    onSuccess: (d): void | Promise<void> => onDone(d, !definition, m.tracked.heard),
+    onSuccess: (d, v): void | Promise<void> => onDone(d, !v.definition, m.tracked.heard),
     onError: (e) => {
       // A name that is taken is in the list behind once that is read again.
       if (e instanceof ApiError && (e.code === 'version_conflict' || e.code === 'duplicate_name')) onConflict()
@@ -614,12 +614,12 @@ function DefinitionForm({
         const l: Record<string, string> = {}
         if (!name.trim()) l.name = `Enter a name for the ${names.one}.`
         setLocal(l)
-        if (!l.name && !m.tracked.busy()) m.mutate()
+        if (!l.name && !m.tracked.busy()) m.mutate({ definition, named: name.trim(), parent })
       }}
     >
       <FormError message={conflict || (m.error && mayBeSaved(m.error)) ? problemText(m.error) : duplicate ? undefined : form} />
       <Field label="Name" name="name" hint="Free text, at most 80 characters." error={err.name ?? (duplicate ? (m.error as Error).message : undefined)}>
-        {(p) => <Input {...p} ref={nameBox} autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
+        {(p) => <Input {...p} ref={nameBox} autoFocus maxLength={80} readOnly={m.isPending} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       {kind === 'category' && (
         <Field
@@ -629,7 +629,7 @@ function DefinitionForm({
           error={err.parent_id}
         >
           {(p) => (
-            <Select {...p} value={parent} disabled={hasChildren} onChange={(e) => setParent(e.target.value)}>
+            <Select {...p} value={parent} disabled={hasChildren || m.isPending} onChange={(e) => setParent(e.target.value)}>
               <option value="">None (top level)</option>
               {parents.items
                 .filter((c) => c.parent_id === null && c.id !== definition?.id)
@@ -661,11 +661,12 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
   const candidates = useAllDefinitions(kind, 'false')
   /** The deletes that got no answer. */
   const [unanswered] = useState(() => new Unanswered())
-  const m = useSave({
+  const m = useSave<{ reassigned: number; gone: 'earlier' | 'already' | undefined }, { definition: Definition; to: string }>({
     what: `The deletion of ${definition.name}`,
     deletes: definition.name,
     late: (r) => (r.gone === 'already' ? goneToast(definition.name) : { title: `${definition.name} was deleted` }),
-    mutationFn: () =>
+    // The replacement is read at the press: a delete that waits for the network moves the assignments to that one.
+    mutationFn: ({ definition, to }) =>
       unanswered
         .send({ version: definition.version, values: {} }, () => deleteDefinition(kind, definition, to || undefined))
         .then((r) => ({ ...r, gone: undefined }))
@@ -688,7 +689,7 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        if (!m.tracked.busy()) m.mutate()
+        if (!m.tracked.busy()) m.mutate({ definition, to })
       }}
     >
       {inUse ? (
@@ -701,7 +702,7 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
       {(inUse || to !== '') && (
         <Field label={`Move the assignments to`} name="reassign_to" hint={`Only an active ${names.one} can take them. The people's own choices stay theirs; automatic ones stay automatic.`}>
           {(p) => (
-            <Select {...p} value={to} onChange={(e) => setTo(e.target.value)}>
+            <Select {...p} value={to} disabled={m.isPending} onChange={(e) => setTo(e.target.value)}>
               <option value="">Choose a {names.one}</option>
               {others.map((c) => (
                 <option key={c.id} value={c.id}>
