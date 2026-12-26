@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectFocusRing } from './focus-ring'
 import { expectNoSideways, expectNoticeButtonClear, reflowSetUp, reflowThemes } from './reflow'
 import { axe, checkScreens, expectWholeWords, expectWordsInside, type Screen } from './settings-screens'
 
@@ -236,8 +237,9 @@ test('leaving the page while it runs is asked first, and never sends it again', 
   await open(page)
   const sent: string[] = []
   page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/purge')) sent.push(r.url()) })
-  await confirm(page)
-  await expect(page.getByRole('heading', { name: 'Backup first, then the deletion' })).toBeFocused()
+  await page.getByRole('textbox', { name: /to confirm/ }).fill(BANK)
+  await page.getByRole('button', { name: 'Delete bank and data' }).press('Enter')
+  await expectFocusRing(page, page.getByRole('heading', { name: 'Backup first, then the deletion' }), 'delete-sheet-heading')
   await page.keyboard.press('Escape')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Deleting ' + BANK })).toBeVisible()

@@ -576,7 +576,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
         {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Not confirmed yet: the card still shows this match as {STATE_WORD[m.state]}.</p>}
 
         {failed && (
-          <div ref={alertBox} tabIndex={-1} role="alert" className="space-y-2 focus:outline-none">
+          <div ref={alertBox} tabIndex={-1} role="alert" className="scroll-my-4 space-y-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             <StatusBadge status="save_failed" label={unconfirmed || (conflict && asked?.lost) ? 'Not confirmed' : conflict ? 'Not saved: changed elsewhere' : 'Not saved'} />
             {conflict && err && asked?.lost ? (
               // The refusal of a second try says nothing about the first (ADR-0116, point 7).
@@ -810,7 +810,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
       {pending && <p className="text-xs text-muted-foreground">Waiting for the server. Not confirmed yet: the card still shows this match as {STATE_WORD[m.state]}.</p>}
 
       {failed && (
-        <div ref={alertBox} tabIndex={-1} role="alert" className="space-y-2 focus:outline-none">
+        <div ref={alertBox} tabIndex={-1} role="alert" className="scroll-my-4 space-y-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           <StatusBadge status="save_failed" label={conflict ? 'Not saved: changed elsewhere' : unconfirmed ? 'Not confirmed' : 'Not saved'} />
           {conflict && err ? (
             <p>

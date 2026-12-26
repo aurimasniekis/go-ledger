@@ -118,6 +118,9 @@ type Error struct {
 	Errors []FieldDetail
 	// Reconciliation is sent with a version conflict; see [VersionConflict].
 	Reconciliation *Reconciliation
+	// etagVersion is the ETag to send when the reconciliation is of another
+	// object than the one the URL names: that object's version.
+	etagVersion int64
 	// Reclassification is sent with reclassification_required.
 	Reclassification *Reclassification
 	// Cause is logged, never sent.
@@ -276,7 +279,11 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	body.Reclassification = apiErr.Reclassification
 	if rc := apiErr.Reconciliation; rc != nil {
 		body.Reconciliation = rc
-		w.Header().Set("ETag", ETag(rc.CurrentVersion))
+		v := rc.CurrentVersion
+		if apiErr.etagVersion != 0 {
+			v = apiErr.etagVersion
+		}
+		w.Header().Set("ETag", ETag(v))
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

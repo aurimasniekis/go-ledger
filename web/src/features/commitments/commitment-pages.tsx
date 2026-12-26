@@ -117,7 +117,7 @@ const NOTICE = 'scroll-my-4 rounded-card border border-border bg-surface p-3 tex
 
 function SavedNote({ children, id }: { children: ReactNode; id?: string }) {
   return (
-    <p id={id} tabIndex={id ? -1 : undefined} role="status" className={cn('flex flex-wrap items-center gap-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-ring', NOTICE)}>
+    <p id={id} tabIndex={id ? -1 : undefined} role="status" className={cn('flex flex-wrap items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', NOTICE)}>
       <StatusBadge timing={null} status="paid" label="Saved" /> {children}
     </p>
   )
@@ -551,7 +551,7 @@ function EndedNotice({ ended, commitment, blocked, onUndo, ownOf, onUndone, onDi
   }, [h.changes])
   return (
     <>
-    <div id={ENDED_NOTICE_ID} tabIndex={-1} role="status" className={cn('space-y-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-ring', NOTICE)}>
+    <div id={ENDED_NOTICE_ID} tabIndex={-1} role="status" className={cn('space-y-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', NOTICE)}>
       <p>
         <StatusBadge timing={null} status="paid" label="Saved" /> {commitment.name} {h.held.end_date === ended.after.end_date ? 'now ends on' : 'was ended on'} <DateText value={ended.on} />. Unpaid occurrences due after it were removed, overdue ones included; occurrences with a payment or a status override you set stay. Undo restores the end date and regenerates occurrences only from today on, so an overdue one that was removed does not come back.
       </p>

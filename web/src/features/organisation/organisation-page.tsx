@@ -297,7 +297,7 @@ function DefinitionSection({
         <div className="space-y-3 px-4 pt-3 sm:px-5">
           <FormError message={rowError} />
           {notice && (
-            <div ref={noticeBox} tabIndex={-1} role="status" data-testid="org-notice" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted p-3 text-sm focus:outline-none focus-visible:outline-2 focus-visible:outline-ring">
+            <div ref={noticeBox} tabIndex={-1} role="status" data-testid="org-notice" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted p-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               <span className="min-w-0 flex-[1_1_12rem]">{notice.text}</span>
               {notice.undo && (
                 <Button

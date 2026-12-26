@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectFocusRing, expectRingAboveTabBar } from './focus-ring'
 import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // The group separator of counts and amounts (U+202F narrow no-break space).
 const G = String.fromCharCode(0x202f)
@@ -121,15 +122,25 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+test('at 390 px with 200 % text the notice that takes the focus is above the tab bar, Dismiss and all', async ({ page }) => {
+  await reflowSetUp(page, 'light')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page)
+  await page.goto('/organisation?kind=label')
+  await page.getByRole('button', { name: 'Actions for Tax' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Archive' }).press('Enter')
+  await expectRingAboveTabBar(page, page.getByTestId('org-notice'), 'organisation-notice')
+})
+
 test('archive from the ⋯ menu says what happened, takes focus to the notice, and Undo restores it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await stub(page)
   await page.goto('/organisation?kind=label')
-  await page.getByRole('button', { name: 'Actions for Tax' }).click()
-  await page.getByRole('menuitem', { name: 'Archive' }).click()
+  await page.getByRole('button', { name: 'Actions for Tax' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Archive' }).press('Enter')
   const notice = page.getByTestId('org-notice')
   await expect(notice).toContainText('Tax is archived.')
-  await expect(notice).toBeFocused()
+  await expectFocusRing(page, notice, 'organisation-notice')
   await expect(page.getByRole('table', { name: /^Labels/ })).not.toContainText('Tax')
   await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Labels 2' })).toBeVisible()
   await shot(page, 'organisation-archived-undo-1440-light')
