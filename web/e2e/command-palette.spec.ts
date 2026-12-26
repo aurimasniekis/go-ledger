@@ -119,6 +119,7 @@ test.describe('desktop, by keyboard only', () => {
     await expect(h1(page, 'Categories, labels and buckets')).toBeVisible()
     // Kept in this browser.
     await page.reload()
+    await expect(h1(page, 'Categories, labels and buckets')).toBeVisible()
     await page.keyboard.press('Control+k')
     await expect(palette(page)).toBeVisible()
     await expect(palette(page).locator('kbd').filter({ hasText: /^[GPN?]$/ })).toHaveCount(0)
