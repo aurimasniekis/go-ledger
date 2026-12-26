@@ -497,7 +497,7 @@ test('somebody else changes the rule while a save is out: reported after the ans
   await signIn(page)
   const rule = await newRule(page)
   await go(page, '/admin/rules/' + rule.id)
-  await page.getByLabel('Name').fill('Mine ' + rule.id)
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Mine ' + rule.id)
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
   let pressed = 0
