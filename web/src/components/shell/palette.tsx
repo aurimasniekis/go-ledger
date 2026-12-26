@@ -81,7 +81,7 @@ function Row({ hit, id, active, off, here, single, onPick, onPoint }: { hit: Hit
       onPointerMove={onPoint}
       className={cn(
         'relative flex min-h-12 cursor-pointer scroll-mt-9 scroll-mb-2 items-center gap-3 rounded-lg px-3 py-1.5 text-sm lg:min-h-10',
-        active && 'bg-secondary text-secondary-foreground before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-primary',
+        active && 'bg-secondary text-secondary-foreground before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-primary forced-colors:border-l-4 forced-colors:border-l-[Highlight]',
         off && 'cursor-not-allowed text-muted-foreground',
       )}
     >
@@ -319,7 +319,11 @@ export function CommandHost() {
         e.preventDefault()
         e.stopPropagation()
       }
-      if (e.repeat && held.current === e.key) return stop()
+      if (e.repeat && held.current === e.key) {
+        // A G held down counts from its last repeat: the letter after it is still G's.
+        if (g && e.key.toLowerCase() === 'g') g = Date.now()
+        return stop()
+      }
       if (!e.repeat) held.current = null
       const k = e.key.toLowerCase()
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey

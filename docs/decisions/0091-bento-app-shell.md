@@ -24,7 +24,7 @@ The redesign (direction B, spec v2 sections 1 and 3) replaces the header link ro
     - *Letters.* G then a letter opens a page, P records a payment, N starts a commitment, ? lists the shortcuts. They are read in the capture phase, and the letter after G never reaches the page: on a payment match C would confirm it. They do nothing in text fields, under an open dialog, sheet or menu, with Alt, Ctrl or ⌘, or held down.
     - *They can be switched off* (WCAG 2.1.4), in the list of shortcuts, kept in the browser. That covers J, K, C and X on Payment matches and hides every hint. Ctrl K, Esc and the arrow keys stay.
     - *Unsaved changes.* The palette closes, gives the focus back and then navigates, so the question of ADR-0118 comes as for any link, and staying returns to the field.
-    - *Nothing to pay.* Home's Record a payment can be pressed when nothing is unpaid and says so on the page, once the outlook, the month and the range have loaded. When an earlier month is still overdue it says where that is recorded instead.
+    - *Nothing to pay.* Home's Record a payment can be pressed when nothing is unpaid and says so on the page, once the outlook, the month and the range have loaded. When an earlier month is still overdue, or a payment due before its commitment was created is still unpaid (not recorded), it says instead that this is recorded in the Monthly view.
 
 ## Consequences
 

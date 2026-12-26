@@ -116,9 +116,17 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
   const earlier = nothing && earlierOverdue(outlook.data, month, []).length > 0
   const [asked, setAsked] = useState(false)
   if (asked && !nothing) setAsked(false)
-  const nothingText = earlier
-    ? 'Nothing is unpaid this month or next. A payment overdue from an earlier month is recorded on that month: follow its link under the commitments.'
-    : 'There is no payment to record: nothing is overdue, and nothing is unpaid this month or next.'
+  // Due before its commitment was created: unpaid and still recordable, but neither overdue nor listed here.
+  const unrecorded =
+    (outlook.data?.window.not_recorded_count ?? 0) > 0 ||
+    (summary.data?.items ?? []).some((i) => i.payment.timing === 'not_recorded' && i.payment.status !== 'paid' && i.payment.status !== 'cancelled')
+  const nothingText = unrecorded
+    ? earlier
+      ? 'A payment overdue from an earlier month, and one due before its commitment was created, are still unpaid. Record them in the Monthly view, on the month each was due in.'
+      : 'A payment due before its commitment was created is still unpaid. Record it in the Monthly view, on the month it was due in.'
+    : earlier
+      ? 'Nothing is unpaid this month or next. A payment overdue from an earlier month is recorded on that month: follow its link under the commitments.'
+      : 'There is no payment to record: nothing is overdue, and nothing is unpaid this month or next.'
   const saved = (payment: ManualPayment, item: MonthItem) => {
     // It can be answered after its Sheet was closed (ADR-0116): it then leaves the one that is open now alone.
     setSheet((now) => (now === sheet ? null : now))
@@ -163,7 +171,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
                 // With nothing to pay it can still be pressed, by hand or by the palette, and says so.
                 disabled={!online || (unpaid.length === 0 && !nothing)}
                 aria-disabled={nothing || undefined}
-                title={!online ? 'Not available offline' : unpaid.length === 0 ? 'Nothing unpaid this month or next' : undefined}
+                title={!online ? 'Not available offline' : !nothing ? undefined : unrecorded ? 'A payment due before its commitment was created is recorded in the Monthly view' : 'Nothing unpaid this month or next'}
               >
                 Record a payment
               </Button>

@@ -2146,6 +2146,22 @@ describe('the queue and the letter shortcuts of the app', () => {
     expect(posts()).toEqual([])
   })
 
+  it('a G held down for longer than two seconds still takes the C after it', async () => {
+    start()
+    const rent = await screen.findByRole('article', { name: 'Rent' })
+    await userEvent.setup().keyboard('j')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    fireEvent.keyDown(rent, { key: 'g' })
+    for (let i = 0; i < 8; i++) {
+      vi.setSystemTime(Date.now() + 500)
+      fireEvent.keyDown(rent, { key: 'g', repeat: true })
+    }
+    fireEvent.keyDown(rent, { key: 'c' })
+    vi.useRealTimers()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Commitments' })).toBeInTheDocument()
+    expect(posts()).toEqual([])
+  })
+
   it('with the letters switched off, J, C and X do nothing and no hint names them; the arrows still choose', async () => {
     localStorage.setItem('ledger.letter-keys', 'off')
     store = [match('a'), match('b', { occurrence_id: 'occ-a' })]

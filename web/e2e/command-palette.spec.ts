@@ -124,6 +124,16 @@ test.describe('desktop, by keyboard only', () => {
     await expect(palette(page).locator('kbd').filter({ hasText: /^[GPN?]$/ })).toHaveCount(0)
   })
 
+  test('in forced colours the chosen row keeps a mark', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' })
+    await start(page)
+    await page.keyboard.press('Control+k')
+    await page.keyboard.press('ArrowDown')
+    const edge = (el: Element) => getComputedStyle(el).borderLeftWidth
+    expect(await chosen(page).evaluate(edge)).toBe('4px')
+    expect(await page.getByRole('option', { selected: false }).first().evaluate(edge)).toBe('0px')
+  })
+
   for (const text of [100, 200])
     for (const width of [1024, 1280, 1440])
       test('the field in the top bar never shows a cut label: ' + width + ' px, ' + text + ' % text', async ({ page }) => {

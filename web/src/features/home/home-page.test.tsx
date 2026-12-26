@@ -69,6 +69,7 @@ describe('Record a payment with the letter P', () => {
     expect(await screen.findByTestId('nothing-to-record')).toHaveTextContent(LINE)
     await waitFor(() => expect(screen.getAllByText(LINE).length).toBeGreaterThan(1))
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toHaveAttribute('title', 'Nothing unpaid this month or next')
   })
 
   it('does not say that nothing is overdue when an earlier month still is', async () => {
@@ -76,6 +77,32 @@ describe('Record a payment with the letter P', () => {
     await pressP()
     expect(await screen.findByTestId('nothing-to-record')).toHaveTextContent(/overdue from an earlier month is recorded on that month/)
     expect(screen.queryByText(LINE)).toBeNull()
+  })
+
+  const insurance = item('o-ins', { commitment_name: 'Insurance', due_date: '2026-11-05', payment: payment({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded' }) })
+  const unrecorded = { ...none, 'GET /api/v1/occurrences/summary': ok({ ...homeSummary(), items: [insurance], carried_in: [] }) }
+  const UNRECORDED = 'A payment due before its commitment was created is still unpaid. Record it in the Monthly view, on the month it was due in.'
+  const TIP = 'A payment due before its commitment was created is recorded in the Monthly view'
+  const earlierMonth = () => ({ ...quiet(), window: { ...quiet().window, not_recorded_count: 1 } })
+
+  it.each([
+    ['in this month', () => routes({ ...unrecorded, 'GET /api/v1/outlook': ok(quiet()) })],
+    ['in an earlier month, which only the outlook counts', () => routes({ ...none, 'GET /api/v1/outlook': ok(earlierMonth()) })],
+  ])('does not say that nothing is unpaid with a payment not recorded %s', async (_, api) => {
+    calls = installApi(api())
+    await pressP()
+    expect(await screen.findByTestId('nothing-to-record')).toHaveTextContent(UNRECORDED)
+    expect(screen.queryByText(LINE)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toHaveAttribute('title', TIP)
+  })
+
+  it('names both when a payment is not recorded and an earlier month is still overdue', async () => {
+    calls = installApi(routes(unrecorded))
+    await pressP()
+    const line = await screen.findByTestId('nothing-to-record')
+    expect(line).toHaveTextContent('A payment overdue from an earlier month, and one due before its commitment was created, are still unpaid. Record them in the Monthly view')
+    expect(line).not.toHaveTextContent(/nothing is/i)
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toHaveAttribute('title', TIP)
   })
 
   it('says nothing about it when the data could not be read', async () => {

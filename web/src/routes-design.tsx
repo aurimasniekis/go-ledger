@@ -561,7 +561,6 @@ export function DesignPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <SearchTrigger />
-            <span className="text-small text-muted-foreground">Disabled until the command palette (S12).</span>
           </div>
         </Card>
       </Entry>
