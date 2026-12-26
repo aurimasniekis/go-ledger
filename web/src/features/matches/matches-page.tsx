@@ -397,6 +397,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                           {!s.lost && s.ids.map((id) => queueState.decisions[id]?.replaced && <ReplacedInCard key={id + queueState.decisions[id].version} decision={queueState.decisions[id]} />)}
                           <QueueCard slot={s} decisions={queueState.decisions} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} decide={decide}
                             current={current === s.key} onFocus={() => focusCard(s.key, i)} others={waiting(s.matches[0]!.occurrence_id, s.key)}
+                            left={slots.slice(i + 1).filter((x) => x.status === 'open').length} more={q.hasNextPage || lost.hasNextPage}
                             unanswered={unanswered} onUnanswered={onUnanswered}
                             send={send} asked={asked} onDismissAsked={dismiss} />
                         </HeldHeight>
@@ -415,7 +416,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
             </QueryState>
           )}
         </div>
-        <aside aria-label="About payment matches" className="min-w-0 space-y-4">
+        <aside data-beside-list aria-label="About payment matches" className="min-w-0 space-y-4">
           <RecentlyDecided offline={offline} occurrence={occurrence} />
           <HowMatchesWork />
         </aside>
@@ -433,13 +434,15 @@ interface QueueState {
 const emptyQueue: QueueState = { scope: '', settled: false, slots: [], decisions: {} }
 
 /** One place in the queue: the open card, or what became of it. */
-function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold, onRejected, decide, current, onFocus, others, unanswered, onUnanswered, send, asked, onDismissAsked }: Pick<GroupProps, 'kept' | 'onSaved' | 'onAnswered' | 'onHold' | 'onRejected' | 'current' | 'onFocus' | 'send' | 'onDismissAsked'> & {
+function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold, onRejected, decide, current, onFocus, others, left, more, unanswered, onUnanswered, send, asked, onDismissAsked }: Pick<GroupProps, 'kept' | 'onSaved' | 'onAnswered' | 'onHold' | 'onRejected' | 'current' | 'onFocus' | 'send' | 'onDismissAsked'> & {
   asked: ReadonlyMap<string, Asked>
   slot: Slot
   decisions: Decisions
   offline: boolean
   decide: (id: string, d: Decision) => void
   others: number
+  left: number
+  more: boolean
   unanswered: ReadonlySet<string>
   onUnanswered: (id: string) => void
 }) {
@@ -447,7 +450,7 @@ function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold
   if (slot.status !== 'open') {
     const decision = slot.ids.map((id) => decisions[id]).find((d) => d && d.kind !== 'corrected')
     return (
-      <DecidedCard matches={slot.matches} decision={slot.status === 'decided' ? decision : undefined} offline={offline} current={current} onFocus={onFocus} others={slot.lost ? 0 : others} unanswered={slot.ids.some((id) => unanswered.has(id))} asked={mine} />
+      <DecidedCard matches={slot.matches} decision={slot.status === 'decided' ? decision : undefined} offline={offline} current={current} onFocus={onFocus} others={slot.lost ? 0 : others} left={left} more={more} unanswered={slot.ids.some((id) => unanswered.has(id))} asked={mine} />
     )
   }
   const first = slot.matches[0]!

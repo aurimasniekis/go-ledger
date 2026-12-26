@@ -128,6 +128,8 @@ export function useTakeBack() {
     setUndoing(true)
     try {
       await takeBack(m)
+      // Also when an earlier press was saved and only its answer was lost: the decision's own notification goes.
+      endsUndo(MATCH_DECISION)(undefined)
       toast(undoneToast(m, name, where))
     } catch (e) {
       if (e instanceof UndoRefused) {

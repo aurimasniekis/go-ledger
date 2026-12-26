@@ -29,6 +29,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
+- **A decided card on Payment matches says how many cards are left** (web), and names the J key only while an open card follows. Decided cards no longer stand out in the dark theme, Undo on a card also closes the notification that offered the same Undo, and with enlarged text J shows a tall card from its top.
 - On the Monthly view, rows no longer break names in the middle of a word when the text is enlarged on a small desktop window: a row takes its narrow layout by the room it has, with Record payment in its ⋯ menu.
 - **Accounts says "Access until", as Bank connections does** (web), instead of "Consent until", and does not offer **Refresh all** while no bank can be refreshed, for example when every bank needs reconnecting.
 - **A question keeps still while it works, and shows where the focus is** (web): its button says "Working…" without changing width, no button moves, and the focus stays on the pressed button. The focus ring on Cancel shows also after a mouse press. On a page that could not load offline, one box ("Not available offline", now with **Try again**) says so, instead of three.

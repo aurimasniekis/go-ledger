@@ -79,7 +79,7 @@ function ReviewCard({ labelledBy, current, onFocus, tone, busy, attrs, children 
       className={cn(
         'min-w-0 grow scroll-mt-4 rounded-card border border-border p-4 outline-none',
         // The page's own ground: a decided card steps back in both themes (muted is lighter than a card in the dark one).
-        tone === 'done' ? 'bg-background' : 'bg-surface shadow-card',
+        tone === 'done' ? 'flex flex-col bg-background' : 'bg-surface shadow-card',
         tone === 'error' && 'border-l-4 border-l-status-error',
         current && 'ring-2 ring-primary',
       )}
@@ -581,7 +581,7 @@ export function RecentlyDecided({ offline, occurrence }: { offline: boolean; occ
  * control, so a second press on the same spot hits nothing; Undo sits at the top, away from where Confirm and Reject
  * of the restored card come back. The toast announces the result, so nothing here is a live region.
  */
-export function DecidedCard({ matches, decision, offline, current, onFocus, others, unanswered, asked = [] }: { matches: PaymentMatch[]; decision?: Decision; offline: boolean; current: boolean; onFocus: () => void; others: number; /** An Unmatch of it was sent from this view and got no answer. */ unanswered?: boolean; asked?: readonly Asked[] }) {
+export function DecidedCard({ matches, decision, offline, current, onFocus, others, left = 0, more = false, unanswered, asked = [] }: { matches: PaymentMatch[]; decision?: Decision; offline: boolean; current: boolean; onFocus: () => void; others: number; /** Open cards further down the list, and whether the server has more of them. */ left?: number; more?: boolean; /** An Unmatch of it was sent from this view and got no answer. */ unanswered?: boolean; asked?: readonly Asked[] }) {
   const uid = useId()
   const box = useRef<HTMLDivElement>(null)
   const first = matches[0]!
@@ -641,10 +641,17 @@ export function DecidedCard({ matches, decision, offline, current, onFocus, othe
             </p>
           )}
           {others > 0 && <p>{others === 1 ? 'Another suggestion' : numberWord(others) + ' other suggestions'} for this payment {others === 1 ? 'is' : 'are'} further down the list.</p>}
-          <p aria-hidden className="max-lg:hidden">
-            <Kbd>J</Kbd> goes to the next card to decide.
-          </p>
         </div>
+        {/* At the foot, where the finger or pointer just was: plain text, so a second press there reaches nothing. */}
+        {left > 0 && (
+          <p data-testid="cards-left" className="mt-auto pt-2 text-small text-muted-foreground">
+            {left}{more ? ' or more' : ''} {left === 1 && !more ? 'card' : 'cards'} left to review below.
+            <span aria-hidden className="max-lg:hidden">
+              {' '}
+              <Kbd>J</Kbd> goes to the next one.
+            </span>
+          </p>
+        )}
       </ReviewCard>
     </div>
   )
@@ -681,6 +688,9 @@ export function HowMatchesWork() {
 /** Keys never fire inside a text field, a dialog, a menu or the notifications. */
 const SKIP = 'input:not([type="radio"]), textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [data-toast], [role="menu"]'
 
+/** Room a card needs besides its height: its own scroll margin (1 rem) at both ends, at 200 % text. */
+const TOO_TALL = 64
+
 /**
  * The review queue's keys (spec v2 6.5, AUDIT-ANSWERS 3): J and K move focus between cards; on a card, ↑ and ↓ change
  * its chosen transaction; C and X press the focused card's visible Confirm and Reject buttons (data-key), so a key
@@ -707,8 +717,9 @@ export function useReviewKeys(root: RefObject<HTMLElement | null>, enabled: bool
         // J and K go to the next card still to decide, past the decided ones.
         const rest = at < 0 ? cards : k === 'j' ? cards.slice(at + 1) : cards.slice(0, at).reverse()
         const next = rest.find((c) => !c.hasAttribute('data-decided'))
-        next?.focus()
-        next?.scrollIntoView?.({ block: 'nearest' })
+        next?.focus({ preventScroll: true })
+        // A card taller than the window starts at its top: C must never confirm a commitment whose name is off the screen.
+        next?.scrollIntoView?.({ block: next.offsetHeight > window.innerHeight - TOO_TALL ? 'start' : 'nearest' })
         return
       }
       if (at < 0) return

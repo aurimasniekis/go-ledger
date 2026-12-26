@@ -1077,11 +1077,87 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await page.addStyleTag({ content: '[data-toast] { display: none !important }' })
       await noOverflow(page)
       await axe(page, 'decided cards ' + size.width + ' ' + theme)
+      // A decided card is a border on the page's own ground, darker than an open card in the dark theme too.
+      const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      await expect(item(page, 0)).toHaveCSS('background-color', ground)
+      await expect(item(page, 2)).not.toHaveCSS('background-color', ground)
+      await expect(item(page, 0).getByTestId('cards-left')).toContainText('2 cards left to review below.')
+      await expect(item(page, 0).getByText('goes to the next one.')).toBeVisible({ visible: size.width >= 1024 })
       await item(page, 0).evaluate((e) => e.scrollIntoView({ block: 'start' }))
       await shot(page, 'decided-' + size.width + '-' + theme)
     })
   }
 }
+
+test.describe('the foot, Undo and J on a decided card', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('the foot counts the open cards below, and says nothing of J where no open card follows', async ({ page }) => {
+    await open(page)
+    const press = (i: number) => item(page, i).getByRole('button', { name: 'Confirm', exact: true }).click()
+    await press(3)
+    await expect(item(page, 3)).toContainText('Confirmed: Streaming service')
+    await expect(item(page, 3).getByTestId('cards-left')).toHaveCount(0)
+    await press(0)
+    await expect(item(page, 0).getByTestId('cards-left')).toContainText('2 cards left to review below. J goes to the next one.')
+    await press(1)
+    await expect(item(page, 0).getByTestId('cards-left')).toContainText('1 card left to review below.')
+    await page.keyboard.press('j')
+    await expect(item(page, 2)).toBeFocused()
+    await page.keyboard.press('c')
+    await expect(item(page, 2)).toContainText('Confirmed: Gym membership')
+    await expect(page.getByTestId('cards-left')).toHaveCount(0)
+  })
+
+  for (const [button, done] of [['Confirm', 'Payment confirmed'], ['Reject', 'Rejected: Server hosting']] as const) {
+    test('Undo on the card after ' + button + ' closes the notification that offered the same Undo', async ({ page }) => {
+      const { posts } = await open(page)
+      await item(page, 0).getByRole('button', { name: button, exact: true }).click()
+      await expect(toast(page, done)).toBeVisible()
+      await item(page, 0).getByRole('button', { name: /^Undo/ }).click()
+      await expect(toast(page, 'Undone: Server hosting is a suggestion again')).toBeVisible()
+      await expect(toast(page, done)).toHaveCount(0)
+      await expect(page.locator('[data-toast]')).toHaveCount(1)
+      expect(posts).toHaveLength(2)
+    })
+  }
+
+  test('an Undo refused by the server leaves the keyboard focus on its card', async ({ page }) => {
+    await open(page)
+    await page.route(/\/payment-matches\/p\/unconfirm$/, (r) =>
+      r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'match_undo_window_closed', message: 'raw', request_id: 'r1' }) }))
+    await page.keyboard.press('j')
+    await page.keyboard.press('c')
+    await expect(item(page, 0)).toContainText('Confirmed: Server hosting')
+    await item(page, 0).getByRole('button', { name: /^Undo/ }).focus()
+    await page.keyboard.press('Enter')
+    await expect(toast(page, 'Not undone: Server hosting')).toBeVisible()
+    await expect(item(page, 0).getByRole('button', { name: /^Undo/ })).toHaveCount(0)
+    await expect(item(page, 0)).toBeFocused()
+    await page.waitForTimeout(500)
+    await expect(item(page, 0)).toBeFocused()
+    await page.keyboard.press('j')
+    await expect(item(page, 1)).toBeFocused()
+  })
+
+  for (const height of [900, 600]) {
+    test('at 200 % text in a window ' + height + ' px high, J shows a card from its top', async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height })
+      await stub(page)
+      await page.goto('/matches')
+      await expect(queue(page).getByRole('article')).toHaveCount(3)
+      await page.addStyleTag({ content: 'html { font-size: 200% !important }' })
+      for (const i of [0, 1, 2]) {
+        await page.keyboard.press('j')
+        await expect(item(page, i)).toBeFocused()
+        const b = (await item(page, i).boundingBox())!
+        expect(b.y, 'card ' + i + ' shows its top').toBeGreaterThanOrEqual(0)
+        if (b.height > height) expect(b.y, 'card ' + i + ' starts at the top').toBeLessThanOrEqual(40)
+      }
+      await shot(page, 'j-200-' + height)
+    })
+  }
+})
 
 // Undo of a rejection (D-REJECT-UNDO), wherever the page offers it. The real server's side is in journey.spec.ts.
 const RULE = 'You can undo this until you decide another match or something else changes this occurrence.'
