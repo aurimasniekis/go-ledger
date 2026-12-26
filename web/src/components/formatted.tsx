@@ -17,7 +17,7 @@ export function Amount({ amount, currency, className, wrapCode = false, fit = fa
       <span aria-hidden data-amount="visual" style={fit ? { fontSize: fitRowSize(shown.length, false) } : undefined}>
         {wrapCode ? (
           <>
-            <span className="whitespace-nowrap">{shown}</span> {currency}
+            <span className="whitespace-nowrap">{shown}</span> <span className="whitespace-nowrap break-normal">{currency}</span>
           </>
         ) : (
           <>

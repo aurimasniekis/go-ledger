@@ -351,7 +351,7 @@ function Row({
     // 8 rem or more, the same break as the status chip). Narrower than that they may wrap between their words (320 px at
     // 200 % text), never inside the date (DateText).
     carried && item.deferral ? (
-      <span key="p" className="@[8rem]:whitespace-nowrap">
+      <span key="p" className="@[8rem]/rows:whitespace-nowrap">
         planned <DateText value={item.deferral.planned_date} />
       </span>
     ) : null,
@@ -361,15 +361,16 @@ function Row({
         <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} fit /> paid
       </span>
     ) : null,
-    waiting ? <span key="w" className="@[8rem]:whitespace-nowrap">suggestion waiting</span> : null,
+    waiting ? <span key="w" className="@[8rem]/rows:whitespace-nowrap">suggestion waiting</span> : null,
   ].filter(Boolean)
   const menuId = 'row-menu-' + item.id
   return (
     <li
       data-testid={'row-' + item.id}
-      className={cn('flex min-h-14 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl py-2 pr-1 pl-3', tone === 'overdue' ? 'bg-status-overdue-bg' : 'bg-muted')}
+      // A size container: an amount is fitted to the row, not to the wider list (the list's own queries are named).
+      className={cn('@container flex min-h-14 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl py-2 pr-1 pl-3', tone === 'overdue' ? 'bg-status-overdue-bg' : 'bg-muted')}
     >
-      <span aria-hidden className={cn('hidden size-8 shrink-0 place-items-center rounded-lg bg-surface @[22rem]:grid', tone === 'overdue' ? 'text-status-overdue' : 'text-muted-foreground')}>
+      <span aria-hidden className={cn('hidden size-8 shrink-0 place-items-center rounded-lg bg-surface @[22rem]/rows:grid', tone === 'overdue' ? 'text-status-overdue' : 'text-muted-foreground')}>
         <Icon aria-hidden className="size-4" />
       </span>
       <div className="min-w-0 flex-1 basis-24">
@@ -405,7 +406,7 @@ function Row({
           timing={item.payment.timing}
           size="xs"
           className={cn(
-            'h-auto min-h-5 max-w-full py-0.5 whitespace-normal text-left [&>svg]:hidden @[8rem]:[&>svg]:block',
+            'h-auto min-h-5 max-w-full py-0.5 whitespace-normal text-left [&>svg]:hidden @[8rem]/rows:[&>svg]:block',
             tone === 'overdue' && 'bg-surface',
           )}
         />

@@ -285,7 +285,8 @@ export function Money({
               {codeBreak && !fitRow && !alignEnd && <wbr />}
             </span>
             {fitRow && !alignEnd && <wbr className={breakClass} />}
-            <span className={cn('tracking-normal', s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
+            {/* A currency code is never split, also in a box that breaks long words. */}
+            <span className={cn('tracking-normal whitespace-nowrap break-normal', s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
               {currency}
             </span>
           </>

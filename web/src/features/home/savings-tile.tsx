@@ -85,7 +85,7 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
         // A label that has no room beside its amount wraps; it is never cut.
         <ul className="-my-1 divide-y divide-border" data-testid="savings-rows">
           {saved.map((r) => (
-            <li key={r.purpose} data-testid={'savings-' + r.purpose} className="flex min-h-13 flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+            <li key={r.purpose} data-testid={'savings-' + r.purpose} className="@container flex min-h-13 flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
               <IconBox icon={PURPOSE_ICON[r.purpose]} />
               <div className="min-w-[min(5rem,100%)] flex-1">
                 <p className="text-small font-semibold break-words">{r.label}</p>
@@ -112,7 +112,7 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
             {owed.map((r) => {
               const Icon = PURPOSE_ICON[r.purpose]
               return (
-                <div key={r.purpose} data-testid={'owed-' + r.purpose} className="flex flex-wrap items-start gap-x-2">
+                <div key={r.purpose} data-testid={'owed-' + r.purpose} className="@container flex flex-wrap items-start gap-x-2">
                   <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                   <span className="min-w-[min(6rem,100%)] flex-1">{r.label}</span>
                   <Totals row={r} size="row" />

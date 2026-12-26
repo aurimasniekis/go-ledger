@@ -834,7 +834,7 @@ export async function amountsNotWhole(page: Page) {
         const s = getComputedStyle(p)
         if (s.display === 'inline' || s.display === 'contents') continue
         // The nearest card (a bordered box with round corners, as wide as a card): the amount stays within its sides.
-        if (!scrolled && outOfCard === 0 && parseFloat(s.borderRightWidth) > 0 && parseFloat(s.borderTopRightRadius) >= 12 && b.width > 200)
+        if (!scrolled && outOfCard === 0 && parseFloat(s.borderRightWidth) > 0 && parseFloat(s.borderTopRightRadius) >= 12 && b.width > 60)
           outOfCard = Math.max(0, ...rects.map((r) => Math.max(b.left - r.left, r.right - b.right)))
         // Text for screen readers only is in a 1 px box.
         if (b.width <= 1 || b.height <= 1) hidden = true
@@ -880,13 +880,14 @@ export async function amountsNotWhole(page: Page) {
       for (let n = inside.nextNode() as Text | null; n; n = inside.nextNode() as Text | null) {
         for (let i = 0; i < n.length; i++) {
           const c = n.data[i]!
-          if (!/[0-9A-Z]/.test(c)) continue
+          // A sign belongs to the figure.
+          if (!/[0-9A-Z+−]/.test(c)) continue
           const range = document.createRange()
           range.setStart(n, i)
           range.setEnd(n, i + 1)
           const r = range.getBoundingClientRect()
           // Text for screen readers only takes no room.
-          if (r.width > 0 && r.height > 0) (/[0-9]/.test(c) ? figure : code).push(r)
+          if (r.width > 0 && r.height > 0) (/[A-Z]/.test(c) ? code : figure).push(r)
         }
       }
       if (figure.length === 0) continue
@@ -896,6 +897,7 @@ export async function amountsNotWhole(page: Page) {
         out.add(text + ' has its figure on two lines')
         continue
       }
+      if (code.some((r) => Math.abs(middle(r) - middle(code[0]!)) > r.height / 2)) out.add(text + ' has its code split over two lines')
       if (code.length === 0 || middle(code[0]!) - middle(figure[0]!) <= figure[0]!.height / 2) continue
       // The figure's own edges, with a sign before its first digit.
       const range = document.createRange()
@@ -904,10 +906,20 @@ export async function amountsNotWhole(page: Page) {
       const left = Math.min(...line.map((r) => r.left))
       const right = Math.max(...figure.map((r) => r.right))
       const off = Math.min(Math.abs(Math.min(...code.map((r) => r.left)) - left), Math.abs(Math.max(...code.map((r) => r.right)) - right))
-      // In a sentence ("(12 341.00" and "EUR" on the next line) the code goes on where the line starts.
-      const lead = amount.parentElement?.previousSibling
-      const inSentence = lead?.nodeType === Node.TEXT_NODE && /\S/.test(lead.textContent ?? '')
-      if (!inSentence && off > 2 && off < 24) out.add(text + ' has its code ' + Math.round(off) + ' px off the edge of its figure')
+      // A word after the code on its line ("EUR left") ends where the figure does in its place.
+      let lineEnd = Math.max(...code.map((r) => r.right))
+      for (let after = amount.parentElement?.nextSibling; after; after = after.nextSibling) {
+        const word = document.createRange()
+        word.selectNodeContents(after)
+        for (const r of word.getClientRects()) if (r.width > 0 && Math.abs(middle(r) - middle(code[0]!)) < code[0]!.height / 2) lineEnd = Math.max(lineEnd, r.right)
+      }
+      // In a sentence ("(12 341.00" and "EUR" on the next line, or "≈ 12 341.00") the code goes on where the line starts:
+      // words stand before the amount, beside it or beside an inline box around it.
+      let inSentence = false
+      for (let el = amount.parentElement; el && getComputedStyle(el).display === 'inline'; el = el.parentElement)
+        for (let before = el.previousSibling; before; before = before.previousSibling)
+          inSentence ||= /\S/.test(before.textContent ?? '') && (!(before instanceof Element) || getComputedStyle(before).display.startsWith('inline'))
+      if (!inSentence && off > 2 && Math.abs(lineEnd - right) > 2) out.add(text + ' has its code ' + Math.round(off) + ' px off the edge of its figure')
     }
     return { measured: amounts.size, wrong: [...out].slice(0, 12) }
   })

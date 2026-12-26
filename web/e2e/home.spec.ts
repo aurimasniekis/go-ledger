@@ -587,6 +587,24 @@ test.describe('Bento type scale: text on every page doubles at 200%, and nothing
   }
 })
 
+/** The outlook with a second line in KWD (three decimals), a copy of the euro one, and a converted total in EUR. */
+function withConvertedTotal(o: { currencies: { currency: string; still_due: M; overdue: M }[]; converted?: unknown }) {
+  const eur = o.currencies.find((l) => l.currency === 'EUR')!
+  const kwd = JSON.parse(JSON.stringify(eur).replaceAll('"currency":"EUR"', '"currency":"KWD"').replace(/("amount":"-?\d+\.\d\d)"/g, '$15"'))
+  const rate = { base: 'KWD', quote: 'EUR', value: '2.9', date: d.day(1), provider: 'frankfurter', source: 'ECB', retrieved_at: d.day(1) + 'T00:00:00Z' }
+  const total = (amount: string) => ({ amount, currency: 'EUR' })
+  return {
+    ...o,
+    currencies: [...o.currencies, kwd],
+    converted: {
+      currency: 'EUR', complete: true, still_due: eur.still_due, overdue: eur.overdue,
+      balance: total('3893815.34'), balance_less_still_due: total('-3891234.56'), balance_account_count: 2, stale_balance_account_count: 0,
+      included: [{ currency: 'EUR', rate: null, age_seconds: null, from_cache: false, refresh_failed: false }, { currency: 'KWD', rate, age_seconds: 0, from_cache: true, refresh_failed: false }],
+      excluded: [],
+    },
+  }
+}
+
 // Amounts on the pages that show money, with the demo figures and with seven-digit ones (every amount of every API
 // answer is lengthened: a million and more). The demo run is before the tests that add commitments, so that its figures
 // are the demo's; the seven-digit run is after the partly paid and overdue rows, so that Month, Outlook and Commitments
@@ -594,17 +612,26 @@ test.describe('Bento type scale: text on every page doubles at 200%, and nothing
 function amountsAreWhole(figures: 'demo' | 'seven-digit') {
   test('every amount is whole from 320 to 1440 px and 100 to 200% text, ' + figures + ' figures', async ({ page }) => {
     test.setTimeout(900_000)
+    // What the demo lacks comes with the long figures: a second currency with three decimals (KWD), so a converted total,
+    // and a transaction in it.
+    let rail = ''
     if (figures === 'seven-digit')
       await page.route('**/api/v1/**', async (route) => {
         if (route.request().method() !== 'GET') return route.fallback()
         const res = await route.fetch()
-        const body = (await res.text()).replace(/("amount":\s*"-?)([1-9]\d*)/g, '$11234$2')
+        let body = (await res.text()).replace(/("amount":\s*"-?)([1-9]\d*)/g, '$11234$2')
+        const { pathname } = new URL(route.request().url())
+        if (res.ok() && pathname === '/api/v1/outlook') body = JSON.stringify(withConvertedTotal(JSON.parse(body)))
+        if (res.ok() && pathname === '/api/v1/transactions/' + rail) body = JSON.stringify({ ...JSON.parse(body), amount: { amount: '-1234321.125', currency: 'KWD' } })
         await route.fulfill({ response: res, body })
       })
     await signIn(page)
+    rail = await transactionNamed(page, 'Example Rail')
+    const matched = ((await (await page.request.get('/api/v1/payment-matches?limit=50')).json()).items as { state: string; transaction_id?: string }[]).find((m) => m.state === 'suggested' && m.transaction_id)
     const paths: [string, string][] = [
       ['/transactions', 'transactions'],
-      ['/transactions/' + (await transactionNamed(page, 'Example Rail')), 'transaction'],
+      ['/transactions/' + rail, 'transaction'],
+      ['/transactions/' + matched!.transaction_id, 'transaction-match'],
       ['/', 'home'],
       // The demo commitments start next month or ended with the last: this month has rows only once the overdue rows exist.
       ['/month?month=' + d.nextMonth, 'month'],
@@ -633,6 +660,10 @@ function amountsAreWhole(figures: 'demo' | 'seven-digit') {
             if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click()
             await page.waitForLoadState('networkidle')
           }
+          // Nor without the match, or the converted total.
+          if (name === 'transaction-match') await expect(page.getByTestId('match-block').first(), label + ': the match').toBeVisible()
+          if (figures === 'seven-digit' && (name === 'home' || name === 'accounts')) await expect(page.getByTestId('balance-converted'), label + ': the converted total').toBeVisible()
+          if (figures === 'seven-digit' && name === 'outlook') await expect(page.getByText('Converted to EUR (secondary)'), label + ': the converted total').toBeVisible()
           // Not an empty state: these pages are checked with their rows.
           if (['month', 'outlook', 'commitments', 'matches'].includes(name)) await expect(page.getByRole('main').locator('[data-amount="visual"]').nth(1), label + ': rows are loaded').toBeAttached({ timeout: 15_000 })
           // Month rows at 1024 px with 200 % text squeeze their columns (a task of their own): an amount's box there is

@@ -89,7 +89,7 @@ function BalanceTileView({ line, caption, converted }: { line: BalanceLine; capt
       }
       footer={
         converted ? (
-          <p data-testid="balance-converted" className="flex flex-wrap items-baseline gap-x-1.5 rounded-lg border border-dashed border-border-control px-2 py-1">
+          <p data-testid="balance-converted" className="@container flex flex-wrap items-baseline gap-x-1.5 rounded-lg border border-dashed border-border-control px-2 py-1">
             {converted.amount && (
               <>
                 <span aria-hidden>≈</span>

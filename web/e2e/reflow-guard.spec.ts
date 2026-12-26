@@ -16,6 +16,13 @@ const cases: [string, string, RegExp | null][] = [
   ['a code under its figure', '<p><span data-amount="visual">12 341 562.40<br>EUR</span></p>', null],
   ['a code under the end of its figure', '<p style="width:200px;text-align:right"><span data-amount="visual">12 341 562.40<br>EUR</span></p>', null],
   ['a code a few pixels off its figure', '<p><span data-amount="visual">12 341 562.40<br><span style="margin-left:6px">EUR</span></span></p>', /px off the edge/],
+  ['past a small box', '<div style="width:120px;border:1px solid;border-radius:16px;white-space:nowrap;margin-left:8px;padding-left:40px">' + amount + '</div>', /runs out of its card/],
+  ['a code split over two lines', '<p><span data-amount="visual">12 341 562.40 KW<br>D</span></p>', /code split/],
+  ['a minus sign alone on a line', '<p><span data-amount="visual">−<br>12 341 562.40 EUR</span></p>', /figure on two lines/],
+  ['a code far off its figure', '<p><span data-amount="visual">12 341 562.40<br><span style="margin-left:40px">EUR</span></span></p>', /px off the edge/],
+  ['a code under the sign of an approximation', '<p><span>≈ </span><span><span data-amount="visual">12 341 562.40<br>EUR</span></span></p>', null],
+  ['a code and a word under the end of its figure', '<p style="width:200px;text-align:right"><span><span data-amount="visual">12 341 562.40<br>EUR</span></span> left</p>', null],
+  ['a code far down a sentence', '<p><span>planned · </span><span><span><span data-amount="visual">12 341 562.40<br>EUR</span></span> paid</span></p>', null],
   ['text for screen readers only', '<div style="width:1px;height:1px;overflow:hidden">' + amount + '</div><div style="height:80px;background:#888"></div>', null],
 ]
 
