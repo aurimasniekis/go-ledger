@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
 import { FormError } from '@/components/form-error'
@@ -53,7 +53,7 @@ export function ConfirmDialog({
    * browser, Cancel and Escape give it up and it is never sent.
    */
   save?: { tracked: TrackedSave; isPaused: boolean }
-  /** For a save that several questions share: whether an earlier try of this one got no answer. */
+  /** For a dialog that asks about more than one object with one save: whether an earlier try for this one got no answer. */
   earlierLost?: boolean
   /** Runs as the dialog closes; preventDefault when the opener is gone and the action put focus somewhere better. */
   onCloseAutoFocus?: (e: Event) => void
@@ -77,8 +77,25 @@ export function ConfirmDialog({
   const state = useSyncExternalStore(save?.tracked.subscribe ?? noSave, () => save?.tracked.now() ?? 'idle')
   /** This press is on its way and nothing of it has left the browser. */
   const waiting = pending && !!save?.isPaused && (state === 'waiting' || state === 'retrying')
-  /** An earlier try may be saved, so giving this one up does not cancel the action. */
-  const lost = earlierLost ?? state === 'retrying'
+  /** The version this question named when its try got no answer. Another action on the same save has its own. */
+  const [unheard, setUnheard] = useState<{ version: number | undefined }>()
+  /**
+   * An earlier try may be saved, so giving this one up does not cancel the action. It is over once a save succeeds, or once
+   * the question is about a newer version: what stands has been read since.
+   */
+  const lost = earlierLost ?? (state === 'retrying' && !!unheard && unheard.version === asked)
+  const cancel = useRef<HTMLButtonElement>(null)
+  // A button that turns off drops the focus to the page behind, and Tab does not come back from there. While the dialog
+  // waits, the focus goes to Cancel (or Close); once the request is out, to the dialog itself.
+  useEffect(() => {
+    const button = cancel.current
+    const dialog = button?.closest<HTMLElement>('[role="alertdialog"]')
+    if (!pending || !button || !dialog) return
+    const at = document.activeElement
+    const fallen = !at || at === document.body || (dialog.contains(at) && at.matches(':disabled'))
+    if (waiting && (fallen || at === dialog)) button.focus()
+    else if (fallen) dialog.focus()
+  }, [pending, waiting])
   const settle = async () => {
     const now = await standing!().catch(() => undefined)
     // Nothing was said, so the version stays: the next press reads again.
@@ -114,7 +131,7 @@ export function ConfirmDialog({
         <WaitingNote show={waiting} />
         <div className="flex flex-wrap justify-end gap-2">
           <AlertDialogCancel asChild>
-            <Button variant="outline" disabled={pending && !waiting}>
+            <Button ref={cancel} variant="outline" disabled={pending && !waiting}>
               {waiting && lost ? 'Close' : 'Cancel'}
             </Button>
           </AlertDialogCancel>
@@ -131,7 +148,10 @@ export function ConfirmDialog({
               } catch (e) {
                 if (standing && movedOn(e)) return await settle()
                 setError(actionProblem(e, check))
-                if (lostAnswer(e)) void reread?.()
+                if (lostAnswer(e)) {
+                  setUnheard({ version: asked })
+                  void reread?.()
+                }
               } finally {
                 setPending(false)
               }

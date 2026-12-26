@@ -158,6 +158,64 @@ test('make a rule confirming: Escape gives the waiting try up too', async ({ pag
   await giveUp(page, questions[0]!, () => page.keyboard.press('Escape'))
 })
 
+/** Confirms while there is no network, by keyboard: the question opens on Cancel and the confirm button is next. */
+async function confirmByKeyboard(page: Page, confirm: string) {
+  const dialog = page.getByRole('alertdialog')
+  const cancel = dialog.getByRole('button', { name: 'Cancel' })
+  await expect(cancel).toBeFocused()
+  await network(page, false)
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: confirm, exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByText(WAITING)).toBeVisible()
+  // The button that was pressed is off now.
+  await expect(cancel).toBeFocused()
+  return { dialog, cancel }
+}
+
+for (const q of questions)
+  test(`${q.name}: with the keyboard, Tab stays in the waiting question and Enter gives it up`, async ({ page }) => {
+    await signIn(page)
+    const { confirm, state } = await q.open(page)
+    const before = await state()
+    const sent = writes(page)
+    const { dialog, cancel } = await confirmByKeyboard(page, confirm)
+    for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key)
+      await expect(cancel).toBeFocused()
+    }
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await network(page, true)
+    await settle(page)
+    expect(sent).toEqual([])
+    expect(await state()).toEqual(before)
+  })
+
+for (const q of questions)
+  test(`${q.name}: the focus stays in the question when the network returns and the request goes out`, async ({ page }) => {
+    await signIn(page)
+    const { confirm, request } = await q.open(page)
+    const sent = writes(page)
+    const { dialog } = await confirmByKeyboard(page, confirm)
+    let answer = () => {}
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    await page.route('**/api/v1/**', async (r) => {
+      if (r.request().method() !== 'GET') await held
+      await r.fallback()
+    })
+    await network(page, true)
+    await expect.poll(() => sent.filter((r) => request.test(r)).length).toBe(1)
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await expect(dialog).toBeFocused()
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key)
+      await expect(dialog).toBeFocused()
+    }
+    answer()
+    await expect(dialog).toHaveCount(0)
+  })
+
 async function giveUp(page: Page, q: Question, press: (dialog: Locator) => Promise<void>) {
   const { confirm, state } = await q.open(page)
   const before = await state()
@@ -239,7 +297,11 @@ test('a second try after a lost answer is closed, not cancelled: the first one i
   await expect(dialog.getByText(WAITING)).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
   const sent = writes(page)
-  await dialog.getByRole('button', { name: 'Close' }).click()
+  // The focus is on what was said; Close is the next stop.
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
+  await page.keyboard.press('Enter')
   await expect(dialog).toHaveCount(0)
   await network(page, true)
   await settle(page)
