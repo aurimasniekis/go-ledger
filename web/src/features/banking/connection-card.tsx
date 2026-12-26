@@ -36,8 +36,8 @@ import type { BankAccount, BankConnection } from './types'
 
 /** The side padding of the cards: it stops growing with the text at 5 % of the screen. */
 export const LEAD = 'px-[min(1rem,5vw)] sm:px-5'
-/** Keeps a message brought into view by the focus above the phone's fixed tab bar. */
-const CLEAR_OF_TABS = 'scroll-mb-24 lg:scroll-mb-4'
+/** Room under a message brought into view by the focus. */
+const BELOW_MESSAGE = 'scroll-mb-4'
 /** Pills whose words may wrap: at 200 % text one is wider than a phone's column. */
 const WRAPS = '[&_[data-chip]]:h-auto [&_[data-chip]]:min-h-6 [&_[data-chip]]:whitespace-normal'
 
@@ -537,7 +537,7 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
           {(message || (need !== 'running' && need !== 'none')) && (
             <div className="order-1 flex w-full flex-col gap-2">
               {need !== 'running' && need !== 'none' && <Problem b={b} action={action} canWrite={canWrite} />}
-              <FormError message={message} className={CLEAR_OF_TABS} />
+              <FormError message={message} className={BELOW_MESSAGE} />
             </div>
           )}
         </div>
@@ -648,7 +648,7 @@ function OffRow({ b, canWrite, onDisconnect, onDelete }: { b: Bank; canWrite: bo
             ]} />
         </div>
       </div>
-      <FormError message={reconnectError(doReconnect.error)} className={CLEAR_OF_TABS} />
+      <FormError message={reconnectError(doReconnect.error)} className={BELOW_MESSAGE} />
       {trigger !== undefined && <BankDetails b={b} focusInstead={backTo(trigger)} onClose={() => setTrigger(undefined)} />}
     </li>
   )

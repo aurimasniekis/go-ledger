@@ -400,7 +400,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
           </Button>
         )}
         {changes.length > 0 && (
-          <div ref={changesView} className="scroll-mt-4 scroll-mb-24 lg:scroll-mb-4">
+          <div ref={changesView} className="scroll-my-4">
             <ChangedElsewhere
               heading="h2"
               since="you started editing"

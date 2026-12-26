@@ -191,7 +191,8 @@ export function askBeforeLeaving(go: () => void, stay: () => void, within?: bool
 const leavesForm = (current: Place, next: Place) => next.pathname !== current.pathname || (current.pathname === '/matches' && !samePlace(current, next))
 
 type Place = { pathname: string; search: unknown }
-const samePlace = (a: Place, b: Place) => a.pathname === b.pathname && JSON.stringify(a.search) === JSON.stringify(b.search)
+/** The same page and view. The # part is not compared: following it leaves nothing. */
+export const samePlace = (a: Place, b: Place) => a.pathname === b.pathname && JSON.stringify(a.search) === JSON.stringify(b.search)
 
 /** What closing the Sheet would do now: 'unsaved' loses what was typed, the others are about a save under way (lib/saves). */
 type Closing = 'unsaved' | Exclude<SheetState, 'idle'>

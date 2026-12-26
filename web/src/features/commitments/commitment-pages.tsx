@@ -113,8 +113,7 @@ export function occurrenceNote(c: Commitment, v: FormValues): string {
 }
 
 /** A notice card in the form column (B card styling: rounded, hairline border, the card shadow). */
-// scroll-mb keeps a notice brought into view clear of the phone's fixed tab bar.
-const NOTICE = 'scroll-mt-4 scroll-mb-24 rounded-card border border-border bg-surface p-3 text-small shadow-card sm:px-4 lg:scroll-mb-4'
+const NOTICE = 'scroll-my-4 rounded-card border border-border bg-surface p-3 text-small shadow-card sm:px-4'
 
 function SavedNote({ children, id }: { children: ReactNode; id?: string }) {
   return (
@@ -605,7 +604,7 @@ function EndedNotice({ ended, commitment, blocked, onUndo, ownOf, onUndone, onDi
       )}
     </div>
     {/* Under the notice, not in it: one box fewer around the list leaves room for its words at 320 px with 200 % text. */}
-    <div ref={list} className="scroll-mt-4 scroll-mb-24 empty:hidden lg:scroll-mb-4">
+    <div ref={list} className="scroll-my-4 empty:hidden">
       <Changes changes={h.changes} using={() => mine} pending={pending} onChoose={(_, m) => setMine(m)} />
     </div>
     </>
