@@ -12,6 +12,10 @@ const cases: [string, string, RegExp | null][] = [
   ['covered by a box that lets presses through', '<p>' + amount + '</p><div style="position:absolute;inset:0;pointer-events:none;background:#888"></div>', /is covered by/],
   ['under a stretched link that paints nothing', '<p>' + amount + '</p><a href="#x" style="position:absolute;inset:0"></a>', null],
   ['past its card', '<div style="width:60px;border:1px solid;border-radius:16px;white-space:nowrap;margin-left:8px;padding-left:180px">' + amount + '</div>', /runs out of its card/],
+  ['a figure on two lines', '<p style="width:100px;font-size:20px"><span data-amount="visual">12 341 562.40 EUR</span></p>', /figure on two lines/],
+  ['a code under its figure', '<p><span data-amount="visual">12 341 562.40<br>EUR</span></p>', null],
+  ['a code under the end of its figure', '<p style="width:200px;text-align:right"><span data-amount="visual">12 341 562.40<br>EUR</span></p>', null],
+  ['a code a few pixels off its figure', '<p><span data-amount="visual">12 341 562.40<br><span style="margin-left:6px">EUR</span></span></p>', /px off the edge/],
   ['text for screen readers only', '<div style="width:1px;height:1px;overflow:hidden">' + amount + '</div><div style="height:80px;background:#888"></div>', null],
 ]
 

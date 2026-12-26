@@ -192,6 +192,7 @@ export function Money({
   code = true,
   wrapCode = false,
   fit: fitRow = false,
+  alignEnd = false,
   secondary = false,
   className,
 }: {
@@ -204,6 +205,8 @@ export function Money({
   wrapCode?: boolean
   /** A row or inline amount that must stay inside a narrow box at large text sizes (see lib/fit.ts). */
   fit?: boolean
+  /** The amount stands in an end-aligned box: a code that moves under its figure ends where the figure ends. */
+  alignEnd?: boolean
   /** A figure of a secondary-currency well inside a tile: it is fitted and capped as a tile, but is left out of the
    *  stat cap (decision C-UI-TS-3). */
   secondary?: boolean
@@ -239,6 +242,8 @@ export function Money({
   // two do not fit (a phone at 200 % text); the figure itself never breaks. Other row amounts and inline amounts never
   // break: in an auto-layout table a break opportunity would let the column shrink and wrap the code at 100 % text.
   const codeBreak = !!fit || size === 'stat' || ((size === 'row' || size === 'inline') && (wrapCode || fitRow))
+  // Where a fitted row's code may move under its figure (see FIT_BREAK).
+  const breakClass = wrapCode || size === 'stat' ? undefined : FIT_BREAK
   return (
     <span
       ref={ref}
@@ -253,11 +258,17 @@ export function Money({
           // The figure keeps the stat line height (28/20); the amount's own line height is 1, so a currency code that
           // wraps under the figure sits close under it instead of a full stat line below.
           <span className="leading-[1.4]">
-            <Grouped text={shown} breakAt />
+            {fitRow ? (
+              <span className="whitespace-nowrap">
+                <Grouped text={shown} />
+              </span>
+            ) : (
+              <Grouped text={shown} breakAt />
+            )}
           </span>
         ) : // A row amount given wrapCode keeps its figure whole (the groups and the separators between them): only its code
         // may move under it.
-        size === 'row' && (wrapCode || fitRow) ? (
+        fitRow || (size === 'row' && wrapCode) ? (
           <span className="whitespace-nowrap">
             <Grouped text={shown} />
           </span>
@@ -266,12 +277,14 @@ export function Money({
         )}
         {code && (
           <>
-            {/* A fitted row's separator goes down with its code, so that the wrapped code ends where the figure ends. */}
-            {fitRow && <wbr className={wrapCode ? undefined : FIT_BREAK} />}
+            {/* Where the code may move under its figure, the separator stays on the side that is not aligned, so that the two
+                share the aligned edge: it goes down with the code in an end-aligned box (alignEnd). */}
+            {codeBreak && alignEnd && <wbr className={fitRow ? breakClass : undefined} />}
             <span className={SEPARATOR_CLASS}>
               {GROUP_SEPARATOR}
-              {codeBreak && !fitRow && <wbr />}
+              {codeBreak && !fitRow && !alignEnd && <wbr />}
             </span>
+            {fitRow && !alignEnd && <wbr className={breakClass} />}
             <span className={cn('tracking-normal', s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
               {currency}
             </span>

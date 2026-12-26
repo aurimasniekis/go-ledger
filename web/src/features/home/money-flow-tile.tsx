@@ -164,7 +164,7 @@ export function FlowTileView({ kind, caption, compareLabel, compareWords, compar
                   <Money amount={l.amount.amount} currency={l.amount.currency} size="row" className="text-foreground" fit />
                   {/* The lead line already said what the span is: here the span alone ("1 Nov: 0.00 GBP"), on the same line when it fits. */}
                   <span className="ml-auto text-right">
-                    <span className="whitespace-nowrap">{compareSpan}:</span> <Money amount={l.previous.amount} currency={l.previous.currency} size="inline" fit />
+                    <span className="whitespace-nowrap">{compareSpan}:</span> <Money amount={l.previous.amount} currency={l.previous.currency} size="inline" fit alignEnd />
                   </span>
                   <Incomplete text={incompleteNote(l, compareFrom, incompleteNote(lead!, compareFrom) !== null)} testId={'flow-' + kind + '-incomplete-' + l.currency} className="mt-0 w-full" />
                   {weekly(l, 'mt-1', 'sm')}

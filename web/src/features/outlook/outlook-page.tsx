@@ -128,7 +128,8 @@ const EXCLUDED_REASON: Record<string, string> = {
 const ROW = 'grid grid-cols-1 items-baseline gap-x-4 gap-y-0.5 border-t border-border py-3 first:border-t-0 @min-[16rem]:grid-cols-[minmax(0,1fr)_auto]'
 const ROW_LABEL = 'min-w-0 text-sm font-semibold text-foreground'
 const SUB_ROW = 'grid grid-cols-1 items-baseline gap-x-4 gap-y-0.5 py-1 pl-4 text-small @min-[16rem]:grid-cols-[minmax(0,1fr)_auto]'
-const FIGURE = '@min-[16rem]:text-right'
+// Stacked under its label, the figure's cell is the box it fits (Money, `fit`).
+const FIGURE = '@min-[16rem]:text-right @max-[16rem]:@container'
 const PILLISH = 'h-11 w-auto min-w-0 max-w-full rounded-xl pr-8 pl-3 text-small font-medium lg:h-9'
 
 /** The months the "through" select offers: from the month of as_of to twelve months on, and the one shown if later. */
@@ -495,7 +496,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
                 {'Bank balance, ' + balanceCaption(data)}
               </dt>
               <dd className={FIGURE}>
-                {l.balance ? <Money amount={l.balance.amount} currency={l.balance.currency} size="stat" /> : <span className="text-small text-muted-foreground">{shown ? 'No balance in ' + l.currency : 'Not shown'}</span>}
+                {l.balance ? <Money amount={l.balance.amount} currency={l.balance.currency} size="stat" fit /> : <span className="text-small text-muted-foreground">{shown ? 'No balance in ' + l.currency : 'Not shown'}</span>}
               </dd>
               {l.balance && (
                 <dd data-testid={'outlook-balance-meta-' + l.currency} className="col-span-full text-xs text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
@@ -514,7 +515,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
                 Commitments still due through {monthLabel(through)}
               </dt>
               <dd className={FIGURE}>
-                <Money amount={l.still_due.amount} currency={l.still_due.currency} size="stat" />
+                <Money amount={l.still_due.amount} currency={l.still_due.currency} size="stat" fit />
               </dd>
             </div>
             <div className={SUB_ROW}>
@@ -556,7 +557,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
                   Balance minus commitments still due
                 </dt>
                 <dd className={FIGURE}>
-                  <Money amount={l.balance_less_still_due.amount} currency={l.balance_less_still_due.currency} size="stat" />
+                  <Money amount={l.balance_less_still_due.amount} currency={l.balance_less_still_due.currency} size="stat" fit />
                 </dd>
                 {after && (
                   // The caution sits in the row it qualifies, under its label and figure, across the card.
@@ -788,7 +789,7 @@ function AccountBalances({ a }: { a: OutlookAccount }) {
     <ul className="space-y-0.5">
       {a.balances.map((b) => (
         <li key={b.amount.currency + b.type}>
-          <Money amount={b.amount.amount} currency={b.amount.currency} size="row" fit className="font-medium" />
+          <Money amount={b.amount.amount} currency={b.amount.currency} size="row" fit alignEnd className="font-medium" />
           <span className="block text-xs text-muted-foreground">
             {b.type}
             {several && b.reference_date ? <>, <DateText value={b.reference_date} /></> : null}

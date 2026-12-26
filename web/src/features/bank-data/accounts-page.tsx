@@ -124,7 +124,7 @@ function PurposeTile({ label, rows, empty, note, gone }: { label: string; rows: 
                   {r.totals.map((m) => (
                     // The first purpose's figure leads; the next (the emergency fund under savings) is a step smaller, as in the
                     // render, and never larger than the lead at any text size (MoneyScope caps a stat at the page's tile figures).
-                    <Money key={m.currency} amount={m.amount} currency={m.currency} size={i === 0 ? 'tile' : 'stat'} />
+                    <Money key={m.currency} amount={m.amount} currency={m.currency} size={i === 0 ? 'tile' : 'stat'} fit={i > 0} />
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -236,7 +236,7 @@ function AccountRow({ a, connection, disconnected, why, counts }: { a: BankAccou
       <div className="ml-auto min-w-0 text-right">
         {b ? (
           <>
-            <Money amount={b.amount.amount} currency={b.amount.currency} size="row" wrapCode fit />
+            <Money amount={b.amount.amount} currency={b.amount.currency} size="row" wrapCode fit alignEnd />
             {b.type !== 'booked' && <span className="ml-1 text-label text-muted-foreground">{b.type}</span>}
           </>
         ) : (

@@ -25,9 +25,9 @@ const accountsLink = (
 /** One purpose's totals, one server figure per currency, right-aligned. */
 function Totals({ row, size }: { row: PurposeRow; size: 'stat' | 'row' }) {
   return (
-    <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-0.5">
+    <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-0.5 text-right">
       {row.totals.map((m) => (
-        <Money key={m.currency} amount={m.amount} currency={m.currency} size={size} wrapCode fit />
+        <Money key={m.currency} amount={m.amount} currency={m.currency} size={size} wrapCode fit alignEnd />
       ))}
     </div>
   )

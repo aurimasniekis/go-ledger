@@ -756,9 +756,10 @@ export async function expectTextInCards(root: Locator, label: string) {
 // that hides what does not fit, and not drawn over or under other text. A box that scrolls sideways is not a cut: what
 // runs out of it can be scrolled to. Nor does it run out of its card, and no box without text covers it (coveredAmounts).
 // Returns how many amounts were measured.
-export async function expectAmountsWhole(page: Page, label: string) {
+// `known` names findings that are another task's, for the caller to say why.
+export async function expectAmountsWhole(page: Page, label: string, known?: RegExp) {
   const { measured, wrong } = await amountsNotWhole(page)
-  expect.soft(wrong, label + ': amounts that are not whole').toEqual([])
+  expect.soft(known ? wrong.filter((w) => !known.test(w)) : wrong, label + ': amounts that are not whole').toEqual([])
   return measured
 }
 
@@ -824,6 +825,44 @@ export async function amountsNotWhole(page: Page) {
         const stuck = (e: Element) => { for (let p: Element | null = e; p; p = p.parentElement) if (['fixed', 'sticky'].includes(getComputedStyle(p).position)) return p; return null }
         if (over && stuck(amount) === stuck(b.node.parentElement!)) out.add(text + ' and "' + (b.node.textContent ?? '').trim().slice(0, 30) + '" are drawn over each other')
       }
+    }
+    // A figure is on one line, and a currency code that moved under it starts or ends where the figure does. A code that
+    // is far from both edges went on with its sentence.
+    for (const amount of amounts) {
+      const figure: DOMRect[] = []
+      const code: DOMRect[] = []
+      const inside = document.createTreeWalker(amount, NodeFilter.SHOW_TEXT)
+      for (let n = inside.nextNode() as Text | null; n; n = inside.nextNode() as Text | null) {
+        for (let i = 0; i < n.length; i++) {
+          const c = n.data[i]!
+          if (!/[0-9A-Z]/.test(c)) continue
+          const range = document.createRange()
+          range.setStart(n, i)
+          range.setEnd(n, i + 1)
+          const r = range.getBoundingClientRect()
+          // Text for screen readers only takes no room.
+          if (r.width > 0 && r.height > 0) (/[0-9]/.test(c) ? figure : code).push(r)
+        }
+      }
+      if (figure.length === 0) continue
+      const text = '"' + (amount.textContent ?? '').trim() + '"'
+      const middle = (r: DOMRect) => r.top + r.height / 2
+      if (figure.some((r) => Math.abs(middle(r) - middle(figure[0]!)) > r.height / 2)) {
+        out.add(text + ' has its figure on two lines')
+        continue
+      }
+      if (code.length === 0 || middle(code[0]!) - middle(figure[0]!) <= figure[0]!.height / 2) continue
+      // The figure's own edges, with a sign before its first digit.
+      const range = document.createRange()
+      range.selectNodeContents(amount)
+      const line = [...range.getClientRects()].filter((r) => r.width > 0 && Math.abs(middle(r) - middle(figure[0]!)) < figure[0]!.height / 2)
+      const left = Math.min(...line.map((r) => r.left))
+      const right = Math.max(...figure.map((r) => r.right))
+      const off = Math.min(Math.abs(Math.min(...code.map((r) => r.left)) - left), Math.abs(Math.max(...code.map((r) => r.right)) - right))
+      // In a sentence ("(12 341.00" and "EUR" on the next line) the code goes on where the line starts.
+      const lead = amount.parentElement?.previousSibling
+      const inSentence = lead?.nodeType === Node.TEXT_NODE && /\S/.test(lead.textContent ?? '')
+      if (!inSentence && off > 2 && off < 24) out.add(text + ' has its code ' + Math.round(off) + ' px off the edge of its figure')
     }
     return { measured: amounts.size, wrong: [...out].slice(0, 12) }
   })

@@ -277,7 +277,7 @@ function RemainderRow({ r }: { r: OverdueRemainder }) {
           <span className="ml-auto flex min-w-0 max-w-full flex-col items-end text-right">
             {r.amounts.map((m) => (
               // The link is the size container, so a figure too wide for the row's content shrinks to it (Money, `fit`).
-              <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode fit className="text-small" />
+              <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode fit alignEnd className="text-small" />
             ))}
           </span>
         )}
@@ -390,12 +390,12 @@ function Row({
           // The code and "left" are joined by a no-break space, so they wrap together (never "left" alone); the figure and
           // its words are right-aligned on every line.
           <span data-testid="row-remainder" className="block min-w-0 max-w-full text-right">
-            <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" wrapCode className="text-small" fit />
+            <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" wrapCode className="text-small" fit alignEnd />
             {' '}
             <span className="text-label font-normal text-muted-foreground">left</span>
           </span>
         ) : (
-          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" wrapCode className="text-small" fit />
+          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" wrapCode className="text-small" fit alignEnd />
         )}
         {/* A partly paid row that is overdue takes the overdue state (its colour, not the upcoming blue). Below 8rem of list
             (a 320 px phone at 200 % text) the icon goes and the words wrap, so the chip never runs past the row; wider

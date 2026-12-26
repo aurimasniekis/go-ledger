@@ -681,7 +681,7 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                   </span>
                 </td>
                 <td className="py-2 pr-4 pl-2 text-right @max-[28rem]:block @max-[28rem]:py-1 @max-[28rem]:pl-4 @max-[28rem]:text-left">
-                  <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode className="block @min-[28rem]:whitespace-nowrap" />
+                  <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode alignEnd className="block @min-[28rem]:whitespace-nowrap" />
                   {t.booking_status !== 'booked' && <span className="block text-label font-semibold text-status-stale">{bookingLabel(t)}</span>}
                   {!t.freshness.reported && <span className="block text-label text-muted-foreground">No longer reported</span>}
                 </td>

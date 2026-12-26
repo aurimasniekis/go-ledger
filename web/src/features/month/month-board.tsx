@@ -681,13 +681,13 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
             <span className="max-w-full text-right lg:@min-[48rem]:w-36" data-testid="row-amount">
               {pay.status === 'partially_paid' || overriddenShort(i) ? (
                 <span className="flex flex-col items-end">
-                  <Money amount={pay.paid_amount.amount} currency={pay.paid_amount.currency} size="row" fit wrapCode className="text-small leading-5 lg:text-base lg:leading-6" />{' '}
+                  <Money amount={pay.paid_amount.amount} currency={pay.paid_amount.currency} size="row" fit alignEnd wrapCode className="text-small leading-5 lg:text-base lg:leading-6" />{' '}
                   <span data-testid="row-amount-of" className="text-label leading-4 text-muted-foreground lg:text-small lg:leading-5 lg:whitespace-nowrap">
                     of <Money amount={i.amount.amount} currency={i.amount.currency} size="inline" fit code={false} />
                   </span>
                 </span>
               ) : (
-                <Money amount={i.amount.amount} currency={i.amount.currency} size="row" fit wrapCode className="text-small lg:text-base" />
+                <Money amount={i.amount.amount} currency={i.amount.currency} size="row" fit alignEnd wrapCode className="text-small lg:text-base" />
               )}
             </span>
             <StatusPill status={pay.status} timing={pay.timing} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:rounded-md max-lg:leading-[1.18] max-lg:whitespace-normal max-lg:justify-end max-lg:text-right lg:h-6 lg:px-2" />
