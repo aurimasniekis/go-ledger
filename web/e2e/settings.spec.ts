@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectChipOutlines, expectControlsApart, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
@@ -584,7 +585,7 @@ for (const how of ['an internal error', 'no connection'] as const) {
     await page.getByRole('button', { name: 'Save changes' }).click()
     const band = page.getByRole('main').getByRole('alert')
     await expect(band).toBeFocused()
-    const [b, bar] = [(await band.boundingBox())!, (await page.locator('[data-unsaved-bar] [role="region"]').boundingBox())!]
+    const [b, bar] = await boxesTogether(page, band, page.locator('[data-unsaved-bar] [role="region"]'))
     expect(b.y).toBeGreaterThanOrEqual(0)
     expect(b.y + b.height, 'the band ends above the bar').toBeLessThanOrEqual(bar.y)
     const dir = process.env.SETTINGS_SHOTS_DIR

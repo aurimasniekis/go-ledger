@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -350,8 +351,7 @@ test('on a phone the parts follow the agreed order, and nothing scrolls sideways
     page.getByRole('region', { name: 'Accounts by purpose' }),
     page.getByRole('region', { name: 'Latest bank transactions' }),
   ]
-  const tops: number[] = []
-  for (const r of order) tops.push((await r.boundingBox())!.y)
+  const tops = (await boxesTogether(page, ...order)).map((b) => b.y)
   expect(tops).toEqual([...tops].sort((a, b) => a - b))
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
   expect(scroll).toBeLessThanOrEqual(client)

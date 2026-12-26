@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { Browser, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
@@ -282,9 +283,8 @@ test('a token or a setup key on screen is removed, and the notice says what to d
   await page.setViewportSize({ width: 320, height: 640 })
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
   await notice(page).evaluate((el) => el.scrollIntoView({ block: 'start' }))
-  const bar = await page.getByRole('navigation', { name: 'Main' }).last().boundingBox()
-  const button = await notice(page).getByRole('button', { name: 'Sign in again' }).boundingBox()
-  expect(button!.y + button!.height).toBeLessThanOrEqual(bar!.y)
+  const [bar, button] = await boxesTogether(page, page.getByRole('navigation', { name: 'Main' }).last(), notice(page).getByRole('button', { name: 'Sign in again' }))
+  expect(button.y + button.height).toBeLessThanOrEqual(bar.y)
   expect(await expectNoticeButtonClear(page, 'the notice at 320 px, 200%'), 'the notice is taller than the screen').toBeGreaterThan(0)
   await page.evaluate(() => (document.documentElement.style.fontSize = ''))
   await page.setViewportSize({ width: 1280, height: 720 })
