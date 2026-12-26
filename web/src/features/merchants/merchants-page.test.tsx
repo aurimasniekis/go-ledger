@@ -1,5 +1,5 @@
-import { QueryClient } from '@tanstack/react-query'
-import { screen, within, waitFor } from '@testing-library/react'
+import { onlineManager, QueryClient } from '@tanstack/react-query'
+import { act, screen, within, waitFor } from '@testing-library/react'
 import { plainText } from '@/test/plain-text'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -27,6 +27,7 @@ async function choose(user: ReturnType<typeof userEvent.setup>, item: string, na
 }
 
 afterEach(() => {
+  act(() => onlineManager.setOnline(true))
   vi.unstubAllGlobals()
   setCsrfToken(null)
 })
@@ -38,7 +39,7 @@ const page = (items: unknown[]) => ok({ items, next_cursor: null })
 const etag = (m: { version: number }) => ({ 'If-Match': `"${m.version}"` })
 
 function routes(extra: Parameters<typeof installApi>[0] = {}, grants = ALL_GRANTS) {
-  return { ...signedIn(undefined, grants), 'GET /api/v1/merchants': page([LIDL, MAXIMA]), 'GET /api/v1/transactions': page([]), ...extra }
+  return { ...signedIn(undefined, grants), 'GET /api/v1/merchants': page([LIDL, MAXIMA]), ['GET /api/v1/merchants/' + MAXIMA.id]: ok(MAXIMA), 'GET /api/v1/transactions': page([]), ...extra }
 }
 
 // A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
@@ -774,5 +775,144 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
     expect(screen.getByTestId('merchant-usage')).toHaveTextContent(`1 234 booked transactions`)
     release()
     await screen.findByRole('button', { name: 'Undo' })
+  })
+})
+
+// A merge cannot be undone in place, so the tick is for the two merchants as the form showed them.
+describe('a merge when a merchant changes behind the open form', () => {
+  const MERGE = 'POST /api/v1/merchants/' + LIDL.id + '/merge'
+  const TICK = 'I understand this merge cannot be undone in place.'
+  const done = () => ok({ merchant: { ...LIDL, version: 3 }, moved: { aliases: 1, decisions: 0, enrichments: 0, categories: 0, labels: 0 }, kept: 0 })
+  const rimi = merchant('R00', 'Rimi')
+
+  async function open(answer = done) {
+    const now = { into: LIDL, from: MAXIMA as typeof MAXIMA | null }
+    const calls = installApi(
+      routes({
+        'GET /api/v1/merchants': () => page([now.into, now.from, rimi].filter((m) => m && !m.archived)),
+        ['GET /api/v1/merchants/' + LIDL.id]: () => ok(now.into),
+        ['GET /api/v1/merchants/' + MAXIMA.id]: () => (now.from ? ok(now.from) : fail(404, 'not_found', 'no such resource')),
+        ['GET /api/v1/merchants/' + rimi.id]: ok(rimi),
+        [MERGE]: answer,
+      }),
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const user = userEvent.setup()
+    renderApp('/merchants/' + LIDL.id, client)
+    await user.click(await screen.findByRole('button', { name: 'Merge another merchant into this one' }))
+    const d = await screen.findByRole('dialog')
+    await within(d).findByRole('option', { name: 'Maxima' })
+    await user.selectOptions(within(d).getByLabelText('Merchant to merge into this one'), MAXIMA.id)
+    await user.click(within(d).getByLabelText(TICK))
+    return {
+      d,
+      user,
+      now,
+      sent: () => calls.filter((c) => `${c.method} ${c.path}` === MERGE),
+      /** As on focus. */
+      reread: () => act(() => client.invalidateQueries()),
+      press: () => user.click(within(d).getByRole('button', { name: 'Merge' })),
+    }
+  }
+  const renamed = { ...MAXIMA, display_name: 'Maxima LT', aliases: [...MAXIMA.aliases, alias('N9', 'Maxima LT')], version: 2 }
+
+  it('says what changed in the one to absorb, takes the tick away and sends nothing until it is ticked again', async () => {
+    const s = await open()
+    s.now.from = renamed
+    await s.reread()
+    expect(await within(s.d).findByRole('alert')).toHaveTextContent('Maxima was renamed to Maxima LT. Check what the merge does and tick the box again.')
+    expect(within(s.d).getByLabelText(TICK)).not.toBeChecked()
+    expect(within(s.d).getByRole('button', { name: 'Merge' })).toBeDisabled()
+    expect(within(s.d).getByLabelText('What the merge does')).toHaveTextContent('Maxima LT will be merged into Lidl')
+    expect(s.sent()).toHaveLength(0)
+    await s.user.click(within(s.d).getByLabelText(TICK))
+    expect(within(s.d).queryByRole('alert')).toBeNull()
+    await s.press()
+    await waitFor(() => expect(s.sent()).toHaveLength(1))
+  })
+
+  it('does the same for the one that remains, and then names the version that was shown', async () => {
+    const s = await open()
+    s.now.into = { ...LIDL, aliases: [...LIDL.aliases, alias('X9', 'Lidl LT')], version: 2 }
+    await s.reread()
+    expect(await within(s.d).findByRole('alert')).toHaveTextContent('The alias Lidl LT was added to Lidl. Check what the merge does and tick the box again.')
+    expect(within(s.d).getByLabelText(TICK)).not.toBeChecked()
+    expect(s.sent()).toHaveLength(0)
+    await s.user.click(within(s.d).getByLabelText(TICK))
+    await s.press()
+    await waitFor(() => expect(s.sent()).toHaveLength(1))
+    expect(s.sent()[0]!.headers['If-Match']).toBe('"2"')
+  })
+
+  it.each([
+    ['archived', { ...MAXIMA, archived: true, version: 2 }, 'Maxima was archived.'],
+    ['merged into a third', { ...MAXIMA, archived: true, merged_into: rimi.id, version: 2 }, 'Maxima was merged into Rimi.'],
+    ['deleted', null, 'Maxima was deleted.'],
+  ])('says that the one to absorb was %s, when its own reads find it', async (_, from, said) => {
+    const s = await open()
+    s.now.from = from
+    await s.reread()
+    expect(await within(s.d).findByRole('alert')).toHaveTextContent(said + ' Choose a merchant again.')
+    expect(within(s.d).queryByLabelText(TICK)).toBeNull()
+    expect(within(s.d).getByRole('button', { name: 'Merge' })).toBeDisabled()
+    expect(s.sent()).toHaveLength(0)
+  })
+
+  it('says that the one that remains was archived, and offers no merge', async () => {
+    const s = await open()
+    s.now.into = { ...LIDL, archived: true, version: 2 }
+    await s.reread()
+    expect(await within(s.d).findByRole('alert')).toHaveTextContent('Lidl was archived. Only an active merchant can remain.')
+    await s.user.click(within(s.d).getByLabelText(TICK))
+    expect(within(s.d).getByRole('button', { name: 'Merge' })).toBeDisabled()
+    expect(s.sent()).toHaveLength(0)
+  })
+
+  // The server checks only the version of the one that remains, and the lists on screen may be old.
+  it.each([
+    ['the one to absorb changed', (now: { from: unknown }) => (now.from = renamed), 'Maxima was renamed to Maxima LT. Nothing was sent.'],
+    ['the one to absorb was deleted', (now: { from: unknown }) => (now.from = null), 'Maxima was deleted. Nothing was sent.'],
+    ['the one that remains changed', (now: { into: unknown }) => (now.into = { ...LIDL, version: 2 }), 'Lidl was changed. Nothing was sent.'],
+  ])('reads both before it sends: %s', async (_, change, said) => {
+    const s = await open()
+    change(s.now as never)
+    await s.press()
+    expect(await within(s.d).findByRole('alert')).toHaveTextContent(said)
+    const tick = within(s.d).queryByLabelText(TICK)
+    if (tick) expect(tick).not.toBeChecked()
+    expect(s.sent()).toHaveLength(0)
+  })
+
+  it('checks a merge that waited for the network before it sends it', async () => {
+    const s = await open()
+    act(() => onlineManager.setOnline(false))
+    await s.press()
+    expect(await within(s.d).findByText(/waiting/i)).toBeInTheDocument()
+    s.now.from = renamed
+    act(() => onlineManager.setOnline(true))
+    expect((await within(s.d).findAllByRole('alert'))[0]).toHaveTextContent('Maxima was renamed to Maxima LT.')
+    expect(within(s.d).getByLabelText(TICK)).not.toBeChecked()
+    expect(s.sent()).toHaveLength(0)
+  })
+
+  it('sends nothing when the two cannot be read first', async () => {
+    const s = await open()
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await s.press()
+    expect(await within(s.d).findByRole('alert')).toHaveTextContent('Not merged: the two merchants could not be checked first (there is no connection to the server), so nothing was sent. Try again.')
+  })
+
+  it('says after a lost answer, when its own reads find the merchant merged, that it was perhaps the earlier try', async () => {
+    const s = await open(() => {
+      throw new TypeError('the connection was reset')
+    })
+    await s.press()
+    await within(s.d).findByText(/Not confirmed/)
+    s.now.from = { ...MAXIMA, archived: true, merged_into: LIDL.id, version: 2 }
+    s.now.into = { ...LIDL, aliases: [...LIDL.aliases, ...MAXIMA.aliases], version: 2 }
+    await s.reread()
+    expect(await within(s.d).findByText(/Maxima was merged into Lidl, perhaps by your earlier try\./)).toBeInTheDocument()
+    expect(within(s.d).queryByText(/Nothing was (sent|changed)|Not confirmed/)).toBeNull()
+    expect(s.sent()).toHaveLength(1)
   })
 })
