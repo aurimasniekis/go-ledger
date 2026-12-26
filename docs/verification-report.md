@@ -4,7 +4,7 @@ Final verification report for Ledger's initial build, with the decision log. It 
 
 - Report date: 2026-11-29.
 - Code verified: `aurimasniekis/go-ledger` at `597f35e` (tip of the `work` branch; this report is documentation-only on top of it) and `aurimasniekis/terraform-provider-ledger` at `9a0c2f0` (tip of its `work` branch). The provider pins go-ledger `92a9c06`; `597f35e` adds only UI (the accounts and transactions screens) on top of that.
-- This report was written for v0.1.0. There is no separate verification record for v0.1.1, v0.1.2, v0.1.3 or v0.1.4, all published, or v0.1.4 The additional limitations of each are in its release notes ([v0.1.1](release-notes/v0.1.1.md), [v0.1.2](release-notes/v0.1.2.md), [v0.1.3](release-notes/v0.1.3.md)).
+- This report was written for v0.1.0. There is no separate verification record for v0.1.1, v0.1.2, v0.1.3 or v0.1.4, all published. The additional limitations of each are in its release notes ([v0.1.1](release-notes/v0.1.1.md), [v0.1.2](release-notes/v0.1.2.md), [v0.1.3](release-notes/v0.1.3.md), [v0.1.4](release-notes/v0.1.4.md)).
 - Ledger is a record of commitments and balances. Its outlook is **never** a statement of money that is safe to spend, and nothing in this report says otherwise.
 
 ## Summary
