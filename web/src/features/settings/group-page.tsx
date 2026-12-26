@@ -513,8 +513,9 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const failedApply = g.apply_state.state === 'failed'
 
   return (
-    // A field reached with Tab, and the reason of a failed save, scroll clear of the unsaved bar and the phone's tab bar.
-    <div data-version={g.version} className="[&_:is(input,select,textarea,button)]:scroll-mb-64 [&_:is([role=alert],[data-field-error])]:scroll-mb-48">
+    // A field reached with Tab, and the reason of a failed save, scroll clear of the unsaved bar. Below lg the page's own
+    // scroll padding (index.css) already clears the tab bar under it, so the margin is that much smaller.
+    <div data-version={g.version} className="[&_:is(input,select,textarea,button)]:scroll-mb-64 max-lg:[&_:is(input,select,textarea,button)]:scroll-mb-48 [&_:is([role=alert],[data-field-error])]:scroll-mb-48 max-lg:[&_:is([role=alert],[data-field-error])]:scroll-mb-32">
       {failedApply && (
         <Band title={<>Stored, but not applied{g.apply_state.code ? <> ({g.apply_state.code})</> : null}</>}>
           {g.apply_state.code === 'secret_unreadable' ? (
