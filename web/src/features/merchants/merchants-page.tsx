@@ -306,11 +306,11 @@ function CreateForm({ onDone, onCancel, onTaken }: { onDone: (m: MerchantRecord)
   const nameBox = useRef<HTMLInputElement>(null)
   /** The names that an add sent and got no answer for. */
   const [tried] = useState(() => new Set<string>())
-  const m = useSave({
+  const m = useSave<MerchantRecord, string>({
     what: 'The merchant',
     late: (r) => ({ title: `${r.display_name} was added` }),
-    mutationFn: () => {
-      const named = name.trim()
+    // The name is read at the press: a save that waits for the network adds that one.
+    mutationFn: (named) => {
       return createMerchant({ display_name: named }).catch((e: unknown) => {
         if (mayBeSaved(e)) tried.add(foldName(named))
         if (!(e instanceof ApiError && e.code === 'merchant_alias_taken' && tried.has(foldName(named)))) throw e
@@ -340,12 +340,12 @@ function CreateForm({ onDone, onCancel, onTaken }: { onDone: (m: MerchantRecord)
         e.preventDefault()
         const l = name.trim() ? undefined : 'Enter a display name for the merchant.'
         setLocal(l)
-        if (!l && !m.tracked.busy()) m.mutate()
+        if (!l && !m.tracked.busy()) m.mutate(name.trim())
       }}
     >
       <FormError message={problem} />
       <Field label="Display name" name="display_name" hint="At most 200 characters. Another merchant may not already have this name as an alias." error={local ?? taken ?? fields.display_name}>
-        {(p) => <Input {...p} ref={nameBox} autoFocus maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
+        {(p) => <Input {...p} ref={nameBox} autoFocus maxLength={200} readOnly={m.isPending} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
       <div className="flex flex-wrap justify-end gap-2">
         <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>Cancel</SheetCancel>

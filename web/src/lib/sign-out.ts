@@ -8,7 +8,7 @@ import { useQueryClient, type Mutation, type MutationCache } from '@tanstack/rea
  * says so with meta.readOnly and is not counted.
  */
 const isWaiting = (m: Mutation<unknown, Error, unknown, unknown>) => m.state.status === 'pending' && m.state.isPaused && !m.meta?.readOnly
-const waitingIn = (cache: MutationCache) => cache.getAll().filter(isWaiting)
+export const waitingIn = (cache: MutationCache) => cache.getAll().filter(isWaiting)
 
 export function useWaitingSaves() {
   const cache = useQueryClient().getMutationCache()

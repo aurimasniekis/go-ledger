@@ -89,7 +89,8 @@ export function said(a: Asked, now: PaymentMatch | undefined, me?: string, opts:
   if (!now) return { status: 'stale', label: 'No answer', pre: unconfirmed.pre, post: unconfirmed.post + MAY_BE_SAVED }
   const many = opts.many ?? 1
   const last = now.history.at(-1)
-  if (changedSinceSent(a, now) && /^un(confirm|reject)ed$/.test(last?.action ?? '') && actorPhrase(last?.by, me) === 'you')
+  // Only the undo of what was tried: an undone rejection says nothing of a confirmation.
+  if (changedSinceSent(a, now) && last?.action === (a.action === 'confirm' ? 'unconfirmed' : 'unrejected') && actorPhrase(last?.by, me) === 'you')
     return { status: 'stale', label: 'No answer', pre: 'No answer to your ' + what, post: ' came back. You have undone it since: ' + (many > 1 ? 'the matches are suggestions now.' : 'the match is a suggestion now.') }
   if (now.state === 'suggested') {
     const shows = changedSinceSent(a, now)
@@ -120,9 +121,11 @@ interface NotesProps {
 export function AskedNotes({ list, named, first, plain, onDismiss }: NotesProps) {
   const me = useSession().data?.user_id
   const reads = useQueries({ queries: list.map((a) => ({ ...matchQuery(a.match.id), enabled: !a.out })) })
+  // The matches of one request count as read only once every read of them has ended, so their line is never split meanwhile.
+  const reading = new Set(list.flatMap((a, i) => (a.group && !a.out && !reads[i]!.isFetchedAfterMount ? [a.group] : [])))
   const items = list.map((a, i) => {
     const r = reads[i]!
-    const now = !a.out && r.isFetchedAfterMount && !r.isError ? r.data : undefined
+    const now = !a.out && !reading.has(a.group!) && r.isFetchedAfterMount && !r.isError ? r.data : undefined
     const one = said(a, now, me, { first })
     return { a, now, one, same: one.label + one.post }
   })

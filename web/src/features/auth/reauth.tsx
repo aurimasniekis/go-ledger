@@ -60,8 +60,9 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
 
   const check = useMutation({
     meta: { readOnly: true },
-    mutationFn: () =>
-      apiFetch(api('/auth/reauthenticate'), { method: 'POST', json: { password }, noReauth: true }),
+    // Read at the press: a check that waits for the network sends the password that was confirmed. Not kept afterwards.
+    gcTime: 0,
+    mutationFn: (password: string) => apiFetch(api('/auth/reauthenticate'), { method: 'POST', json: { password }, noReauth: true }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['session'] })
       check.reset()
@@ -177,7 +178,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
             className="space-y-[min(1rem,5vw)]"
             onSubmit={(e) => {
               e.preventDefault()
-              check.mutate()
+              check.mutate(password)
             }}
           >
             <FormError message={words && form ? withoutNoChangeClaim(form) : form} />
@@ -188,6 +189,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
                   type="password"
                   autoComplete="current-password"
                   required
+                  readOnly={check.isPending}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />

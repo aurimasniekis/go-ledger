@@ -257,7 +257,26 @@ describe('alerts', () => {
     expect(await screen.findByText('Dismissed', { selector: 'span' })).toBeInTheDocument()
   })
 
-  it('explains a refused dismissal on the page after the closed alert leaves the open list', async () => {
+  it('keeps a dismissed alert in its place, with its result, so a second press cannot dismiss the next one', async () => {
+    const user = userEvent.setup()
+    alerts = [alert('a'), alert('b', { message: 'The other alert.' })]
+    extra['POST /api/v1/alerts/al-a/dismiss'] = () => {
+      const closed = alert('a', { state: 'dismissed', closed_at: '2026-11-22T10:00:00Z', version: 2 })
+      alerts = [alerts[1]!]
+      return ok(closed)
+    }
+    start('/suggestions?tab=alerts')
+    await user.dblClick((await screen.findAllByRole('button', { name: 'Dismiss' }))[0]!)
+    const [first, second] = await screen.findAllByRole('article')
+    expect(await within(first!).findByRole('status')).toHaveTextContent('Dismissed: "Overdue with no matched payment". It stays in the closed list.')
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/alerts' && c.method === 'GET').length).toBeGreaterThan(1))
+    expect(screen.getAllByRole('article')).toEqual([first, second])
+    expect(within(first!).queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+    expect(second).toHaveTextContent('The other alert.')
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+  })
+
+  it('explains a refused dismissal on its card, which keeps its place', async () => {
     const user = userEvent.setup()
     alerts = [alert('a')]
     extra['POST /api/v1/alerts/al-a/dismiss'] = () => {
@@ -268,8 +287,9 @@ describe('alerts', () => {
     start('/suggestions?tab=alerts')
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('already closed')
-    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
-    expect(screen.getByRole('alert')).toHaveTextContent('already closed')
+    await waitFor(() => expect(screen.getByRole('article')).toHaveTextContent('No longer open'))
+    expect(within(screen.getByRole('article')).getByRole('alert')).toHaveTextContent('already closed')
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
   })
 
   it.each([

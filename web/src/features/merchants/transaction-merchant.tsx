@@ -95,9 +95,9 @@ function Panel({ m, sources, canWrite }: { m: TransactionMerchant; sources: Merc
     setForm(null)
     setSaved(text)
   }
-  const confirm = useMutation({ mutationFn: () => reviewTransactionMerchant(m.transaction_id, { decision: 'confirmed' }), onMutate: () => setSaved(undefined), onSuccess: done('Confirmed.') })
-  const reject = useMutation({ mutationFn: () => reviewTransactionMerchant(m.transaction_id, { decision: 'rejected' }), onMutate: () => setSaved(undefined), onSuccess: done('Marked as having no merchant.') })
-  const clear = useMutation({ mutationFn: () => clearTransactionMerchantReview(m.transaction_id), onMutate: () => setSaved(undefined), onSuccess: done('Your decision was taken back.') })
+  const confirm = useMutation({ meta: { what: 'The merchant confirmation' }, mutationFn: () => reviewTransactionMerchant(m.transaction_id, { decision: 'confirmed' }), onMutate: () => setSaved(undefined), onSuccess: done('Confirmed.') })
+  const reject = useMutation({ meta: { what: 'The choice of no merchant' }, mutationFn: () => reviewTransactionMerchant(m.transaction_id, { decision: 'rejected' }), onMutate: () => setSaved(undefined), onSuccess: done('Marked as having no merchant.') })
+  const clear = useMutation({ meta: { what: 'The taking back of your merchant decision' }, mutationFn: () => clearTransactionMerchantReview(m.transaction_id), onMutate: () => setSaved(undefined), onSuccess: done('Your decision was taken back.') })
   const busy = confirm.isPending || reject.isPending || clear.isPending
   const error = confirm.error ?? reject.error ?? clear.error
   const canConfirm = e?.status === 'identified' && (m.state === 'uncertain' || m.state === 'reliable' || m.confirmation_outdated)

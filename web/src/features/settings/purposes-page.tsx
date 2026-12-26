@@ -73,6 +73,7 @@ export function PurposesSettingsPage() {
   const canRead = holds(me.data?.grants, 'connections:read')
   const settings = usePurposeSettings(!!me.data && canRead)
   const save = useOptimisticSave<Vars, PurposeSetting>({
+    what: 'The purpose setting',
     queryKey: purposeSettingsKey,
     alsoInvalidate: PURPOSE_KEYS,
     mutationFn: (v) => setPurposeCounting(v.purpose, v.counts, v.version),

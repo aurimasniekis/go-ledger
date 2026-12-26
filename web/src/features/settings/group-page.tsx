@@ -264,6 +264,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
 
   const save = useOptimisticSave<PatchVars, SettingsGroup, SettingsGroup>({
     queryKey: groupKey(def.name),
+    what: `The ${def.title} settings`,
     mutationFn: (v) => patchGroup(def.name, v, { leaveTold: true }),
     sends: (v) => ({ version: v.version, values: v.patch }),
     // The edits are now made on the save's answer, which holds nobody else's changes (the write named its version).

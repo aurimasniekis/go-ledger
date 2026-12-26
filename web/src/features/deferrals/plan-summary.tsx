@@ -10,7 +10,7 @@ import type { DeferralPlan } from './types'
  * the overdue status, the planned catch-up date and a documented grace period stay distinguishable without colour.
  * A plan changes when an amount is planned, not whether it is owed: the text says so.
  */
-export function PlanSummary({ plan, ownMonth }: { plan: DeferralPlan; ownMonth: string }) {
+export function PlanSummary({ plan, ownMonth, notRecorded }: { plan: DeferralPlan; ownMonth: string; notRecorded?: boolean }) {
   const moved = monthOfDate(plan.planned_date) !== ownMonth
   const feeOnly = plan.occurrence_status === 'paid'
   return (
@@ -53,7 +53,11 @@ export function PlanSummary({ plan, ownMonth }: { plan: DeferralPlan; ownMonth: 
             : 'The planned date has passed and the amount is still owed. You can plan a new date.'}
         </p>
       )}
-      {!feeOnly && (
+      {notRecorded ? (
+        <p className="text-muted-foreground">
+          Not recorded: it was due before this commitment was created, so it is not counted as outstanding and the plan cannot be changed.
+        </p>
+      ) : !feeOnly && (
         <p className="text-muted-foreground">
           {moved ? (
             <>

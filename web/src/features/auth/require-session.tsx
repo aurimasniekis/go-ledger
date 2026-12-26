@@ -4,8 +4,11 @@ import { focusManager, useQueryClient } from '@tanstack/react-query'
 import { ApiError, setCsrfToken, setSessionLostHandler } from '@/lib/api'
 import { useSession } from '@/lib/auth'
 import { releasePerson } from '@/lib/page-person'
+import { nameOf } from '@/lib/saves'
+import { waitedAndOut } from '@/lib/query'
+import { waitingIn } from '@/lib/sign-out'
 import { freezePage } from '@/lib/freeze'
-import { clearSecretFields, hasSentOut, hasUnsaved, holdPage, markSessionOver, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
+import { clearSecretFields, hasSentOut, hasUnsaved, holdPage, markSessionOver, noteNotSaved, noteStillOut, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
 import { isSignInPath } from '@/lib/way-back'
 import { SessionEndedNotice } from '@/components/session-ended-notice'
 import { Button } from '@/components/ui/button'
@@ -142,12 +145,21 @@ export function RequireSession() {
   useEffect(() => {
     if (!ended) return
     markSessionOver()
+    // What waits to be sent is never sent now, not after the same person signs in again and not as anybody else: it is
+    // taken out of the queue, with what it holds, and named.
+    const cache = qc.getMutationCache()
+    for (const m of waitingIn(cache)) {
+      noteNotSaved(nameOf(m))
+      cache.remove(m)
+    }
+    // One that had waited and is out by now cannot be taken back, and its answer is not in yet.
+    for (const m of cache.getAll().filter(waitedAndOut)) noteStillOut(m, nameOf(m))
     focusManager.setFocused(false)
     void qc.cancelQueries()
     clearSecretFields()
     // A moment for the forms to take the emptied fields, and for a secret shown once to be taken off the screen.
     const t = setTimeout(() => {
-      if (hasUnsaved() || hasSentOut() || sessionEnd().removed) holdPage(() => leaveNow.current())
+      if (hasUnsaved() || hasSentOut() || sessionEnd().removed || sessionEnd().notSaved.length > 0 || sessionEnd().notKnown.length > 0) holdPage(() => leaveNow.current())
       else leaveNow.current()
     }, 30)
     return () => clearTimeout(t)

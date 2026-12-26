@@ -21,6 +21,7 @@ export function PlanNotice({ change, onDone }: { change: PlanChange; onDone: () 
   const refresh = useRefreshAfterPlanChange()
   // The plan may have changed since (a fee, a revision elsewhere): undo reads the version the server holds now.
   const undo = useMutation({
+    meta: { what: 'The Undo of a plan' },
     mutationFn: async () => undoPlan(await getPlan(plan.id), null),
     onSettled: () => refresh(plan.id),
   })
