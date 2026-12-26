@@ -1,13 +1,13 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryHistory } from '@tanstack/react-router'
-import { onlineManager } from '@tanstack/react-query'
+import { focusManager, onlineManager } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/App'
 import { setCsrfToken } from '@/lib/api'
 import { newPage, resetPagePerson } from '@/lib/page-person'
 import { makeQueryClient } from '@/lib/query'
-import { resetSessionEnd } from '@/lib/session-end'
+import { noteRefusal, resetSessionEnd, sessionEnd } from '@/lib/session-end'
 import { waitClickable } from '@/test/clickable'
 import { fail, installApi, ok, session, signedIn, user as listed, type Handler } from '@/test/fake-api'
 
@@ -60,6 +60,7 @@ async function disableBob(user: ReturnType<typeof userEvent.setup>) {
 }
 const notice = async () => (await screen.findByText('Your session ended')).closest<HTMLElement>('[data-session-ended]')!
 const NAMED = 'Was waiting to be sent, and is not saved: The disabling of bob.'
+const UNKNOWN = 'Was waiting to be sent, and Ledger does not know if it was saved: The disabling of bob. Check after you sign in.'
 const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 100)))
 
 /** Signs in again from the held page, and waits for the page that follows. */
@@ -123,6 +124,66 @@ describe('a save waiting when the session ends', () => {
     act(() => onlineManager.setOnline(true))
     expect(await notice()).toHaveTextContent(NAMED)
     expect(writes()).toHaveLength(1)
+  })
+
+  // The network returns, the save goes out, and the window's read is refused before the save is answered.
+  async function refusedReadFirst() {
+    let answer!: (end: 'saved' | 'refused' | 'lost') => void
+    const slow = new Promise<'saved' | 'refused' | 'lost'>((r) => (answer = r))
+    const opened = await open(async () => {
+      const end = await slow
+      if (end === 'lost') throw new TypeError('Failed to fetch')
+      return end === 'saved' ? ok({ ...BOB, disabled: true, version: 2 }) : fail(401, 'unauthenticated', 'authentication required')
+    })
+    const { user, state, writes, client } = opened
+    act(() => onlineManager.setOnline(false))
+    await disableBob(user)
+    act(() => onlineManager.setOnline(true))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    state.live = false
+    // The session is older than its stale time when the person comes back to the window.
+    await act(() => client.invalidateQueries({ queryKey: ['session'], refetchType: 'none' }))
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    expect(await notice()).toHaveTextContent(UNKNOWN)
+    expect(await notice()).not.toHaveTextContent('is not saved')
+    return { ...opened, answer: async (end: 'saved' | 'refused' | 'lost') => (await act(async () => answer(end)), await settle()) }
+  }
+
+  it('is named when a read is refused while it is out, without claiming it was not saved', async () => {
+    const { answer } = await refusedReadFirst()
+    await answer('lost')
+    expect(await notice()).toHaveTextContent(UNKNOWN)
+    expect(await notice()).not.toHaveTextContent('is not saved')
+  })
+
+  it('moves to not saved when its own refusal arrives on the held page, and is named once', async () => {
+    const { answer } = await refusedReadFirst()
+    await answer('refused')
+    expect(await notice()).toHaveTextContent(NAMED)
+    expect(await notice()).not.toHaveTextContent('does not know')
+    expect((await notice()).textContent!.match(/disabling of bob/g)).toHaveLength(1)
+  })
+
+  it('is no longer named when its own answer says it was saved', async () => {
+    const { answer } = await refusedReadFirst()
+    await answer('saved')
+    expect(await notice()).not.toHaveTextContent('disabling of bob')
+  })
+
+  it('is not named as not saved by a lost answer after a refusal elsewhere', async () => {
+    const client = makeQueryClient()
+    onlineManager.setOnline(false)
+    const save = client.getMutationCache().build(client, { mutationFn: () => Promise.reject(new TypeError('Failed to fetch')), meta: { what: 'The merchant' } })
+    const done = save.execute(undefined).catch(() => {})
+    // The session has been refused elsewhere when the save goes out, and before the page has taken it in.
+    noteRefusal('authentication required')
+    onlineManager.setOnline(true)
+    await client.resumePausedMutations()
+    await done
+    expect(sessionEnd().notSaved).toEqual([])
   })
 
   it('leaves for sign-in at once when nothing waits', async () => {

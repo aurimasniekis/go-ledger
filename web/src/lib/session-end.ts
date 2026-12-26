@@ -12,6 +12,8 @@ export interface SessionEnd {
   unsaved: Unsaved | undefined
   /** Saves and actions that were waiting to be sent, by name: they are not made (lib/saves, nameOf). */
   notSaved: readonly string[]
+  /** Saves that had waited and were out when the session ended, by name: whether they were saved is not known. */
+  notKnown: readonly string[]
   /** A password or code that had been typed was emptied. */
   cleared: boolean
   /** What the notice says about something sent that had no answer when the session ended. */
@@ -29,7 +31,7 @@ export type Removed = 'token' | 'recovery-codes' | 'setup-key'
 /** 'typed': not saved. 'sent': out, or its answer was lost, so it may be saved. 'both': the page has each kind. */
 export type Unsaved = 'typed' | 'sent' | 'both'
 
-const LIVE = { over: false, held: false, unsaved: undefined, sent: undefined, notSaved: [] as readonly string[], cleared: false, removed: undefined, refusal: undefined }
+const LIVE = { over: false, held: false, unsaved: undefined, sent: undefined, notSaved: [] as readonly string[], notKnown: [] as readonly string[], cleared: false, removed: undefined, refusal: undefined }
 let state: SessionEnd = { ...LIVE, top: undefined }
 let signInAgain = () => {}
 const places: string[] = []
@@ -68,6 +70,25 @@ export const signInFromHeldPage = () => signInAgain()
 export const noteSecretRemoved = (removed: Removed) => set({ removed })
 export const noteRefusal = (refusal: string) => set({ refusal })
 export const noteNotSaved = (name: string) => set({ notSaved: [...state.notSaved, name] })
+
+// Saves that had waited and were still out when the session ended. Each stays counted here, so it is never named twice.
+const counted = new WeakSet<object>()
+const out = new Map<object, string>()
+const notKnown = () => [...out.values()]
+export function noteStillOut(save: object, name: string) {
+  counted.add(save)
+  out.set(save, name)
+  set({ notKnown: notKnown() })
+}
+/** The save's own answer, which decides while the page is kept. False: it was not counted above. */
+export function answerStillOut(save: object, end: 'saved' | 'refused' | 'lost') {
+  const name = out.get(save)
+  if (name !== undefined && end !== 'lost') {
+    out.delete(save)
+    set({ notKnown: notKnown(), notSaved: end === 'refused' ? [...state.notSaved, name] : state.notSaved })
+  }
+  return counted.has(save)
+}
 
 /**
  * The open state of a menu or popover, which closes when the session ends: left open it would lie over the notice, hide
@@ -235,7 +256,8 @@ export function forgetSaves() {
   unconfirmed.clear()
   refused.clear()
   submitted = undefined
-  if (state.notSaved.length > 0) set({ notSaved: [] })
+  out.clear()
+  if (state.notSaved.length > 0 || state.notKnown.length > 0) set({ notSaved: [], notKnown: [] })
 }
 
 /** 'sent' when a save from inside `el` is not confirmed; for a form that reports its own unsaved state. */

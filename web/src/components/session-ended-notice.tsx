@@ -99,6 +99,7 @@ export function SessionEndedNotice({ className }: { className?: string }) {
         </p>
         {end.unsaved && <p>{UNSAVED[end.unsaved]} Copy what you need before you sign in again.</p>}
         {end.notSaved.length > 0 && <p>Was waiting to be sent, and is not saved: {listed(end.notSaved)}.</p>}
+        {end.notKnown.length > 0 && <p>Was waiting to be sent, and Ledger does not know if it was saved: {listed(end.notKnown)}. Check after you sign in.</p>}
         {end.sent && <p>{end.sent}</p>}
         {end.cleared && <p>Passwords and codes you typed were cleared.</p>}
         {end.removed && <p>{REMOVED[end.removed]}</p>}
