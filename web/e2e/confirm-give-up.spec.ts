@@ -359,6 +359,94 @@ for (const q of [questions[0]!, questions[1]!])
     expect(await page.evaluate(() => !!document.activeElement?.closest('[role="alertdialog"]'))).toBe(true)
   })
 
+/** The two questions of the rule page, from the page as it stands to the button that asks. */
+const ruleQuestions = [
+  {
+    name: 'make a rule confirming',
+    rule: (page: Page) => newRule(page),
+    async ask(page: Page) {
+      await page.getByRole('switch', { name: 'Confirming' }).click()
+      await page.getByRole('button', { name: 'Save changes' }).click()
+      return 'Make it confirming'
+    },
+    saved: 'Saved. The rule is at version 2.',
+    version: 2,
+  },
+  {
+    name: 'unarchive a confirming rule',
+    async rule(page: Page) {
+      const rule = await newRule(page, { confirming: true })
+      const session = (await (await page.request.get(url + '/api/v1/auth/session')).json()) as { csrf_token: string }
+      const archived = await page.request.post(url + '/api/v1/rules/' + rule.id + '/archive', { headers: { 'X-CSRF-Token': session.csrf_token, 'If-Match': `"${rule.version}"`, Origin: url } })
+      expect(archived.ok()).toBe(true)
+      return rule
+    },
+    async ask(page: Page) {
+      await page.getByRole('button', { name: 'Unarchive' }).click()
+      return 'Unarchive the rule'
+    },
+    saved: 'The rule is active again.',
+    // Archiving before the page was opened made version 2.
+    version: 3,
+  },
+]
+
+/** Holds what matches until `release`. */
+async function hold(page: Page, matches: (r: Route) => boolean) {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/v1/**', async (r) => {
+    if (matches(r)) await held
+    await r.fallback()
+  })
+  return () => release()
+}
+
+for (const q of ruleQuestions)
+  test(`${q.name}: Back over a change of only the # part is not leaving, and the page takes the answer`, async ({ page }) => {
+    await signIn(page)
+    const rule = await q.rule(page)
+    await go(page, '/admin/rules/' + rule.id)
+    const skip = page.getByRole('link', { name: 'Skip to content' })
+    await skip.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/#main$/)
+    const confirm = await q.ask(page)
+    const release = await hold(page, (r) => r.request().method() !== 'GET')
+    const sent = writes(page)
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('button', { name: confirm, exact: true }).click()
+    await expect.poll(() => sent.length).toBe(1)
+    await page.goBack()
+    await expect(page).toHaveURL(url + '/admin/rules/' + rule.id)
+    release()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByTestId('rule-notice')).toHaveText(q.saved)
+    await expect(page.getByText(`· version ${q.version}`)).toBeVisible()
+    await settle(page)
+    await expect(page.getByText('Nothing was saved')).toHaveCount(0)
+    await expect(page.getByText('This rule is archived')).toHaveCount(0)
+    await expect(page.locator(NOTICES)).toHaveCount(0)
+  })
+
+for (const q of ruleQuestions)
+  test(`${q.name}: the question closes on the answer, not after the rule is read again`, async ({ page }) => {
+    await signIn(page)
+    const rule = await q.rule(page)
+    await go(page, '/admin/rules/' + rule.id)
+    const confirm = await q.ask(page)
+    const release = await hold(page, (r) => r.request().method() === 'GET' && new URL(r.request().url()).pathname.startsWith('/api/v1/rules'))
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('button', { name: confirm, exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByTestId('rule-notice')).toHaveText(q.saved)
+    await page.goBack()
+    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+    release()
+    await settle(page)
+    await expect(page.locator(NOTICES)).toHaveCount(0)
+  })
+
 async function giveUp(page: Page, q: Question, press: (dialog: Locator) => Promise<void>) {
   const { confirm, state } = await q.open(page)
   const before = await state()

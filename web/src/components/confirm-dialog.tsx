@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
+import { samePlace } from '@/components/leave-guard'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
 import { FormError } from '@/components/form-error'
 import { useToast } from '@/components/toast'
@@ -148,11 +149,12 @@ export function ConfirmDialog({
   })
   useEffect(() => {
     // At the change of the address, ahead of the new page: the dialog can stay mounted, or go only once that has loaded.
-    let at = router?.history.location.href
+    // Only the path and the search count: after "Skip to content" the address differs by its # alone.
+    let at = router?.history.location
     const stop = router?.history.subscribe(() => {
-      const from = at
-      at = router.history.location.href
-      if (at !== from && leave.current()) closeLeft.current(false)
+      const from = at!
+      at = router.history.location
+      if (!samePlace(from, at) && leave.current()) closeLeft.current(false)
     })
     return () => {
       stop?.()
