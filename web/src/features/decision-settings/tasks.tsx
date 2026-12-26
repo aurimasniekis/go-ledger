@@ -196,7 +196,7 @@ function ResetDialog({ row: { name, s }, open, onClose, onCloseAutoFocus }: { ro
       description="Every value stored here is removed, so the task is off again unless configuration turns it on. Values set by configuration stay. Consent records are not changed. Resetting asks you to confirm it is you, unless you signed in recently."
       confirmLabel="Reset"
       check="It is not known whether the task was reset: check it before you try again."
-      waiting={reset.isPaused}
+      save={reset}
       standing={standing}
       version={s.version}
       onConfirm={async () => {
