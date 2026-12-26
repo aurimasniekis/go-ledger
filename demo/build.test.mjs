@@ -1,12 +1,11 @@
 // Tests for build.mjs, on throwaway data made with a real ledger binary:
 //   make build && node --test demo/build.test.mjs
-// LEDGER_BIN names another binary. Servers listen on loopback, on free ports.
+// LEDGER_BIN names another binary. Servers listen on loopback, on ports of their choice.
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHmac, generateKeyPairSync } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
@@ -36,37 +35,25 @@ const DEMO = at('demo.db')
 const made = {}
 let servers = []
 
-const freePort = () =>
-  new Promise((done) => {
-    const s = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = s.address()
-      s.close(() => done(port))
-    })
-  })
-
-async function ledgerEnv(db) {
-  const listen = '127.0.0.1:' + (await freePort())
+function ledgerEnv(db) {
   return {
     ...keyEnv,
     HOME: dir,
     LEDGER_DATABASE_PATH: db,
-    LEDGER_HTTP_LISTEN: listen,
-    LEDGER_HTTP_MANAGEMENT_LISTEN: '127.0.0.1:' + (await freePort()),
     LEDGER_REPORTING_TIMEZONE: 'UTC',
     LEDGER_RATES_ENABLED: 'false',
     LEDGER_BANKING_REFRESH_ENABLED: 'false',
-    LEDGER_LOG_LEVEL: 'warn',
   }
 }
 
 async function host(db, args, input) {
-  const p = spawnSync(BIN, args, { env: await ledgerEnv(db), input, encoding: 'utf8', cwd: dir })
+  const p = spawnSync(BIN, args, { env: ledgerEnv(db), input, encoding: 'utf8', cwd: dir })
   assert.equal(p.status, 0, 'ledger ' + args.slice(0, 2).join(' ') + ': ' + p.stderr)
   return p.stdout.trim()
 }
 
 async function serve(db) {
-  const server = await startLedger({ bin: BIN, env: await ledgerEnv(db), cwd: dir, secrets: [KEK, PASSWORD] })
+  const server = await startLedger({ bin: BIN, env: ledgerEnv(db), cwd: dir, secrets: [KEK, PASSWORD] })
   const { base, stop } = server
   servers.push(stop)
   const call = async (auth, method, path, body, headers = {}) => {

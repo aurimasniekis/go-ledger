@@ -1,6 +1,6 @@
 // Tests for seed.mjs, on throwaway data made with a real ledger binary:
 //   make build && node --test demo/seed.test.mjs
-// LEDGER_BIN names another binary. Everything listens on loopback, on free ports.
+// LEDGER_BIN names another binary. Everything listens on loopback, on ports of their choice.
 //
 // Ledger has no settable clock, so a later day can only be checked here by
 // calculation: see expected() below.
@@ -38,19 +38,10 @@ const freePort = () =>
     })
   })
 
-async function ledgerEnv(db) {
-  return {
-    ...ENV,
-    HOME: dir,
-    LEDGER_DATABASE_PATH: db,
-    LEDGER_HTTP_LISTEN: '127.0.0.1:' + (await freePort()),
-    LEDGER_HTTP_MANAGEMENT_LISTEN: '127.0.0.1:' + (await freePort()),
-    LEDGER_LOG_LEVEL: 'warn',
-  }
-}
+const ledgerEnv = (db) => ({ ...ENV, HOME: dir, LEDGER_DATABASE_PATH: db })
 
 async function host(db, args, input) {
-  const p = spawnSync(BIN, args, { env: await ledgerEnv(db), input, encoding: 'utf8', cwd: dir })
+  const p = spawnSync(BIN, args, { env: ledgerEnv(db), input, encoding: 'utf8', cwd: dir })
   assert.equal(p.status, 0, 'ledger ' + args.slice(0, 2).join(' ') + ': ' + p.stderr)
   return p.stdout.trim()
 }
@@ -58,7 +49,7 @@ async function host(db, args, input) {
 // served runs work against "ledger serve" on a database, with a root token.
 async function served(db, work) {
   const token = await host(db, ['token', 'create', '--name', 'test', '--root', 'op'])
-  const server = await startLedger({ bin: BIN, env: { ...ENV, HOME: dir, LEDGER_DATABASE_PATH: db, LEDGER_LOG_LEVEL: 'warn' }, cwd: dir, secrets: [KEK] })
+  const server = await startLedger({ bin: BIN, env: ledgerEnv(db), cwd: dir, secrets: [KEK] })
   const call = async (method, path, body, headers = {}) => {
     const type = method === 'PATCH' ? 'application/merge-patch+json' : 'application/json'
     const r = await fetch(server.base + path, {

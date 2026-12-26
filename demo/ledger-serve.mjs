@@ -1,32 +1,91 @@
-// Starts "ledger serve" for the demo tests and waits until it answers.
+// Starts "ledger serve" for the seed (seed.mjs) and for the demo tests.
 //
-// The port a test picks is free only until Ledger takes it, so another process
-// can get there first. When Ledger reports that a port it was given is taken,
-// the start is tried again on new ports. A Ledger that exits while it starts
-// ends the wait at once, and the error shows its exit code and the last lines
-// it printed. A Ledger that does not answer within START_TIMEOUT_MS (a minute,
-// for a slow machine) is killed, and its output is shown the same way. Secrets
-// are redacted from everything shown.
+// Ledger is told to listen on port 0, and its address is read from its own
+// "listening" record. No port is picked here, so another process cannot take it
+// in between, and whatever else answers on this machine is never taken for this
+// Ledger. A Ledger that exits while it starts ends the wait at once. One that
+// does not listen within START_TIMEOUT_MS (a minute, for a slow machine) is
+// killed. A guard kills Ledger should the process that started it end first.
 
 import { spawn } from 'node:child_process'
-import { createServer } from 'node:net'
 
 export const START_TIMEOUT_MS = 60_000
-export const START_ATTEMPTS = 5
-const KEEP = 64 * 1024 // characters of output kept
-const SHOWN = 30 // lines of output shown
-const TAKEN = /address already in use|cannot listen|EADDRINUSE/i
+const SHOWN = 20 // lines of output kept, to be shown when Ledger does not start
 const SECRET_NAME = /KEK|SECRET|PASSWORD|TOKEN|KEY/i
 
-export const freePort = () =>
-  new Promise((done, fail) => {
-    const s = createServer()
-    s.once('error', fail)
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address()
-      s.close(() => done(port))
+// GUARD is the program of a process that only stops a child of this process: its
+// standard input ends when this process ends, in whatever way, SIGKILL included.
+const GUARD = "process.stdin.resume().on('close', () => { try { process.kill(-process.argv[1], 'SIGKILL') } catch {} })"
+
+// spawnOwn starts a child in a process group of its own, so that Ctrl-C reaches
+// only this process: the seed needs its Ledger to finish and to revoke the
+// token. A guard stops the child should this process end first.
+export function spawnOwn(file, args, options) {
+  const child = spawn(file, args, { ...options, detached: true })
+  if (child.pid) {
+    const guard = spawn(process.execPath, ['-e', GUARD, String(child.pid)], { cwd: '/', env: {}, stdio: ['pipe', 'ignore', 'ignore'], detached: true })
+    guard.on('error', () => {})
+    guard.stdin.on('error', () => {})
+    guard.unref()
+    guard.stdin.unref()
+    child.on('exit', () => guard.kill('SIGKILL'))
+  }
+  return child
+}
+
+// serve starts "ledger serve" and waits for the address it says it listens on.
+// env must ask for JSON logs at level info. base is the API's address: only that
+// address is ever sent a token. A failure's "reason" says how the start ended
+// and its "output" holds Ledger's last lines, both as Ledger wrote them.
+export async function serve({ ledger, args = [], env, cwd, timeoutMs = START_TIMEOUT_MS }) {
+  const child = spawnOwn(ledger, ['serve', ...args], { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+  const said = []
+  let listening
+  let timedOut = false
+  const address = new Promise((done, fail) => {
+    listening = done
+    const failed = (message, reason) => fail(Object.assign(new Error(message), { reason, output: said.join('\n') }))
+    child.on('error', (err) => failed('cannot run the ledger binary: ' + err.code, 'cannot run the ledger binary: ' + err.code))
+    child.on('close', (code, signal) => {
+      let reason = 'exited with ' + (signal ? 'signal ' + signal : 'code ' + code)
+      if (timedOut) reason = 'did not listen within ' + timeoutMs / 1000 + ' s; killed'
+      failed('ledger serve stopped:\n' + said.join('\n'), reason)
     })
   })
+  const exited = new Promise((done) => child.on('close', done).on('error', done))
+  for (const stream of [child.stdout, child.stderr]) {
+    let rest = ''
+    stream.setEncoding('utf8').on('data', (chunk) => {
+      const lines = (rest + chunk).split('\n')
+      rest = lines.pop()
+      for (const line of lines) {
+        said.push(line)
+        if (said.length > SHOWN) said.shift()
+        try {
+          const record = JSON.parse(line)
+          if (record.msg === 'listening') listening(record.address)
+        } catch {
+          // not a log record
+        }
+      }
+    })
+  }
+  const stop = async () => {
+    child.kill('SIGTERM')
+    const kill = setTimeout(() => child.kill('SIGKILL'), 20_000)
+    await exited
+    clearTimeout(kill)
+  }
+  const late = setTimeout(() => {
+    timedOut = true
+    child.kill('SIGKILL')
+  }, timeoutMs)
+  try {
+    return { base: 'http://' + (await address) + '/api/v1', stop }
+  } finally {
+    clearTimeout(late)
+  }
+}
 
 // redact removes secrets and Ledger's token and bearer forms from text.
 export function redact(text, secrets = []) {
@@ -35,81 +94,16 @@ export function redact(text, secrets = []) {
   return out.replace(/ldgr_[A-Za-z0-9_-]+/g, '[redacted]').replace(/Bearer\s+[^\s"']+/g, 'Bearer [redacted]')
 }
 
-const tail = (text) => text.trimEnd().split('\n').slice(-SHOWN).join('\n')
-
-// startLedger runs "ledger serve" with env (the listen addresses are chosen
-// here) and resolves to { base, env, stop, log }. base is the API's address;
-// log() gives the redacted recent output.
-export async function startLedger({ bin, env, cwd, secrets = [], timeoutMs = START_TIMEOUT_MS }) {
-  const known = [...secrets, ...Object.entries(env).filter(([k]) => SECRET_NAME.test(k)).map(([, v]) => v)]
-  const tried = []
-  for (let attempt = 1; attempt <= START_ATTEMPTS; attempt++) {
-    const listen = '127.0.0.1:' + (await freePort())
-    const full = { ...env, LEDGER_HTTP_LISTEN: listen, LEDGER_HTTP_MANAGEMENT_LISTEN: '127.0.0.1:' + (await freePort()) }
-    const result = await attemptStart({ bin, env: full, cwd, timeoutMs })
-    if (result.server) return result.server
-    const report = 'attempt ' + attempt + ' on ' + listen + ': ' + result.reason + '\n' + tail(result.output)
-    if (!result.taken) throw new Error(redact('ledger serve did not start, ' + report, known))
-    tried.push(report)
-  }
-  throw new Error(redact('ledger serve did not start: every port tried was taken\n' + tried.join('\n'), known))
-}
-
-function attemptStart({ bin, env, cwd, timeoutMs }) {
-  return new Promise((resolve) => {
-    const child = spawn(bin, ['serve'], { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-    let output = ''
-    const collect = (chunk) => {
-      output = (output + chunk).slice(-KEEP)
-    }
-    child.stdout.setEncoding('utf8').on('data', collect)
-    child.stderr.setEncoding('utf8').on('data', collect)
-    let ended = null
-    child.on('error', (err) => {
-      ended = { reason: 'cannot run the ledger binary: ' + (err.code ?? err.message) }
-    })
-    // close comes after the output has been read: the exit code is in hand.
-    const closed = new Promise((done) =>
-      child.on('close', (code, signal) => {
-        ended ??= { reason: 'exited with ' + (signal ? 'signal ' + signal : 'code ' + code) }
-        done()
-      }),
-    )
-    const base = 'http://' + env.LEDGER_HTTP_LISTEN + '/api/v1'
-    const deadline = Date.now() + timeoutMs
-    ;(async () => {
-      while (!ended && Date.now() < deadline) {
-        if (await answers(base)) {
-          const stop = () =>
-            new Promise((done) => {
-              if (child.exitCode !== null || child.signalCode !== null) return done()
-              const kill = setTimeout(() => child.kill('SIGKILL'), 20_000)
-              child.once('close', () => {
-                clearTimeout(kill)
-                done()
-              })
-              child.kill('SIGTERM')
-            })
-          const log = () => redact(tail(output), [])
-          return resolve({ server: { base, env, stop, log } })
-        }
-        await new Promise((done) => setTimeout(done, 50))
-      }
-      if (!ended) {
-        child.kill('SIGKILL')
-        await closed
-        ended = { reason: 'did not answer within ' + timeoutMs / 1000 + ' s; killed' }
-      }
-      resolve({ taken: TAKEN.test(output), reason: ended.reason, output })
-    })()
-  })
-}
-
-async function answers(base) {
+// startLedger is serve for the tests: it sets the listen addresses and the log
+// format itself, and a failure says how Ledger ended and what it printed, with
+// secrets redacted.
+export async function startLedger({ bin, env, cwd, secrets = [], timeoutMs }) {
+  const full = { ...env, LEDGER_HTTP_LISTEN: '127.0.0.1:0', LEDGER_HTTP_MANAGEMENT_LISTEN: '127.0.0.1:0', LEDGER_LOG_FORMAT: 'json', LEDGER_LOG_LEVEL: 'info' }
   try {
-    await fetch(base + '/auth/methods', { signal: AbortSignal.timeout(2000) })
-    return true
-  } catch {
-    return false
+    return await serve({ ledger: bin, env: full, cwd, timeoutMs })
+  } catch (err) {
+    const known = [...secrets, ...Object.entries(env).filter(([k]) => SECRET_NAME.test(k)).map(([, v]) => v)]
+    // A new error: the one from serve holds the output as Ledger wrote it.
+    throw new Error(redact('ledger serve did not start: ' + err.reason + '\n' + err.output, known))
   }
 }
