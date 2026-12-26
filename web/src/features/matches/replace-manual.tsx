@@ -16,6 +16,7 @@ import { confirmReplacing, matchesKey, refreshMatches } from './api'
 import { UndoRefused } from '@/components/toast'
 import { takeBack } from './undo'
 import type { PaymentMatch } from './types'
+import type { Said } from './asked'
 
 /** The manual records of the match's occurrence that this bank payment could be: not replaced already, same currency. Empty while unknown. */
 export function useReplaceableRecords(m: PaymentMatch, enabled: boolean): ManualPayment[] {
@@ -70,13 +71,17 @@ export interface ReplaceManualProps {
   onAnswered?: (saved: PaymentMatch) => void
   /** Sends the request so that the review queue remembers it while it is out or unanswered (asked.tsx). */
   send?: (request: () => Promise<PaymentMatch>) => Promise<PaymentMatch>
+  /** Told while this form itself says what became of its request. */
+  onSaying?: (saying: boolean) => void
+  /** What the review queue says of a try whose answer was lost; `first` words it beside the refusal of a later one. */
+  lost?: Said & { read: boolean; first: Said }
 }
 
 /**
  * "This is the payment I recorded" (D45): a button and its form, rendered inside the card's action row. The save is not
  * optimistic: until the server answers the card says "Not confirmed yet", and a refusal says nothing changed (a lost answer or a 5xx, that it may be saved).
  */
-export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered, send }: ReplaceManualProps) {
+export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered, send, onSaying, lost }: ReplaceManualProps) {
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const first = useRef<HTMLInputElement>(null)
@@ -117,6 +122,14 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
   useEffect(() => {
     if (open) first.current?.focus()
   }, [open])
+  const saying = open && (pending || failed)
+  useEffect(() => onSaying?.(saying), [saying, onSaying])
+  useEffect(() => () => onSaying?.(false), [onSaying])
+  /** At the press, so that the card never says it beside the form for a moment. */
+  const sendPicked = (go: () => void) => {
+    onSaying?.(true)
+    go()
+  }
   const close = () => {
     setOpen(false)
     save.discard()
@@ -150,7 +163,7 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
           onSubmit={(e) => {
             e.preventDefault()
             if (pending || offline || none) return
-            save.save({ ids: picked })
+            sendPicked(() => save.save({ ids: picked }))
           }}
         >
           <p className="text-muted-foreground">{REPLACE_EXPLAIN}</p>
@@ -178,12 +191,16 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
           {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Not confirmed yet: the card still shows a suggestion and your record as counted.</p>}
           {failed && (
             <div role="alert" className="space-y-2">
-              <StatusBadge status="save_failed" label={mayBeSaved(save.error) ? 'Not confirmed' : 'Not saved'} />
+              <StatusBadge status={lost && lost.status !== 'pending' ? lost.status : 'save_failed'} label={lost?.label ?? (mayBeSaved(save.error) ? 'Not confirmed' : 'Not saved')} />
               <p>
-                {mayBeSaved(save.error) ? maybeSavedText(save.error?.message) : `${replaceRefusal(err?.code) ?? save.error?.message} Nothing was saved: the match and your records are unchanged.`}
+                {mayBeSaved(save.error)
+                  ? lost?.read ? lost.pre + lost.post : maybeSavedText(save.error?.message)
+                  : lost
+                    ? `${replaceRefusal(err?.code) ?? save.error?.message} This try was refused. ${lost.first.pre}${lost.first.post}`
+                    : `${replaceRefusal(err?.code) ?? save.error?.message} Nothing was saved: the match and your records are unchanged.`}
               </p>
               <div className="flex flex-wrap gap-2">
-                {!overpaid && !final && err?.code !== 'version_conflict' && <Button size="sm" className="h-auto min-h-8 py-1" onClick={() => save.retry()}>Try again</Button>}
+                {!overpaid && !final && err?.code !== 'version_conflict' && <Button size="sm" className="h-auto min-h-8 py-1" onClick={() => sendPicked(() => save.retry())}>Try again</Button>}
                 {overpaid && save.vars && <Button size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1" onClick={() => save.save({ ...save.vars!, allowOverpayment: true })}>Allow overpayment and try again</Button>}
                 <Button size="sm" variant="ghost" className="h-auto min-h-8 py-1" onClick={() => save.discard()}>Dismiss</Button>
               </div>
