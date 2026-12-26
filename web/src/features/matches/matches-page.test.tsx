@@ -2819,6 +2819,50 @@ describe('a decision that is out or unanswered is remembered by the page (ADR-01
     expect(posts()[0]!.body).toEqual({ matches: [{ id: 'a', version: 1 }, { id: 'b', version: 1 }], reason: 'not ours' })
   })
 
+  it('an undone rejection is not said to have undone a confirmation', async () => {
+    const at = '2026-11-24T09:00:00Z'
+    const undone = match('a', { version: 3, history: [{ action: 'unrejected', state: 'suggested', amount: { amount: '10.00', currency: 'EUR' }, by: { kind: 'user', user_id: null }, reason: null, at }] })
+    const lose = held('/api/v1/payment-matches/a/confirm', () => [undone])
+    const { user, card } = await open()
+    await user.click(within(card).getByRole('button', { name: 'Confirm' }))
+    await lose()
+    await waitFor(() => expect(card).toHaveTextContent('The match changed since: it is a suggestion now. Check it before you decide.'))
+    expect(card).not.toHaveTextContent('You have undone it since')
+  })
+
+  it.each([
+    ['answered', false],
+    ['failed', true],
+  ])('Reject both, the two reads ending one after the other (the second %s): never more than one line', async (_, fails) => {
+    store = two()
+    const lose = held('/api/v1/payment-matches/reject-group', () => [decided('a', 'rejected'), decided('b', 'rejected')])
+    let end!: () => void
+    const gate = new Promise<void>((r) => (end = r))
+    extra['GET /api/v1/payment-matches/a'] = () => ok(decided('a', 'rejected'))
+    extra['GET /api/v1/payment-matches/b'] = async () => {
+      await gate
+      return fails ? fail(404, 'not_found', 'gone') : ok(decided('b', 'rejected'))
+    }
+    const { user, card } = await open()
+    await rejectBoth(user, card)
+    let most = 0
+    const watch = new MutationObserver(() => (most = Math.max(most, document.querySelectorAll('[data-asked]').length)))
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true })
+    await lose()
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/payment-matches/a')).not.toHaveLength(0))
+    await act(() => new Promise((r) => setTimeout(r, 30)))
+    expect(most).toBe(1)
+    expect(document.querySelectorAll('[data-asked]')).toHaveLength(1)
+    await act(async () => end())
+    // A read that failed does not hold the line: what each is known to stand at is said.
+    await waitFor(() => expect(main()).toHaveTextContent(fails ? 'Both matches' : 'Both matches are rejected now'), { timeout: 100 }).catch((e: unknown) => {
+      if (!fails) throw e
+    })
+    if (fails) await waitFor(() => expect(main()).toHaveTextContent('The match is rejected now, perhaps by your press.'))
+    else expect(document.querySelectorAll('[data-asked]')).toHaveLength(1)
+    watch.disconnect()
+  })
+
   it('leaving the view and coming back while it is out: not confirmed yet, and no second press', async () => {
     const lose = held('/api/v1/payment-matches/a/confirm')
     const { user, card } = await open()
