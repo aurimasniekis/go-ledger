@@ -19,13 +19,16 @@ export async function reflowSetUp(page: Page, theme: 'light' | 'dark') {
 // The widths and text sizes at which the phone's tab bar is checked against the keyboard focus (WCAG 2.4.11).
 export const tabBarModes = [320, 390, 768].flatMap((width) => [100, 200].map((text) => ({ width, height: width === 768 ? 1024 : width === 320 ? 640 : 844, text })))
 
+/** As expectFocusClearOfTabBar, for another bar over the foot of the page (settings' unsaved bar, above the tab bar). */
+export const expectFocusClearOfUnsavedBar = (page: Page, label: string) => expectFocusClearOfTabBar(page, label, '[data-unsaved-bar] [role="region"]')
+
 /**
  * Tabs through the whole page, forwards and then backwards, without ever scrolling for the browser: whatever gets the
  * focus must be fully above the tab bar (or fill the room above it, when it is taller), and nothing may be over it.
  * Returns how many elements had the focus, so that the caller can tell an empty page from a passing one.
  */
-export async function expectFocusClearOfTabBar(page: Page, label: string): Promise<number> {
-  await expect(page.locator('[data-shell="tabs"]'), label + ': the tab bar').toBeVisible()
+export async function expectFocusClearOfTabBar(page: Page, label: string, barAt = '[data-shell="tabs"]'): Promise<number> {
+  await expect(page.locator(barAt), label + ': the bar').toBeVisible()
   let reached = 0
   for (const key of ['Tab', 'Shift+Tab']) {
     await page.evaluate(() => document.querySelectorAll('[data-tabbed]').forEach((el) => el.removeAttribute('data-tabbed')))
@@ -33,15 +36,15 @@ export async function expectFocusClearOfTabBar(page: Page, label: string): Promi
     // Ends when the focus leaves the page or comes round again; the bound only stops a page that traps it.
     for (let i = 0; i < 600; i++) {
       await page.keyboard.press(key)
-      const at = await page.evaluate(async () => {
+      const at = await page.evaluate(async (barAt) => {
         const el = document.activeElement
         if (!el || el === document.body || el.hasAttribute('data-tabbed')) return null
         el.setAttribute('data-tabbed', '')
         await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
-        // The bar's own items are not behind it.
-        if (el.closest('[data-shell="tabs"]')) return { wrong: null }
+        // The bar's own items are not behind it, and neither are the tab bar's, which is under every other bar.
+        if (el.closest(barAt + ', [data-shell="tabs"]')) return { wrong: null }
         const r = el.getBoundingClientRect()
-        const bar = document.querySelector('[data-shell="tabs"]')!.getBoundingClientRect().top
+        const bar = document.querySelector(barAt)!.getBoundingClientRect().top
         const seen = Math.min(r.bottom, bar) - Math.max(r.top, 0)
         const whole = seen >= Math.min(r.height, bar) - 1
         // What is painted over the middle of the part above the bar: anything stuck there would hide the focus too.
@@ -51,7 +54,7 @@ export async function expectFocusClearOfTabBar(page: Page, label: string): Promi
         const covered = over && !el.contains(over) && !over.contains(el) && !(el as HTMLInputElement).labels?.[0]?.contains(over)
         const name = el.tagName.toLowerCase() + ' "' + (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40) + '"'
         return { wrong: whole && !covered ? null : name + ' at ' + Math.round(r.top) + '..' + Math.round(r.bottom) + ', bar at ' + Math.round(bar) + (covered ? ', under ' + over.tagName.toLowerCase() : '') }
-      })
+      }, barAt)
       if (!at) break
       reached++
       if (at.wrong) hidden.push(at.wrong)

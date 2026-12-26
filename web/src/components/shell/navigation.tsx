@@ -147,7 +147,8 @@ const held = (shown: ViewerShown, key: string) => shown?.via === 'touch' && show
 /**
  * For a text field reached with Tab the browser only brings the caret into view, so the rest of the field can stay under
  * the bar. This brings the whole field up, once the browser has done its part; the scroll padding in index.css says how
- * far. A press or a tap is left alone, and so is everything from lg up, where there is no bar.
+ * far. A press or a tap is left alone, and so is everything from lg up, where there is no bar, except on a page with the
+ * unsaved bar (settings), which covers the foot of the page at every width.
  */
 function useWholeFieldOnTab() {
   useEffect(() => {
@@ -158,7 +159,7 @@ function useWholeFieldOnTab() {
     const leave = () => (tabbed = false)
     const focus = ({ target }: FocusEvent) => {
       if (!tabbed || !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return
-      if (window.matchMedia?.('(width < 64rem)').matches) requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }))
+      if (window.matchMedia?.('(width < 64rem)').matches || document.querySelector('[data-unsaved-bar]')) requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }))
     }
     document.addEventListener('keydown', key, true)
     document.addEventListener('pointerdown', press, true)

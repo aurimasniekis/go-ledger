@@ -1,4 +1,4 @@
-import { useId, type ComponentType, type ReactNode, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, type ComponentType, type ReactNode, type Ref } from 'react'
 import { CircleCheck, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Band } from '@/components/band'
@@ -244,8 +244,35 @@ export function SettingRow({
  */
 export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, className }: { count: number; invalid?: number; /** 'unconfirmed': no answer or a 5xx, so it may be saved. */ phase: 'editing' | 'pending' | 'failed' | 'unconfirmed'; form: string; onDiscard: () => void; className?: string }) {
   const pending = phase === 'pending'
+  const bar = useRef<HTMLDivElement>(null)
+  // The page's scroll padding (index.css) follows the bar's height, which changes with the width, the text size and what
+  // the bar says. A bar that appears or grows over what has the focus scrolls it clear.
+  const setHeight = () => document.documentElement.style.setProperty('--unsaved-bar-h', bar.current!.offsetHeight + 'px')
+  // After every render, so that a scroll the page makes in the same commit (to a refused value and its message) already
+  // knows about a line the bar has gained. The observer below is for what no render says: the width and the text size.
+  useLayoutEffect(setHeight)
+  useLayoutEffect(() => {
+    const el = bar.current!
+    const measure = () => {
+      setHeight()
+      const at = document.activeElement
+      if (!at || at === document.body || el.contains(at)) return
+      const r = at.getBoundingClientRect()
+      const top = el.getBoundingClientRect().top
+      // Taller than the room above the bar: its start is shown.
+      if (r.top < window.innerHeight && r.bottom > top) at.scrollIntoView?.({ block: r.height > top ? 'start' : 'nearest' })
+    }
+    measure()
+    const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
+    sizes?.observe(el)
+    return () => {
+      sizes?.disconnect()
+      document.documentElement.style.removeProperty('--unsaved-bar-h')
+    }
+  }, [])
   return (
     <div
+      ref={bar}
       data-unsaved-bar
       className={cn(
         'pointer-events-none sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 bg-linear-to-t from-background from-50% to-transparent pt-4 pb-2 lg:bottom-0 lg:pb-4',
