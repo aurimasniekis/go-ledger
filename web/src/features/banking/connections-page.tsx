@@ -192,7 +192,7 @@ export function ConnectionsPage() {
               onDelete={(b, trigger) => setDeleting({ b, trigger })}
               notices={
                 notices.length > 0 && (
-                  <div ref={notEndedRef} className={cn('scroll-mb-24 space-y-2 pb-4 lg:scroll-mb-4', LEAD)}>
+                  <div ref={notEndedRef} className={cn('scroll-mb-4 space-y-2 pb-4', LEAD)}>
                     {notices.map((c) => (
                       <NotEndedNotice key={c.id} c={c} />
                     ))}
