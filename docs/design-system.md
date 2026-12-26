@@ -312,5 +312,7 @@ The accessibility and distinctness checks win over the mock values (control deci
 
 ## Open
 
-Windows forced-colors mode, print styles and a high-contrast theme are not designed yet. The shell (icon rail, bottom tabs) and the screens adopt B in later slices.
+A notice or heading that takes the focus from a script keeps the usual ring (`focus-visible:outline-2`, offset 2). Never put `outline-none` beside it: it sets the outline style the ring reads, so none is drawn (lint rule in `eslint.config.js`). Forced colours drop background tints and shadows, so a selected Transactions row has a `Highlight` border there.
+
+The rest of Windows forced-colors mode, print styles and a high-contrast theme are not designed yet. The shell (icon rail, bottom tabs) and the screens adopt B in later slices.
 

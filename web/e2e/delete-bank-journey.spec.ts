@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectFocusRing } from './focus-ring'
 import { JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 import { axe } from './settings-screens'
 
@@ -344,12 +345,12 @@ test('a bank whose application was removed is disconnected, told that access was
   const dialog = page.getByRole('alertdialog', { name: `Disconnect ${BANK}?` })
   await expect(dialog).toContainText('Ledger will not end the access at your bank.')
   await axe(page, 'disconnect without the application')
-  await dialog.getByRole('button', { name: 'Disconnect bank' }).click()
+  await dialog.getByRole('button', { name: 'Disconnect bank' }).press('Enter')
   await expect(dialog).toHaveCount(0)
   const notice = page.getByRole('note').filter({ hasText: `${BANK} is disconnected in Ledger.` })
   await expect(notice).toContainText('Ledger did not end the access at your bank. If it is still open, it ends on ')
   await expect(notice).toBeInViewport()
-  await expect(page.getByRole('heading', { name: /^Not connected/ })).toBeFocused()
+  await expectFocusRing(page, page.getByRole('heading', { name: /^Not connected/ }), 'not-connected-heading')
   await axe(page, 'not ended')
 
   await page.getByRole('button', { name: 'Actions for ' + BANK }).click()

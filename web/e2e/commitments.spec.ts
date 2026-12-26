@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectFocusRing } from './focus-ring'
 import { expectAmountsInside, expectChipOutlines, expectNoAmountOverlap, expectRowMenuInReach, expectRowsInside, expectNoSideways, reflowSetUp } from './reflow'
 import { COMMITMENTS_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates, journeyDates } from './journey-data.mjs'
 
@@ -108,19 +109,19 @@ test('create a commitment in the UI, see its occurrence, edit, end with undo and
     await page.getByRole('button', { name: 'End commitment' }).click()
     const dialog = page.getByRole('dialog', { name: 'End Web hosting' })
     await dialog.getByLabel('End date').fill(d.month + '-10')
-    await dialog.getByRole('button', { name: 'End commitment' }).click()
+    await dialog.getByRole('button', { name: 'End commitment' }).press('Enter')
     // The notice and its Undo appear where End was pressed (the Stop card), in view and focused.
     const notice = page.getByRole('region', { name: 'Stop this commitment' }).getByRole('status').filter({ hasText: /now ends on/ })
     await expect(notice).toBeVisible()
     await expect(notice).toBeInViewport()
-    await expect(notice).toBeFocused()
+    await expectFocusRing(page, notice, 'commitment-ended')
     // The occurrence on the 25th falls after the new end date, so the server removed it.
     const occurrences = async () => ((await (await page.request.get('/api/v1/occurrences?month=' + d.month)).json()) as { items: unknown[] }).items.length
     expect(await occurrences()).toBe(0)
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await page.getByRole('button', { name: /Undo/ }).press('Enter')
     const restored = page.getByRole('region', { name: 'Stop this commitment' }).getByRole('status').filter({ hasText: 'End date restored.' })
     await expect(restored).toBeInViewport()
-    await expect(restored).toBeFocused()
+    await expectFocusRing(page, restored, 'commitment-restored')
     expect(await occurrences()).toBe(1)
     await page.goto('/month?month=' + d.month)
     await expect(monthRow()).toBeVisible()

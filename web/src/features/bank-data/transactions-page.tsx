@@ -700,6 +700,9 @@ const SELECTED_ROW = cn(
   'bg-secondary/60',
   '@min-[28rem]:[&>td:first-child]:shadow-[inset_3px_0_0_var(--color-primary)] @min-[28rem]:focus-visible:[&>td:first-child]:shadow-[inset_5px_0_0_var(--color-primary)]',
   '@max-[28rem]:shadow-[inset_3px_0_0_var(--color-primary)] @max-[28rem]:focus-visible:shadow-[inset_5px_0_0_var(--color-primary)]',
+  // Forced colours drop the tint and the shadow, so the bar is a border there.
+  '@min-[28rem]:forced-colors:[&>td:first-child]:border-l-4 @min-[28rem]:forced-colors:[&>td:first-child]:border-l-[Highlight]',
+  '@max-[28rem]:forced-colors:border-l-4 @max-[28rem]:forced-colors:border-l-[Highlight]',
 )
 
 /** The characters of a signed amount's figure: the sign, the digits with their group separators, and the fraction. */

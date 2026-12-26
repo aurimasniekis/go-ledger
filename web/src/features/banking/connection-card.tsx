@@ -665,7 +665,7 @@ export function NotConnected({ banks, canWrite, onDisconnect, onDelete, notices 
       <div className={cn('flex flex-wrap items-center gap-2.5 py-4', LEAD)}>
         <IconBox icon={Unplug} />
         <div className="min-w-[min(10rem,100%)] flex-1">
-          <h2 id={NOT_CONNECTED} tabIndex={-1} className="rounded-sm text-heading font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <h2 id={NOT_CONNECTED} tabIndex={-1} className="rounded-sm text-heading font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             Not connected <span className="ml-1 font-medium text-muted-foreground">{banks.length}</span>
           </h2>
           <p className="text-xs text-muted-foreground">Nothing new is fetched. What was stored stays, with its dates{canWrite && ', until you delete it'}.</p>

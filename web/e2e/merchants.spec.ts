@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectFocusRing } from './focus-ring'
 import { expectChipOutlines, expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // The group separator of counts and amounts (U+202F narrow no-break space).
 const G = String.fromCharCode(0x202f)
@@ -64,6 +65,17 @@ async function stub(page: Page) {
     return r.fulfill(body({ items: q.get('merchant_id') === '01HZX3K8M2N4P6Q8R0S2T4V6W8' ? LIDL_TX.map(fullTx) : [], next_cursor: null }))
   })
 }
+
+test('archiving from the keyboard moves the focus to the notice, which shows the ring', async ({ page }) => {
+  await stub(page)
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/archive', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...LIDL, archived: true, archived_at: now, version: 2 }) }))
+  await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
+  await page.getByRole('button', { name: 'Actions for Lidl' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Archive' }).press('Enter')
+  const notice = page.getByRole('status').filter({ hasText: 'Lidl is archived.' })
+  await expectFocusRing(page, notice, 'merchant-notice')
+})
 
 test('the merchant list links to a record with its aliases', async ({ page }) => {
   await stub(page)

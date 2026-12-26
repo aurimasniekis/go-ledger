@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectFocusRing } from './focus-ring'
 import { expectTextScales, reflowSetUp } from './reflow'
 import { checkScreens, type Screen } from './settings-screens'
 
@@ -243,14 +244,14 @@ test('disabling a user acts at once and Undo takes it back', async ({ page }) =>
     bob.disabled_at = bob.disabled ? now : null
     return r.fulfill(body(bob))
   })
-  await menuOf('bob')(page)
-  await page.getByRole('menuitem', { name: 'Disable' }).click()
+  await page.getByRole('button', { name: 'Actions for bob' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Disable' }).press('Enter')
   await expect(page.getByText('bob is disabled; their sessions and tokens stopped working.')).toBeVisible()
   await expect(page.getByRole('row', { name: /bob/ })).toContainText('Disabled 2026-12-21 18:10')
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Undo' }).press('Enter')
   await expect(page.getByText('bob is enabled again.')).toBeVisible()
   expect(sent).toEqual([{ disabled: true }, { disabled: false }])
-  await expect(page.getByRole('status').filter({ hasText: 'bob is enabled again.' })).toBeFocused()
+  await expectFocusRing(page, page.getByRole('status').filter({ hasText: 'bob is enabled again.' }), 'settings-outcome')
 })
 
 test('without the write grant there is nothing that writes', async ({ page }) => {

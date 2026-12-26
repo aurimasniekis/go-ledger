@@ -294,7 +294,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
         </p>
         <FormError message={rowError} />
         {notice && (
-          <div ref={noticeBox} tabIndex={-1} role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card focus:outline-none focus-visible:outline-2 focus-visible:outline-ring">
+          <div ref={noticeBox} tabIndex={-1} role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             <span className="min-w-0 flex-[1_1_12rem]">{notice.text}</span>
             {notice.undo && (
               <Button

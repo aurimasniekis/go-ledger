@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectFocusRing } from './focus-ring'
 import { checkScreens } from './settings-screens'
 
 // A settings group edited while somebody else changes it, against the embedded UI with the API stubbed in the browser:
@@ -114,7 +115,7 @@ async function storedBefore(page: Page) {
   const s = await lostAnswer(page, 'stored')
   // The server writes the duration in its own way.
   s.group = { ...s.group, interval: '3h0m0s' }
-  await page.getByRole('button', { name: 'Save changes' }).click()
+  await page.getByRole('button', { name: 'Save changes' }).press('Enter')
   await expect(page.locator('[data-stored-note]')).toBeVisible()
   return s
 }
@@ -122,7 +123,7 @@ async function storedBefore(page: Page) {
 test('a save whose answer was lost is not called a change made elsewhere', async ({ page }) => {
   const s = await storedBefore(page)
   await expect(page.locator('[data-stored-note]')).toHaveText(/Your earlier save was stored\. There is nothing left to save\./)
-  await expect(page.locator('[data-stored-note]')).toBeFocused()
+  await expectFocusRing(page, page.locator('[data-stored-note]'), 'stored-note')
   await expect(page.locator('main')).not.toContainText(/changed elsewhere|Not saved|Not confirmed/i)
   await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeHidden()
   await expect(page.getByRole('textbox', { name: 'Check for alerts every' })).toHaveValue('3h0m0s')
