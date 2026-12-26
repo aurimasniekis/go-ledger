@@ -161,6 +161,7 @@ async function start(f: Form) {
     'GET /api/v1/buckets': page([]),
     'GET /api/v1/merchants': page([LIDL, MAXIMA]),
     ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL),
+    ['GET /api/v1/merchants/' + MAXIMA.id]: ok(MAXIMA),
     'GET /api/v1/transactions': page([]),
     'GET /api/v1/commitments': page([]),
     'GET /api/v1/commitments/c-rent': ok(RENT),
@@ -261,6 +262,7 @@ function app(path: string, routes: Parameters<typeof installApi>[0]) {
     'GET /api/v1/buckets': page([]),
     'GET /api/v1/merchants': page([LIDL, MAXIMA]),
     ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL),
+    ['GET /api/v1/merchants/' + MAXIMA.id]: ok(MAXIMA),
     'GET /api/v1/transactions': page([]),
     'GET /api/v1/commitments': page([]),
     'GET /api/v1/commitments/c-rent': ok(RENT),
@@ -272,13 +274,16 @@ function app(path: string, routes: Parameters<typeof installApi>[0]) {
 const form = (name: string) => FORMS.find((f) => f.form === name)!
 const submit = (user: User, d: HTMLElement, name: string | RegExp) => press(user, name, d)
 
-const ABSORBED = { ...MAXIMA, archived: true, merged_into: LIDL.id }
+const ABSORBED = { ...MAXIMA, archived: true, merged_into: LIDL.id, version: 2 }
 const MERGE = 'POST /api/v1/merchants/' + LIDL.id + '/merge'
 const conflict = () => fail(409, 'version_conflict', 'changed')
 
 describe('a merge pressed again after its answer was lost', () => {
+  // What became of Maxima shows only after the second send: the check before it still found nothing changed.
   async function twice(absorbed: () => Reply, second: () => Reply = conflict) {
-    const s = app('/merchants/' + LIDL.id, { [MERGE]: inTurn(lost, second), ['GET /api/v1/merchants/' + MAXIMA.id]: absorbed })
+    let posts = 0
+    const counted = (r: () => Reply) => () => (posts++, r())
+    const s = app('/merchants/' + LIDL.id, { [MERGE]: inTurn(counted(lost), counted(second)), ['GET /api/v1/merchants/' + MAXIMA.id]: () => (posts < 2 ? ok(MAXIMA) : absorbed()) })
     const [d] = await form('merge merchants').open(s.user)
     await submit(s.user, d, 'Merge')
     await within(d).findByText(/Not confirmed/)
@@ -314,12 +319,26 @@ describe('a merge pressed again after its answer was lost', () => {
     expect(within(s.d).queryByText(/Not confirmed/)).toBeNull()
   })
 
+  it('says that the earlier one merged when the check before sending finds it, and sends nothing again', async () => {
+    let posts = 0
+    const s = app('/merchants/' + LIDL.id, {
+      [MERGE]: () => (posts++, lost()),
+      ['GET /api/v1/merchants/' + MAXIMA.id]: () => ok(posts ? ABSORBED : MAXIMA),
+    })
+    const [d] = await form('merge merchants').open(s.user)
+    await submit(s.user, d, 'Merge')
+    await within(d).findByText(/Not confirmed/)
+    await submit(s.user, d, 'Merge')
+    expect(await screen.findByText('Maxima was merged into Lidl and archived, perhaps by your earlier try. This cannot be undone in place.')).toBeInTheDocument()
+    expect(s.sent(MERGE)).toHaveLength(1)
+  })
+
   it('says where the merchant that remained went when it was merged into a third', async () => {
     const third = { merged_into: 'third' }
     let merged = false
     const s = app('/merchants/' + LIDL.id, {
       [MERGE]: inTurn(lost, () => ((merged = true), fail(409, 'merchant_archived', 'archived'))),
-      ['GET /api/v1/merchants/' + MAXIMA.id]: ok({ ...ABSORBED, ...third }),
+      ['GET /api/v1/merchants/' + MAXIMA.id]: () => ok(merged ? { ...ABSORBED, ...third } : MAXIMA),
       ['GET /api/v1/merchants/' + LIDL.id]: () => ok(merged ? { ...LIDL, archived: true, ...third } : LIDL),
       'GET /api/v1/merchants/third': ok(merchant('N00', 'Rimi')),
     })
@@ -337,7 +356,7 @@ describe('a merge pressed again after its answer was lost', () => {
     let merged = false
     const s = app('/merchants/' + LIDL.id, {
       [MERGE]: inTurn(lost, () => ((merged = true), fail(409, 'merchant_archived', 'archived'))),
-      ['GET /api/v1/merchants/' + MAXIMA.id]: ok({ ...ABSORBED, merged_into: 'third' }),
+      ['GET /api/v1/merchants/' + MAXIMA.id]: () => ok(merged ? { ...ABSORBED, merged_into: 'third' } : MAXIMA),
       ['GET /api/v1/merchants/' + LIDL.id]: () => (merged ? fail(503, 'unavailable', 'later') : ok(LIDL)),
     })
     const [d] = await form('merge merchants').open(s.user)
@@ -351,10 +370,12 @@ describe('a merge pressed again after its answer was lost', () => {
 
   it('says of another merchant, after the first one turns out merged, that it was perhaps the earlier try', async () => {
     const rimi = merchant('N00', 'Rimi')
+    let posts = 0
     const s = app('/merchants/' + LIDL.id, {
       'GET /api/v1/merchants': page([LIDL, MAXIMA, rimi]),
-      [MERGE]: inTurn(lost, conflict),
-      ['GET /api/v1/merchants/' + MAXIMA.id]: ok(ABSORBED),
+      [MERGE]: () => (posts++ ? conflict() : lost()),
+      ['GET /api/v1/merchants/' + MAXIMA.id]: () => ok(posts < 2 ? MAXIMA : ABSORBED),
+      ['GET /api/v1/merchants/' + rimi.id]: ok(rimi),
     })
     const [d] = await form('merge merchants').open(s.user)
     await submit(s.user, d, 'Merge')
