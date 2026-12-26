@@ -307,6 +307,27 @@ describe('merchant record', () => {
     await waitFor(() => expect(document.activeElement).toBe(notice))
   })
 
+  it('drops a merchant’s notice and its Undo when the browser goes back over several entries to another merchant', async () => {
+    const user = userEvent.setup()
+    installApi(
+      routes({
+        ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL),
+        ['POST /api/v1/merchants/' + LIDL.id + '/archive']: ok(rec({ archived: true, archived_at: '2026-11-22T10:00:00Z', version: 2 })),
+      }),
+    )
+    const { history } = renderApp('/merchants/' + MAXIMA.id)
+    await screen.findByRole('heading', { name: 'Maxima' })
+    act(() => history.push('/merchants'))
+    await screen.findByRole('heading', { name: 'Merchants' })
+    act(() => history.push('/merchants/' + LIDL.id))
+    await choose(user, 'Archive')
+    await screen.findByText(/Lidl is archived\. Everything that refers to it is kept/)
+    act(() => history.go(-2))
+    await screen.findByRole('heading', { name: 'Maxima' })
+    expect(screen.queryByText(/Lidl is archived/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Undo/ })).toBeNull()
+  })
+
   it('returns focus to the opening button when a dialog is cancelled', async () => {
     const user = userEvent.setup()
     installApi(routes({ ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL) }))

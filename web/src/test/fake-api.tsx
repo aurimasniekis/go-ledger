@@ -60,8 +60,10 @@ export function findRail(): Promise<HTMLElement> {
   })
 }
 
+/** `history`: the address bar, to go to other pages of the same app and back. */
 export function renderApp(path: string, client?: QueryClient) {
-  return render(<App history={createMemoryHistory({ initialEntries: [path] })} client={client} />)
+  const history = createMemoryHistory({ initialEntries: [path] })
+  return { ...render(<App history={history} client={client} />), history }
 }
 
 const now = '2026-11-21T10:00:00Z'
