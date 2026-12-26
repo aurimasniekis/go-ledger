@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { LogOut, Monitor, Moon, Search, Sun } from 'lucide-react'
+import { LogOut, Monitor, Moon, Sun } from 'lucide-react'
 import { SIGN_OUT_UNKNOWN, SignOutDialog } from '@/components/sign-out-dialog'
 import { lostAnswer, notConfirmedText } from '@/lib/saves'
 import { askBeforeLeaving } from '@/components/leave-guard'
@@ -17,36 +17,6 @@ import { ACCOUNT_PAGES } from './nav-model'
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const THEME_LABEL: Record<ThemePreference, string> = { light: 'Light', dark: 'Dark', system: 'System' }
 const THEME_ICON = { light: Sun, dark: Moon, system: Monitor } as const
-
-/**
- * "Search or jump to" (spec v2 3.1). The command palette behind it is slice S12; until then the field is visibly
- * disabled (C-UI-S2B, C-UI-S2B-2): muted surface, dashed border, no shadow, dimmed text and no shortcut hint, with the
- * tooltip "Search comes later". aria-disabled rather than disabled, so it stays focusable and the reason can be read.
- * Where the bar has no room for the words (1024 px with 200 % text) only the icon is drawn, never a cut label.
- */
-export function SearchPlaceholder({ className }: { className?: string }) {
-  const hint = useId()
-  return (
-    <button
-      type="button"
-      aria-disabled="true"
-      aria-describedby={hint}
-      title="Search comes later"
-      onClick={(e) => e.preventDefault()}
-      className={cn(
-        '@container relative flex h-10 w-48 max-w-full shrink cursor-not-allowed items-center gap-2 rounded-xl border border-dashed border-border bg-muted px-3 text-small text-muted-foreground/70 xl:w-66',
-        FOCUS,
-        className,
-      )}
-    >
-      <Search aria-hidden className="size-4 shrink-0 @max-[8.5rem]:mx-auto" />
-      <span className="flex-1 text-left whitespace-nowrap @max-[8.5rem]:sr-only">Search or jump to</span>
-      <span id={hint} className="sr-only">
-        Search comes later
-      </span>
-    </button>
-  )
-}
 
 /**
  * One icon button that cycles the theme: light, dark, system (spec v2 3.1). Its name says the current state; the
@@ -184,6 +154,7 @@ export function AccountMenu({ className }: { className?: string }) {
       <div
         id={panelId}
         hidden={!open}
+        data-account-menu
         className="absolute top-full right-0 z-30 mt-2 w-[min(18rem,calc(100vw-2rem))] space-y-3 rounded-2xl border border-border bg-surface-raised p-2 shadow-card"
       >
         {who && (
@@ -216,7 +187,7 @@ export function AccountMenu({ className }: { className?: string }) {
         )}
         <ThemeChoice />
         <div className="space-y-1 border-t border-border pt-2">
-          <button type="button" className={cn(MENU_LINK, 'w-full gap-2 font-medium')} disabled={out.isPending}
+          <button type="button" data-command="sign-out" className={cn(MENU_LINK, 'w-full gap-2 font-medium')} disabled={out.isPending}
             onClick={() => {
               if (waiting === 0) {
                 if (askBeforeLeaving(() => out.mutate(), () => button.current?.focus())) setOpenAt(null)

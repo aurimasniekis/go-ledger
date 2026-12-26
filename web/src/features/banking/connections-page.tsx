@@ -132,7 +132,7 @@ export function ConnectionsPage() {
   const appsOn = apps.data?.map((a) => a.name)
   const banks = list.data?.map((c) => readBank(c, { appsOn, zone, refreshing: refreshing.includes(c.id) })).sort(byNeed)
   const connect = (primary: boolean, id?: string) => (
-    <Button id={id} variant={primary ? 'default' : 'outline'} disabled={!online} onClick={() => setConnecting(true)}>
+    <Button id={id} data-command="connect" variant={primary ? 'default' : 'outline'} disabled={!online} onClick={() => setConnecting(true)}>
       <Plus aria-hidden className="size-4" />
       Connect a bank
     </Button>

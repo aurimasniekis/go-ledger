@@ -27,7 +27,7 @@ import { AboutThis } from '@/components/about-this'
 import { ActionsMenu } from '@/components/actions-menu'
 import type { AttentionChip } from '@/features/home/home-model'
 import { FreshnessPillView, type PillReading } from '@/components/shell/freshness-pill'
-import { SearchPlaceholder } from '@/components/shell/top-bar'
+import { SearchTrigger } from '@/components/shell/palette'
 import { PurposeControl, PurposeSummary } from '@/features/bank-data/purpose-control'
 import { account as demoAccount, purposeSettings } from '@/features/bank-data/fixtures'
 
@@ -495,7 +495,7 @@ export function DesignPage() {
           <Caveat />
           <Caveat short />
           <p className="text-sm">
-            Search or jump to <Kbd>Ctrl K</Kbd>
+            Find a page or action <Kbd>Ctrl K</Kbd>
           </p>
         </Card>
       </Entry>
@@ -560,8 +560,7 @@ export function DesignPage() {
             <span className="text-small text-muted-foreground">Compact on phones: the first clause only; the whole sentence stays in the name.</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <SearchPlaceholder />
-            <span className="text-small text-muted-foreground">Disabled until the command palette (S12).</span>
+            <SearchTrigger />
           </div>
         </Card>
       </Entry>

@@ -312,6 +312,22 @@ test.describe('desktop', () => {
     await expect(hosting.first()).toContainText('2 compete')
   })
 
+  test('G then C on a focused card opens Commitments and decides nothing, also after a G held down', async ({ page }) => {
+    const { posts } = await stub(page)
+    for (const held of [false, true]) {
+      await page.goto('/matches')
+      const hosting = card(page, 'Server hosting')
+      await expect(hosting.getByRole('button', { name: 'Confirm selected' })).toBeEnabled()
+      await hosting.focus()
+      await page.keyboard.down('g')
+      if (held) for (let i = 0; i < 3; i++) await page.keyboard.down('g')
+      await page.keyboard.up('g')
+      await page.keyboard.press('c')
+      await expect(page).toHaveURL(/\/commitments$/)
+      expect(posts).toEqual([])
+    }
+  })
+
   test('a pending card is inert: Reject both, X and ↑/↓ do nothing while Confirm selected is saving (C-UI-S6-2)', async ({ page }) => {
     const { posts } = await stub(page)
     // The confirm is held until the checks below are done; then it reaches the stub as usual.

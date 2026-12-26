@@ -110,7 +110,7 @@ export function OrganisationPage({ kind = 'category' }: { kind?: Kind }) {
         description="Categories and labels describe transactions, commitments and bank accounts; buckets group commitments and bank accounts. A bucket holds no money and allocates none."
         actions={
           canWrite ? (
-            <Button onClick={(e) => add.current?.(e.currentTarget)}>
+            <Button data-command={kind} onClick={(e) => add.current?.(e.currentTarget)}>
               <Plus aria-hidden className="size-4" />
               Add {KIND_NAME[kind].one}
             </Button>

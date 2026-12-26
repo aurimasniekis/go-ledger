@@ -329,16 +329,14 @@ describe('shell while signed in', () => {
     expect(scroll).toHaveBeenCalledTimes(1)
   })
 
-  it('the search placeholder is visibly disabled and says search comes later', async () => {
+  it('the search field opens the palette and names its key', async () => {
     await open()
-    const search = screen.getByRole('button', { name: /Search or jump to/ })
-    expect(search).toHaveAttribute('aria-disabled', 'true')
-    expect(search).toHaveAttribute('title', 'Search comes later')
-    expect(search).toHaveAccessibleDescription('Search comes later')
-    expect(search.className).toMatch(/(^|\s)border-dashed(\s|$)/)
-    expect(search.className).toMatch(/(^|\s)cursor-not-allowed(\s|$)/)
-    expect(search.className).not.toMatch(/shadow-card/)
-    expect(search).not.toHaveTextContent('Ctrl K')
+    const search = screen.getByRole('button', { name: 'Find a page or action' })
+    expect(search).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(search).toHaveAttribute('aria-keyshortcuts', 'Control+K')
+    expect(search).toHaveTextContent('Ctrl K')
+    await userEvent.click(search)
+    expect(await screen.findByRole('dialog', { name: 'Find a page or action' })).toBeInTheDocument()
   })
 
   it('the theme toggle cycles light, dark, system and names the current state', async () => {

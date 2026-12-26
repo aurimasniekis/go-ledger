@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
@@ -46,6 +46,88 @@ beforeAll(() => {
   p.scrollIntoView ??= () => {}
 })
 afterEach(() => vi.unstubAllGlobals())
+
+describe('Record a payment with the letter P', () => {
+  const none = { 'GET /api/v1/occurrences/summary': ok({ ...homeSummary(), items: [], carried_in: [] }), 'GET /api/v1/occurrences': ok({ items: [], next_cursor: null }) }
+  const quiet = () => ({ ...homeOutlook(), currencies: homeOutlook().currencies.map((c) => ({ ...c, overdue_months: [] })) })
+  const LINE = 'There is no payment to record: nothing is overdue, and nothing is unpaid this month or next.'
+  const pressP = async () => {
+    renderApp('/')
+    await screen.findByRole('button', { name: 'Record a payment' })
+    await userEvent.keyboard('p')
+  }
+
+  it('opens the form once the data is there', async () => {
+    calls = installApi(routes())
+    await pressP()
+    expect(await screen.findByRole('dialog', { name: 'Record a payment' })).toBeInTheDocument()
+  })
+
+  it('says on the page, and aloud, that nothing is to be paid', async () => {
+    calls = installApi(routes({ ...none, 'GET /api/v1/outlook': ok(quiet()) }))
+    await pressP()
+    expect(await screen.findByTestId('nothing-to-record')).toHaveTextContent(LINE)
+    await waitFor(() => expect(screen.getAllByText(LINE).length).toBeGreaterThan(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toHaveAttribute('title', 'Nothing unpaid this month or next')
+  })
+
+  it('does not say that nothing is overdue when an earlier month still is', async () => {
+    calls = installApi(routes(none))
+    await pressP()
+    expect(await screen.findByTestId('nothing-to-record')).toHaveTextContent(/overdue from an earlier month is recorded on that month/)
+    expect(screen.queryByText(LINE)).toBeNull()
+  })
+
+  const insurance = item('o-ins', { commitment_name: 'Insurance', due_date: '2026-11-05', payment: payment({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded' }) })
+  const unrecorded = { ...none, 'GET /api/v1/occurrences/summary': ok({ ...homeSummary(), items: [insurance], carried_in: [] }) }
+  const UNRECORDED = 'A payment due before its commitment was created is still unpaid. Record it in the Monthly view, on the month it was due in.'
+  const TIP = 'A payment due before its commitment was created is recorded in the Monthly view'
+  const earlierMonth = () => ({ ...quiet(), window: { ...quiet().window, not_recorded_count: 1 } })
+
+  it.each([
+    ['in this month', () => routes({ ...unrecorded, 'GET /api/v1/outlook': ok(quiet()) })],
+    ['in an earlier month, which only the outlook counts', () => routes({ ...none, 'GET /api/v1/outlook': ok(earlierMonth()) })],
+  ])('does not say that nothing is unpaid with a payment not recorded %s', async (_, api) => {
+    calls = installApi(api())
+    await pressP()
+    expect(await screen.findByTestId('nothing-to-record')).toHaveTextContent(UNRECORDED)
+    expect(screen.queryByText(LINE)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toHaveAttribute('title', TIP)
+  })
+
+  it('names both when a payment is not recorded and an earlier month is still overdue', async () => {
+    calls = installApi(routes(unrecorded))
+    await pressP()
+    const line = await screen.findByTestId('nothing-to-record')
+    expect(line).toHaveTextContent('A payment overdue from an earlier month, and one due before its commitment was created, are still unpaid. Record them in the Monthly view')
+    expect(line).not.toHaveTextContent(/nothing is/i)
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toHaveAttribute('title', TIP)
+  })
+
+  it('says nothing about it when the data could not be read', async () => {
+    calls = installApi(routes({ ...none, 'GET /api/v1/outlook': fail(500, 'internal', 'broken') }))
+    await pressP()
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/outlook')).toBe(true))
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toBeDisabled()
+    expect(screen.queryByTestId('nothing-to-record')).toBeNull()
+  })
+
+  it('forgets the letter when the app goes away before the button could be pressed', async () => {
+    calls = installApi(routes({ ...none, 'GET /api/v1/outlook': fail(500, 'internal', 'broken') }))
+    await pressP()
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/outlook')).toBe(true))
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toBeDisabled()
+    cleanup()
+    const button = document.body.appendChild(document.createElement('button'))
+    const pressed = vi.fn()
+    button.addEventListener('click', pressed)
+    button.dataset.command = 'record'
+    await act(async () => {})
+    button.remove()
+    expect(pressed).not.toHaveBeenCalled()
+  })
+})
 
 describe('Home', () => {
   it('shows the outlook balance per currency, its caveat, the oldest bank date and the stale second currency', async () => {

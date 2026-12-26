@@ -10,13 +10,15 @@ import { cashFlowPrefix } from '@/features/cash-flow/api'
 import { matchesKey } from '@/features/matches/api'
 
 /** Occurrences due in a date range (B2a), for "Next due" across a month boundary. Under the occurrences prefix, so every payment change refetches it. */
+/** One page: a range that fills it may have more. */
+export const DUE_RANGE_LIMIT = 200
 export const dueRangeKey = (from: string, to: string) => ['occurrences', 'range', from, to] as const
 export function useDueRange(from: string | undefined, to: string | undefined, enabled = true) {
   return useQuery({
     queryKey: dueRangeKey(from ?? '', to ?? ''),
     enabled: enabled && !!from && !!to,
     queryFn: async ({ signal }) => {
-      const q = new URLSearchParams({ 'due_date[gte]': from!, 'due_date[lte]': to!, limit: '200' })
+      const q = new URLSearchParams({ 'due_date[gte]': from!, 'due_date[lte]': to!, limit: String(DUE_RANGE_LIMIT) })
       return (await apiFetch<Page<MonthItem>>(`/api/v1/occurrences?${q.toString()}`, { signal })).items
     },
   })
