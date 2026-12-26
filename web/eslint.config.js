@@ -14,6 +14,13 @@ const outlineClash = [
   `${CLASS_CALL}:has(Literal[value=${NO_OUTLINE}]):has(Literal[value=${RING}])`,
 ].map((selector) => ({ selector, message: 'outline-none cancels the focus-visible outline: drop outline-none.' }))
 
+// Inside a form a button without a type submits it: say which one it is. A form that a component renders around its
+// children (the form prop of Sheet) is out of this rule's sight.
+const untypedInForm = {
+  selector: "JSXElement[openingElement.name.name='form'] JSXOpeningElement[name.name=/^(Button|button)$/]:not(:has(> JSXAttribute[name.name=/^(type|asChild)$/]))",
+  message: 'A button inside a form needs a type: "button", or "submit" when it sends the form.',
+}
+
 export default tseslint.config(
   { ignores: ['node_modules', 'public', '../internal/web/dist', 'playwright-report', 'test-results'] },
   js.configs.recommended,
@@ -45,6 +52,7 @@ export default tseslint.config(
           message: 'No one-off colours: use a semantic token (see docs/design-system.md).',
         },
         ...outlineClash,
+        untypedInForm,
       ],
     },
   },

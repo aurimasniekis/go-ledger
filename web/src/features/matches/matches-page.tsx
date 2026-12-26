@@ -28,6 +28,7 @@ import { DecidedCard, HowMatchesWork, KeyHints, LostMatchCard, OccurrenceCard, R
 import { arrange, sameSlots, type Decision, type Decisions, type Slot } from './stable-queue'
 import { RulesIncompleteNote, RulesRunState } from './rules-run-state'
 import { REJECT_UNDO_RULE, undoOffer } from './undo'
+import { useAsked, type Asked } from './asked'
 import type { MatchAction, MatchingRunResult, PaymentMatch } from './types'
 
 type View = 'suggested' | 'confirmed' | 'closed'
@@ -197,6 +198,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
   /** Matches whose Unmatch was sent from here and got no answer. */
   const [unanswered, setUnanswered] = useState<ReadonlySet<string>>(new Set())
   const onUnanswered = useCallback((id: string) => setUnanswered((s) => new Set(s).add(id)), [])
+  const { asked, send, dismiss } = useAsked()
   useEffect(() => {
     viewRef.current = state
   }, [state])
@@ -253,7 +255,13 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
     const kept = Object.values(held)
       .filter((h) => !ids.has(h.match.id) && h.view === state && (!occurrence || h.match.occurrence_id === occurrence))
       .map((h) => h.match)
-    return { shown: [...items.map((m) => (held[m.id] && !ids.has(m.id) ? held[m.id]!.match : m)), ...kept], kept: new Set(kept.map((m) => m.id)) }
+    // A decision that is out keeps its card too, and is not "no longer in this list": the list may show it already made.
+    const out = state === 'suggested' ? [...asked.values()].filter((a) => a.out && !ids.has(a.match.id) && (!occurrence || a.match.occurrence_id === occurrence)).map((a) => a.match) : []
+    const sending = new Set(out.map((m) => m.id))
+    return {
+      shown: [...items, ...kept, ...out.filter((m) => !kept.some((k) => k.id === m.id))],
+      kept: new Set(kept.map((m) => m.id).filter((id) => !sending.has(id))),
+    }
   }
 
   // The queue keeps its cards in place until the view is left, reloaded or filtered differently (stable-queue.ts).
@@ -390,7 +398,8 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                           {!s.lost && s.ids.map((id) => queueState.decisions[id]?.replaced && <ReplacedInCard key={id + queueState.decisions[id].version} decision={queueState.decisions[id]} />)}
                           <QueueCard slot={s} decisions={queueState.decisions} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} decide={decide}
                             current={current === s.key} onFocus={() => focusCard(s.key, i)} others={waiting(s.matches[0]!.occurrence_id, s.key)}
-                            unanswered={unanswered} onUnanswered={onUnanswered} />
+                            unanswered={unanswered} onUnanswered={onUnanswered}
+                            send={send} asked={asked} onDismissAsked={dismiss} />
                         </HeldHeight>
                       ))}
                     </div>
@@ -425,7 +434,8 @@ interface QueueState {
 const emptyQueue: QueueState = { scope: '', settled: false, slots: [], decisions: {} }
 
 /** One place in the queue: the open card, or what became of it. */
-function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold, onRejected, decide, current, onFocus, others, unanswered, onUnanswered }: Pick<GroupProps, 'kept' | 'onSaved' | 'onAnswered' | 'onHold' | 'onRejected' | 'current' | 'onFocus'> & {
+function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold, onRejected, decide, current, onFocus, others, unanswered, onUnanswered, send, asked, onDismissAsked }: Pick<GroupProps, 'kept' | 'onSaved' | 'onAnswered' | 'onHold' | 'onRejected' | 'current' | 'onFocus' | 'send' | 'onDismissAsked'> & {
+  asked: ReadonlyMap<string, Asked>
   slot: Slot
   decisions: Decisions
   offline: boolean
@@ -434,15 +444,16 @@ function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold
   unanswered: ReadonlySet<string>
   onUnanswered: (id: string) => void
 }) {
+  const mine = slot.ids.flatMap((id) => asked.get(id) ?? [])
   if (slot.status !== 'open') {
     const decision = slot.ids.map((id) => decisions[id]).find((d) => d && d.kind !== 'corrected')
     return (
-      <DecidedCard matches={slot.matches} decision={slot.status === 'decided' ? decision : undefined} offline={offline} current={current} onFocus={onFocus} others={slot.lost ? 0 : others} unanswered={slot.ids.some((id) => unanswered.has(id))} />
+      <DecidedCard matches={slot.matches} decision={slot.status === 'decided' ? decision : undefined} offline={offline} current={current} onFocus={onFocus} others={slot.lost ? 0 : others} unanswered={slot.ids.some((id) => unanswered.has(id))} asked={mine} />
     )
   }
   const first = slot.matches[0]!
   if (slot.lost) return <LostMatchCard match={first} offline={offline} current={current} onFocus={onFocus} onDecided={(saved) => decide(saved.id, { kind: 'rejected', version: saved.version, saved })} onUnanswered={() => onUnanswered(first.id)} />
-  return <OccurrenceCard matches={slot.matches} elsewhere={others} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} current={current} onFocus={onFocus} />
+  return <OccurrenceCard matches={slot.matches} elsewhere={others} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} current={current} onFocus={onFocus} send={send} asked={mine} onDismissAsked={onDismissAsked} />
 }
 
 /** "This is the payment I recorded" keeps its notice and Undo (ADR-0049), inside the decided card. */
