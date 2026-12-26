@@ -299,7 +299,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
               rather than being drawn over a pill. */}
           <div className="flex min-w-0 flex-auto flex-wrap items-start gap-3">
             <ViewPills state={state} set={setState} counts={counts} />
-            <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
+            <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-3">
               {reviewing && <KeyHints />}
               {state !== 'closed' && <RunMatching offline={offline} onResult={setRunResult} onFailed={onRunFailed} />}
             </div>
