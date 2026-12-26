@@ -1,4 +1,4 @@
-import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { useSave } from '@/lib/saves'
 import { usePagedList } from '@/lib/paged'
@@ -52,7 +52,8 @@ export function usePatchDecisionObject(kind: ObjectKind, name: string, what = 'T
 /** Removes every stored member that nothing pins, so each falls back to configuration or the default; a stored key is cleared too. */
 export function useResetDecisionObject(kind: ObjectKind, name: string) {
   const qc = useQueryClient()
-  return useMutation({
+  return useSave({
+    what: 'The reset',
     mutationFn: (version: number) => apiFetch(path(kind, name), { method: 'DELETE', headers: { 'If-Match': `"${version}"` } }),
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })
@@ -77,7 +78,8 @@ export function useGrantConsent() {
 /** Ends a consent once; it is never reinstated (grant a new one). */
 export function useRevokeConsent() {
   const qc = useQueryClient()
-  return useMutation({
+  return useSave({
+    what: 'The revocation',
     mutationFn: (id: string) => apiFetch<DecisionConsent>(`/api/v1/decision-consents/${enc(id)}/revoke`, { method: 'POST', json: {} }),
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })

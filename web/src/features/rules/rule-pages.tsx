@@ -254,7 +254,8 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     },
   })
 
-  const archive = useMutation({
+  const archive = useSave({
+    what: 'The rule',
     mutationFn: (to: boolean) => unanswered.send({ version: base!.version, values: { archived: to } }, () => archiveRule(base!, to)),
     onMutate: () => setRowError(undefined),
     onSuccess: async (r, to) => {
@@ -531,7 +532,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
           )
         }
         version={base?.version}
-        waiting={save.isPaused}
+        save={save}
         onConfirm={() => save.mutateAsync()}
       />
       <ConfirmDialog
@@ -544,7 +545,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         reread={rereadRule}
         standing={() => standing('Not unarchived', { archived: false }, 'This rule is already unarchived.')}
         version={base?.version}
-        waiting={archive.isPaused}
+        save={archive}
         onConfirm={() => archive.mutateAsync(false)}
       />
       <ConfirmDialog
