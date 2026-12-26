@@ -1,6 +1,6 @@
 // Tests for seed.mjs, on throwaway data made with a real ledger binary:
 //   make build && node --test demo/seed.test.mjs
-// LEDGER_BIN names another binary. Everything listens on loopback, on free ports.
+// LEDGER_BIN names another binary. Everything listens on loopback, on ports of their choice.
 //
 // Ledger has no settable clock, so a later day can only be checked here by
 // calculation: see expected() below.
@@ -16,6 +16,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { addDays, data } from './bank.mjs'
 import { build, check } from './build.mjs'
+import { startLedger } from './ledger-serve.mjs'
 import { APPLICATION, commitments, expected, freshDatabase, Refusal, seed } from './seed.mjs'
 
 const BIN = process.env.LEDGER_BIN ?? fileURLToPath(new URL('../bin/ledger', import.meta.url))
@@ -37,19 +38,10 @@ const freePort = () =>
     })
   })
 
-async function ledgerEnv(db) {
-  return {
-    ...ENV,
-    HOME: dir,
-    LEDGER_DATABASE_PATH: db,
-    LEDGER_HTTP_LISTEN: '127.0.0.1:' + (await freePort()),
-    LEDGER_HTTP_MANAGEMENT_LISTEN: '127.0.0.1:' + (await freePort()),
-    LEDGER_LOG_LEVEL: 'warn',
-  }
-}
+const ledgerEnv = (db) => ({ ...ENV, HOME: dir, LEDGER_DATABASE_PATH: db })
 
 async function host(db, args, input) {
-  const p = spawnSync(BIN, args, { env: await ledgerEnv(db), input, encoding: 'utf8', cwd: dir })
+  const p = spawnSync(BIN, args, { env: ledgerEnv(db), input, encoding: 'utf8', cwd: dir })
   assert.equal(p.status, 0, 'ledger ' + args.slice(0, 2).join(' ') + ': ' + p.stderr)
   return p.stdout.trim()
 }
@@ -57,12 +49,10 @@ async function host(db, args, input) {
 // served runs work against "ledger serve" on a database, with a root token.
 async function served(db, work) {
   const token = await host(db, ['token', 'create', '--name', 'test', '--root', 'op'])
-  const env = await ledgerEnv(db)
-  const child = spawn(BIN, ['serve'], { env, cwd: dir, stdio: 'ignore' })
-  const exited = new Promise((done) => child.on('exit', done))
+  const server = await startLedger({ bin: BIN, env: ledgerEnv(db), cwd: dir, secrets: [KEK] })
   const call = async (method, path, body, headers = {}) => {
     const type = method === 'PATCH' ? 'application/merge-patch+json' : 'application/json'
-    const r = await fetch('http://' + env.LEDGER_HTTP_LISTEN + '/api/v1' + path, {
+    const r = await fetch(server.base + path, {
       method,
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': type, Connection: 'close', ...headers },
       body: body && JSON.stringify(body),
@@ -72,19 +62,9 @@ async function served(db, work) {
     return text ? JSON.parse(text) : null
   }
   try {
-    for (let i = 0; ; i++) {
-      try {
-        await fetch('http://' + env.LEDGER_HTTP_LISTEN + '/api/v1/auth/methods')
-        break
-      } catch (err) {
-        if (i > 200) throw err
-        await new Promise((done) => setTimeout(done, 50))
-      }
-    }
     return await work(call)
   } finally {
-    child.kill('SIGTERM')
-    await exited
+    await server.stop()
   }
 }
 
