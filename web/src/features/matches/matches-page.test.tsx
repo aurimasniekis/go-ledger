@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { onlineManager } from '@tanstack/react-query'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
@@ -2799,6 +2800,23 @@ describe('a decision that is out or unanswered is remembered by the page (ADR-01
     await lose()
     await waitFor(() => expect(card).toHaveTextContent('No answer to your confirmation came back. You have undone it since: the match is a suggestion now.'))
     expect(card).not.toHaveTextContent(/not confirmed as saved|may be saved|Not confirmed/)
+  })
+
+  it('Reject both waiting for the network sends exactly the matches that were shown at the press', async () => {
+    store = two()
+    extra['POST /api/v1/payment-matches/reject-group'] = () => ok({ items: [decided('a', 'rejected'), decided('b', 'rejected')] })
+    const { user, card, read } = await open()
+    await user.click(within(card).getByRole('button', { name: /Reject both/ }))
+    await user.type(within(card).getByLabelText(/Reason/), 'not ours')
+    act(() => onlineManager.setOnline(false))
+    fireEvent.submit(within(card).getByRole('form', { name: 'Reject both' }))
+    await waitFor(() => expect(card).toHaveTextContent('Not confirmed yet'))
+    // A third suggestion for the occurrence arrives, and one of the two changes, while the save waits.
+    store = [match('a', { version: 5 }), two()[1]!, match('c', { occurrence_id: 'occ-a' })]
+    await read()
+    await act(async () => onlineManager.setOnline(true))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(posts()[0]!.body).toEqual({ matches: [{ id: 'a', version: 1 }, { id: 'b', version: 1 }], reason: 'not ours' })
   })
 
   it('leaving the view and coming back while it is out: not confirmed yet, and no second press', async () => {

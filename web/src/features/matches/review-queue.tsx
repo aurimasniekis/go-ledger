@@ -275,10 +275,12 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
   const n = matches.length
   const label = n === 1 ? 'Reject the other' : n === 2 ? 'Reject both' : n < waiting.length ? 'Reject the first ' + n : 'Reject all ' + n
   const where = [name ?? 'this commitment', month ? monthLabel(month) : ''].filter(Boolean).join(', ')
-  const run = useSave<PaymentMatch[]>({
+  // What was shown at the press: a save that waits for the network runs the latest render's function, with these.
+  interface Press { matches: PaymentMatch[]; why?: string; name?: string; month?: string; where: string }
+  const run = useSave<PaymentMatch[], Press>({
     what: 'The rejection',
-    mutationFn: async () => {
-      const why = reason.trim() || undefined
+    mutationFn: async ({ matches, why }) => {
+      const n = matches.length
       return send(matches, 'reject', async () => {
         if (n > 1) {
           const saved = await rejectGroup(matches.map(({ id, version }) => ({ id, version })), why)
@@ -291,12 +293,12 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
         return [saved]
       })
     },
-    onSuccess: (saved) => {
+    onSuccess: (saved, { matches, name, month, where }) => {
       setOpen(false)
-      if (n === 1) return onSaved(saved[0]!, 'reject', matches[0]!, { name, month })
+      if (matches.length === 1) return onSaved(saved[0]!, 'reject', matches[0]!, { name, month })
       toast({ title: 'Rejected ' + saved.length + ' suggestions for ' + where, description: 'They will not be suggested again.', undoNote: REJECT_UNDO_RULE, ...undoOffer(saved[0]!, qc, toast, undefined, where) })
     },
-    onError: (e) => {
+    onError: (e, { where }) => {
       // One of them changed elsewhere, so the server rejected none. The list loads again and may leave this form without
       // its reason to be there: the notification says it, and stays until it is dismissed.
       if (!(e instanceof ApiError) || e.status !== 409) return
@@ -341,7 +343,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
       {open && (
         <form id={uid} noValidate aria-label={label} className="order-last basis-full space-y-2 rounded-xl border border-border-control p-3"
           onKeyDown={(e) => { if (e.key === 'Escape' && !run.isPending) { e.stopPropagation(); close() } }}
-          onSubmit={(e) => { e.preventDefault(); if (run.isPending || offline || busy || matches.length === 0) return; onSaying(true); run.mutate() }}>
+          onSubmit={(e) => { e.preventDefault(); if (run.isPending || offline || busy || matches.length === 0) return; onSaying(true); run.mutate({ matches, why: reason.trim() || undefined, name, month, where }) }}>
           <p className="text-muted-foreground">None of these transactions is the payment for {where}. Automatic matching will not suggest them again. {REJECT_UNDO_RULE}</p>
           <label className="grid min-w-0 gap-1">
             Reason (optional)
