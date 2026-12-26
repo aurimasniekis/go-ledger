@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { Outlet, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type Query } from '@tanstack/react-query'
 import { WifiOff } from 'lucide-react'
 import { AnnouncerProvider, useAnnounce } from '@/components/announcer'
 import { ToastProvider } from '@/components/toast'
 import { MeUnreadLine, MeUnreadProvider } from '@/components/me-unread'
 import { DisconnectedState } from '@/components/state-panels'
-import { isNetworkError, useOnline } from '@/lib/connection'
+import { OfflineSaid, isNetworkError, useOnline } from '@/lib/connection'
 import { cn } from '@/lib/utils'
 import { oidcErrorMessage } from '@/lib/oidc'
 import { useMe, useSession } from '@/lib/auth'
 import { ReportingZoneContext } from '@/lib/reporting-zone'
 import { Button } from '@/components/ui/button'
 import { FormError } from '@/components/form-error'
+import { SteadyLabel } from '@/components/steady-label'
 import { AreaNav, Rail, TabBar } from '@/components/shell/navigation'
 import { AccountMenu, SearchPlaceholder, ThemeToggle } from '@/components/shell/top-bar'
 import { FreshnessPill } from '@/components/shell/freshness-pill'
@@ -48,6 +49,7 @@ export function AppShell() {
     [],
   )
   usePageTitleAndFocus(signedIn)
+  const { said, trying, retry } = useOfflineMissing(navigable)
   return (
     <AnnouncerProvider>
       <ReportingZoneContext.Provider value={zone}>
@@ -66,10 +68,10 @@ export function AppShell() {
                   <div className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-[1320px] px-4 pt-4 pb-8 lg:pt-5'}>
                     {signedIn ? <TopBar navigable={navigable} /> : <SignedOutHeader />}
                     {/* Signed out, the sign-in card says these itself. */}
-                    {signedIn && <OfflineBanner />}
+                    {signedIn && <OfflineBanner said={said} />}
                     {signedIn && <OidcOutcome />}
                     <main id="main" tabIndex={-1} className="focus:outline-none">
-                      {navigable && <OfflineUnavailable />}
+                      {said && <OfflineUnavailable trying={trying} retry={retry} />}
                       {navigable && !slot && (
                         // At least 12rem wide (or the column): beside the floated avatar on a page without a title above it (a
                         // transaction at 200 % text), the slot moves under the avatar instead of squeezing the pill.
@@ -78,9 +80,11 @@ export function AppShell() {
                         </div>
                       )}
                       {/* The page's money figures keep their order (hero, tile, stat) at any text size: see MoneyScope. */}
-                      <MoneyScope>
-                        <Outlet />
-                      </MoneyScope>
+                      <OfflineSaid value={said}>
+                        <MoneyScope>
+                          <Outlet />
+                        </MoneyScope>
+                      </OfflineSaid>
                     </main>
                     {navigable && slot && createPortal(<UnderTitle />, slot)}
                   </div>
@@ -227,7 +231,7 @@ function OidcOutcome() {
 }
 
 /** Shown while the browser reports no network. Screens keep showing what they last loaded, labelled with its age. */
-function OfflineBanner() {
+function OfflineBanner({ said }: { said: boolean }) {
   const online = useOnline()
   const announce = useAnnounce()
   const first = useRef(true)
@@ -238,7 +242,7 @@ function OfflineBanner() {
     }
     announce(online ? 'Connection restored.' : 'You are offline. Changes cannot be saved until the connection is back.', online ? 'polite' : 'assertive')
   }, [online, announce])
-  if (online) return null
+  if (online || said) return null
   return (
     <div className="clear-both mb-4">
       <DisconnectedState what="the network">
@@ -249,22 +253,35 @@ function OfflineBanner() {
 }
 
 /**
- * Something of a page opened while offline has nothing to show (spec v2 8, S2b): the browser reports no network and a
- * request of the page really failed to reach the server (ADR-0116). It loads by itself when the network returns.
+ * Whether something of a page opened while offline has nothing to show (spec v2 8, S2b): the browser reports no network and
+ * a request of the page really failed to reach the server (ADR-0116). One box then says it for the banner and for every
+ * part of the page. It loads by itself when the network returns, or with "Try again": Ledger may answer on this machine
+ * while the browser reports no network.
  */
-function OfflineUnavailable() {
+function useOfflineMissing(navigable: boolean) {
   const online = useOnline()
   const qc = useQueryClient()
+  const path = useRouterState({ select: (s) => s.location.pathname })
   const cache = qc.getQueryCache()
   const subscribe = useCallback((fn: () => void) => cache.subscribe(fn), [cache])
-  const failed = useSyncExternalStore(subscribe, () =>
-    cache.getAll().some((q) => q.getObserversCount() > 0 && q.state.data === undefined && isNetworkError(q.state.error)),
-  )
+  const failed = useSyncExternalStore(subscribe, () => cache.getAll().some((q) => q.getObserversCount() > 0 && neverLoaded(q)))
   // The query library only notices a return of a network it saw go: a page opened without one is loaded again here.
   useEffect(() => {
-    if (online) void qc.refetchQueries({ type: 'active', predicate: (q) => q.state.data === undefined && isNetworkError(q.state.error) }, { cancelRefetch: false })
+    if (online) void qc.refetchQueries({ type: 'active', predicate: neverLoaded }, { cancelRefetch: false })
   }, [online, qc])
-  if (online || !failed) return null
+  // The page a try runs for: a query that is asked again has no error meanwhile, and the box would go and come back.
+  const [tryingFor, setTryingFor] = useState<string>()
+  const trying = tryingFor === path
+  const retry = () => {
+    if (trying) return
+    setTryingFor(path)
+    void qc.refetchQueries({ type: 'active', predicate: neverLoaded }).finally(() => setTryingFor((p) => (p === path ? undefined : p)))
+  }
+  return { said: navigable && !online && (failed || trying), trying, retry }
+}
+const neverLoaded = (q: Query) => q.state.data === undefined && isNetworkError(q.state.error)
+
+function OfflineUnavailable({ trying, retry }: { trying: boolean; retry: () => void }) {
   return (
     <section aria-labelledby="offline-unavailable" role="status" className="clear-both mb-4 flex items-start gap-3 rounded-card border border-border bg-surface p-4 shadow-card">
       <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
@@ -275,8 +292,11 @@ function OfflineUnavailable() {
           Not available offline
         </h2>
         <p className="mt-0.5 text-small text-muted-foreground">
-          Ledger could not be reached. What is missing here was not loaded before; it loads by itself when the network returns.
+          Ledger could not be reached. What is missing here was not loaded before; it loads by itself when the network returns. Nothing can be saved until then.
         </p>
+        <Button type="button" variant="outline" size="sm" className="mt-3 aria-disabled:*:opacity-50" aria-disabled={trying || undefined} onClick={retry}>
+          <SteadyLabel now={trying ? 'Trying again…' : 'Try again'} others={['Try again', 'Trying again…']} />
+        </Button>
       </div>
     </section>
   )

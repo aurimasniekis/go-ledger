@@ -94,7 +94,12 @@ describe('offline', () => {
     online(false)
     open('/account/tokens', { 'GET /api/v1/auth/tokens': (r) => (up ? ok({ items: [token()], next_cursor: null }) : down(r)) })
     expect(await screen.findByRole('heading', { name: 'Not available offline' }, { timeout: 6000 })).toBeInTheDocument()
-    expect(screen.getByText('Ledger could not be reached. What is missing here was not loaded before; it loads by itself when the network returns.')).toBeInTheDocument()
+    expect(screen.getByText('Ledger could not be reached. What is missing here was not loaded before; it loads by itself when the network returns. Nothing can be saved until then.')).toBeInTheDocument()
+    // One box says it: no banner, and the page's own part only names what is missing.
+    expect(screen.queryByText(/You are offline\. Pages keep/)).toBeNull()
+    expect(screen.queryByText(/Cannot reach the server/)).toBeNull()
+    expect(screen.getByText(/^Could not load .*\.$/)).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
     up = true
     online(true)
     expect(await screen.findByText(token().name)).toBeInTheDocument()

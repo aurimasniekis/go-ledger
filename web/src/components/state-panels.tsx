@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react'
+import { useContext, type ComponentType, type ReactNode } from 'react'
 import { Inbox, OctagonX, RefreshCw } from 'lucide-react'
 import { useSessionEnd } from '@/lib/session-end'
 import { cn } from '@/lib/utils'
@@ -7,6 +7,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { Skeleton } from '@/components/skeleton'
 import { ApiError } from '@/lib/api'
 import { formatInstant } from '@/lib/format'
+import { OfflineSaid, isNetworkError } from '@/lib/connection'
 
 /**
  * The shared states of any screen that shows server data: loading, empty, stale, disconnected and failed.
@@ -84,6 +85,11 @@ function Retry({ onRetry, label = 'Try again' }: { onRetry: () => void; label?: 
 /** A server's message with its full stop, so what follows it (the reference) does not run into it. */
 const asSentence = (s: string) => (/[.!?…]$/.test(s) ? s : s + '.')
 
+/** What stands in a part's place while the shell's one box says why nothing loads, with its "Try again" (OfflineSaid). */
+function NotLoaded({ children }: { children: ReactNode }) {
+  return <p className="py-2 text-small text-muted-foreground">{children}</p>
+}
+
 /**
  * Something that could not be read. It never says that nothing was changed: the read changed nothing, but the panel can stand
  * under "X was added." or after a save whose answer was lost (C-UI-FAILED-2). Quiet (spec v2 2.4): the
@@ -104,6 +110,7 @@ export function FailedState({
   bare?: boolean
 }) {
   const api = error instanceof ApiError ? error : null
+  if (useContext(OfflineSaid) && isNetworkError(error)) return <NotLoaded>{asSentence(title)} {children}</NotLoaded>
   return (
     <div data-state-panel={bare ? undefined : true} role="alert" className={cn('space-y-2', !bare && 'clear-both rounded-xl border border-border bg-surface p-4')}>
       {/* Never narrower than its longest word, so no word is broken: where the word does not fit beside the icon (320 px at
@@ -131,12 +138,16 @@ export function FailedState({
 export function DisconnectedState({
   what = 'the server',
   children,
+  brief,
   onRetry,
 }: {
   what?: string
   children?: ReactNode
+  /** What is missing, without the reason: said instead of `children` while the shell's offline box gives it. */
+  brief?: ReactNode
   onRetry?: () => void
 }) {
+  if (useContext(OfflineSaid)) return <NotLoaded>{brief ?? children ?? 'Not loaded.'}</NotLoaded>
   return (
     <div data-state-panel role="alert" className="clear-both space-y-2 rounded-md border border-border-control bg-surface p-4">
       <StatusBadge status="disconnected" />
