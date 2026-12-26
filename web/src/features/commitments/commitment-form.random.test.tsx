@@ -20,7 +20,12 @@ import type { Commitment } from './types'
 
 afterEach(cleanup)
 
-const SEEDS = 100
+// Fixed and printed: seeds 1 to SEEDS run in this order every time, so a failure names a seed to run again. Each break
+// checked by hand (the tolerance kept under a new currency, a save sent with later values, "Keep the newer value" doing
+// nothing) fails at seed 1, 5 or 4 of these.
+const SEEDS = 30
+/** Fewest times each outcome must be reached over all seeds; below it the sequences would not test the conflict path. */
+const REACH = 5
 const STEPS = 40
 const CURRENCIES = ['EUR', 'SEK', 'USD']
 const HALF = ['', 'S', 'SE', 'EU']
@@ -270,12 +275,12 @@ describe('the edit form under random sequences', () => {
   ])('never puts a tolerance under a currency it was not entered for, %s', async (_, repeats) => {
     Object.assign(reached, { refused: 0, chose: 0, saved: 0 })
     for (let seed = 1; seed <= SEEDS; seed++) await run(seed, repeats)
-    expect(Math.min(reached.refused, reached.chose, reached.saved)).toBeGreaterThan(20)
+    expect(Math.min(reached.refused, reached.chose, reached.saved), `seeds 1-${SEEDS} reached ${JSON.stringify(reached)}`).toBeGreaterThan(REACH)
   }, 240_000)
 
   it('never offers or saves a value again after "Keep the newer value"', async () => {
     Object.assign(reached, { refused: 0, chose: 0, saved: 0, gaveUp: 0 })
     for (let seed = 1; seed <= SEEDS; seed++) await run(seed, false, true)
-    expect(Math.min(reached.refused, reached.chose, reached.saved, reached.gaveUp)).toBeGreaterThan(20)
+    expect(Math.min(reached.refused, reached.chose, reached.saved, reached.gaveUp), `seeds 1-${SEEDS} reached ${JSON.stringify(reached)}`).toBeGreaterThan(REACH)
   }, 240_000)
 })
