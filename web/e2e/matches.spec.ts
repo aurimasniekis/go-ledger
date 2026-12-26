@@ -1159,6 +1159,100 @@ test.describe('the foot, Undo and J on a decided card', () => {
   }
 })
 
+// A decided card keeps the height it had while it was open, so nothing moves under a second press. The room closes once
+// the card is off the screen and the page stands still; nothing on the screen moves then (ADR-0101, point 12).
+const queueOf = (n: number) =>
+  Array.from({ length: n }, (_, i) => {
+    const id = 'room' + String.fromCharCode(97 + i)
+    OCC['occ-' + id] = { name: 'Commitment ' + (i + 1), kind: 'service', due: '2026-11-22', amount: eur('20.00') }
+    return match(id, 'occ-' + id, { id: '01JD40R00M00000000000000' + String(i).padStart(2, '0'), date: '2026-11-16', account: BILLS, counterparty: null, description: 'INVOICE ' + (i + 1), amount: eur('-20.00') })
+  })
+const heights = (page: Page) => queue(page).locator(':scope > [role="listitem"]').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)))
+/** Scrolls so that the card is at the top of the screen, and says where every card on the screen is in that same moment. */
+const scrollToCard = (page: Page, i: number) => queue(page).locator(':scope > [role="listitem"]').evaluateAll((all, i) => {
+  all[i]!.scrollIntoView({ block: 'start', behavior: 'instant' })
+  return all.map((e) => Math.round(e.getBoundingClientRect().top))
+}, i)
+const onScreen = (page: Page) => queue(page).locator(':scope > [role="listitem"]').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)))
+async function openRoom(page: Page) {
+  const fake = await stub(page)
+  fake.state.matches = queueOf(14)
+  await page.goto('/matches')
+  await expect(queue(page).getByRole('article')).toHaveCount(14)
+  await expect(queue(page)).toContainText('Commitment 14')
+  return fake
+}
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    for (const motion of ['no-preference', 'reduce'] as const) {
+      const at = size.width + '-' + theme + (motion === 'reduce' ? '-reduced' : '')
+      test('the room of decided cards closes off the screen and moves nothing on it, ' + at, async ({ page }) => {
+        await page.setViewportSize(size)
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: motion })
+        const { posts } = await openRoom(page)
+        await page.addStyleTag({ content: '[data-toast] { display: none !important }' })
+        const before = await tops(page)
+        const held = await heights(page)
+        const decide = async (i: number) => {
+          await item(page, i).getByRole('button', { name: 'Confirm', exact: true }).click()
+          await expect(item(page, i)).toContainText('Confirmed: Commitment ' + (i + 1))
+        }
+        await decide(0)
+        // On a phone two cards fit, on a desktop window all three.
+        if (size.width > 1000) for (const i of [1, 2]) await decide(i)
+        await scrollToCard(page, 0)
+        await page.waitForTimeout(600)
+        expect(await tops(page), 'a decided card on the screen keeps its room').toEqual(before)
+        await shot(page, 'room-held-' + at)
+        if (size.width < 1000) for (const i of [1, 2]) await decide(i)
+
+        // Card 9 is under the pointer; the three decided ones are far above.
+        await page.mouse.move(size.width / 3, 120)
+        const seen = await scrollToCard(page, 8)
+        await expect.poll(async () => (await heights(page)).slice(0, 3).every((h, i) => h < held[i]! - 20), { message: 'the room closed' }).toBe(true)
+        const now = await onScreen(page)
+        for (const i of [8, 9, 10]) expect(Math.abs(now[i]! - seen[i]!), 'card ' + (i + 1) + ' stays where it was').toBeLessThanOrEqual(1)
+        expect((await heights(page)).slice(3), 'open cards keep their height').toEqual(held.slice(3))
+        await item(page, 8).getByRole('button', { name: 'Confirm', exact: true }).click()
+        await expect(item(page, 8)).toContainText('Confirmed: Commitment 9')
+        expect(posts.at(-1)).toBe('confirm:roomi')
+
+        // Back up: the decided cards are only as tall as what they say, and stay so.
+        await scrollToCard(page, 0)
+        await page.waitForTimeout(400)
+        await noOverflow(page)
+        await shot(page, 'room-closed-' + at)
+        // A decision below the screen closes as well, without a scroll.
+        expect((await heights(page))[8]).toBeLessThan(held[8]! - 20)
+      })
+    }
+
+    test('J moves on while the room above closes: the focused card stays still, ' + size.width + ' ' + theme, async ({ page }) => {
+      await page.setViewportSize(size)
+      await page.emulateMedia({ colorScheme: theme })
+      const { posts } = await openRoom(page)
+      const held = await heights(page)
+      for (let i = 0; i < 10; i++) {
+        await page.keyboard.press('j')
+        await expect(item(page, i)).toBeFocused()
+        const top = (await item(page, i).boundingBox())!.y
+        await page.waitForTimeout(350)
+        expect(Math.abs((await item(page, i).boundingBox())!.y - top), 'card ' + (i + 1)).toBeLessThanOrEqual(1)
+        await page.keyboard.press('c')
+        await expect(item(page, i)).toContainText('Confirmed: Commitment ' + (i + 1))
+        await expect(item(page, i)).toBeFocused()
+        expect(Math.abs((await item(page, i).boundingBox())!.y - top), 'card ' + (i + 1) + ' once decided').toBeLessThanOrEqual(1)
+      }
+      expect(posts).toHaveLength(10)
+      await page.keyboard.press('j')
+      await expect.poll(async () => (await heights(page))[0]!).toBeLessThan(held[0]! - 20)
+      // The one decision that can still be undone comes back in place, at its full height.
+      await item(page, 9).getByRole('button', { name: /^Undo/ }).click()
+      await expect(item(page, 9).getByRole('button', { name: 'Confirm', exact: true })).toBeVisible()
+    })
+  }
+}
+
 // Undo of a rejection (D-REJECT-UNDO), wherever the page offers it. The real server's side is in journey.spec.ts.
 const RULE = 'You can undo this until you decide another match or something else changes this occurrence.'
 const refuse = (page: Page) => page.route(/\/payment-matches\/e\/unreject$/, (r) =>
