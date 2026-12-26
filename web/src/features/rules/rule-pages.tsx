@@ -346,7 +346,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
             {notice}
           </p>
         )}
-        <FormError message={rowError} />
+        <FormError message={rowError} behind={unarchiving} />
         {stored && <StoredNote>{storedText(dirty)}</StoredNote>}
         {conflicted && (
           <div role="alert" data-testid="conflict" className="space-y-2 rounded-xl border border-status-error bg-status-error-bg p-3 text-sm text-status-error">
@@ -384,7 +384,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         >
           {formError && (
             <div className="lg:col-span-2">
-              <FormError message={formError} />
+              <FormError message={formError} behind={confirmingOn} />
             </div>
           )}
           <Section title="Rule" icon={ListFilter}>

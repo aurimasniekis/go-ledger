@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import AxeBuilder from '@axe-core/playwright'
-import type { Locator, Page } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { JOURNEY_PASSWORD, JOURNEY_USER } from './journey-data.mjs'
 
@@ -78,10 +78,18 @@ interface Question {
   open: (page: Page) => Promise<{ confirm: string; request: RegExp; state: () => Promise<unknown> }>
 }
 
+/** Opens a page from inside the app, so that the browser's Back stays in this document. */
+async function go(page: Page, path: string) {
+  await page.goto(url + '/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  // As the router numbers its entries: it goes back by the difference when a form asks to stay.
+  await page.evaluate((to) => history.pushState({ __TSR_index: (history.state?.__TSR_index ?? 0) + 1, key: 'e2e', __TSR_key: 'e2e' }, '', to), path)
+}
+
 async function storedKey(page: Page) {
   const now = () => read<{ version: number; api_key_set: boolean }>(page, '/api/v1/decision-providers/openai')
   await send(page, 'PATCH', '/api/v1/decision-providers/openai', { api_key: 'e2e-only-not-a-key', version: (await now()).version })
-  await page.goto(url + '/settings/decisions')
+  await go(page, '/settings/decisions')
   return async () => {
     const { version, api_key_set } = await now()
     return { version, api_key_set }
@@ -97,7 +105,7 @@ const questions: Question[] = [
     name: 'make a rule confirming',
     async open(page) {
       const rule = await newRule(page)
-      await page.goto(url + '/admin/rules/' + rule.id)
+      await go(page, '/admin/rules/' + rule.id)
       await page.getByRole('switch', { name: 'Confirming' }).click()
       await page.getByRole('button', { name: 'Save changes' }).click()
       return { confirm: 'Make it confirming', request: /^PATCH \/api\/v1\/rules\//, state: () => getRule(page, rule.id) }
@@ -110,7 +118,7 @@ const questions: Question[] = [
       const session = (await (await page.request.get(url + '/api/v1/auth/session')).json()) as { csrf_token: string }
       const archived = await page.request.post(url + '/api/v1/rules/' + rule.id + '/archive', { headers: { 'X-CSRF-Token': session.csrf_token, 'If-Match': `"${rule.version}"`, Origin: url } })
       expect(archived.ok()).toBe(true)
-      await page.goto(url + '/admin/rules/' + rule.id)
+      await go(page, '/admin/rules/' + rule.id)
       await page.getByRole('button', { name: 'Unarchive' }).click()
       return { confirm: 'Unarchive the rule', request: /\/unarchive$/, state: () => getRule(page, rule.id) }
     },
@@ -129,6 +137,31 @@ const questions: Question[] = [
       const state = await storedKey(page)
       await providerAction(page, /Reset/)
       return { confirm: 'Reset', request: /^DELETE \/api\/v1\/decision-providers\//, state }
+    },
+  },
+  {
+    name: 'reset a task',
+    async open(page) {
+      const now = () => read<{ version: number; model: string }>(page, '/api/v1/decision-tasks/categorisation')
+      await send(page, 'PATCH', '/api/v1/decision-tasks/categorisation', { model: 'e2e-model', version: (await now()).version })
+      await go(page, '/settings/decisions')
+      // Another segment of the same page: Back from it goes to the one before.
+      await page.getByRole('button', { name: /^Tasks/ }).click()
+      await page.getByRole('button', { name: 'Actions for Categorisation' }).click()
+      await page.getByRole('menuitem', { name: /Reset/ }).click()
+      return { confirm: 'Reset', request: /^DELETE \/api\/v1\/decision-tasks\//, state: async () => (await now()).model }
+    },
+  },
+  {
+    name: 'revoke a consent',
+    async open(page) {
+      const all = async () => (await read<{ items: { id: string; state: string }[] }>(page, '/api/v1/decision-consents')).items
+      for (const c of await all()) if (c.state === 'active') await send(page, 'POST', `/api/v1/decision-consents/${c.id}/revoke`, {})
+      const made = await send<{ id: string }>(page, 'POST', '/api/v1/decision-consents', { provider: 'openai', purpose: 'categorisation', terms: 'ledger-ui-consent-statement-1', fields: ['description'] })
+      await go(page, '/settings/decisions')
+      await page.getByRole('button', { name: /^Consents/ }).click()
+      await page.getByRole('button', { name: 'Revoke the OpenAI consent for Categorisation' }).click()
+      return { confirm: 'Revoke consent', request: /\/revoke$/, state: async () => (await all()).find((c) => c.id === made.id)?.state }
     },
   },
 ]
@@ -214,6 +247,116 @@ for (const q of questions)
     }
     answer()
     await expect(dialog).toHaveCount(0)
+  })
+
+/** Back, inside the app. The rule's form is changed, so it asks first. */
+async function back(page: Page, q: Question) {
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }))
+  await page.goBack()
+  if (q.name === 'make a rule confirming') await page.getByRole('button', { name: /^Leave (without saving|anyway)$/ }).click()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true)
+}
+
+for (const q of questions)
+  test(`${q.name}: leaving with Back gives the waiting try up, and nothing is sent when the network returns`, async ({ page }) => {
+    await signIn(page)
+    const { confirm, state } = await q.open(page)
+    const before = await state()
+    const sent = writes(page)
+    await confirmOffline(page, confirm)
+    await back(page, q)
+    await network(page, true)
+    await settle(page)
+    expect(sent).toEqual([])
+    expect(await state()).toEqual(before)
+  })
+
+test('make a rule confirming: staying, after Back asked, keeps the try waiting', async ({ page }) => {
+  await signIn(page)
+  const { confirm, state } = await questions[0]!.open(page)
+  const before = await state()
+  const dialog = await confirmOffline(page, confirm)
+  await page.goBack()
+  await page.getByRole('button', { name: 'Stay', exact: true }).click()
+  await expect(dialog.getByText(WAITING)).toBeVisible()
+  await network(page, true)
+  await expect(dialog).toHaveCount(0)
+  expect(await state()).not.toEqual(before)
+})
+
+const NOTICES = 'li[data-toast]'
+
+/** Confirms, holds the request, leaves; `answer` then says what the server's side of it was. */
+async function leaveWhileOut(page: Page, q: Question, answer: (r: Route) => Promise<void>) {
+  const { confirm, request, state } = await q.open(page)
+  const before = await state()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/v1/**', async (r) => {
+    if (r.request().method() === 'GET') return r.fallback()
+    await held
+    await answer(r)
+  })
+  const sent = writes(page)
+  await page.getByRole('alertdialog').getByRole('button', { name: confirm, exact: true }).click()
+  await expect.poll(() => sent.filter((r) => request.test(r)).length).toBe(1)
+  await back(page, q)
+  return { release: () => release(), sent, state, before }
+}
+
+const outcomes = [
+  { name: 'its answer is lost', title: /is not confirmed as saved/, stored: true, answer: async (r: Route) => { await r.fetch(); await r.abort() } },
+  { name: 'it is refused', title: /was not saved/, stored: false, answer: (r: Route) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ request_id: 'r', code: 'conflict', message: 'refused by the test' }) }) },
+  { name: 'it is saved', title: /was saved/, stored: true, answer: (r: Route) => r.fallback() },
+]
+// A lost answer for all six; a refusal and a success for two, one of each page.
+for (const q of questions)
+  for (const o of q === questions[0] || q === questions[3] ? outcomes : outcomes.slice(0, 1))
+    test(`${q.name}: left with the request out, a notice says once that ${o.name}`, async ({ page }) => {
+      await signIn(page)
+      const { release, sent, state, before } = await leaveWhileOut(page, q, o.answer)
+      await expect(page.locator(NOTICES)).toHaveCount(0)
+      release()
+      await expect(page.locator(NOTICES).filter({ hasText: o.title })).toHaveCount(1)
+      await settle(page)
+      await expect(page.locator(NOTICES)).toHaveCount(1)
+      expect(sent).toHaveLength(1)
+      if (o.stored) await expect.poll(state).not.toEqual(before)
+      else expect(await state()).toEqual(before)
+    })
+
+test('left with the request out and back on the page again, the notice is said once', async ({ page }) => {
+  await signIn(page)
+  const { release } = await leaveWhileOut(page, questions[3]!, outcomes[0]!.answer)
+  await page.goForward()
+  await expect(page.getByRole('button', { name: 'Actions for OpenAI' })).toBeVisible()
+  release()
+  await expect(page.locator(NOTICES).filter({ hasText: outcomes[0]!.title })).toHaveCount(1)
+  await settle(page)
+  await expect(page.locator(NOTICES)).toHaveCount(1)
+})
+
+// Both questions of the rule page: its own message behind them does not take the focus.
+for (const q of [questions[0]!, questions[1]!])
+  test(`${q.name}: Escape on the password prompt leaves the focus in the question`, async ({ page }) => {
+    await signIn(page)
+    const { confirm, request } = await q.open(page)
+    await page.route('**/api/v1/rules/**', (r) =>
+      request.test(r.request().method() + ' ' + new URL(r.request().url()).pathname)
+        ? r.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ request_id: 'r', code: 'reauthentication_required', message: 'confirm it is you' }) })
+        : r.fallback(),
+    )
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('button', { name: confirm, exact: true }).click()
+    const password = page.getByRole('dialog').getByLabel('Password')
+    await password.focus()
+    await page.keyboard.press('Escape')
+    await expect(password).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="alertdialog"]'))).toBe(true)
+    // And stays there, whatever the closing prompt does next.
+    await settle(page)
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[role="alertdialog"]'))).toBe(true)
   })
 
 async function giveUp(page: Page, q: Question, press: (dialog: Locator) => Promise<void>) {

@@ -180,6 +180,8 @@ export class TrackedSave {
   /** What was sent and got no answer, for a form that names a version (`sends`). */
   readonly unanswered = new Unanswered()
   private closed = false
+  /** Requests under way: handed to the network and not yet answered. */
+  private inFlight = 0
   private readonly listeners = new Set<() => void>()
 
   constructor(client: QueryClient) {
@@ -211,6 +213,9 @@ export class TrackedSave {
   /** Whether the form is still there for the answer. */
   heard = () => !this.closed || this.words.late === 'itself'
 
+  /** Whether a request is out without an answer yet. Not so once it has one, also while the run still deals with it. */
+  out = () => this.inFlight > 0
+
   /** Whether a run is under way. Asked on submit: a second press can come before the button is off. */
   busy = () => this.running().length > 0
 
@@ -219,6 +224,9 @@ export class TrackedSave {
     const all = this.running()
     if (all.length === 0) return new Promise<T>(() => {})
     all.forEach((r) => sent.add(r))
+    // A save after one that was let go is heard again, in a form that stayed.
+    this.closed = false
+    this.inFlight++
     this.listeners.forEach((fn) => fn())
     try {
       const answer = await request()
@@ -232,6 +240,8 @@ export class TrackedSave {
         if (what) this.unanswered.add(what)
       }
       throw e
+    } finally {
+      this.inFlight--
     }
   }
 
