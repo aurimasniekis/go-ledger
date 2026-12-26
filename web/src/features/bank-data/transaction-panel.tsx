@@ -355,7 +355,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
           </>
         )}
         {' · '}
-        <Money amount={link.amount.amount} currency={link.amount.currency} size="inline" />
+        <Money amount={link.amount.amount} currency={link.amount.currency} size="inline" wrapCode fit />
       </p>
       {/* One paragraph: the state, the engine's reason and, for a suggestion, that a similarity is a hint, never proof. Run
           together, the lines share their ends, which keeps Confirm and Reject above the fold on a laptop (1440x900). */}
@@ -517,11 +517,11 @@ export function TransactionPanel({
           </Fact>
           <Fact term="Counterparty">{t.bank_text_redacted ? <span className="text-muted-foreground">{TEXT_HIDDEN}</span> : t.counterparty || <span className="text-muted-foreground">None given</span>}</Fact>
           <Fact term="Amount">
-            <Money amount={t.amount.amount} currency={t.amount.currency} signed />
+            <Money amount={t.amount.amount} currency={t.amount.currency} signed wrapCode fit />
           </Fact>
           {t.instructed_amount && (
             <Fact term="Instructed amount">
-              <Money amount={t.instructed_amount.amount} currency={t.instructed_amount.currency} />
+              <Money amount={t.instructed_amount.amount} currency={t.instructed_amount.currency} wrapCode fit />
             </Fact>
           )}
           <Fact term="Status">

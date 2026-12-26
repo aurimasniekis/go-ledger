@@ -754,11 +754,12 @@ export async function expectTextInCards(root: Locator, label: string) {
 
 // Every sighted amount (Money's figure, with its sign and currency code) is whole: inside the screen, not cut by any box
 // that hides what does not fit, and not drawn over or under other text. A box that scrolls sideways is not a cut: what
-// runs out of it can be scrolled to. Returns how many amounts were measured.
+// runs out of it can be scrolled to. Nor does it run out of its card, and no box without text covers it (coveredAmounts).
+// Returns how many amounts were measured.
 export async function expectAmountsWhole(page: Page, label: string) {
   const { measured, wrong } = await page.evaluate(() => {
     // Each text node's line boxes, cut down to what its clipping ancestors leave visible.
-    const drawn: { node: Text; rects: DOMRect[]; seen: DOMRect[]; cut: number; scrolled: boolean }[] = []
+    const drawn: { node: Text; rects: DOMRect[]; seen: DOMRect[]; cut: number; cutUpDown: number; outOfCard: number; scrolled: boolean }[] = []
     const width = document.documentElement.clientWidth
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
@@ -773,22 +774,30 @@ export async function expectAmountsWhole(page: Page, label: string) {
       let bottom = Infinity
       let hidden = false
       let scrolled = false
+      let scrolledDown = false
+      let outOfCard = 0
       for (let p: Element | null = parent; p && p !== document.body; p = p.parentElement) {
         const b = p.getBoundingClientRect()
         const s = getComputedStyle(p)
         if (s.display === 'inline' || s.display === 'contents') continue
+        // The nearest card (a bordered box with round corners, as wide as a card): the amount stays within its sides.
+        if (!scrolled && outOfCard === 0 && parseFloat(s.borderRightWidth) > 0 && parseFloat(s.borderTopRightRadius) >= 12 && b.width > 200)
+          outOfCard = Math.max(0, ...rects.map((r) => Math.max(b.left - r.left, r.right - b.right)))
         // Text for screen readers only is in a 1 px box.
         if (b.width <= 1 || b.height <= 1) hidden = true
         if (s.overflowX === 'auto' || s.overflowX === 'scroll') scrolled = true
         // Past a box that scrolls, only its own frame is on the screen: an outer box does not cut what can be scrolled to.
         if (s.overflowX !== 'visible' && !scrolled) { left = Math.max(left, b.left); right = Math.min(right, b.right) }
-        if (s.overflowY === 'hidden' || s.overflowY === 'clip') { top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom) }
+        if (s.overflowY === 'auto' || s.overflowY === 'scroll') scrolledDown = true
+        if ((s.overflowY === 'hidden' || s.overflowY === 'clip') && !scrolledDown) { top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom) }
       }
       if (hidden || rects.length === 0) continue
       const seen = rects.map((r) => new DOMRect(Math.max(r.left, left), Math.max(r.top, top), Math.max(0, Math.min(r.right, right) - Math.max(r.left, left)), Math.max(0, Math.min(r.bottom, bottom) - Math.max(r.top, top))))
       // How many px of a line are cut off at its sides.
       const cut = scrolled ? 0 : Math.max(0, ...rects.map((r) => Math.max(left - r.left, r.right - right)))
-      drawn.push({ node: n, rects, seen: seen.filter((r) => r.width > 0 && r.height > 0), cut, scrolled })
+      // The same from above and below. A line box is taller than its figures, so a little of it may be hidden.
+      const cutUpDown = Math.max(0, ...rects.map((r) => { const c = Math.max(top - r.top, r.bottom - bottom); return c > 0.15 * r.height ? c : 0 }))
+      drawn.push({ node: n, rects, seen: seen.filter((r) => r.width > 0 && r.height > 0), cut, cutUpDown, outOfCard, scrolled })
     }
     const out = new Set<string>()
     const amounts = new Set<Element>()
@@ -798,6 +807,8 @@ export async function expectAmountsWhole(page: Page, label: string) {
       amounts.add(amount)
       const text = '"' + (amount.textContent ?? '').trim() + '"'
       if (a.cut > 0.5) out.add(text + ' is cut by ' + Math.ceil(a.cut) + ' px')
+      if (a.cutUpDown > 0) out.add(text + ' is cut from above or below by ' + Math.ceil(a.cutUpDown) + ' px')
+      if (a.outOfCard > 0.5) out.add(text + ' runs out of its card by ' + Math.ceil(a.outOfCard) + ' px')
       // The sentence an inline amount stands in is its own neighbour; its own Money span's other parts are too.
       for (const b of drawn) {
         if (amount.contains(b.node)) continue
@@ -809,8 +820,61 @@ export async function expectAmountsWhole(page: Page, label: string) {
     }
     return { measured: amounts.size, wrong: [...out].slice(0, 12) }
   })
-  expect.soft(wrong, label + ': amounts that are not whole').toEqual([])
+  expect.soft([...wrong, ...(await coveredAmounts(page))], label + ': amounts that are not whole').toEqual([])
   return measured
+}
+
+// The amounts a box covers, with text or without: each amount is brought to the middle of the window (the page only is
+// scrolled, so no box that hides its content moves) and asked what is drawn on top at points across it. A box counts when it
+// paints something; one that only takes presses (a stretched link) does not.
+async function coveredAmounts(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const [x0, y0] = [window.scrollX, window.scrollY]
+    const style = document.createElement('style')
+    // A box that lets presses through covers all the same.
+    style.textContent = '* { pointer-events: auto !important; scroll-behavior: auto !important }'
+    document.head.append(style)
+    const clear = (c: string) => c === 'transparent' || /(,|\/)\s*0\)$/.test(c)
+    const paints = (e: Element) => {
+      if (['IMG', 'svg', 'CANVAS', 'VIDEO', 'INPUT'].includes(e.tagName)) return true
+      return [null, '::before', '::after'].some((pseudo) => {
+        const s = getComputedStyle(e, pseudo)
+        if (pseudo && s.content === 'none') return false
+        return !clear(s.backgroundColor) || s.backgroundImage !== 'none' || (parseFloat(s.borderTopWidth) > 0 && !clear(s.borderTopColor) && parseFloat(s.height) < 4)
+      })
+    }
+    const stays = (e: Element) => { for (let p: Element | null = e; p; p = p.parentElement) if (['fixed', 'sticky'].includes(getComputedStyle(p).position)) return true; return false }
+    const out = new Set<string>()
+    for (const amount of document.querySelectorAll('[data-amount="visual"]')) {
+      if (!amount.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      // Text for screen readers only is in a 1 px box.
+      let forReaders = false
+      for (let p = amount.parentElement; p && p !== document.body; p = p.parentElement) {
+        const b = p.getBoundingClientRect()
+        const d = getComputedStyle(p).display
+        if (d !== 'inline' && d !== 'contents' && (b.width <= 1 || b.height <= 1)) forReaders = true
+      }
+      if (forReaders) continue
+      const first = amount.getBoundingClientRect()
+      window.scrollTo(x0, window.scrollY + first.top + first.height / 2 - window.innerHeight / 2)
+      for (const r of amount.getClientRects()) {
+        if (r.width <= 1 || r.height <= 1) continue
+        for (const x of [r.left + 2, r.left + r.width / 4, r.left + r.width / 2, r.right - r.width / 4, r.right - 2]) {
+          for (const y of [r.top + r.height * 0.3, r.top + r.height / 2, r.top + r.height * 0.7]) {
+            for (const hit of document.elementsFromPoint(x, y)) {
+              if (amount.contains(hit) || hit.contains(amount)) break
+              // A bar that stays in place while the page scrolls under it covers no amount for good.
+              if (stays(hit) && !stays(amount)) continue
+              if (paints(hit)) out.add('"' + (amount.textContent ?? '').trim() + '" is covered by ' + hit.tagName.toLowerCase() + '.' + String(hit.getAttribute('class')).slice(0, 60))
+            }
+          }
+        }
+      }
+    }
+    style.remove()
+    window.scrollTo(x0, y0)
+    return [...out].slice(0, 8)
+  })
 }
 
 // No text is cut by its own box ("Emergency fu…"): every box that hides what does not fit holds all of its words. `but`

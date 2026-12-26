@@ -104,7 +104,7 @@ export function BalanceChart({ id, className }: { id: string; className?: string
           items.length < 2 ? (
             // One snapshot is a point, not a line: say it in words instead of drawing a flat line across 90 days.
             <p key={currency} className="text-small text-muted-foreground" data-testid="balance-chart-single">
-              One balance so far: <Money amount={items[0]!.amount.amount} currency={items[0]!.amount.currency} className="font-semibold text-foreground" />
+              One balance so far: <Money amount={items[0]!.amount.amount} currency={items[0]!.amount.currency} className="font-semibold text-foreground" wrapCode fit />
               {items[0]!.reference_date ? (
                 <>
                   , bank date <DateText value={items[0]!.reference_date} />

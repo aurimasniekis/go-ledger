@@ -39,9 +39,6 @@ const FIT: Partial<Record<MoneySize, { value: string }>> = {
   hero: { value: '[--money-size:var(--text-hero-sm)] [--money-base:40px] [--money-code:2.25rem] leading-[1.2] lg:[--money-size:var(--text-hero)] lg:[--money-base:44px] lg:[--money-code:2.5rem] lg:leading-[calc(48/44)]' },
   tile: { value: '[--money-size:min(var(--text-tile-sm),40px)] [--money-base:22px] [--money-code:1.75rem] leading-[calc(28/22)] lg:[--money-size:min(var(--text-tile),44px)] lg:[--money-base:30px] lg:[--money-code:2rem] lg:leading-[1.2]' },
 }
-// A row amount given `fit` uses the same rule in a row that is its size container (@container on an ancestor): its 100 %
-// size is also its floor, so it shrinks only when the figure does not fit the row, and never below that.
-const FIT_ROW = '[--money-size:var(--text-small)] [--money-base:13px] [--money-code:1.75rem]'
 const FIT_TENTHS_EM_PER_CHARACTER = 6
 const FIT_TENTHS_EM_SEPARATOR = 3
 
@@ -138,6 +135,15 @@ function fitSize(n: number) {
   return 'max(min(var(--money-size), (100cqi - var(--money-code)) / ' + withCode + '), min(var(--money-size), 100cqi / ' + alone + ', max(var(--money-base), 1rem)))'
 }
 
+// A row or inline amount given `fit` uses the same rule against its nearest @container. It is set inside the amount's own
+// span, so 1em is the size that span would have had: the amount is unchanged where it fits, and shrinks, never below 13 px,
+// only where it does not.
+function fitRowSize(n: number, code: boolean) {
+  const withCode = (n * FIT_TENTHS_EM_PER_CHARACTER + (code ? FIT_TENTHS_EM_SEPARATOR : 0)) / 10
+  const alone = (n * FIT_TENTHS_EM_PER_CHARACTER) / 10
+  return 'max(min(13px, 1em), min(1em, (100cqi - ' + (code ? '1.75rem' : '0rem') + ') / ' + withCode + '), min(1em, 100cqi / ' + alone + ', max(13px, 1rem)))'
+}
+
 // A U+202F separator in its own span: normal tracking, and 0.07em of space before it, so the separator reads apart when
 // the figure is tracked tight (tile and hero sizes). Used between groups and before the currency code. The characters
 // are unchanged; only the spacing differs.
@@ -174,6 +180,8 @@ function Grouped({ text, breakAt = false }: { text: string; breakAt?: boolean })
  *   is already beside it; the spoken text keeps it.
  * - `wrapCode`: let a row or inline amount's code move under (or after) its figure when the two do not fit (outside
  *   tables only): a long amount in a sentence on a phone at 200 % text.
+ * - `fit`: with `wrapCode`, the amount also shrinks, never below 13 px, when its figure does not fit the nearest
+ *   @container: one line stays one number. It never grows past the size around it, so it is unchanged where it fits.
  * - `secondary`: a figure of a further-currency well inside a tile (not the lead figure); it does not lower the stat cap.
  * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
  *   coloured as an error: money direction is not good or bad.
@@ -198,7 +206,7 @@ export function Money({
   direction?: boolean
   code?: boolean
   wrapCode?: boolean
-  /** A row amount with `wrapCode` that must stay inside a narrow row at large text sizes (see FIT_ROW). */
+  /** A row or inline amount with `wrapCode` that must stay inside a narrow box at large text sizes (see fitRowSize). */
   fit?: boolean
   /** A figure of a secondary-currency well inside a tile: it is fitted and capped as a tile, but is left out of the
    *  stat cap (decision C-UI-TS-3). */
@@ -223,7 +231,6 @@ export function Money({
   const statCap = scope?.caps.tile ?? heroCap
   let fontSize: string | undefined
   if (fit) fontSize = fitSize(Math.max(shown.length, rowChars))
-  if (fitRow) fontSize = 'max(var(--money-base), ' + fitSize(shown.length) + ')'
   if (size === 'tile' && heroCap !== undefined) fontSize = 'min(' + fontSize + ', ' + heroCap + 'px)'
   if (size === 'stat' && statCap !== undefined) fontSize = 'max(' + STAT_BASE + ', min(var(--text-stat), ' + statCap + 'px))'
   // A tile whose size changed (the hero cap reached it) changes the tile cap in turn: measured again before the paint.
@@ -239,13 +246,13 @@ export function Money({
   return (
     <span
       ref={ref}
-      className={cn('tabular-nums', fit ? fit.value : !codeBreak && 'whitespace-nowrap', fitRow && FIT_ROW, s.value, direction && !negative && !zero && 'text-status-paid', className)}
+      className={cn('tabular-nums', fit ? fit.value : !codeBreak && 'whitespace-nowrap', s.value, direction && !negative && !zero && 'text-status-paid', className)}
       data-money={size === 'hero' || size === 'tile' || size === 'stat' ? size : undefined}
-      data-money-fit={fit ? '' : undefined}
+      data-money-fit={fit || fitRow ? '' : undefined}
       data-money-secondary={secondary ? '' : undefined}
       style={fontSize ? { fontSize } : undefined}
     >
-      <span aria-hidden data-amount="visual">
+      <span aria-hidden data-amount="visual" style={fitRow ? { fontSize: fitRowSize(shown.length, code) } : undefined}>
         {size === 'stat' ? (
           // The figure keeps the stat line height (28/20); the amount's own line height is 1, so a currency code that
           // wraps under the figure sits close under it instead of a full stat line below.

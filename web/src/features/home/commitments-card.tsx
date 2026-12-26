@@ -357,8 +357,8 @@ function Row({
     ) : null,
     partial ? (
       <span key="m" data-testid="row-paid">
-        <Money amount={paid.amount} currency={paid.currency} size="inline" /> of{' '}
-        <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} /> paid
+        <Money amount={paid.amount} currency={paid.currency} size="inline" wrapCode fit /> of{' '}
+        <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} wrapCode fit /> paid
       </span>
     ) : null,
     waiting ? <span key="w" className="@[8rem]:whitespace-nowrap">suggestion waiting</span> : null,
@@ -390,12 +390,12 @@ function Row({
           // The code and "left" are joined by a no-break space, so they wrap together (never "left" alone); the figure and
           // its words are right-aligned on every line.
           <span data-testid="row-remainder" className="block min-w-0 max-w-full text-right">
-            <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" wrapCode className="text-small" />
+            <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" wrapCode className="text-small" fit />
             {' '}
             <span className="text-label font-normal text-muted-foreground">left</span>
           </span>
         ) : (
-          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" wrapCode className="text-small" />
+          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" wrapCode className="text-small" fit />
         )}
         {/* A partly paid row that is overdue takes the overdue state (its colour, not the upcoming blue). Below 8rem of list
             (a 320 px phone at 200 % text) the icon goes and the words wrap, so the chip never runs past the row; wider

@@ -587,12 +587,13 @@ test.describe('Bento type scale: text on every page doubles at 200%, and nothing
   }
 })
 
-// Amounts in lists, with the demo figures and with seven-digit ones (every amount of every API answer is lengthened).
-// Before the tests that add commitments, so that the figures are the demo's (Month, Outlook and Commitments still cut
-// figures from a million up at 320 and 390 px with 200% text). AMOUNT_SHOTS_DIR, when set, receives Transactions at 1024 and 1280 with 200% text, in both themes.
-for (const figures of ['demo', 'seven-digit'] as const)
+// Amounts on the pages that show money, with the demo figures and with seven-digit ones (every amount of every API
+// answer is lengthened: a million and more). The demo run is before the tests that add commitments, so that its figures
+// are the demo's; the seven-digit run is after the partly paid and overdue rows, so that Month, Outlook and Commitments
+// show those too. AMOUNT_PAGES, when set, names the pages to check (comma separated).
+function amountsAreWhole(figures: 'demo' | 'seven-digit') {
   test('every amount is whole from 320 to 1440 px and 100 to 200% text, ' + figures + ' figures', async ({ page }) => {
-    test.setTimeout(600_000)
+    test.setTimeout(900_000)
     if (figures === 'seven-digit')
       await page.route('**/api/v1/**', async (route) => {
         if (route.request().method() !== 'GET') return route.fallback()
@@ -619,11 +620,14 @@ for (const figures of ['demo', 'seven-digit'] as const)
       for (const [path, name] of paths) {
         if (only && !only.includes(name)) continue
         await settled(page, path)
-        for (const size of name === 'transactions' ? [100, 150, 200] : [100, 200]) {
+        for (const size of [100, 150, 200]) {
           await page.addStyleTag({ content: 'html { font-size: ' + size + '% }' })
           await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
           const label = name + ' at ' + width + ' px, ' + size + '%'
+          if (process.env.SHOTS && figures === process.env.SHOTS_FIGURES && process.env.SHOTS_AT!.split(',').includes(width + '-' + size)) await page.screenshot({ path: process.env.SHOTS + '/' + name + '-' + width + '-' + size + '.png', fullPage: true })
           const measured = await expectAmountsWhole(page, label)
+          // Not an empty state: these pages are checked with their rows.
+          if (['month', 'outlook', 'commitments', 'matches'].includes(name)) expect(measured, label + ': amounts are measured').toBeGreaterThan(1)
           if (name === 'transactions') {
             expect(measured, label + ': amounts are measured').toBeGreaterThan(10)
             // A payee has room for a word at least; shortened, its row opens the whole name.
@@ -638,6 +642,8 @@ for (const figures of ['demo', 'seven-digit'] as const)
       }
     }
   })
+}
+amountsAreWhole('demo')
 
 test('captures of Transactions with 200% text at 1024 and 1280', async ({ page }) => {
   const dir = process.env.AMOUNT_SHOTS_DIR
@@ -891,6 +897,8 @@ async function expectFiguresApart(page: Page, label: string) {
     }
   }
 }
+
+amountsAreWhole('seven-digit')
 
 test('Home figures keep a gap at 320 and 390 px, 100% and 200% text, and the overdue chip groups its amount', async ({ page }) => {
   // Paid, Upcoming and Overdue (the commitments card) are apart at every size: see expectFiguresApart.

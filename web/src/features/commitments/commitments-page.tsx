@@ -397,7 +397,7 @@ function NameLink({ r, wrap = false, className }: { r: Row; wrap?: boolean; clas
         'block rounded-sm font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         // Wrapped names break between words; a word longer than the line still breaks rather than overflow. Below 17rem
         // (a phone at 200 % text) the whole name shows, unclamped.
-        wrap ? 'line-clamp-2 break-words @max-[17rem]:line-clamp-none' : 'truncate',
+        wrap ? 'line-clamp-2 break-words @max-[17rem]/row:line-clamp-none' : 'truncate',
         className,
       )}
     >
@@ -539,16 +539,17 @@ function CommitmentFeed({ rows, facts, ...menu }: ListProps) {
           // "Due" for an occurrence this month that is past due or that an ended commitment still owes; "Next" otherwise.
           const prefix = due && (due.pastDue || ended) ? 'Due ' : due ? 'Next ' : ''
           return (
-            <li key={r.id} data-commitment={r.id} className="@container">
+            <li key={r.id} data-commitment={r.id} className="@container/row">
               <div className="flex items-start gap-3 py-2.5 pr-2 pl-4">
                 <IconBox icon={kindIcon(r.kind)} className="mt-0.5 hidden bg-muted text-muted-foreground @min-[20rem]:grid" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1">
-                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+                    {/* The room beside the menu, which the amount fits (Money, `fit`). */}
+                    <div className="@container flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
                       <NameLink r={r} wrap className="min-w-0 flex-[1_1_6rem] text-small" />
                       {r.amount && (
                         <span className="ml-auto max-w-full shrink-0 text-right" data-part="amount">
-                          <Money amount={r.amount.amount} currency={r.amount.currency} className="text-small" />
+                          <Money amount={r.amount.amount} currency={r.amount.currency} className="text-small" wrapCode fit />
                         </span>
                       )}
                     </div>
