@@ -360,6 +360,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
   const canKeep = write && !!occ.data && !occ.data.cancelled_at && !paid && !manual
   const invalidate = () => void refreshMatches(qc)
   const keep = useMutation({
+    meta: { what: 'The recorded payment' },
     mutationFn: (version: number) => recordPayment(m.occurrence_id, { amount: m.amount.amount, currency: m.amount.currency, paid_on: when }, version),
     onSuccess: (saved) => {
       toast({

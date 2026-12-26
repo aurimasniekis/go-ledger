@@ -39,6 +39,7 @@ export function AlertCard({ alert: a, grants, offline, onSaved, onFailed }: { al
   const qc = useQueryClient()
   const titleId = useId()
   const dismiss = useMutation({
+    meta: { what: 'The dismissal of an alert' },
     mutationFn: () => dismissAlert(a.id),
     onSuccess: () => onSaved(`Dismissed: "${KIND[a.kind]}". It stays in the closed list.`),
     // The page says why: a closed alert leaves the open list on the reload below, and this card with it.

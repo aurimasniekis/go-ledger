@@ -187,6 +187,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
     if (isConflict(e)) void qc.invalidateQueries({ queryKey: merchantKey(m.id) })
   }
   const archive = useMutation({
+    meta: { what: (v: { to: boolean }) => (v.to ? 'The archiving of ' : 'The unarchiving of ') + m.display_name },
     mutationFn: (v: { to: boolean; undo?: boolean }) => archiveMerchant(m, v.to),
     onMutate: () => setRowError(undefined),
     onSuccess: async (r, v) => {

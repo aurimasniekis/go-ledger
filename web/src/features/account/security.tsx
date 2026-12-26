@@ -302,6 +302,7 @@ function SingleSignOn({ toTitle }: { toTitle: () => void }) {
   const [unlinking, setUnlinking] = useState(false)
   const unlinked = useRef(false)
   const link = useMutation({
+    meta: { what: 'The link to single sign-on' },
     mutationFn: async () => {
       const r = await apiFetch<{ authorization_url: string }>(api('/auth/oidc/link'), { method: 'POST', json: { return_to: '/account/security' } })
       navigation.goTo(r.authorization_url)

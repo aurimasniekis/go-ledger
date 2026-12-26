@@ -231,6 +231,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   const focus = useFocusRestore()
 
   const save = useOptimisticSave<ActionInput, PaymentMatch>({
+    what: 'The decision on a payment match',
     queryKey: matchesKey,
     mutationFn: async (v) => {
       const saved = await matchAction(listed.id, v)

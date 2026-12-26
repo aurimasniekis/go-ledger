@@ -4,8 +4,10 @@ import { focusManager, useQueryClient } from '@tanstack/react-query'
 import { ApiError, setCsrfToken, setSessionLostHandler } from '@/lib/api'
 import { useSession } from '@/lib/auth'
 import { releasePerson } from '@/lib/page-person'
+import { nameOf } from '@/lib/saves'
+import { waitingIn } from '@/lib/sign-out'
 import { freezePage } from '@/lib/freeze'
-import { clearSecretFields, hasSentOut, hasUnsaved, holdPage, markSessionOver, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
+import { clearSecretFields, hasSentOut, hasUnsaved, holdPage, markSessionOver, noteNotSaved, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
 import { isSignInPath } from '@/lib/way-back'
 import { SessionEndedNotice } from '@/components/session-ended-notice'
 import { Button } from '@/components/ui/button'
@@ -142,12 +144,19 @@ export function RequireSession() {
   useEffect(() => {
     if (!ended) return
     markSessionOver()
+    // What waits to be sent is never sent now, not after the same person signs in again and not as anybody else: it is
+    // taken out of the queue, with what it holds, and named.
+    const cache = qc.getMutationCache()
+    for (const m of waitingIn(cache)) {
+      noteNotSaved(nameOf(m))
+      cache.remove(m)
+    }
     focusManager.setFocused(false)
     void qc.cancelQueries()
     clearSecretFields()
     // A moment for the forms to take the emptied fields, and for a secret shown once to be taken off the screen.
     const t = setTimeout(() => {
-      if (hasUnsaved() || hasSentOut() || sessionEnd().removed) holdPage(() => leaveNow.current())
+      if (hasUnsaved() || hasSentOut() || sessionEnd().removed || sessionEnd().notSaved.length > 0) holdPage(() => leaveNow.current())
       else leaveNow.current()
     }, 30)
     return () => clearTimeout(t)

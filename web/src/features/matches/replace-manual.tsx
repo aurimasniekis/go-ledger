@@ -81,6 +81,7 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
   const focus = useFocusRestore()
   const qc = useQueryClient()
   const save = useOptimisticSave<{ ids: string[]; allowOverpayment?: boolean }, PaymentMatch>({
+    what: 'The confirmation of a payment match',
     queryKey: matchesKey,
     mutationFn: async (v) => {
       try {
@@ -200,6 +201,7 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
   /** A press got no answer that says what became of it: a later refusal does not say the match stays confirmed. */
   const [unsure, setUnsure] = useState(false)
   const undo = useMutation({
+    meta: { what: 'The Undo of a confirmed match' },
     mutationFn: async () => {
       try {
         // An earlier try that went through is found here: the server then answers with the suggestion.

@@ -10,6 +10,8 @@ export interface SessionEnd {
   held: boolean
   /** Something typed on the page was not saved, or was sent and not confirmed. */
   unsaved: Unsaved | undefined
+  /** Saves and actions that were waiting to be sent, by name: they are not made (lib/saves, nameOf). */
+  notSaved: readonly string[]
   /** A password or code that had been typed was emptied. */
   cleared: boolean
   /** What the notice says about something sent that had no answer when the session ended. */
@@ -27,7 +29,7 @@ export type Removed = 'token' | 'recovery-codes' | 'setup-key'
 /** 'typed': not saved. 'sent': out, or its answer was lost, so it may be saved. 'both': the page has each kind. */
 export type Unsaved = 'typed' | 'sent' | 'both'
 
-const LIVE = { over: false, held: false, unsaved: undefined, sent: undefined, cleared: false, removed: undefined, refusal: undefined }
+const LIVE = { over: false, held: false, unsaved: undefined, sent: undefined, notSaved: [] as readonly string[], cleared: false, removed: undefined, refusal: undefined }
 let state: SessionEnd = { ...LIVE, top: undefined }
 let signInAgain = () => {}
 const places: string[] = []
@@ -65,6 +67,7 @@ export function noteSentOut(text: string) {
 export const signInFromHeldPage = () => signInAgain()
 export const noteSecretRemoved = (removed: Removed) => set({ removed })
 export const noteRefusal = (refusal: string) => set({ refusal })
+export const noteNotSaved = (name: string) => set({ notSaved: [...state.notSaved, name] })
 
 /**
  * The open state of a menu or popover, which closes when the session ends: left open it would lie over the notice, hide
@@ -232,6 +235,7 @@ export function forgetSaves() {
   unconfirmed.clear()
   refused.clear()
   submitted = undefined
+  if (state.notSaved.length > 0) set({ notSaved: [] })
 }
 
 /** 'sent' when a save from inside `el` is not confirmed; for a form that reports its own unsaved state. */

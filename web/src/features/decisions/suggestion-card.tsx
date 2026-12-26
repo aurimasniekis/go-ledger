@@ -152,6 +152,7 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswer
   }, [result])
 
   const run = useMutation({
+    meta: { what: 'The answer to a suggestion' },
     mutationFn: (a: { kind: 'accept' | 'reject' | 'revert' } | { kind: 'correct'; answer: Parameters<typeof correctSuggestion>[1] }) =>
       a.kind === 'correct' ? correctSuggestion(s.id, a.answer) : suggestionAction(s.id, a.kind),
     onMutate: () => setResult(null),

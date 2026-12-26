@@ -228,6 +228,7 @@ function DefinitionSection({
   // Archiving is reversible, so it needs no confirmation: it says what happened and offers Undo. The notice appears only
   // after the server has accepted the change.
   const archive = useMutation({
+    meta: { what: (v: { d: Definition; archive: boolean }) => (v.archive ? 'The archiving of ' : 'The unarchiving of ') + v.d.name },
     mutationFn: (v: { d: Definition; archive: boolean; undo?: boolean }) => archiveDefinition(kind, v.d, v.archive),
     onMutate: () => setRowError(undefined),
     onSuccess: async (d, v) => {
@@ -740,6 +741,7 @@ function MembersList({ bucket, canWrite }: { bucket: Definition; canWrite: boole
   const q = useBucketMembers(bucket.id)
   useLoadAll(q)
   const remove = useMutation({
+    meta: { what: 'The removal of a member from ' + bucket.name },
     mutationFn: (m: BucketMember) => removeBucketMember(bucket.id, m.object_type, m.object_id),
     onSettled: () => qc.invalidateQueries({ queryKey: orgKey }),
   })
