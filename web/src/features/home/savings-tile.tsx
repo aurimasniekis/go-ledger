@@ -27,7 +27,7 @@ function Totals({ row, size }: { row: PurposeRow; size: 'stat' | 'row' }) {
   return (
     <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-0.5">
       {row.totals.map((m) => (
-        <Money key={m.currency} amount={m.amount} currency={m.currency} size={size} />
+        <Money key={m.currency} amount={m.amount} currency={m.currency} size={size} wrapCode />
       ))}
     </div>
   )

@@ -82,9 +82,9 @@ export function PurposesCard({ query, reporting, className }: { query: UseQueryR
                     {note ? ' · ' + note : ''}
                   </p>
                 </div>
-                <div className="ml-auto flex shrink-0 flex-col items-end gap-0.5">
+                <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-0.5 text-right">
                   {r.totals.map((m) => (
-                    <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" />
+                    <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode />
                   ))}
                 </div>
               </li>
