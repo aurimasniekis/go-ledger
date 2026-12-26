@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 import { ApiError, splitErrors } from '@/lib/api'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
+import { lostAnswer } from '@/lib/saves'
 import { useGrantConsent, useRevokeConsent } from './api'
 import { NameCell } from './name-cell'
 import { ATTESTATIONS, explained, fieldNames, NEVER_SENT, PROVIDER_NAME, providerName, sameSet, SENDABLE_FIELDS, TASK_NAME, taskName } from './shared'
@@ -186,6 +187,8 @@ const MaySend = ({ c }: { c: DecisionConsent }) => (
 export function Consents({ rows, canWrite, revokedRef, onRevoked, onStart }: { rows: DecisionConsent[]; canWrite: boolean; /** The message that says a consent was revoked: the Revoke button is gone by then, so focus goes there. */ revokedRef: RefObject<HTMLElement | null>; onRevoked: () => void; onStart: () => void }) {
   const [revoking, setRevoking] = useState<DecisionConsent | null>(null)
   const [open, setOpen] = useState(false)
+  /** The consents whose revocation got no answer: the save is one for all of them. */
+  const [unanswered, setUnanswered] = useState<readonly string[]>([])
   const revoked = useRef(false)
   const revoke = useRevokeConsent()
   const title = (c: DecisionConsent) => providerName(c.provider) + ' consent for ' + taskName(c.purpose)
@@ -237,7 +240,8 @@ export function Consents({ rows, canWrite, revokedRef, onRevoked, onStart }: { r
           }
           confirmLabel="Revoke consent"
           check="It is not known whether the consent was revoked: treat it as still given until the list shows otherwise."
-          waiting={revoke.isPaused}
+          save={revoke}
+          earlierLost={unanswered.includes(revoking.id)}
           onCloseAutoFocus={(e) => {
             if (revoked.current) {
               revoked.current = false
@@ -247,7 +251,10 @@ export function Consents({ rows, canWrite, revokedRef, onRevoked, onStart }: { r
           }}
           onConfirm={async () => {
             revoked.current = false
-            await explained(revoke.mutateAsync(revoking.id))
+            await explained(revoke.mutateAsync(revoking.id)).catch((e: unknown) => {
+              if (lostAnswer(e)) setUnanswered((ids) => [...ids, revoking.id])
+              throw e
+            })
             revoked.current = true
             onRevoked()
           }}

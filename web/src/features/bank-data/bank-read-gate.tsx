@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { NoReadBand } from '@/components/band'
 import { PageHeader } from '@/components/page-header'
+import { Unread, useUnread } from '@/components/query-state'
 import { Skeleton } from '@/components/skeleton'
 import { holds, useMe } from '@/lib/auth'
 
@@ -11,6 +12,7 @@ import { holds, useMe } from '@/lib/auth'
  */
 export function BankReadGate({ title, description, hidden, children }: { title: string; description?: string; hidden: string; children: ReactNode }) {
   const me = useMe()
+  const slow = useUnread(me, 'your permissions')
   if (me.isFetched && (!me.data || holds(me.data.grants, 'connections:read'))) return <>{children}</>
   return (
     <div>
@@ -19,6 +21,9 @@ export function BankReadGate({ title, description, hidden, children }: { title: 
         <NoReadBand grant="connections:read" what="bank connections">
           {hidden}
         </NoReadBand>
+      ) : slow ? (
+        // A first answer that takes more than a second: say what the page waits for.
+        <Unread query={me} label="your permissions" />
       ) : (
         <div role="status">
           <span className="sr-only">Loading {title.toLowerCase()}…</span>

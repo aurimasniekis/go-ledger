@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { NoReadBand } from '@/components/band'
 import { useAnnounce } from '@/components/announcer'
 import { useToast } from '@/components/toast'
+import { useSaysMeUnread } from '@/components/me-unread'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { formatAmount } from '@/lib/format'
@@ -42,6 +43,7 @@ import { useCashFlow } from '@/features/cash-flow/api'
  */
 export function HomePage() {
   const me = useMe()
+  useSaysMeUnread(!me.data)
   // Home's parts depend on the grants and the reporting day, so they wait for /me; the page title does not.
   if (!me.data) {
     return (

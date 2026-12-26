@@ -216,6 +216,224 @@ describe('a confirmation while its save waits for the network', () => {
     await waitFor(() => expect(within(dialog).queryByText(WAITING)).toBeNull())
   })
 
+  const waitingCases = CASES.filter((c) => c.waits)
+  /** Presses confirm while there is no network. */
+  const confirmOffline = async (user: UserEvent, c: Case) => {
+    await c.open(user)
+    const dialog = await screen.findByRole('alertdialog')
+    act(() => onlineManager.setOnline(false))
+    await user.click(within(dialog).getByRole('button', { name: c.confirm }))
+    await within(dialog).findByText(WAITING)
+    return dialog
+  }
+
+  it.each(waitingCases.flatMap((c) => ['Cancel', 'Escape'].map((by) => ({ ...c, by }))))('$dialog: $by gives it up, and it is never sent', async (c) => {
+    const user = userEvent.setup()
+    const calls = installApi({ ...signedIn(undefined, c.grants), ...c.routes, [c.action]: fail(500, 'internal', 'boom') })
+    renderApp(c.path)
+    const dialog = await confirmOffline(user, c)
+    if (c.by === 'Cancel') await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    else await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await act(async () => onlineManager.setOnline(true))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(calls.filter((x) => `${x.method} ${x.path}` === c.action)).toHaveLength(0)
+  })
+
+  it.each(waitingCases)('$dialog: opens again as new, and sends once', async (c) => {
+    const user = userEvent.setup()
+    const calls = installApi({ ...signedIn(undefined, c.grants), ...c.routes, [c.action]: fail(500, 'internal', 'boom') })
+    renderApp(c.path)
+    const first = await confirmOffline(user, c)
+    await user.click(within(first).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await act(async () => onlineManager.setOnline(true))
+    // The rule's form keeps what was typed, so its question is asked by the same button.
+    if (c.dialog === 'make a rule confirming') await press(user, 'Save changes')
+    else await c.open(user)
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).queryByText(WAITING)).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: c.confirm }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not confirmed: boom.')
+    expect(calls.filter((x) => `${x.method} ${x.path}` === c.action)).toHaveLength(1)
+  })
+
+  it.each(waitingCases)('$dialog: a second try after a lost answer is not offered as cancelled', async (c) => {
+    const user = userEvent.setup()
+    const calls = installApi({ ...signedIn(undefined, c.grants), ...c.routes, [c.action]: fail(500, 'internal', 'boom') })
+    const sent = () => calls.filter((x) => `${x.method} ${x.path}` === c.action)
+    renderApp(c.path)
+    await c.open(user)
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: c.confirm }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not confirmed: boom.')
+    act(() => onlineManager.setOnline(false))
+    await user.click(within(dialog).getByRole('button', { name: c.confirm }))
+    await within(dialog).findByText(WAITING)
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(`Not confirmed: an earlier try got no answer. ${c.check} Closing drops only the try that waits.`)
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await act(async () => onlineManager.setOnline(true))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(sent()).toHaveLength(1)
+  })
+
+  it.each(waitingCases)('$dialog: once the request is out, Cancel and Escape do nothing', async (c) => {
+    const user = userEvent.setup()
+    const calls = installApi({ ...signedIn(undefined, c.grants), ...c.routes, [c.action]: () => new Promise<never>(() => {}) })
+    renderApp(c.path)
+    const dialog = await confirmOffline(user, c)
+    await act(async () => onlineManager.setOnline(true))
+    await waitFor(() => expect(calls.some((x) => `${x.method} ${x.path}` === c.action)).toBe(true))
+    await waitFor(() => expect(within(dialog).queryByText(WAITING)).toBeNull())
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+  })
+
+  const EARLIER = /an earlier try got no answer/
+  const waitingAgain = async (user: UserEvent, dialog: HTMLElement, confirm: string) => {
+    act(() => onlineManager.setOnline(false))
+    await user.click(within(dialog).getByRole('button', { name: confirm }))
+    await within(dialog).findByText(WAITING)
+  }
+  /** The waiting try is the only one of its question: it can be cancelled, and nothing is said about an earlier one. */
+  const expectCancel = (dialog: HTMLElement) => {
+    expect(within(dialog).queryByText(EARLIER)).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull()
+  }
+  /** Loses the answer to the first try and closes the question. */
+  const loseAndClose = async (user: UserEvent, confirm: string) => {
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: confirm }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not confirmed:')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  }
+
+  it('a lost archive is not an earlier try of unarchiving, though one save does both', async () => {
+    const user = userEvent.setup()
+    let archived = false
+    const now = () => rule({ confirming: true, archived, version: archived ? 2 : 1 })
+    installApi({
+      ...signedIn(undefined, RULES),
+      'GET /api/v1/rules/r1': () => ok(now()),
+      'GET /api/v1/rules': () => page([now()]),
+      'POST /api/v1/rules/r1/archive': () => {
+        archived = true
+        return fail(502, 'bad_gateway', 'boom')
+      },
+    })
+    renderApp('/admin/rules/r1')
+    await press(user, 'Archive')
+    await press(user, 'Unarchive')
+    const dialog = await screen.findByRole('alertdialog')
+    await waitingAgain(user, dialog, 'Unarchive the rule')
+    expectCancel(dialog)
+  })
+
+  it.each([
+    { how: 'found done', keyAfter: false, said: undefined },
+    { how: 'found changed', keyAfter: true, said: 'Not reset:' },
+  ])('a lost reset is over once what stands has been read ($how)', async ({ keyAfter, said }) => {
+    const user = userEvent.setup()
+    const key = { api_key_set: true, api_key_source: 'api', sources: { api_key: 'api' } } as const
+    let stored = provider({ ...key })
+    const c = byName('reset a provider')
+    installApi({
+      ...signedIn(), ...c.routes,
+      'GET /api/v1/decision-providers/openai': () => ok(stored),
+      [c.action]: () => {
+        stored = keyAfter ? provider({ ...key, version: 2 }) : provider({ version: 2 })
+        return fail(502, 'bad_gateway', 'boom')
+      },
+    })
+    const client = new QueryClient()
+    renderApp(c.path, client)
+    await c.open(user)
+    const first = await screen.findByRole('alertdialog')
+    await user.click(within(first).getByRole('button', { name: 'Reset' }))
+    expect(await within(first).findByRole('alert')).toHaveTextContent('Not confirmed:')
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    // The press that finds the newer version reads what stands.
+    await user.click(within(first).getByRole('button', { name: 'Reset' }))
+    if (said) {
+      await within(first).findByText(said, { exact: false })
+      await waitingAgain(user, first, 'Reset')
+      expectCancel(first)
+      return
+    }
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    // A new key is stored, and the reset is asked for again.
+    stored = provider({ ...key, version: 3 })
+    await act(() => client.invalidateQueries())
+    await c.open(user)
+    const second = await screen.findByRole('alertdialog')
+    await waitingAgain(user, second, 'Reset')
+    expectCancel(second)
+  })
+
+  it.each(['make a rule confirming', 'unarchive a confirming rule'])('%s: closing over a lost answer reads the rule again', async (name) => {
+    const user = userEvent.setup()
+    const c = byName(name)
+    const calls = installApi({ ...signedIn(undefined, c.grants), ...c.routes, [c.action]: fail(502, 'bad_gateway', 'boom') })
+    const reads = () => calls.filter((x) => x.method === 'GET' && x.path === '/api/v1/rules/r1').length
+    // Nothing is read again by itself when the network returns: only what the dialog asks for.
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+    renderApp(c.path, client)
+    await c.open(user)
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: c.confirm }))
+    await within(dialog).findByText(/Not confirmed:/)
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    await waitingAgain(user, dialog, c.confirm)
+    const before = reads()
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await act(async () => onlineManager.setOnline(true))
+    await waitFor(() => expect(reads()).toBeGreaterThan(before))
+  })
+
+  it('a lost revocation belongs to its consent, not to the next one asked about', async () => {
+    const user = userEvent.setup()
+    const c = byName('revoke a consent')
+    const other = consent({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC02', provider: 'openai' })
+    installApi({ ...signedIn(), ...c.routes, 'GET /api/v1/decision-consents': page([consent(), other]), [c.action]: fail(502, 'bad_gateway', 'boom') })
+    renderApp(c.path)
+    const revoke = (provider: string) => press(user, new RegExp('^Revoke the ' + provider))
+    await revoke('OpenRouter')
+    await loseAndClose(user, c.confirm)
+
+    await revoke('OpenAI')
+    const second = await screen.findByRole('alertdialog')
+    await waitingAgain(user, second, c.confirm)
+    expectCancel(second)
+    await user.click(within(second).getByRole('button', { name: 'Cancel' }))
+    await act(async () => onlineManager.setOnline(true))
+
+    await revoke('OpenRouter')
+    const again = await screen.findByRole('alertdialog')
+    await waitingAgain(user, again, c.confirm)
+    expect(within(again).getByRole('alert')).toHaveTextContent(EARLIER)
+  })
+
+  // The press and the network's return in one turn: the screen still says that it waits.
+  it.each(waitingCases)('$dialog: a Cancel as the network returns either drops the try or does nothing', async (c) => {
+    const user = userEvent.setup()
+    const calls = installApi({ ...signedIn(undefined, c.grants), ...c.routes, [c.action]: () => new Promise<never>(() => {}) })
+    const sent = () => calls.filter((x) => `${x.method} ${x.path}` === c.action).length
+    renderApp(c.path)
+    const dialog = await confirmOffline(user, c)
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+    await act(async () => {
+      onlineManager.setOnline(true)
+      cancel.click()
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(sent()).toBe(screen.queryByRole('alertdialog') ? 1 : 0)
+  })
+
   it('end a commitment: says that it has not been sent', async () => {
     const user = userEvent.setup()
     const calls = installApi({ ...signedIn(), 'GET /api/v1/commitments/c-rent': ok(commitment()), 'PATCH /api/v1/commitments/c-rent': fail(500, 'internal', 'boom') })
