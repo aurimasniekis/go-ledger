@@ -19,6 +19,10 @@ const UNSAVED: Record<Unsaved, string> = {
   both: 'Some changes on this page were not saved, others are not confirmed as saved.',
 }
 
+/** Each name once, with how many of it where there are several. */
+const listed = (names: readonly string[]) =>
+  [...new Set(names)].map((n) => { const count = names.filter((x) => x === n).length; return count > 1 ? `${n} (${count} times)` : n }).join('; ')
+
 /**
  * The notice on a page kept after its session ended (ADR-0036). The page and every dialog have a place for it, and it
  * shows in the one mounted last, so no dialog lies over it or keeps the focus from it. It cannot be closed.
@@ -94,6 +98,8 @@ export function SessionEndedNotice({ className }: { className?: string }) {
           Your session ended
         </p>
         {end.unsaved && <p>{UNSAVED[end.unsaved]} Copy what you need before you sign in again.</p>}
+        {end.notSaved.length > 0 && <p>Was waiting to be sent, and is not saved: {listed(end.notSaved)}.</p>}
+        {end.notKnown.length > 0 && <p>Was waiting to be sent, and Ledger does not know if it was saved: {listed(end.notKnown)}. Check after you sign in.</p>}
         {end.sent && <p>{end.sent}</p>}
         {end.cleared && <p>Passwords and codes you typed were cleared.</p>}
         {end.removed && <p>{REMOVED[end.removed]}</p>}

@@ -962,7 +962,9 @@ describe('a merge when a merchant changes behind the open form', () => {
     expect(within(s.d).getAllByRole('alert')).toHaveLength(1)
     const tick = within(s.d).queryByLabelText(TICK)
     if (tick) expect(tick).not.toBeChecked()
-    expect(within(s.d).getByRole('button', { name: 'Merge' })).toBeDisabled()
+    // A deleted one that was to remain leaves only Close.
+    if (which === 'into' && changed === null) expect(within(s.d).queryByRole('button', { name: 'Merge' })).toBeNull()
+    else expect(within(s.d).getByRole('button', { name: 'Merge' })).toBeDisabled()
     expect(s.sent()).toHaveLength(1)
   })
 
@@ -987,6 +989,32 @@ describe('a merge when a merchant changes behind the open form', () => {
     expect(s.sent()).toHaveLength(sends ? 1 : 0)
   })
 
+  it('does not say that nothing was merged when both now point to the same third merchant', async () => {
+    const s = await open(() => {
+      s.now.from = { ...MAXIMA, archived: true, merged_into: rimi.id, version: 3 }
+      s.now.into = { ...LIDL, archived: true, merged_into: rimi.id, version: 3 }
+      return stale('merchant_version')
+    })
+    await s.press()
+    expect(await within(s.d).findByText('Lidl was merged into Rimi. Maxima was merged into Rimi. Only an active merchant can remain.')).toBeInTheDocument()
+    expect(s.sent()).toHaveLength(1)
+  })
+
+  it('offers only Close once the one that remains is deleted', async () => {
+    const s = await open(() => {
+      s.now.into = null
+      return refusal(404, 'not_found')
+    })
+    await s.press()
+    expect(await within(s.d).findByText('Lidl was deleted. Nothing was merged. There is nothing to merge into.')).toBeInTheDocument()
+    expect(within(s.d).queryByLabelText('Merchant to merge into this one')).toBeNull()
+    expect(within(s.d).queryByLabelText(TICK)).toBeNull()
+    expect(within(s.d).queryByLabelText('What the merge does')).toBeNull()
+    expect(within(s.d).queryByRole('button', { name: /^(Merge|Cancel)$/ })).toBeNull()
+    await s.user.click(within(s.d).getAllByRole('button', { name: 'Close' })[0]!)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it('shows one message when only the single reads fail after a refusal and the list loads', async () => {
     const down = { single: false }
     const s = await open(() => {
@@ -1006,13 +1034,13 @@ describe('a merge when a merchant changes behind the open form', () => {
     expect(s.sent()).toHaveLength(1)
   })
 
-  it('names the changed merchant also when the two cannot be read after the refusal', async () => {
+  it('names the changed merchant also when the two cannot be read after the refusal, and claims neither who changed it nor that nothing was merged', async () => {
     const s = await open(() => {
       vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
       return stale('merchant_version')
     })
     await s.press()
-    expect(await within(s.d).findByRole('alert')).toHaveTextContent('Not merged: Maxima was changed elsewhere, and the two merchants could not be read again (there is no connection to the server). Try again.')
+    expect(await within(s.d).findByRole('alert')).toHaveTextContent('The merge was refused: Maxima was changed, and the two merchants could not be read again (there is no connection to the server), so it is not known whether they are merged. Try again.')
   })
 
   it('checks a merge that waited for the network before it sends it', async () => {

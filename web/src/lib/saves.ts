@@ -329,6 +329,16 @@ export function saveStateOf(saves: readonly TrackedSave[]): SheetState {
 
 export type SaveOptions<T, V, C> = Omit<UseMutationOptions<T, Error, V, C>, 'mutationFn' | 'mutationKey'> & Words<T, V> & { mutationFn: (vars: V) => Promise<T> }
 
+/**
+ * What a mutation saves, for the notice about a session that ended while it waited: `meta.what`, as words or made from
+ * its variables. A new try behind one that got no answer says so: the earlier one may be stored.
+ */
+export function nameOf<E>(m: Mutation<unknown, E, unknown, unknown>): string {
+  const what = m.meta?.what as string | ((vars: unknown) => string) | undefined
+  const name = typeof what === 'function' ? what(m.state.variables) : (what ?? 'A change')
+  return (m.meta?.tracked as TrackedSave | undefined)?.now() === 'retrying' ? name + ' (an earlier try may have been saved)' : name
+}
+
 /** useMutation for what a form in a Sheet saves. Give `tracked` to the Sheet's guard (useSheetForm, GuardedSheet or useSheetUnsaved). */
 export function useSave<T, V = void, C = unknown>({ what, late, deletes, asks, unconfirmed, onDrop, unheard, sends, mutationFn, onSuccess, onError, ...options }: SaveOptions<T, V, C>): UseMutationResult<T, Error, V, C> & { tracked: TrackedSave } {
   const client = useQueryClient()
@@ -336,6 +346,7 @@ export function useSave<T, V = void, C = unknown>({ what, late, deletes, asks, u
   const m = useMutation<T, Error, V, C>({
     ...options,
     mutationKey: tracked.key,
+    meta: { what, ...options.meta, tracked },
     mutationFn: (vars) => tracked.send(() => mutationFn(vars), sends?.(vars)),
     onSuccess: (...a) => (tracked.heard() ? onSuccess?.(...a) : unheard?.(a[0], a[1])),
     onError: (...a) => (tracked.heard() ? onError?.(...a) : undefined),

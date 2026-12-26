@@ -365,7 +365,7 @@ function useCooldownMinutes(c: BankConnection): number {
 
 /** Starts a new approval and sends the browser to the bank. */
 function useReconnect(id: string) {
-  return useMutation({ mutationFn: async () => goToBank((await reconnect(id)).authorization_url) })
+  return useMutation({ meta: { what: 'The reconnection of a bank' }, mutationFn: async () => goToBank((await reconnect(id)).authorization_url) })
 }
 const reconnectError = (e: unknown) => (e ? bankProblem(e, 'Your bank could not be opened') : undefined)
 
@@ -394,6 +394,7 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
   const invalidate = () => qc.invalidateQueries({ queryKey: connectionsKey })
   const doRefresh = useMutation({
     mutationKey: refreshKey,
+    meta: { what: 'The refresh of a bank' },
     mutationFn: (id: string) => refresh(id),
     onSuccess: async (fresh) => {
       announce(outcomeText(fresh), fresh.last_refresh_run?.outcome === 'succeeded' || fresh.refresh_running ? 'polite' : 'assertive')

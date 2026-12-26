@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { onlineManager } from '@tanstack/react-query'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
@@ -2848,6 +2849,95 @@ describe('a decision that is out or unanswered is remembered by the page (ADR-01
     await lose()
     await waitFor(() => expect(card).toHaveTextContent('No answer to your confirmation came back. You have undone it since: the match is a suggestion now.'))
     expect(card).not.toHaveTextContent(/not confirmed as saved|may be saved|Not confirmed/)
+  })
+
+  it('Reject both waiting for the network sends exactly the matches that were shown at the press', async () => {
+    store = two()
+    extra['POST /api/v1/payment-matches/reject-group'] = () => ok({ items: [decided('a', 'rejected'), decided('b', 'rejected')] })
+    const { user, card, read } = await open()
+    await user.click(within(card).getByRole('button', { name: /Reject both/ }))
+    await user.type(within(card).getByLabelText(/Reason/), 'not ours')
+    act(() => onlineManager.setOnline(false))
+    fireEvent.submit(within(card).getByRole('form', { name: 'Reject both' }))
+    await waitFor(() => expect(card).toHaveTextContent('Not confirmed yet'))
+    // A third suggestion for the occurrence arrives, and one of the two changes, while the save waits.
+    store = [match('a', { version: 5 }), two()[1]!, match('c', { occurrence_id: 'occ-a' })]
+    await read()
+    await act(async () => onlineManager.setOnline(true))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(posts()[0]!.body).toEqual({ matches: [{ id: 'a', version: 1 }, { id: 'b', version: 1 }], reason: 'not ours' })
+  })
+
+  it('an undone rejection is not said to have undone a confirmation', async () => {
+    const at = '2026-11-24T09:00:00Z'
+    const undone = match('a', { version: 3, history: [{ action: 'unrejected', state: 'suggested', amount: { amount: '10.00', currency: 'EUR' }, by: { kind: 'user', user_id: null }, reason: null, at }] })
+    const lose = held('/api/v1/payment-matches/a/confirm', () => [undone])
+    const { user, card } = await open()
+    await user.click(within(card).getByRole('button', { name: 'Confirm' }))
+    await lose()
+    await waitFor(() => expect(card).toHaveTextContent('The match changed since: it is a suggestion now. Check it before you decide.'))
+    expect(card).not.toHaveTextContent('You have undone it since')
+  })
+
+  it.each([
+    ['answered', false],
+    ['failed', true],
+  ])('Reject both, the two reads ending one after the other (the second %s): never more than one line', async (_, fails) => {
+    store = two()
+    const lose = held('/api/v1/payment-matches/reject-group', () => [decided('a', 'rejected'), decided('b', 'rejected')])
+    let end!: () => void
+    const gate = new Promise<void>((r) => (end = r))
+    extra['GET /api/v1/payment-matches/a'] = () => ok(decided('a', 'rejected'))
+    extra['GET /api/v1/payment-matches/b'] = async () => {
+      await gate
+      return fails ? fail(404, 'not_found', 'gone') : ok(decided('b', 'rejected'))
+    }
+    const { user, card } = await open()
+    await rejectBoth(user, card)
+    let most = 0
+    const watch = new MutationObserver(() => (most = Math.max(most, document.querySelectorAll('[data-asked]').length)))
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true })
+    await lose()
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/payment-matches/a')).not.toHaveLength(0))
+    await act(() => new Promise((r) => setTimeout(r, 30)))
+    expect(most).toBe(1)
+    expect(document.querySelectorAll('[data-asked]')).toHaveLength(1)
+    await act(async () => end())
+    // A read that failed does not hold the line: what each is known to stand at is said.
+    await waitFor(() => expect(main()).toHaveTextContent(fails ? 'Both matches' : 'Both matches are rejected now'), { timeout: 100 }).catch((e: unknown) => {
+      if (!fails) throw e
+    })
+    if (fails) await waitFor(() => expect(main()).toHaveTextContent('The match is rejected now, perhaps by your press.'))
+    else expect(document.querySelectorAll('[data-asked]')).toHaveLength(1)
+    watch.disconnect()
+  })
+
+  it.each([
+    ['by this person: the earlier try may have been stored', null, '7.50', 'No answer', /Your first try was not confirmed as saved, and it may have been stored: the amount is 7\.50 EUR.* now\./],
+    ['by another person', 'u-other', '8.00', 'Not saved: changed elsewhere', 'This match changed elsewhere, so your change was not sent as it was.'],
+  ])('Correct amount tried again after a lost answer, the match corrected %s', async (_, user_id, stands, chip, says) => {
+    const at = (amount: string, version: number, by: string | null) =>
+      match('a', { state: 'confirmed', version, counts_as_evidence: true, amount: { amount, currency: 'EUR' }, history: [{ action: 'corrected', state: 'confirmed', amount: { amount, currency: 'EUR' }, by: { kind: 'user', user_id: by }, reason: null, at: '2026-11-24T09:00:00Z' }] })
+    store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true })]
+    extra['POST /api/v1/payment-matches/a/correct'] = () => {
+      store = [at(stands, 3, user_id)]
+      throw new TypeError('Failed to fetch')
+    }
+    start()
+    await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
+    const card = await details('Rent')
+    await userEvent.click(within(card).getByRole('button', { name: 'Correct amount' }))
+    await userEvent.clear(within(card).getByLabelText(/Allocated amount/))
+    await userEvent.type(within(card).getByLabelText(/Allocated amount/), '7.5')
+    await userEvent.click(within(card).getByRole('button', { name: 'Save correction' }))
+    const again = await within(card).findByRole('button', { name: 'Try again' })
+    extra['POST /api/v1/payment-matches/a/correct'] = () => fail(409, 'version_conflict', 'changed', { reconciliation: { current_version: 3, current: store[0] } })
+    installApi(routes())
+    await userEvent.click(again)
+    await waitFor(() => expect(within(card).getByRole('alert')).toHaveTextContent(says))
+    expect(within(card).getByRole('alert')).toHaveTextContent(chip)
+    if (user_id) expect(within(card).getByRole('alert')).toHaveTextContent('Your first try was not confirmed as saved.')
+    else expect(within(card).getByRole('alert')).not.toHaveTextContent('elsewhere')
   })
 
   it('leaving the view and coming back while it is out: not confirmed yet, and no second press', async () => {

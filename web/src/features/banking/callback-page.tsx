@@ -136,6 +136,7 @@ export function ConsentCallbackPage({ redirect }: { redirect: Redirect }) {
   // An answer that was lost may have been a yes: after it, "already used" can mean that this visit did connect the bank.
   const [lost, setLost] = useState(false)
   const complete = useMutation({
+    meta: { what: 'The bank connection' },
     mutationFn: () => completeConsent({ state: params.state!, ...(params.error ? { error: params.error } : { code: params.code ?? '' }) }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: connectionsKey }),
     onError: (e) => {
@@ -318,6 +319,7 @@ function useDone(c: BankConnection | undefined): Outcome | undefined {
   const qc = useQueryClient()
   const zone = useReportingZone()
   const fetchNow = useMutation({
+    meta: { what: 'The first fetch from the bank' },
     mutationFn: () => refresh(c!.id),
     onSettled: () => void qc.invalidateQueries({ queryKey: connectionsKey }),
   })
