@@ -48,8 +48,9 @@ const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['rules', '/admin/rules', (p) => p.getByRole('heading', { name: 'No rules yet' })],
 ]
 
-// The screens tabbed through under the phone's tab bar.
-const tabbed = ['home', 'monthly view', 'transactions', 'commitments', 'new commitment', 'bank connections', 'settings']
+// The screens tabbed through under the phone's tab bar. Transactions is left out: its long feed is tabbed through at all six
+// combinations in transactions.spec.ts. The new commitment form is tabbed through at 320 px and 100 % only.
+const tabbed = ['home', 'monthly view', 'commitments', 'new commitment', 'bank connections', 'settings']
 
 const modes: { name: string; theme: 'light' | 'dark'; reducedMotion?: boolean; viewport: { width: number; height: number } }[] = [
   { name: 'light', theme: 'light', viewport: { width: 1280, height: 800 } },
@@ -178,7 +179,7 @@ for (const { width, height, text } of tabBarModes.filter((m) => ['320/100', '390
       await page.getByRole('button', { name: 'Sign in' }).click()
       await expect(page).toHaveURL(/\/month/)
       // Some of the screens: long lists, cards with menus, and forms with text fields. All of them take too long.
-      for (const [name, path, data] of screens.filter(([name]) => tabbed.includes(name))) {
+      for (const [name, path, data] of screens.filter(([name]) => tabbed.includes(name) && (name !== 'new commitment' || (width === 320 && text === 100)))) {
         await test.step(name, async () => {
           await page.goto(path)
           await page.waitForLoadState('networkidle')

@@ -154,6 +154,8 @@ function useWholeFieldOnTab() {
     let tabbed = false
     const key = (e: KeyboardEvent) => (tabbed = e.key === 'Tab')
     const press = () => (tabbed = false)
+    // Leaving the window forgets the Tab: coming back focuses the field again, and that must not scroll the page.
+    const leave = () => (tabbed = false)
     const focus = ({ target }: FocusEvent) => {
       if (!tabbed || !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return
       if (window.matchMedia?.('(width < 64rem)').matches) requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }))
@@ -161,10 +163,12 @@ function useWholeFieldOnTab() {
     document.addEventListener('keydown', key, true)
     document.addEventListener('pointerdown', press, true)
     document.addEventListener('focusin', focus)
+    window.addEventListener('blur', leave)
     return () => {
       document.removeEventListener('keydown', key, true)
       document.removeEventListener('pointerdown', press, true)
       document.removeEventListener('focusin', focus)
+      window.removeEventListener('blur', leave)
     }
   }, [])
 }
