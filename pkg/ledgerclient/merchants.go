@@ -248,11 +248,31 @@ func (c *Client) RemoveMerchantAlias(ctx context.Context, id, aliasID string) (*
 	return c.merchantRecord(ctx, request{op: opRemoveMerchantAlias, pathID: id, params: map[string]string{"alias_id": aliasID}})
 }
 
+type mergeBody struct {
+	MerchantID      string `json:"merchant_id"`
+	MerchantVersion *int64 `json:"merchant_version,omitempty"`
+}
+
+// MergeOption changes a [Client.MergeMerchants] request.
+type MergeOption func(*mergeBody)
+
+// ExpectedMergedVersion refuses the merge unless the merchant to merge away is
+// at version: a version_conflict whose Field is merchant_version and whose
+// reconciliation is of that merchant.
+func ExpectedMergedVersion(version int64) MergeOption {
+	return func(b *mergeBody) { b.MerchantVersion = &version }
+}
+
 // MergeMerchants merges the merchant fromID into the merchant id, whose
 // current version is version. A merge cannot be undone in place.
-func (c *Client) MergeMerchants(ctx context.Context, id string, version int64, fromID string) (*MerchantMerge, error) {
+// [ExpectedMergedVersion] also names the version of fromID.
+func (c *Client) MergeMerchants(ctx context.Context, id string, version int64, fromID string, opts ...MergeOption) (*MerchantMerge, error) {
 	var r MerchantMerge
-	if err := c.do(ctx, request{op: opMergeMerchants, pathID: id, version: version, body: map[string]string{"merchant_id": fromID}}, &r); err != nil {
+	body := mergeBody{MerchantID: fromID}
+	for _, o := range opts {
+		o(&body)
+	}
+	if err := c.do(ctx, request{op: opMergeMerchants, pathID: id, version: version, body: body}, &r); err != nil {
 		return nil, err
 	}
 	return &r, nil

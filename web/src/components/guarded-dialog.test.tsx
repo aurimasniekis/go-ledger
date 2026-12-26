@@ -313,9 +313,9 @@ describe('a merge pressed again after its answer was lost', () => {
     expect(await within(s.d).findByText(/changed elsewhere.*Nothing was changed/)).toBeInTheDocument()
   })
 
-  it('keeps the refusal when the merchant is gone, so was never merged', async () => {
+  it('says that the merchant is gone, and was never merged', async () => {
     const s = await twice(() => fail(404, 'not_found', 'no such resource'))
-    expect(await within(s.d).findByText(/changed elsewhere.*Nothing was changed/)).toBeInTheDocument()
+    expect(await within(s.d).findByText('Maxima was deleted. Choose a merchant again.')).toBeInTheDocument()
     expect(within(s.d).queryByText(/Not confirmed/)).toBeNull()
   })
 

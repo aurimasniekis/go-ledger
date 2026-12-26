@@ -11,7 +11,8 @@ export async function changesSince(was: MerchantRecord, now: MerchantRecord | nu
   if (now.merged_into) {
     const here = now.merged_into === into.id
     const target = here ? into : await getMerchant(now.merged_into).catch(() => undefined)
-    return [`${was.display_name} was merged into ${target?.display_name ?? 'another merchant'}${here && ours ? ', perhaps by your earlier try' : ''}.`]
+    if (here && !ours) return [`${was.display_name} is merged into ${into.display_name} already.`]
+    return [`${was.display_name} was merged into ${target?.display_name ?? 'another merchant'}${here ? ', perhaps by your earlier try' : ''}.`]
   }
   const said: string[] = []
   const name = now.display_name
