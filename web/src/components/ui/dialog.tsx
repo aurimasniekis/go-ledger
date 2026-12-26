@@ -3,6 +3,7 @@ import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from 'radix-
 import { cn } from '@/lib/utils'
 import { focusFirstUsable } from '@/lib/focus'
 import { SessionEndedNotice } from '@/components/session-ended-notice'
+import { OfflineSaid } from '@/lib/connection'
 
 // shadcn/ui Dialog and AlertDialog on Radix, customised to the semantic tokens. Radix traps focus and labels the
 // dialog from its title and description. Radix returns focus only to a <DialogTrigger>; a dialog opened by a
@@ -18,6 +19,9 @@ const overlay = 'fixed inset-0 z-50 bg-scrim/50'
 // width, so on a 320 px phone at 200 % text the words keep the room (they would otherwise wrap a word or two per line).
 const content =
   'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-min(2rem,10vw))] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-surface-raised p-[min(1.25rem,5vw)] shadow-md focus:outline-none max-sm:[&_.flex-wrap.justify-end>button]:flex-[1_1_calc(50%-0.25rem)] max-sm:[&_.flex-wrap.justify-end>button]:min-w-fit'
+// A question starts on its safe button, and which button that is must show: also after a mouse press, when the browser would
+// draw no ring for a focus it was given by code.
+const question = '[&_button:focus]:outline-2 [&_button:focus]:outline-offset-2 [&_button:focus]:outline-ring'
 // A long word ("Categorisation?") at 200 % text on a 320 px phone is wider than the dialog: the title stays within the screen.
 const titleClass = 'text-[length:min(1.125rem,9vw)] leading-[min(1.75rem,14vw)] font-semibold break-words'
 
@@ -39,7 +43,12 @@ function useReturnFocus(own?: (e: Event) => void, custom?: () => boolean) {
 }
 export function ReturningContent({ onCloseAutoFocus, focusInstead, ...props }: ComponentProps<typeof DialogPrimitive.Content> & { focusInstead?: () => boolean }) {
   const returnFocus = useReturnFocus(onCloseAutoFocus, focusInstead)
-  return <DialogPrimitive.Content {...props} onCloseAutoFocus={returnFocus} />
+  return (
+    // The shell's offline box is on the page behind: what is missing in here says so itself.
+    <OfflineSaid value={false}>
+      <DialogPrimitive.Content {...props} onCloseAutoFocus={returnFocus} />
+    </OfflineSaid>
+  )
 }
 function ReturningAlertContent({ onCloseAutoFocus, ...props }: ComponentProps<typeof AlertPrimitive.Content>) {
   const returnFocus = useReturnFocus(onCloseAutoFocus)
@@ -102,7 +111,7 @@ export function AlertDialogContent({
     <AlertPrimitive.Portal>
       <AlertPrimitive.Overlay className={overlay} />
       <ReturningAlertContent
-        className={content}
+        className={cn(content, question)}
         onCloseAutoFocus={onCloseAutoFocus}
         onEscapeKeyDown={(e) => {
           if (e.target instanceof Element && e.target.closest('[role="alertdialog"]')) e.preventDefault()

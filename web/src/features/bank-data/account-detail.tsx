@@ -205,7 +205,7 @@ function BankFacts({ a, connection }: { a: BankAccountEntry; connection?: BankCo
         {connection &&
           end &&
           row(
-            end === 'ran_out' ? 'Access ran out' : 'Consent until',
+            end === 'ran_out' ? 'Access ran out' : 'Access until',
             // The same words and tone as the Banks card on /accounts: 14 days or fewer left is the stale tone.
             <span data-testid="facts-consent" data-soon={soon ? 'true' : 'false'} className={cn(soon && 'font-semibold text-status-stale')}>
               <ConsentDate c={connection} />

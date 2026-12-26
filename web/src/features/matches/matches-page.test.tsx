@@ -1245,6 +1245,15 @@ describe('the page says offline once', () => {
     expect(within(card).getByRole('button', { name: 'Confirm' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Run matching' })).toBeDisabled()
   })
+
+  it.each([['To review', undefined], ['Confirmed', 'confirmed'], ['Closed', 'closed']] as const)('has no note of its own while nothing has loaded: %s', async (_, view) => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    extra['GET /api/v1/payment-matches'] = () => { throw new TypeError('no connection') }
+    start(view ? '/matches?view=' + view : '/matches')
+    await screen.findByRole('heading', { name: 'Not available offline' }, { timeout: 6000 })
+    expect(document.getElementById('matches-offline-note')).toBeNull()
+    expect(document.querySelectorAll('[aria-describedby="matches-offline-note"]')).toHaveLength(0)
+  }, 15_000)
 })
 
 describe('"This is the payment I recorded" (D45)', () => {
@@ -2179,6 +2188,23 @@ describe('the queue and the letter shortcuts of the app', () => {
     expect(screen.queryByText(/^Keys: J and K/)).toBeNull()
     await user.keyboard('{ArrowDown}')
     expect(within(rent).getAllByRole('radio')[1]).toBeChecked()
+  })
+})
+
+describe('the decided card with the letters switched off', () => {
+  afterEach(() => localStorage.clear())
+
+  it('says how many cards are left without naming J', async () => {
+    localStorage.setItem('ledger.letter-keys', 'off')
+    store = [match('a'), match('b')]
+    extra['POST /api/v1/payment-matches/a/reject'] = () => {
+      store = [match('a', { state: 'rejected', version: 2 }), store[1]!]
+      return ok(store[0])
+    }
+    start()
+    const rent = (await screen.findAllByRole('article', { name: 'Rent' }))[0]!
+    await userEvent.click(within(rent).getByRole('button', { name: 'Reject' }))
+    expect(await screen.findByTestId('cards-left')).toHaveTextContent(/left to review below\.$/)
   })
 })
 

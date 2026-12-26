@@ -272,8 +272,10 @@ for (const theme of reflowThemes) {
       const b = (await el.boundingBox())!
       return b.y + b.height / 2
     }
+    // At 1280 px the row has too little room for it (under 30rem): Record payment is in the ⋯ menu, as on a phone.
     const record = row(page, 'Car loan').getByRole('button', { name: /^Record payment for Car loan/ })
-    expect(Math.abs((await centre(record)) - (await centre(row(page, 'Car loan').getByRole('link')))), label + ': Record payment against the name line').toBeLessThanOrEqual(3)
+    if (width === 1280) await expect(record).toBeHidden()
+    else expect(Math.abs((await centre(record)) - (await centre(row(page, 'Car loan').getByRole('link')))), label + ': Record payment against the name line').toBeLessThanOrEqual(3)
     // A short name keeps its amount on its line: at 200 % text the amount sits beside the name, not under it (a name basis that
     // leaves too little room beside it drops the amount below the name and makes the row about 40 % taller).
     const serverHosting = row(page, 'Server hosting')
@@ -282,8 +284,7 @@ for (const theme of reflowThemes) {
     if (width === 1440) {
       expect(amount.y, label + ': Server hosting amount beside its name, not under it').toBeLessThan(name.y + name.height)
     } else {
-      // At 1280 px the Record payment button leaves the name and amount about 300 px, too little for both on one line without
-      // squeezing the name into broken words. The amount wraps under the name, and the name keeps its basis width (6 rem).
+      // The name keeps at least its basis width (6 rem), so its words stay whole.
       const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
       expect(name.width, label + ': Server hosting name keeps its width').toBeGreaterThanOrEqual(6 * rem - 1)
     }
@@ -291,6 +292,48 @@ for (const theme of reflowThemes) {
     const cut = await rows(page).locator('a[href^="/commitments/"]').evaluateAll((links) => links.filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent ?? ''))
     expect(cut, label + ': names cut off').toEqual([])
     if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-' + width + '-200-' + theme + '.png', fullPage: true })
+  })
+
+  test('Monthly from 1024 to 1280 px, 200% text: names break only between words, and amount, status and actions share one edge, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    await open(page, theme)
+    for (const width of [1024, 1040, 1100, 1160, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.waitForTimeout(200)
+      const label = 'Monthly at ' + width + ' px, 200% text, ' + theme
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-words-' + width + '-200-' + theme + '.png', fullPage: true })
+      await expectNoSideways(page, label)
+      await expectRowsInside(page, label)
+      await expectAmountsInside(page, label)
+      await expectNoAmountOverlap(page, label)
+      await expectControlsInside(page, label)
+      await expectControlsApart(page, label)
+      await expectChipOutlines(page, label)
+      const broken = await rows(page).locator('a[href^="/commitments/"]').evaluateAll((links) =>
+        links.flatMap((a) => {
+          const text = a.firstChild as Text
+          const range = document.createRange()
+          return [...text.data.matchAll(/\S+/g)].flatMap((m) => {
+            range.setStart(text, m.index)
+            range.setEnd(text, m.index + m[0].length)
+            const lines = [...range.getClientRects()]
+            // A word longer than the whole line may break.
+            return lines.length > 1 && lines.reduce((sum, r) => sum + r.width, 0) <= a.clientWidth ? [m[0] + ' in ' + text.data] : []
+          })
+        }))
+      expect(broken, label + ': words broken inside').toEqual([])
+      const edges = await rows(page).evaluateAll((all) => {
+        const right = (e: Element | null) => (e ? Math.round(e.getBoundingClientRect().right) : null)
+        return all.map((r) => {
+          const amount = r.querySelector('[data-testid="row-amount"]')!
+          return { amount: right(amount), status: right(amount.parentElement!.querySelector('[data-status]')), menu: right(r.querySelector('button[aria-haspopup="menu"]')) }
+        })
+      })
+      expect(new Set(edges.map((e) => e.menu)).size, label + ': one edge for the menus').toBe(1)
+      for (const e of edges) expect(e.status, label + ': the status ends where its amount ends').toBe(e.amount)
+      expect(new Set(edges.map((e) => e.amount)).size, label + ': one edge for the amounts').toBe(1)
+    }
   })
 
   for (const width of [390, 320]) {

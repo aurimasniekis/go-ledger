@@ -167,7 +167,7 @@ describe('the end of a consent', () => {
     open('/accounts/a', [c], [a])
     const facts = await screen.findByTestId('bank-facts')
     await screen.findByText('Reconnect needed', { selector: '[data-chip] *' })
-    expect(facts).not.toHaveTextContent('Consent until')
+    expect(facts).not.toHaveTextContent('Access until')
     expect(screen.queryByTestId('facts-consent')).toBeNull()
   })
 
@@ -176,6 +176,25 @@ describe('the end of a consent', () => {
     const line = await screen.findByTestId('bank-consent')
     expect(line).toHaveTextContent('Access ran out 2026-01-05')
     expect(line).not.toHaveTextContent('ends today')
+  })
+})
+
+describe('Refresh all on the Banks card', () => {
+  const REFRESH = { name: 'Refresh all' }
+  const ended = (id: string) => reconnectRequired({ id, accounts: [] })
+  // Still active: only its last refresh says that access has ended.
+  const byRun = bank({ id: 'conn-3', freshness: 'failed', last_refresh_run: run({ outcome: 'failed', error: refused.last_error }), accounts: [] })
+
+  it('is not offered while every bank needs reconnecting, which it cannot help', async () => {
+    open('/accounts', [ended('conn-1'), byRun], [entry('a', 'reconnect_required', refused)])
+    await waitFor(() => expect(screen.getAllByTestId('bank-row')).toHaveLength(2))
+    for (const row of screen.getAllByTestId('bank-row')) expect(within(row).getByRole('link', { name: /^Reconnect / })).toBeInTheDocument()
+    expect(screen.queryByRole('button', REFRESH)).toBeNull()
+  })
+
+  it('stays while one bank can be refreshed', async () => {
+    open('/accounts', [ended('conn-1'), bank({ id: 'conn-2', accounts: [] })], [entry('a', 'fresh')])
+    expect(await screen.findByRole('button', REFRESH)).toBeEnabled()
   })
 })
 

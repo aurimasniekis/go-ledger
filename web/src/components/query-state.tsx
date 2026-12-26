@@ -45,7 +45,7 @@ export function QueryState<T>({
         {query.isPending ? (
           <LoadingState label={label} />
         ) : isNetworkError(query.error) ? (
-          <DisconnectedState onRetry={retry}>Could not load {label}: there is no connection to the server. {held ?? 'Nothing is shown because nothing has loaded yet.'}</DisconnectedState>
+          <DisconnectedState onRetry={retry} brief={<>Could not load {label}. {held}</>}>Could not load {label}: there is no connection to the server. {held ?? 'Nothing is shown because nothing has loaded yet.'}</DisconnectedState>
         ) : (
           // On a page kept after its session ended the notice says why nothing loads: the server's words for it would
           // read as a second, different problem.

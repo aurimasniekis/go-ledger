@@ -1,5 +1,6 @@
+import { boxesTogether } from './boxes'
 import AxeBuilder from '@axe-core/playwright'
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
 
 // The browser's "no network" report (ADR-0116), against the embedded UI with the API stubbed in the browser: the question
@@ -50,7 +51,7 @@ const reportOnline = (page: Page) =>
   })
 
 /** A request left unanswered until the test ends it. */
-async function hold(page: Page, url: string) {
+async function hold(page: Page, url: string | RegExp) {
   let held: Route | undefined
   await page.route(url, (r) => {
     held = r
@@ -261,7 +262,49 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
       })
       await expect(page.getByRole('heading', { name: 'Not available offline' })).toBeVisible({ timeout: 10_000 })
+      // One box says it: no banner over it and no panel under it.
+      const main = page.getByRole('main')
+      await expect(page.getByText('You are offline. Pages keep')).toHaveCount(0)
+      await expect(page.locator('[data-state-panel]')).toHaveCount(0)
+      const again = main.getByRole('button', { name: /^Try/ })
+      await expect(again).toHaveCount(1)
       await capture(page, 'not-available-offline')
+      // It stays, with the focus on its button, while a try is out.
+      const labels = await hold(page, /\/api\/v1\/labels(\?.*)?$/)
+      const width = (await again.boundingBox())!.width
+      await again.click()
+      await expect(again).toHaveText(/Trying again…/)
+      await expect(again).toBeFocused()
+      expect((await again.boundingBox())!.width).toBe(width)
+      await answer(await labels(), 200, { items: [], next_cursor: null })
+      await expect(page.getByRole('heading', { name: 'Not available offline' })).toHaveCount(0)
+      await expect(page.getByText('You are offline. Pages keep')).toBeVisible()
+    })
+
+    test('a confirmation shows its focus after a mouse press, and no button moves while it works', async ({ page }) => {
+      const plain = await askToDisableOwn(page)
+      const cancel = plain.getByRole('button', { name: 'Cancel' })
+      const confirm = plain.getByRole('button', { name: /Disable my account|Working…/ })
+      const ring = (b: Locator) => b.evaluate((e) => [getComputedStyle(e).outlineStyle, getComputedStyle(e).outlineWidth].join(' '))
+      await expect(cancel).toBeFocused()
+      expect(await ring(cancel)).toBe('solid 2px')
+      await capture(page, 'confirm-focus-after-mouse')
+      const boxes = () => boxesTogether(page, cancel, confirm)
+      const press = async (name: string) => {
+        const request = await hold(page, '**/api/v1/users/u1')
+        const before = await boxes()
+        await confirm.click()
+        await expect(confirm).toHaveAccessibleName('Working…')
+        await expect(confirm).toBeFocused()
+        expect(await ring(confirm)).toBe('solid 2px')
+        expect(await boxes()).toEqual(before)
+        await capture(page, name)
+        await (await request()).abort()
+        await expect(plain.getByRole('alert')).toContainText('Not confirmed')
+      }
+      await press('confirm-working')
+      // The error of the last try goes at the next press, and leaves its room.
+      await press('confirm-working-again')
     })
 
     test('a failed session check keeps its card while it is tried again', async ({ page }) => {

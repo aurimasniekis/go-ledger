@@ -213,6 +213,21 @@ for (const theme of ['light', 'dark'] as const) {
       expect(Math.max(...heights), 'tile row height ' + heights.join(', ')).toBeLessThanOrEqual(200)
       if (theme === 'light') await axe(page, 'accounts 1440')
     })
+
+    for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+      test('no Refresh all while every bank needs reconnecting, ' + width, async ({ page }) => {
+        await page.setViewportSize({ width, height })
+        await stub(page)
+        const ended = (id: string, bank: typeof exampleBank) => connection(id, bank, [], { status: 'reconnect_required', freshness: 'reconnect_required', needs_reconnect: true, consent_expires_soon: false })
+        await page.route(/\/api\/v1\/bank-connections(\?.*)?$/, (r) => r.fulfill({ json: { items: [ended('k1', exampleBank), ended('k2', northBank)], next_cursor: null } }))
+        await openAccounts(page, theme)
+        const banks = page.getByRole('region', { name: 'Banks' })
+        await expect(banks.getByRole('link', { name: /^Reconnect / })).toHaveCount(2)
+        await expect(banks.getByRole('button', { name: 'Refresh all' })).toHaveCount(0)
+        await banks.scrollIntoViewIfNeeded()
+        await shot(page, 'accounts-all-reconnect-' + width + '-' + theme)
+      })
+    }
     test('account detail: tiles, chart and the purpose control', async ({ page }) => {
       await stub(page)
       await openAccount(page, theme)

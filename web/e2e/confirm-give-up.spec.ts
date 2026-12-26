@@ -201,7 +201,7 @@ async function confirmByKeyboard(page: Page, confirm: string) {
   await expect(dialog.getByRole('button', { name: confirm, exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(dialog.getByText(WAITING)).toBeVisible()
-  // The button that was pressed is off now.
+  // The button that was pressed can do nothing now.
   await expect(cancel).toBeFocused()
   return { dialog, cancel }
 }
@@ -213,9 +213,11 @@ for (const q of questions)
     const before = await state()
     const sent = writes(page)
     const { dialog, cancel } = await confirmByKeyboard(page, confirm)
-    for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
+    // Both buttons keep a place in the order, and Tab never leaves them.
+    const working = dialog.getByRole('button', { name: 'Working…' })
+    for (const [key, at] of [['Tab', working], ['Tab', cancel], ['Shift+Tab', working], ['Shift+Tab', cancel]] as const) {
       await page.keyboard.press(key)
-      await expect(cancel).toBeFocused()
+      await expect(at).toBeFocused()
     }
     await page.keyboard.press('Enter')
     await expect(dialog).toHaveCount(0)
@@ -240,10 +242,11 @@ for (const q of questions)
     await network(page, true)
     await expect.poll(() => sent.filter((r) => request.test(r)).length).toBe(1)
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
-    await expect(dialog).toBeFocused()
+    const working = dialog.getByRole('button', { name: 'Working…' })
+    await expect(working).toBeFocused()
     for (const key of ['Tab', 'Shift+Tab']) {
       await page.keyboard.press(key)
-      await expect(dialog).toBeFocused()
+      await expect(working).toBeFocused()
     }
     answer()
     await expect(dialog).toHaveCount(0)

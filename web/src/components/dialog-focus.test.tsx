@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
 import { useFocusRestore } from '@/lib/focus'
@@ -84,6 +84,23 @@ function Panel() {
     </div>
   )
 }
+
+describe('a confirmation while it works', () => {
+  it('keeps the focus on the pressed button, ignores a second press and gives both labels one width', async () => {
+    let end = () => {}
+    const run = vi.fn(() => new Promise<void>((r) => (end = r)))
+    render(<ConfirmDialog open onOpenChange={() => {}} title="Delete it?" description="It is gone then." confirmLabel="Delete" check="It is not known." onConfirm={run} />)
+    const confirm = screen.getByRole('button', { name: 'Delete' })
+    await userEvent.click(confirm)
+    expect(confirm).toHaveAccessibleName('Working…')
+    expect(confirm).toHaveFocus()
+    expect(confirm).toHaveTextContent('Delete')
+    await userEvent.keyboard('{Enter}')
+    expect(run).toHaveBeenCalledTimes(1)
+    end()
+    await waitFor(() => expect(confirm).toHaveAccessibleName('Delete'))
+  })
+})
 
 describe('useFocusRestore', () => {
   it('focuses the opener once it is usable again (it was disabled while open)', async () => {

@@ -13,15 +13,21 @@ export const forgetPress = () => stop()
 /**
  * Presses the button for `command` once `here` says its page is shown and the button is there and on. It gives up when
  * the person does something else meanwhile, so that no form opens later by surprise. A question about unsaved changes on
- * the way there is not something else.
+ * the way there is not something else. A page that leaves its button out says why in `data-command-off` and `data-why`:
+ * `off` is given those words.
  */
-export function pressWhenShown(command: string, here: () => boolean) {
+export function pressWhenShown(command: string, here: () => boolean, off: (why: string) => void) {
   stop()
   const look = () => {
     if (!here()) return
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-command="' + command + '"]')]
     // It is already at it (Refresh all): pressing again afterwards would do it twice.
     if (document.querySelector(OVER) || buttons.some((b) => b.getAttribute('aria-busy') === 'true')) return stop()
+    const why = buttons.length === 0 && document.querySelector('[data-command-off="' + command + '"]')?.getAttribute('data-why')
+    if (why) {
+      stop()
+      return off(why)
+    }
     const button = buttons.find((b) => !b.disabled)
     if (!button) return
     stop()

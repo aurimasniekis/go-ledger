@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 import { QueryState } from '@/components/query-state'
@@ -27,7 +27,7 @@ const noop = () => {}
  * states, so each entry shows the bank fact, who closed it and how it came (you, the engine, an API token or MCP) and its
  * history. Filters and paging are the server's (state, origin, order, cursor).
  */
-export function ClosedList({ offline, occurrence }: { offline: boolean; occurrence?: string }) {
+export function ClosedList({ offline, occurrence, onLoaded }: { offline: boolean; occurrence?: string; /** Whether the list asked for has loaded. */ onLoaded: (loaded: boolean) => void }) {
   const uid = useId()
   const [outcome, setOutcome] = useState<Outcome>('both')
   const [origin, setOrigin] = useState<MatchOrigin | ''>('')
@@ -38,6 +38,8 @@ export function ClosedList({ offline, occurrence }: { offline: boolean; occurren
     // Opened from one occurrence on the Monthly view: the server lists only its closed matches.
     occurrence_id: occurrence,
   })
+  const loaded = q.data !== undefined
+  useEffect(() => onLoaded(loaded), [loaded, onLoaded])
   const filtered = outcome !== 'both' || origin !== ''
   return (
     <div className="space-y-3" data-testid="closed-list">

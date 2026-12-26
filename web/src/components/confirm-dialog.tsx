@@ -4,8 +4,11 @@ import { Button } from '@/components/ui/button'
 import { samePlace } from '@/components/leave-guard'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
 import { FormError } from '@/components/form-error'
+import { HeldHeight } from '@/components/held-height'
+import { SteadyLabel } from '@/components/steady-label'
 import { useToast } from '@/components/toast'
 import { WaitingNote } from '@/components/waiting-note'
+import { useOnline } from '@/lib/connection'
 import { actionProblem, lostAnswer, movedOn, type Standing, type TrackedSave } from '@/lib/saves'
 
 const noSave = () => () => {}
@@ -86,17 +89,20 @@ export function ConfirmDialog({
    * the question is about a newer version: what stands has been read since.
    */
   const lost = earlierLost ?? (state === 'retrying' && !!unheard && unheard.version === asked)
+  const online = useOnline()
   const cancel = useRef<HTMLButtonElement>(null)
-  // A button that turns off drops the focus to the page behind, and Tab does not come back from there. While the dialog
-  // waits, the focus goes to Cancel (or Close); once the request is out, to the dialog itself.
+  const confirm = useRef<HTMLButtonElement>(null)
+  // The focus is always on a button of the dialog, where its ring shows. A button that turns off would drop it to the page
+  // behind, so the pressed one stays focusable (aria-disabled) and keeps it. While the dialog waits, the focus goes to
+  // Cancel (or Close), the one thing to press; Cancel turns off once the request is out, and gives it back.
   useEffect(() => {
     const button = cancel.current
     const dialog = button?.closest<HTMLElement>('[role="alertdialog"]')
     if (!pending || !button || !dialog) return
     const at = document.activeElement
-    const fallen = !at || at === document.body || (dialog.contains(at) && at.matches(':disabled'))
-    if (waiting && (fallen || at === dialog)) button.focus()
-    else if (fallen) dialog.focus()
+    const fallen = !at || at === document.body || at === dialog || (dialog.contains(at) && at.matches(':disabled'))
+    if (waiting && (fallen || at === confirm.current)) button.focus()
+    else if (fallen) confirm.current?.focus()
   }, [pending, waiting])
   const settle = async () => {
     const now = await standing!().catch(() => undefined)
@@ -165,19 +171,26 @@ export function ConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={close}>
       <AlertDialogContent title={title} description={description} onCloseAutoFocus={onCloseAutoFocus}>
-        <FormError message={waiting && lost ? `Not confirmed: an earlier try got no answer. ${check} Closing drops only the try that waits.` : error} />
-        {children}
-        <WaitingNote show={waiting} />
+        {/* What a press takes away (the last error) or adds (the waiting note) does not move the buttons under the finger. */}
+        <HeldHeight className="space-y-4 [&:empty:not([style*=min-height])]:hidden">
+          <FormError message={waiting && lost ? `Not confirmed: an earlier try got no answer. ${check} Closing drops only the try that waits.` : error} />
+          {children}
+          <WaitingNote show={waiting} room={!!save && !online} />
+        </HeldHeight>
         <div className="flex flex-wrap justify-end gap-2">
           <AlertDialogCancel asChild>
             <Button ref={cancel} variant="outline" disabled={pending && !waiting}>
-              {waiting && lost ? 'Close' : 'Cancel'}
+              <SteadyLabel now={waiting && lost ? 'Close' : 'Cancel'} others={lost ? ['Close', 'Cancel'] : []} />
             </Button>
           </AlertDialogCancel>
           <Button
+            ref={confirm}
             variant={destructive ? 'destructive' : 'default'}
-            disabled={pending}
+            // The label alone fades: the focus ring round the working button stays as strong as any.
+            className="aria-disabled:*:opacity-50"
+            aria-disabled={pending || undefined}
             onClick={async () => {
+              if (pressed.current) return
               const press = ++presses.current
               const left = () => press !== presses.current
               pressed.current = true
@@ -203,7 +216,7 @@ export function ConfirmDialog({
               }
             }}
           >
-            {pending ? 'Working…' : confirmLabel}
+            <SteadyLabel now={pending ? 'Working…' : confirmLabel} others={[confirmLabel, 'Working…']} />
           </Button>
         </div>
       </AlertDialogContent>
