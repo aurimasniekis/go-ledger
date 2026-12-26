@@ -626,6 +626,41 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
   })
 }
 
+// Renamed between the form's read and the merge: the server refuses, and the form says what became of which merchant.
+for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`a merge refused because the absorbed merchant was renamed shows it as it is now, at ${width}px, ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+      await stubLidl(page)
+      let now = MAXIMA
+      const sent: unknown[] = []
+      await page.route('**/api/v1/merchants*', (r) => r.fulfill(reply({ items: [LIDL, now], next_cursor: null })))
+      await page.route('**/api/v1/merchants/' + MAXIMA.id, (r) => r.fulfill(reply(now)))
+      await page.route('**/api/v1/merchants/' + LIDL.id + '/merge', (r) => {
+        sent.push(r.request().postDataJSON())
+        now = { ...MAXIMA, display_name: 'Maxima LT', aliases: [...MAXIMA.aliases, alias('n1', 'Maxima LT')], version: 2 }
+        return r.fulfill(reply({ code: 'version_conflict', message: 'changed', field: 'merchant_version', request_id: 'req_e2e', reconciliation: { current_version: 2, current: now } }, 409))
+      })
+      await page.goto('/merchants/' + LIDL.id)
+      await page.getByRole('button', { name: /^Merge/ }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel('Merchant to merge into this one').selectOption(MAXIMA.id)
+      await dialog.getByRole('checkbox').check()
+      await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
+      await expect(dialog.getByRole('alert')).toHaveText('Maxima was renamed to Maxima LT. Nothing was merged. Check what the merge does and tick the box again.')
+      await expect(dialog.getByLabel('Merchant to merge into this one').locator('option:checked')).toHaveText('Maxima LT')
+      await expect(dialog.getByLabel('What the merge does')).toContainText('Maxima LT will be merged into Lidl')
+      await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+      await expect(dialog.getByRole('button', { name: 'Merge', exact: true })).toBeDisabled()
+      expect(sent).toEqual([{ merchant_id: MAXIMA.id, merchant_version: 1 }])
+      expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([])
+      const dir = process.env.ORGANISE_SHOTS_DIR
+      if (dir) await page.screenshot({ path: `${dir}/merge-refused-${width}-${scheme}.png` })
+    })
+  }
+}
+
 // The first merge was stored and its answer lost: the second try says so, and not that somebody else changed the merchant.
 test('a merge pressed again after a lost answer says that the earlier try merged', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })

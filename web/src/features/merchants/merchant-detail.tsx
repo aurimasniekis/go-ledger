@@ -8,7 +8,7 @@ import { CountWord } from '@/components/count'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
-import { NetworkError, splitErrors } from '@/lib/api'
+import { ApiError, NetworkError, splitErrors } from '@/lib/api'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { holds, useMe } from '@/lib/auth'
 import { useMediaQuery } from '@/lib/media'
@@ -605,6 +605,13 @@ function RenameForm({ m, onDone, onCancel, onConflict }: { m: MerchantRecord; on
   )
 }
 
+/** The two merchants could not be read, so what the form shows may be old. */
+class NotReread extends NotSent {}
+
+/** A merge refusal that another change to one of the two can explain: a new read says which and how. */
+const refusedByAChange = (e: unknown): e is ApiError =>
+  e instanceof ApiError && (isConflict(e) || isGone(e) || e.code === 'merchant_archived' || (e.status === 400 && e.field === 'merchant_id'))
+
 /** A merge's answer, or that an earlier try turns out to have merged: then the merchant that remains, if it could be read. */
 type Merged = MergeResult | { earlier: MerchantRecord | undefined }
 
@@ -622,6 +629,16 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
   /** The two as the form shows them: what the tick is about, and what is sent. */
   const [shown, setShown] = useState<{ into: MerchantRecord; from?: MerchantRecord }>({ into })
   const from = shown.from
+  /** The one that remains was found deleted: nothing can be merged into it, and the page reads it again once the form closes. */
+  const [intoGone, setIntoGone] = useState(false)
+  const deletedInto = useRef(false)
+  useEffect(
+    () => () => {
+      if (deletedInto.current) onConflict()
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the form goes.
+    [],
+  )
   /** What a read of the page's own found changed, until the next choice or press. */
   const [notice, setNotice] = useState<{ said: string[]; then: string }>({ said: [], then: '' })
   /** The merges that got no answer: the absorbed merchant and its name. */
@@ -633,9 +650,9 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
   const merge = async (from: MerchantRecord): Promise<Merged> => {
     const fromId = from.id
     try {
-      // Read just before sending: the server checks only the version of the one that remains, and the lists may be old.
+      // Read just before sending: the lists may be old, and reading says what changed in words.
       await check(from)
-      return await mergeMerchants(shown.into, fromId)
+      return await mergeMerchants(shown.into, from)
     } catch (e) {
       if (mayBeSaved(e)) {
         lost.set(fromId, from.display_name)
@@ -664,6 +681,16 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
         onConflict()
         throw new StoredBefore(`${name} was merged into ${into.display_name}, perhaps by your earlier try. This one was not saved: check it and press Merge again.`)
       }
+      if (refusedByAChange(e)) {
+        // Changed after the read above: read both again and show them as they are now. Nothing is sent again.
+        // Only a refusal that names the absorbed merchant proves that no request merged them: a request that arrived
+        // twice is refused the second time.
+        const refused =
+          e.field === 'merchant_version'
+            ? `Not merged: ${from.display_name} was changed elsewhere`
+            : `The merge was refused: ${e.field === 'merchant_id' ? from.display_name : e.code === 'merchant_archived' ? 'one of the two merchants' : shown.into.display_name} was changed elsewhere`
+        await check(from, refused)
+      }
       throw e
     }
   }
@@ -672,7 +699,10 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
    * merged any more is unchosen.
    */
   const take = async (was: MerchantRecord | undefined, nowInto: MerchantRecord | null, nowFrom: MerchantRecord | null | undefined) => {
-    const said = await changesSince(shown.into, nowInto, shown.into)
+    const active = !!nowInto && !nowInto.archived && !nowInto.merged_into
+    const here = active && nowFrom?.merged_into === shown.into.id
+    // After a merge of this pair, what the remaining one gained is the merge itself: only a new name is news.
+    const said = here && nowInto.display_name === shown.into.display_name ? [] : await changesSince(shown.into, here ? { ...shown.into, version: nowInto.version, display_name: nowInto.display_name } : nowInto, shown.into)
     if (was && nowFrom === undefined) said.push(`${was.display_name} is no longer listed among the active merchants.`)
     else if (was && nowFrom !== undefined) said.push(...(await changesSince(was, nowFrom, shown.into, lost.has(was.id))))
     const keep = nowFrom && !nowFrom.archived && !nowFrom.merged_into ? nowFrom : undefined
@@ -681,20 +711,29 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
       setAck(false)
       setShown({ into: nowInto ?? shown.into, from: keep })
       if (!keep) setFromId('')
-      if (nowInto && (nowInto.archived || nowInto.merged_into)) then = 'Only an active merchant can remain.'
-      else if (was) then = keep ? 'Check what the merge does and tick the box again.' : 'Choose a merchant again.'
+      if (nowInto === null) {
+        deletedInto.current = true
+        setIntoGone(true)
+        then = 'There is nothing to merge into.'
+      } else if (!active) then = 'Only an active merchant can remain.'
+      else if (was && !here) then = keep ? 'Check what the merge does and tick the box again.' : 'Choose a merchant again.'
     }
-    return { said, then }
+    return { said, then, here }
   }
-  const check = async (from: MerchantRecord) => {
+  /** Reads both and throws when either is not as shown. `refused`: what to say of a merge the server has just refused. */
+  const check = async (from: MerchantRecord, refused?: string) => {
     const [nowInto, nowFrom] = await Promise.all([orGone(getMerchant(into.id)), orGone(getMerchant(from.id))]).catch((e: unknown) => {
       const why = e instanceof NetworkError ? 'there is no connection to the server' : e instanceof Error ? e.message.replace(/[.\s]+$/, '') : 'the read failed'
-      throw new NotSent(`Not merged: the two merchants could not be checked first (${why}), so nothing was sent. Try again.`)
+      if (!refused) throw new NotReread(`Not merged: the two merchants could not be checked first (${why}), so nothing was sent. Try again.`)
+      onConflict()
+      throw new NotReread(`${refused}, and the two merchants could not be read again (${why}). Try again.`)
     })
-    const { said, then } = await take(from, nowInto, nowFrom)
+    const { said, then, here } = await take(from, nowInto, nowFrom)
     if (said.length === 0) return
-    onConflict()
-    throw new NotSent([...said, lost.size ? '' : 'Nothing was sent.', then].filter(Boolean).join(' '))
+    // A deleted merchant's page would take the form, and what it says, with it: it is read again when the form closes.
+    if (nowInto) onConflict()
+    const nothing = refused ? 'Nothing was merged.' : 'Nothing was sent.'
+    throw new NotSent([...said, lost.size || here ? '' : nothing, then].filter(Boolean).join(' '))
   }
   const mut = useSave({
     what: 'The merge',
@@ -719,15 +758,15 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
       if (stale) return
       const now = await take(from, into, nowFrom)
       setNotice((before) => ({ said: [...before.said, ...now.said], then: now.then }))
-      // The read has answered what the lost answer left open.
-      if (now.said.some((s) => s.endsWith('perhaps by your earlier try.'))) mut.reset()
+      // The read has answered what the lost answer left open, or what a failed read could not.
+      if (now.said.some((s) => s.endsWith('perhaps by your earlier try.')) || (now.said.length && mut.error instanceof NotReread)) mut.reset()
     })()
     return () => {
       stale = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- what was read decides; the rest is read as it then is.
   }, [moved, busy, into.version, listed?.version, gone])
-  const usable = !shown.into.archived && !shown.into.merged_into
+  const usable = !intoGone && !shown.into.archived && !shown.into.merged_into
   return (
     <form
       className="space-y-4"

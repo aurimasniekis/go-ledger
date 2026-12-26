@@ -51,8 +51,9 @@ export const archiveMerchant = (m: MerchantRecord, archive: boolean) =>
 export const deleteMerchant = (m: MerchantRecord) => apiFetch<void>(`${base}/${enc(m.id)}`, { method: 'DELETE', headers: ifMatch(m) })
 export const addAlias = (m: MerchantRecord, name: string) => apiFetch<MerchantRecord>(`${base}/${enc(m.id)}/aliases`, { method: 'POST', json: { name } })
 export const removeAlias = (m: MerchantRecord, aliasId: string) => apiFetch<MerchantRecord>(`${base}/${enc(m.id)}/aliases/${enc(aliasId)}`, { method: 'DELETE' })
-/** Merges `fromId` into `into` (the remaining merchant, whose version is the If-Match). */
-export const mergeMerchants = (into: MerchantRecord, fromId: string) => apiFetch<MergeResult>(`${base}/${enc(into.id)}/merge`, { method: 'POST', headers: ifMatch(into), json: { merchant_id: fromId } })
+/** Merges `from` into `into` (the remaining merchant, whose version is the If-Match), refused when either has changed. */
+export const mergeMerchants = (into: MerchantRecord, from: MerchantRecord) =>
+  apiFetch<MergeResult>(`${base}/${enc(into.id)}/merge`, { method: 'POST', headers: ifMatch(into), json: { merchant_id: from.id, merchant_version: from.version } })
 
 /** The merchant of a bank transaction, read only when asked (enabled): a long list must not fetch one request per row. */
 export function useTransactionMerchant(txId: string, enabled: boolean) {
