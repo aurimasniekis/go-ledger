@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectChipOutlines, expectControlsApart, expectFocusClearOfUnsavedBar, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes, tabBarModes } from './reflow'
 import { axe, expectWholeWords, expectWordsInside } from './settings-screens'
@@ -412,6 +412,79 @@ test('a bar that appears over the focused switch, leaves it above, and the space
   await page.getByRole('button', { name: 'Discard' }).click()
   await expect(bar).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--unsaved-bar-h'))).toBe('')
+})
+
+// A text area taller than the room above the bar cannot be shown whole, so the bar keeps the line with the caret in view
+// instead. The lines are short enough not to wrap, so the test knows where each one is.
+const LONG_PEM = ['-----BEGIN CERTIFICATE-----', ...Array.from({ length: 40 }, (_, i) => 'MIIBszCCAVmgAwIBAgIU' + String(i).padStart(2, '0')), '-----END CERTIFICATE-----'].join('\n')
+
+/** Where the line with the caret is on the screen, and where the bar starts. */
+const caretAndBar = (area: Locator) =>
+  area.evaluate((el: HTMLTextAreaElement) => {
+    const s = getComputedStyle(el)
+    const line = el.value.slice(0, el.selectionStart).split('\n').length - 1
+    const top = el.getBoundingClientRect().top + el.clientTop + parseFloat(s.paddingTop) + line * parseFloat(s.lineHeight) - el.scrollTop
+    return { top, bottom: top + parseFloat(s.lineHeight), bar: document.querySelector('[data-unsaved-bar] [role="region"]')?.getBoundingClientRect().top }
+  })
+
+/** Focuses the text area with the caret at `at` (0 to 1 through the text) and its line `y` px down the screen. */
+async function putCaret(area: Locator, at: number, y: number) {
+  await area.evaluate((el: HTMLTextAreaElement, at) => {
+    el.focus()
+    const i = Math.round(el.value.length * at)
+    el.setSelectionRange(i, i)
+    const line = el.value.slice(0, i).split('\n').length - 1
+    el.scrollTop = line * parseFloat(getComputedStyle(el).lineHeight) - el.clientHeight / 2
+  }, at)
+  const { top } = await caretAndBar(area)
+  await area.page().evaluate((by) => window.scrollBy(0, by), top - y)
+}
+
+async function expectCaretAboveBar(area: Locator, label: string) {
+  await expect
+    .poll(async () => {
+      const r = await caretAndBar(area)
+      return r.top >= 0 && r.bottom <= r.bar! ? 'in view' : `line ${Math.round(r.top)}..${Math.round(r.bottom)}, bar at ${Math.round(r.bar!)}`
+    }, { message: label })
+    .toBe('in view')
+}
+
+test('a text area taller than the room above the bar keeps the line with the caret in view', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 })
+  await stub(page, FULL, { ...full(), pulse: { ...full().pulse!, ca_pem: LONG_PEM } })
+  const area = page.getByRole('textbox', { name: 'Extra CA certificate (PEM)' })
+  const bar = page.getByRole('region', { name: 'Unsaved changes' })
+  const open = async (size: number) => {
+    await page.goto('/admin/settings/pulse')
+    await page.addStyleTag({ content: `html { font-size: ${size}% }` })
+    await expect(area).toHaveValue(LONG_PEM)
+  }
+  for (const [where, at] of [['end', 1], ['middle', 0.5], ['start', 0]] as const) {
+    // A line that is above the bar's place stays where it is; one where the bar appears moves above it.
+    for (const y of [70, 250]) {
+      const label = `caret at the ${where}, line at ${y}`
+      await open(200)
+      await putCaret(area, at, y)
+      const before = (await caretAndBar(area)).top
+      await page.keyboard.type('x')
+      await expect(bar).toBeVisible()
+      expect(await area.evaluate((el) => (el as HTMLTextAreaElement).offsetHeight), label + ': taller than the room').toBeGreaterThan((await bar.boundingBox())!.y)
+      await expectCaretAboveBar(area, label)
+      const after = (await caretAndBar(area)).top
+      if (y === 70) expect(Math.abs(after - before), label + ': the page stays').toBeLessThanOrEqual(1)
+      await page.keyboard.type('y')
+      await expectCaretAboveBar(area, label + ', second letter')
+    }
+  }
+  // A bar that grows over the line being typed in. Only the bar is made higher: a new width or text size would move the
+  // whole page too.
+  await open(200)
+  await putCaret(area, 0.5, 70)
+  await page.keyboard.type('x')
+  await expectCaretAboveBar(area, 'before the bar grows')
+  await page.addStyleTag({ content: '[data-unsaved-bar] [role="region"] { padding-block: 40px }' })
+  await expect.poll(async () => (await caretAndBar(area)).bar, { message: 'the bar has grown over the line' }).toBeLessThan(100)
+  await expectCaretAboveBar(area, 'the bar has grown')
 })
 
 /** After a refused Save the focused field and its message are above the bar, not behind it (WCAG 2.4.11). */

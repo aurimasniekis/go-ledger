@@ -238,6 +238,32 @@ export function SettingRow({
 }
 
 /**
+ * Scrolls a text area, and then the page as little as needed, until the line with the caret is between the top of the
+ * screen and `floor`. A browser does not say where that line is, so a copy of the text, laid out like the area's, does.
+ */
+function showCaretLine(area: HTMLTextAreaElement, floor: number) {
+  const style = getComputedStyle(area)
+  const copy = document.createElement('div')
+  for (const name of ['padding', 'font', 'letter-spacing', 'line-height', 'text-indent', 'text-transform', 'tab-size', 'white-space', 'overflow-wrap', 'word-break'])
+    copy.style.setProperty(name, style.getPropertyValue(name))
+  Object.assign(copy.style, { position: 'absolute', top: '0', left: '0', visibility: 'hidden', boxSizing: 'border-box', width: area.clientWidth + 'px' })
+  // The text from the caret on wraps the caret's line as it does in the area; its first box is on that line.
+  const rest = document.createElement('span')
+  rest.textContent = area.value.slice(area.selectionEnd) || '.'
+  copy.append(area.value.slice(0, area.selectionEnd), rest)
+  document.body.append(copy)
+  const box = rest.getClientRects()[0]!
+  const height = parseFloat(style.lineHeight)
+  const line = box.top + box.height / 2 - height / 2 - copy.getBoundingClientRect().top
+  copy.remove()
+  // A text area that changed its size may have left the line outside itself.
+  area.scrollTop = Math.min(line, Math.max(area.scrollTop, line + height - area.clientHeight))
+  const at = area.getBoundingClientRect().top + area.clientTop + line - area.scrollTop
+  if (at < 0) window.scrollBy(0, at)
+  else if (at + height > floor) window.scrollBy(0, at + height - floor)
+}
+
+/**
  * The unsaved-changes bar. Sticky and the last thing in the page's flow, so its own height is reserved and the last
  * field scrolls clear of it; on a phone it sits above the tab bar. Save submits `form`, so Enter in a field does too, and
  * keeps its width while it saves, so the bar does not change shape under the person's finger.
@@ -259,8 +285,11 @@ export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, classNa
       if (!at || at === document.body || el.contains(at)) return
       const r = at.getBoundingClientRect()
       const top = el.getBoundingClientRect().top
-      // Taller than the room above the bar: its start is shown.
-      if (r.top < window.innerHeight && r.bottom > top) at.scrollIntoView?.({ block: r.height > top ? 'start' : 'nearest' })
+      if (r.top >= window.innerHeight || r.bottom <= top) return
+      // Taller than the room above the bar: a text area shows the line being typed in, anything else its start.
+      if (r.height <= top) at.scrollIntoView?.({ block: 'nearest' })
+      else if (at instanceof HTMLTextAreaElement) showCaretLine(at, top)
+      else at.scrollIntoView?.({ block: 'start' })
     }
     measure()
     const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
