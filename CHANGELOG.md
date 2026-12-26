@@ -29,6 +29,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
+- On the Monthly view, rows no longer break names in the middle of a word when the text is enlarged on a small desktop window: a row takes its narrow layout by the room it has, with Record payment in its ⋯ menu.
 - **Accounts says "Access until", as Bank connections does** (web), instead of "Consent until", and does not offer **Refresh all** while no bank can be refreshed, for example when every bank needs reconnecting.
 - **A question keeps still while it works, and shows where the focus is** (web): its button says "Working…" without changing width, no button moves, and the focus stays on the pressed button. The focus ring on Cancel shows also after a mouse press. On a page that could not load offline, one box ("Not available offline", now with **Try again**) says so, instead of three.
 - **Dismiss no longer confirms a payment** (web): in **This is the payment I recorded**, after a lost answer or a refusal, pressing **Dismiss** under the message sent the confirmation again. If the server accepted it, the match was confirmed and your manual record replaced without your asking. **Dismiss** now only takes the message away, and **Try again** and **Allow overpayment and try again** send once. If you pressed **Dismiss** there, check **Recently decided** and the Confirmed list.
