@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import type { Locator, Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
@@ -238,9 +239,9 @@ test.describe('desktop', () => {
     await expect(row(page, 't06')).toHaveAttribute('aria-selected', 'true')
     const p = panel(page)
     await expect(p.getByRole('heading', { level: 2, name: 'Acme Payroll' })).toBeVisible()
-    const top = async (name: string) => (await p.getByRole('region', { name }).boundingBox())!.y
-    expect(await top('What the bank reported')).toBeLessThan(await top('Your changes'))
-    expect(await top('Your changes')).toBeLessThan(await top('Payment match'))
+    const [bank, changes, match] = await boxesTogether(page, p.getByRole('region', { name: 'What the bank reported' }), p.getByRole('region', { name: 'Your changes' }), p.getByRole('region', { name: 'Payment match' }))
+    expect(bank.y).toBeLessThan(changes.y)
+    expect(changes.y).toBeLessThan(match.y)
     await expect(p.getByRole('region', { name: 'What the bank reported' })).toContainText('SALARY NOVEMBER')
     // The keyboard: the selected row has focus; ↓ selects the next one, Enter moves into the panel, Escape returns.
     await expect(row(page, 't06')).toBeFocused()
@@ -758,8 +759,7 @@ test.describe('the DetailPanel at 1440x900', () => {
     await panel(page).getByTestId('transfer-mark').getByRole('button', { name: 'Mark as own transfer' }).click()
     const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
     await expect(toast).toBeVisible()
-    const t = (await toast.boundingBox())!
-    const a = (await page.getByRole('complementary', { name: 'Transaction details' }).boundingBox())!
+    const [t, a] = await boxesTogether(page, toast, page.getByRole('complementary', { name: 'Transaction details' }))
     expect(t.x + t.width, 'the Toast ends left of the panel').toBeLessThanOrEqual(a.x)
     await shot(page, 'transactions-1440-light-toast')
     await toast.getByRole('button', { name: 'Dismiss notification' }).click()
@@ -872,8 +872,7 @@ test.describe('phone round 1 fixes', () => {
     await mine.getByRole('button', { name: 'Mark as own transfer' }).click()
     const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
     await expect(toast).toBeVisible()
-    const t = (await toast.boundingBox())!
-    const m = (await mine.getByTestId('transfer-mark').boundingBox())!
+    const [t, m] = await boxesTogether(page, toast, mine.getByTestId('transfer-mark'))
     expect(t.y + t.height <= m.y || t.y >= m.y + m.height, 'the Toast does not cover the Own transfer row').toBe(true)
     await shot(page, 'transactions-390-light-toast')
   })
@@ -899,10 +898,8 @@ for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 780 }, { wi
         await mark.getByRole('button', { name: 'Remove mark' }).click()
         const toast = page.locator('[data-toast]').filter({ hasText: 'Transfer mark removed' })
         await expect(toast).toBeVisible()
-        const t = (await toast.boundingBox())!
-        const back = (await page.getByRole('link', { name: 'Transactions', exact: true }).first().boundingBox())!
+        const [t, back, m] = await boxesTogether(page, toast, page.getByRole('link', { name: 'Transactions', exact: true }).first(), mark)
         expect(t.y, 'the Toast starts below the back link').toBeGreaterThanOrEqual(back.y + back.height)
-        const m = (await mark.boundingBox())!
         expect(t.y + t.height <= m.y || t.y >= m.y + m.height, 'the Toast does not cover the Own transfer row').toBe(true)
         await shot(page, 'transactions-' + vp.width + '-' + theme + '-toast')
         // Undo from the Toast puts the mark back (the Toast is reachable: nothing covers its button).

@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
@@ -253,8 +254,7 @@ test.describe('1440x900', () => {
   test('one currency: the card and the accounts it counts side by side', async ({ page }) => {
     await stub(page, one)
     await open(page)
-    const card = await page.getByTestId('outlook-EUR').boundingBox()
-    const accounts = await page.getByRole('region', { name: /^Accounts counted/ }).boundingBox()
+    const [card, accounts] = await boxesTogether(page, page.getByTestId('outlook-EUR'), page.getByRole('region', { name: /^Accounts counted/ }))
     expect(accounts!.x, 'the accounts sit right of the card').toBeGreaterThan(card!.x + card!.width)
     expect(Math.abs(accounts!.y - card!.y)).toBeLessThan(2)
     await expect(page.getByRole('region', { name: 'Accounts counted 2' })).toBeVisible()
@@ -430,8 +430,7 @@ test.describe('1440x900 cards', () => {
   test('the GBP card is as tall as its own rows, not stretched to the EUR card', async ({ page }) => {
     await stub(page)
     await open(page)
-    const eur = await page.getByTestId('outlook-EUR').boundingBox()
-    const gbp = await page.getByTestId('outlook-GBP').boundingBox()
+    const [eur, gbp] = await boxesTogether(page, page.getByTestId('outlook-EUR'), page.getByTestId('outlook-GBP'))
     expect(eur && gbp).toBeTruthy()
     expect(gbp!.height, 'GBP card height ' + gbp!.height + ' vs EUR ' + eur!.height).toBeLessThan(eur!.height - 40)
   })

@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import AxeBuilder from '@axe-core/playwright'
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
@@ -333,6 +334,6 @@ for (const theme of reflowThemes)
     await question.evaluate((q) => q.scrollTo(0, q.scrollHeight))
     await capture(page, 'own-words-end-320-200pct-' + theme)
     for (const b of [keep, close]) await expect(b).toBeInViewport({ ratio: 1 })
-    const words = await question.getByText(/Your new try/).boundingBox()
-    expect(words!.y + words!.height).toBeLessThanOrEqual((await keep.boundingBox())!.y)
+    const [words, next] = await boxesTogether(page, question.getByText(/Your new try/), keep)
+    expect(words.y + words.height).toBeLessThanOrEqual(next.y)
   })

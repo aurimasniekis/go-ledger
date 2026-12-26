@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectFocusRing } from './focus-ring'
@@ -217,8 +218,7 @@ test('on a phone the message about a missing bank is in view, however long the l
   await dialog.getByRole('button', { name: 'Find banks' }).click()
   await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
   await expect(dialog.getByLabel('Find your bank')).toBeFocused()
-  const message = (await dialog.getByText('Choose a bank.').boundingBox())!
-  const bar = (await dialog.getByRole('button', { name: 'Continue to your bank' }).boundingBox())!
+  const [message, bar] = await boxesTogether(page, dialog.getByText('Choose a bank.'), dialog.getByRole('button', { name: 'Continue to your bank' }))
   expect(message.y, 'below the top of the screen').toBeGreaterThan(0)
   expect(message.y + message.height, 'above the button bar').toBeLessThan(bar.y)
 })
@@ -232,9 +232,9 @@ test('on a phone a reconnect that failed says so between the button and the fact
   await page.goto('/connections')
   const card = page.getByRole('article', { name: 'Fake Bank' })
   await card.getByRole('button', { name: 'Reconnect bank' }).click()
-  const message = (await card.getByText('Your bank could not be opened').boundingBox())!
-  expect(message.y).toBeGreaterThan((await card.getByRole('button', { name: 'Reconnect bank' }).boundingBox())!.y)
-  expect(message.y + message.height).toBeLessThan((await card.getByRole('term').filter({ hasText: /^Bank date$/ }).first().boundingBox())!.y)
+  const [message, button, date] = await boxesTogether(page, card.getByText('Your bank could not be opened'), card.getByRole('button', { name: 'Reconnect bank' }), card.getByRole('term').filter({ hasText: /^Bank date$/ }).first())
+  expect(message.y).toBeGreaterThan(button.y)
+  expect(message.y + message.height).toBeLessThan(date.y)
 })
 
 test('on a phone the error of a reconnect opens above the tab bar, with an icon that stops growing with the text', async ({ page }) => {

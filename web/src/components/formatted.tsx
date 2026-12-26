@@ -1,3 +1,4 @@
+import { fitRowSize } from '@/lib/fit'
 import { formatAmount, formatDate, formatInstantUtc, spokenAmount } from '@/lib/format'
 
 /**
@@ -7,15 +8,16 @@ import { formatAmount, formatDate, formatInstantUtc, spokenAmount } from '@/lib/
  *
  * `wrapCode`: in a narrow box (a 320 px phone at 200 % text) the figure stays whole in one no-break run and the currency
  * may move under it, so the amount never runs past its border. Use it only where the box can be narrower than the amount.
+ * `fit`: with `wrapCode`, the figure also shrinks, never below 13 px, when it does not fit the nearest @container.
  */
-export function Amount({ amount, currency, className, wrapCode = false }: { amount: string; currency: string; className?: string; wrapCode?: boolean }) {
+export function Amount({ amount, currency, className, wrapCode = false, fit = false }: { amount: string; currency: string; className?: string; wrapCode?: boolean; fit?: boolean }) {
   const shown = formatAmount(amount)
   return (
     <span className={`${wrapCode ? '' : 'whitespace-nowrap '}${className ?? ''}`.trim()}>
-      <span aria-hidden data-amount="visual">
+      <span aria-hidden data-amount="visual" style={fit ? { fontSize: fitRowSize(shown.length, false) } : undefined}>
         {wrapCode ? (
           <>
-            <span className="whitespace-nowrap">{shown}</span> {currency}
+            <span className="whitespace-nowrap">{shown}</span> <span className="whitespace-nowrap break-normal">{currency}</span>
           </>
         ) : (
           <>

@@ -184,9 +184,9 @@ function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
   const name = useCommitmentName(occ.data?.commitment_id)
   const ev = m.purged_evidence
   const heading = name.data ?? (occ.isError || name.isError ? 'Unnamed commitment' : 'Loading commitment…')
-  const allocated = <Amount className="font-mono" amount={m.amount.amount} currency={m.amount.currency} />
+  const allocated = <Amount wrapCode fit className="font-mono" amount={m.amount.amount} currency={m.amount.currency} />
   return (
-    <article aria-labelledby={`${uid}-h`} data-match-id={m.id} data-state={m.state} data-purged-evidence className="space-y-3 rounded-md border border-border bg-surface p-3 text-sm">
+    <article aria-labelledby={`${uid}-h`} data-match-id={m.id} data-state={m.state} data-purged-evidence className="@container space-y-3 rounded-md border border-border bg-surface p-3 text-sm">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={`${uid}-h`} className="min-w-0 font-semibold break-words">{heading}</h2>
         <span className="flex min-w-0 flex-wrap items-center gap-2">
@@ -194,14 +194,14 @@ function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
           <StatusBadge status="stale" label="Bank evidence purged" />
         </span>
       </header>
-      <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+      <dl className="grid gap-x-4 gap-y-1 @min-[28rem]:grid-cols-[auto_1fr] [&>dd]:@container">
         <dt className="text-muted-foreground">Due</dt>
         <dd className="min-w-0">
-          {occ.data ? <><DateText value={occ.data.due_date} />, <Amount className="font-mono" amount={occ.data.amount.amount} currency={occ.data.amount.currency} /></> : occ.isError ? 'Could not load the occurrence.' : 'Loading…'}
+          {occ.data ? <><DateText value={occ.data.due_date} />, <Amount wrapCode fit className="font-mono" amount={occ.data.amount.amount} currency={occ.data.amount.currency} /></> : occ.isError ? 'Could not load the occurrence.' : 'Loading…'}
         </dd>
         <dt className="text-muted-foreground">Bank evidence</dt>
         <dd className="min-w-0">
-          {ev ? <><DateText value={ev.booking_date} />, <Amount className="font-mono" amount={ev.amount.amount} currency={ev.amount.currency} />, reported by {ev.provider}</> : 'Not available.'}
+          {ev ? <><DateText value={ev.booking_date} />, <Amount wrapCode fit className="font-mono" amount={ev.amount.amount} currency={ev.amount.currency} />, reported by {ev.provider}</> : 'Not available.'}
         </dd>
         <dt className="text-muted-foreground">Allocated</dt>
         <dd className="min-w-0">
@@ -385,12 +385,12 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
 
   const allocated = (
     <>
-      {m.state === 'rejected' && !wasUnmatched(m) ? <>Amount proposed <Amount className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction; it did not count as payment</>
-        : wasUnmatched(m) ? <><Amount className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction no longer counts: unmatched</>
-        : m.state === 'reversed' ? <><Amount className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction no longer counts: payment reversed</>
-        : m.state === 'suggested' ? <><Amount className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction would pay this occurrence if you confirm it; it does not count yet</>
-        : m.counts_as_evidence ? <><Amount className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction pays this occurrence</>
-        : <><Amount className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction does not count as payment right now</>}
+      {m.state === 'rejected' && !wasUnmatched(m) ? <>Amount proposed <Amount wrapCode fit className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction; it did not count as payment</>
+        : wasUnmatched(m) ? <><Amount wrapCode fit className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction no longer counts: unmatched</>
+        : m.state === 'reversed' ? <><Amount wrapCode fit className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction no longer counts: payment reversed</>
+        : m.state === 'suggested' ? <><Amount wrapCode fit className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction would pay this occurrence if you confirm it; it does not count yet</>
+        : m.counts_as_evidence ? <><Amount wrapCode fit className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction pays this occurrence</>
+        : <><Amount wrapCode fit className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> of this transaction does not count as payment right now</>}
     </>
   )
   // The transaction row above already shows the amount; the allocation is said again only when it is a part of it.
@@ -589,9 +589,9 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
                 <summary className="cursor-pointer">History ({m.history.length})</summary>
                 <ul className="mt-1 space-y-0.5">
                   {m.history.map((e, i) => (
-                    <li key={i} className="break-words">
+                    <li key={i} className="@container break-words">
                       {utcStamp(e.at)}: {historyVerb(e)}{' '}
-                      {(e.action === 'corrected' || e.action === 'confirmed' || e.action === 'suggested') && <><Amount className="font-mono" amount={e.amount.amount} currency={e.amount.currency} />{' '}</>}
+                      {(e.action === 'corrected' || e.action === 'confirmed' || e.action === 'suggested') && <><Amount wrapCode fit className="font-mono" amount={e.amount.amount} currency={e.amount.currency} />{' '}</>}
                       by {actorPhrase(e.by, me)}{plainReason(e.reason).verbatim ? `: ${e.reason}` : ''}
                       {(e.replaced_manual_payment_ids?.length ?? 0) > 0 && ` Replaced ${e.replaced_manual_payment_ids!.length} manual ${e.replaced_manual_payment_ids!.length === 1 ? 'record' : 'records'}, kept in history.`}
                       {(e.restored_manual_payment_ids?.length ?? 0) > 0 && ` Released ${e.restored_manual_payment_ids!.length} manual ${e.restored_manual_payment_ids!.length === 1 ? 'record' : 'records'} it had replaced.`}
@@ -611,7 +611,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
     )
 
   return (
-    <article aria-labelledby={`${uid}-h`} data-match-id={m.id} data-state={m.state} className="space-y-3 rounded-card border border-border bg-surface p-4 text-sm shadow-card">
+    <article aria-labelledby={`${uid}-h`} data-match-id={m.id} data-state={m.state} className="@container space-y-3 rounded-card border border-border bg-surface p-4 text-sm shadow-card">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={`${uid}-h`} className="min-w-0 font-semibold break-words">{heading}</h2>
         <span className="flex min-w-0 flex-wrap items-center gap-2">{stateBadge}</span>
@@ -621,15 +621,15 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           <StatusBadge status="stale" label="Out of date" /> This is the version you saw; the latest one could not be loaded, so no action is offered here. Reload the list.
         </p>
       )}
-      <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+      <dl className="grid gap-x-4 gap-y-1 @min-[28rem]:grid-cols-[auto_1fr] [&>dd]:@container">
         <dt className="text-muted-foreground">Due</dt>
         <dd className="min-w-0">
-          {occ.data ? <><DateText value={occ.data.due_date} />, <Amount className="font-mono" amount={occ.data.amount.amount} currency={occ.data.amount.currency} /></> : occ.isError ? 'Could not load the occurrence.' : 'Loading…'}
+          {occ.data ? <><DateText value={occ.data.due_date} />, <Amount wrapCode fit className="font-mono" amount={occ.data.amount.amount} currency={occ.data.amount.currency} /></> : occ.isError ? 'Could not load the occurrence.' : 'Loading…'}
         </dd>
         <dt className="text-muted-foreground">Bank transaction</dt>
         <dd className="min-w-0 space-y-0.5">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span><DateText value={when} />, <Amount className="font-mono" amount={t.amount.amount} currency={t.amount.currency} /></span>
+            <span><DateText value={when} />, <Amount wrapCode fit className="font-mono" amount={t.amount.amount} currency={t.amount.currency} /></span>
             {booked ? <span className="text-xs text-muted-foreground">booked</span> : <StatusBadge status="pending" label="Pending at the bank" />}
           </span>
           <span className="block text-xs text-muted-foreground">
@@ -652,7 +652,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
         {shortfall && (
           <>
             <dt className="text-muted-foreground">Short</dt>
-            <dd className="min-w-0">Paid within the commitment's tolerance; <Amount className="font-mono" amount={shortfall.amount} currency={shortfall.currency} /> short.</dd>
+            <dd className="min-w-0">Paid within the commitment's tolerance; <Amount wrapCode fit className="font-mono" amount={shortfall.amount} currency={shortfall.currency} /> short.</dd>
           </>
         )}
         <dt className="text-muted-foreground">Origin</dt>
@@ -695,9 +695,9 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           <summary className="cursor-pointer">History ({m.history.length})</summary>
           <ul className="mt-1 space-y-0.5">
             {m.history.map((e, i) => (
-              <li key={i} className="break-words">
+              <li key={i} className="@container break-words">
                 {utcStamp(e.at)}: {historyVerb(e)}{' '}
-                {(e.action === 'corrected' || e.action === 'confirmed' || e.action === 'suggested') && <><Amount className="font-mono" amount={e.amount.amount} currency={e.amount.currency} />{' '}</>}
+                {(e.action === 'corrected' || e.action === 'confirmed' || e.action === 'suggested') && <><Amount wrapCode fit className="font-mono" amount={e.amount.amount} currency={e.amount.currency} />{' '}</>}
                 by {actorPhrase(e.by, me)}{plainReason(e.reason).verbatim ? `: ${e.reason}` : ''}
                 {(e.replaced_manual_payment_ids?.length ?? 0) > 0 && ` Replaced ${e.replaced_manual_payment_ids!.length} manual ${e.replaced_manual_payment_ids!.length === 1 ? 'record' : 'records'}, kept in history.`}
                 {(e.restored_manual_payment_ids?.length ?? 0) > 0 && ` Released ${e.restored_manual_payment_ids!.length} manual ${e.restored_manual_payment_ids!.length === 1 ? 'record' : 'records'} it had replaced.`}
