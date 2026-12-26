@@ -508,8 +508,8 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
             {initials(name)}
           </span>
           <div className="min-w-[min(9rem,100%)] flex-1">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 id={headingId} ref={heading} tabIndex={-1} className="rounded-sm text-heading font-semibold [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+              <h2 id={headingId} ref={heading} tabIndex={-1} className="scroll-my-4 rounded-sm text-heading font-semibold [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 {name}
               </h2>
               <span className={WRAPS}>

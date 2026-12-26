@@ -415,6 +415,37 @@ test.describe('desktop', () => {
     }
   })
 
+  test('a refused Confirm by keyboard leaves the whole ring of its alert box on the screen, at 1440x900 without centring first', async ({ page }) => {
+    await stub(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.route(/\/api\/v1\/payment-matches\/e\/confirm$/, (r) =>
+      r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'version_conflict', message: 'changed', request_id: 'r1' }) }))
+    await page.goto('/matches')
+    const elec = card(page, 'Electricity')
+    const confirm = elec.getByRole('button', { name: 'Confirm', exact: true })
+    // First run: where the alert box lands in the document (the same layout on the second run, with a new page state).
+    await confirm.focus()
+    await page.keyboard.press('Enter')
+    const alert = elec.getByRole('alert')
+    await expect(alert).toBeFocused()
+    const top = await alert.evaluate((e) => e.getBoundingClientRect().top + window.scrollY)
+    // Second run: the box's top is 3 px under the top of the screen when the key press refuses it. The browser then sees the
+    // box whole and does not scroll, so the ring (4 px outside the box) is cut unless the box keeps a scroll margin.
+    await page.reload()
+    await expect(elec).toBeVisible()
+    await elec.getByRole('button', { name: 'Confirm', exact: true }).focus()
+    await page.evaluate((y) => window.scrollTo(0, y), top - 3)
+    await page.keyboard.press('Enter')
+    const again = elec.getByRole('alert')
+    await expect(again).toBeFocused()
+    const ring = await again.evaluate((e) => {
+      const b = e.getBoundingClientRect()
+      return { top: b.top - 4, bottom: b.bottom + 4, viewport: window.innerHeight }
+    })
+    expect(ring.top, 'the ring above the box is on the screen').toBeGreaterThanOrEqual(0)
+    expect(ring.bottom, 'the ring below the box is on the screen').toBeLessThanOrEqual(ring.viewport)
+  })
+
   test('Closed: a rejected match, with no action on its card, says who closed it', async ({ page }) => {
     await stub(page)
     await page.goto('/matches?view=closed')
