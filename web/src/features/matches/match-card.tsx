@@ -301,10 +301,11 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   const takenBack = !!asked && changedSinceSent(asked, stands)
   // What to say of the lost try; after a later refusal, of the first one.
   const lost = asked?.lost && !asked.out ? said(asked, stands, me) : undefined
-  const decision_ = save.vars?.action === 'confirm' || save.vars?.action === 'reject'
-  const refusedAfterLost = !!lost && !unconfirmed && !conflict && failed && decision_
-  const firstTry = refusedAfterLost ? said(asked!, stands, me, { first: true }) : undefined
+  const firstTry = asked?.lost && !asked.out ? said(asked, stands, me, { first: true }) : undefined
+  const decides = save.vars?.action === 'confirm' || save.vars?.action === 'reject'
   // "This is the payment I recorded" is saying what became of its request: it is not said twice.
+  // The chip over a failed decision after a lost try: by the version the refusal showed, else by what was read since.
+  const chip = lost && decides ? (conflict && latestKnown ? said(asked!, m, me) : lost) : undefined
   const [replaceSaying, setReplaceSaying] = useState(false)
   const actions = staleUnknown || decidedNow ? [] : actionsFor(m.state)
   // After a conflict that cannot be re-applied the form has nothing left to send: it is hidden, not left enabled (R1).
@@ -336,7 +337,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
     if (refusal) refusalBox.current?.focus()
   }, [refusal])
   const replaceBtn = canReplace && (
-    <ReplaceManual match={m} records={replaceable} onSaying={setReplaceSaying} lost={lost && { ...lost, read: !!stands, first: said(asked!, stands, me, { first: true }) }} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary={paidBy === 'manual'} onRefused={setRefusal} onStart={() => setRefusal(null)} onAnswered={(saved) => onAnswered?.(saved, 'confirm', m)}
+    <ReplaceManual match={m} records={replaceable} onSaying={setReplaceSaying} lost={lost && { ...lost, read: !!stands, first: firstTry! }} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary={paidBy === 'manual'} onRefused={setRefusal} onStart={() => setRefusal(null)} onAnswered={(saved) => onAnswered?.(saved, 'confirm', m)}
       send={send && ((request) => send([m], 'confirm', request))}
       onSaved={(saved, replaced) => { setRefusal(null); onSaved(saved, 'confirm', m, { name: name.data, month: occ.data?.month, replaced }) }} />
   )
@@ -520,7 +521,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
         {refusal && (
           <div ref={refusalBox} tabIndex={-1} role="alert" data-testid="replace-refused" className="space-y-2 rounded-md border border-border-control p-3">
             <StatusBadge status="save_failed" label="Not saved" />
-            <p>{refusal} {lost ? 'This try was refused. ' + said(asked!, stands, me, { first: true }).pre + said(asked!, stands, me, { first: true }).post : 'Nothing was saved: the match and your records are unchanged.'}</p>
+            <p>{refusal} {firstTry ? 'This try was refused. ' + firstTry.pre + firstTry.post : 'Nothing was saved: the match and your records are unchanged.'}</p>
             <Button size="sm" variant="ghost" className="h-auto min-h-8 py-1" onClick={() => { setRefusal(null); if (lost) onDismissAsked?.(listed.id) }}>Dismiss</Button>
           </div>
         )}
@@ -595,8 +596,8 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
 
         {failed && (
           <div ref={alertBox} tabIndex={-1} role="alert" className="scroll-my-4 space-y-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-            {lost && decision_ ? (
-              <StatusBadge status={conflict && latestKnown && m.state !== 'suggested' ? 'stale' : lost.status === 'pending' ? 'stale' : conflict && latestKnown ? 'save_failed' : lost.status} label={conflict && latestKnown ? (m.state !== 'suggested' ? 'No answer' : asked!.action === 'confirm' ? 'Not confirmed' : 'Not rejected') : lost.label} />
+            {chip ? (
+              <StatusBadge status={chip.status === 'save_failed' ? 'save_failed' : 'stale'} label={chip.label} />
             ) : (
               <StatusBadge status="save_failed" label={unconfirmed ? 'Not confirmed' : conflict ? 'Not saved: changed elsewhere' : 'Not saved'} />
             )}
@@ -610,12 +611,12 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
                 {latestKnown ? `This match changed elsewhere, so your change was not sent as it was. The latest version is shown above (it is now ${STATE_WORD[m.state]}).` : 'This match changed elsewhere, so your change was not sent as it was. The card above is out of date.'}{' '}
                 {rebased ? 'Check it, then save your change again on top of it.' : latestKnown ? (actions.length > 0 ? 'It no longer allows this change; choose from what it allows now.' : 'It no longer allows any change, so nothing more can be done here.') : 'Reload the list to see the latest.'}
               </p>
-            ) : firstTry ? (
+            ) : firstTry && decides && !unconfirmed ? (
               <p>{overpaid ? 'This would pay more than the amount due.' : sentence(save.error?.message)} This try was refused. {firstTry.pre}{firstTry.post}</p>
             ) : invalid ? (
               <p>{amountInvalid ? 'Nothing was saved. Fix the amount above and save again.' : `${save.error?.message} Nothing was saved.`}</p>
             ) : (
-              <p>{unconfirmed ? (lost && decision_ && stands ? lost.pre + lost.post : maybeSavedText(save.error?.message)) : `${overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.`}</p>
+              <p>{unconfirmed ? (lost && decides && stands ? lost.pre + lost.post : maybeSavedText(save.error?.message)) : `${overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.`}</p>
             )}
             <div className="flex flex-wrap gap-2">
               {conflict && rebased && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Save again on the latest version</Button>}

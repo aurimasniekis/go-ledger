@@ -191,7 +191,7 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
           {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Not confirmed yet: the card still shows a suggestion and your record as counted.</p>}
           {failed && (
             <div role="alert" className="space-y-2">
-              <StatusBadge status={lost && lost.status !== 'pending' ? lost.status : 'save_failed'} label={lost?.label ?? (mayBeSaved(save.error) ? 'Not confirmed' : 'Not saved')} />
+              <StatusBadge status={lost?.status === 'stale' ? 'stale' : 'save_failed'} label={lost?.label ?? (mayBeSaved(save.error) ? 'Not confirmed' : 'Not saved')} />
               <p>
                 {mayBeSaved(save.error)
                   ? lost?.read ? lost.pre + lost.post : maybeSavedText(save.error?.message)

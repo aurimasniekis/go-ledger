@@ -167,7 +167,7 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
   useEffect(() => {
     if (asked.length === 0 || (document.activeElement && document.activeElement !== document.body)) return
     document.getElementById(uid + '-h')?.closest<HTMLElement>('[data-review-card]')?.focus({ preventScroll: true })
-  }, [n])
+  }, [n, asked.length, uid])
   const name = commitment.data?.name ?? (occ.isError || commitment.isError ? 'Unnamed commitment' : 'Loading commitment…')
   return (
     <ReviewCard labelledBy={uid + '-h'} current={current} onFocus={onFocus} busy={inert} attrs={{ 'data-occurrence-id': first.occurrence_id }}>
