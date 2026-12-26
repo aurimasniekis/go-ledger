@@ -23,6 +23,7 @@ import { AMBIGUITY_CODES, actorPhrase, decisionLine, deciderMarker, historyVerb,
 import { matchAction, matchesKey, refreshMatches, useCommitmentName, useOccurrence, type ActionInput } from './api'
 import type { ManualPayment } from '@/features/month/types'
 import { ReplaceManual, replacedIds, useReplaceableRecords } from './replace-manual'
+import { AskedNotes, changedSinceSent, perhapsOwn, said, useStands, type Asked, type Send } from './asked'
 import type { MatchAction, MatchState, PaymentMatch } from './types'
 import { REJECT_UNDO_RULE } from './undo'
 
@@ -159,7 +160,16 @@ export interface MatchCardProps {
   onAnswered?: (saved: PaymentMatch, action: MatchAction, before: PaymentMatch) => void
   /** Another save of the review card is out (its "Reject both"): this card's actions do nothing meanwhile. */
   locked?: boolean
+  /** In the review queue: sends a decision so that the page remembers it while it is out or unanswered (asked.tsx). */
+  send?: Send
+  /** What the page remembers about this match. */
+  asked?: Asked
+  onDismissAsked?: (id: string) => void
+  /** The review card says what the page remembers, so this one does not say it again. */
+  askedSaid?: boolean
 }
+
+const sentence = (text = 'The request failed.') => text.replace(/[.\s]+$/, '') + '.'
 
 /**
  * One match for review. Every action is a real save: nothing is shown as changed until the server confirms it
@@ -216,7 +226,7 @@ function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
 }
 
 /** A match whose bank transaction is still stored: the reviewable card. */
-function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm, onPending, locked, onAnswered }: MatchCardProps) {
+function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm, onPending, locked, onAnswered, send, asked, onDismissAsked, askedSaid }: MatchCardProps) {
   const qc = useQueryClient()
   const uid = useId()
   const me = useSession().data?.user_id
@@ -233,9 +243,12 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   const save = useOptimisticSave<ActionInput, PaymentMatch>({
     queryKey: matchesKey,
     mutationFn: async (v) => {
-      const saved = await matchAction(listed.id, v)
-      onAnswered?.(saved, v.action, listed)
-      return saved
+      const request = async () => {
+        const saved = await matchAction(listed.id, v)
+        onAnswered?.(saved, v.action, listed)
+        return saved
+      }
+      return send && (v.action === 'confirm' || v.action === 'reject') ? send([listed], v.action, request) : request()
     },
     rebase: rebaseInput,
     onSaved: (saved, v) => {
@@ -270,26 +283,42 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   const typed = reason.trim() !== '' || (amount.trim() !== m.amount.amount && amount.trim() !== listed.amount.amount)
   const leaveDialog = useLeaveGuard(form !== null && (typed || pending || (failed && mayBeSaved(save.error))), () => kindOfUnsaved([save.tracked]), save.tracked.drop)
 
-  // Keep a failed card on the page even if a refetch drops it from the list, and let go once it is resolved.
+  // Keep a failed card on the page even if a refetch drops it from the list, and let go once it is resolved. A decision
+  // of the review queue also keeps it while it is out: the list can be read again before the answer comes.
   const { vars, discard, phase } = save
+  const keep = phase === 'failed' || (!!send && phase === 'pending' && (vars?.action === 'confirm' || vars?.action === 'reject'))
   useEffect(() => {
-    if (phase === 'failed' && vars) onHold(m.id, m)
+    if (keep && vars) onHold(m.id, m)
     else onHold(m.id, null)
-  }, [phase, vars, m, onHold])
+  }, [keep, vars, m, onHold])
   useEffect(() => {
     if (form) field.current?.focus()
   }, [form])
 
-  const actions = staleUnknown ? [] : actionsFor(m.state)
+  // After a lost answer the server is asked what stands. Once it shows the match decided, nothing here decides it again.
+  const stands = useStands(listed.id, !!asked?.lost && !asked.out)
+  const decidedNow = !!stands && stands.state !== 'suggested'
+  const takenBack = !!asked && changedSinceSent(asked, stands)
+  // What to say of the lost try; after a later refusal, of the first one.
+  const lost = asked?.lost && !asked.out ? said(asked, stands, me) : undefined
+  const firstTry = asked?.lost && !asked.out ? said(asked, stands, me, { first: true }) : undefined
+  const decides = save.vars?.action === 'confirm' || save.vars?.action === 'reject'
+  // "This is the payment I recorded" is saying what became of its request: it is not said twice.
+  // The chip over a failed decision after a lost try: by the version the refusal showed, else by what was read since.
+  const chip = lost && decides ? (conflict && latestKnown ? said(asked!, m, me) : lost) : undefined
+  const [replaceSaying, setReplaceSaying] = useState(false)
+  const actions = staleUnknown || decidedNow ? [] : actionsFor(m.state)
   // After a conflict that cannot be re-applied the form has nothing left to send: it is hidden, not left enabled (R1).
-  const formLive = form !== null && !(conflict && !rebased)
+  const formLive = form !== null && !(conflict && !rebased) && !decidedNow
   // Another transaction already pays this occurrence: a suggestion for it is no longer a choice (R2).
   const pay = occ.data?.payment
-  const alreadyPaid = m.state === 'suggested' && pay?.status === 'paid'
+  // While this match's own confirmation may be what paid it, no "another transaction" is said about it.
+  const ownPayment = asked?.action === 'confirm' && (asked.out || !stands || decidedNow)
+  const alreadyPaid = m.state === 'suggested' && pay?.status === 'paid' && !ownPayment && !decidedNow
   // Where the existing payment comes from decides what is honest to say: a bank match, a manual record or a status set by hand.
   const paidBy: PaidBy = !pay?.override?.applied ? ((pay?.bank_evidence_count ?? 0) > 0 ? 'bank' : (pay?.manual_evidence_count ?? 0) > 0 ? 'manual' : 'unknown') : ((pay.bank_evidence_count ?? 0) > 0 ? 'bank' : 'override')
   const replaceable = useReplaceableRecords(m, m.state === 'suggested' && (pay?.manual_evidence_count ?? 0) > 0)
-  const canReplace = m.state === 'suggested' && replaceable.length > 0 && m.transaction?.booking_status === 'booked' && !!m.transaction?.countable
+  const canReplace = m.state === 'suggested' && !decidedNow && replaceable.length > 0 && m.transaction?.booking_status === 'booked' && !!m.transaction?.countable
   const replacedAll = m.state === 'confirmed' ? replacedIds(m) : []
   // A replaced record deleted since is not listed among the occurrence's manual records, and it stays deleted when the match is unmatched or reversed (X5j).
   const manualList = useManualPayments(m.occurrence_id, replacedAll.length > 0)
@@ -308,13 +337,20 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
     if (refusal) refusalBox.current?.focus()
   }, [refusal])
   const replaceBtn = canReplace && (
-    <ReplaceManual match={m} records={replaceable} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary={paidBy === 'manual'} onRefused={setRefusal} onStart={() => setRefusal(null)} onAnswered={(saved) => onAnswered?.(saved, 'confirm', m)}
+    <ReplaceManual match={m} records={replaceable} onSaying={setReplaceSaying} onDismiss={() => { if (lost) onDismissAsked?.(listed.id) }} lost={lost && { ...lost, read: !!stands, first: firstTry! }} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary={paidBy === 'manual'} onRefused={setRefusal} onStart={() => setRefusal(null)} onAnswered={(saved) => onAnswered?.(saved, 'confirm', m)}
+      send={send && ((request) => send([m], 'confirm', request))}
       onSaved={(saved, replaced) => { setRefusal(null); onSaved(saved, 'confirm', m, { name: name.data, month: occ.data?.month, replaced }) }} />
   )
   const alertBox = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (conflict) alertBox.current?.focus()
   }, [conflict])
+  // The server now shows the match decided, and the button that was pressed is gone: focus goes to what says so.
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!decidedNow || (document.activeElement && document.activeElement !== document.body)) return
+    ;(alertBox.current ?? root.current?.closest<HTMLElement>('[data-review-card]'))?.focus({ preventScroll: true })
+  }, [decidedNow])
   // LiveMatchCard is only rendered with a transaction (MatchCard routes purged matches away); a conflict copy keeps it.
   const t = m.transaction ?? listed.transaction!
   const booked = t.booking_status === 'booked'
@@ -330,6 +366,8 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   const run = (action: MatchAction, extra: Partial<ActionInput> = {}) => {
     if (locked) return
     setRefusal(null)
+    // At the press, not in the effect below: a quick answer can have the list read again before the card is drawn as pending.
+    if (send && (action === 'confirm' || action === 'reject')) onHold(m.id, m)
     save.save({ action, version: m.version, currency: m.amount.currency, ...extra })
   }
   const open = (a: MatchAction) => {
@@ -446,7 +484,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
 
   if (choice)
     return (
-      <div data-match-id={m.id} data-state={m.state} className="space-y-3 text-sm">
+      <div ref={root} data-match-id={m.id} data-state={m.state} className="space-y-3 text-sm">
         {kept && <p><StatusBadge status="stale" label={m.state === 'suggested' ? 'No longer in this list' : `Changed elsewhere: now ${m.state}`} /></p>}
         {staleUnknown && (
           <p role="note" className="text-xs">
@@ -478,11 +516,13 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           </p>
         )}
         {actionRow}
+        {/* A try this card does not show itself: it was built again after sending it, or another form sent it. */}
+        {phase === 'idle' && !askedSaid && !replaceSaying && asked && (asked.out || !asked.read) && <AskedNotes list={[asked]} onDismiss={onDismissAsked} />}
         {refusal && (
           <div ref={refusalBox} tabIndex={-1} role="alert" data-testid="replace-refused" className="space-y-2 rounded-md border border-border-control p-3">
             <StatusBadge status="save_failed" label="Not saved" />
-            <p>{refusal} Nothing was saved: the match and your records are unchanged.</p>
-            <Button size="sm" variant="ghost" className="h-auto min-h-8 py-1" onClick={() => setRefusal(null)}>Dismiss</Button>
+            <p>{refusal} {firstTry ? 'This try was refused. ' + firstTry.pre + firstTry.post : 'Nothing was saved: the match and your records are unchanged.'}</p>
+            <Button size="sm" variant="ghost" className="h-auto min-h-8 py-1" onClick={() => { setRefusal(null); if (lost) onDismissAsked?.(listed.id) }}>Dismiss</Button>
           </div>
         )}
 
@@ -556,22 +596,33 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
 
         {failed && (
           <div ref={alertBox} tabIndex={-1} role="alert" className="scroll-my-4 space-y-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-            <StatusBadge status="save_failed" label={conflict ? 'Not saved: changed elsewhere' : unconfirmed ? 'Not confirmed' : 'Not saved'} />
-            {conflict && err ? (
+            {chip ? (
+              <StatusBadge status={chip.status === 'save_failed' ? 'save_failed' : 'stale'} label={chip.label} />
+            ) : (
+              <StatusBadge status="save_failed" label={unconfirmed ? 'Not confirmed' : conflict ? 'Not saved: changed elsewhere' : 'Not saved'} />
+            )}
+            {conflict && err && asked?.lost ? (
+              // The refusal of a second try says nothing about the first (ADR-0116, point 7).
+              <p>
+                Your first try was not confirmed as saved, and this match changed since{perhapsOwn(latestKnown ? m : undefined, asked.action, me) ? ', perhaps by it' : ''}{latestKnown ? `: it is ${STATE_WORD[m.state]} now` : ''}. {rebased ? 'Check it, then save your change again on top of it.' : 'Check the match and its occurrence.'}
+              </p>
+            ) : conflict && err ? (
               <p>
                 {latestKnown ? `This match changed elsewhere, so your change was not sent as it was. The latest version is shown above (it is now ${STATE_WORD[m.state]}).` : 'This match changed elsewhere, so your change was not sent as it was. The card above is out of date.'}{' '}
                 {rebased ? 'Check it, then save your change again on top of it.' : latestKnown ? (actions.length > 0 ? 'It no longer allows this change; choose from what it allows now.' : 'It no longer allows any change, so nothing more can be done here.') : 'Reload the list to see the latest.'}
               </p>
+            ) : firstTry && decides && !unconfirmed ? (
+              <p>{overpaid ? 'This would pay more than the amount due.' : sentence(save.error?.message)} This try was refused. {firstTry.pre}{firstTry.post}</p>
             ) : invalid ? (
               <p>{amountInvalid ? 'Nothing was saved. Fix the amount above and save again.' : `${save.error?.message} Nothing was saved.`}</p>
             ) : (
-              <p>{unconfirmed ? maybeSavedText(save.error?.message) : `${overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.`}</p>
+              <p>{unconfirmed ? (lost && decides && stands ? lost.pre + lost.post : maybeSavedText(save.error?.message)) : `${overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.`}</p>
             )}
             <div className="flex flex-wrap gap-2">
               {conflict && rebased && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Save again on the latest version</Button>}
-              {!conflict && !overpaid && !invalid && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Try again</Button>}
-              {overpaid && save.vars && <Button size="sm" variant="outline" className={CTRL} onClick={() => save.save({ ...save.vars!, allowOverpayment: true })}>Allow overpayment and try again</Button>}
-              <Button size="sm" variant="ghost" className={CTRL} onClick={() => { discard(); if (form && !invalid) close() }}>Dismiss</Button>
+              {!conflict && !overpaid && !invalid && !decidedNow && !takenBack && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Try again</Button>}
+              {overpaid && save.vars && !decidedNow && <Button size="sm" variant="outline" className={CTRL} onClick={() => save.save({ ...save.vars!, allowOverpayment: true })}>Allow overpayment and try again</Button>}
+              <Button size="sm" variant="ghost" className={CTRL} onClick={() => { onDismissAsked?.(listed.id); discard(); if (form && !invalid) close() }}>Dismiss</Button>
             </div>
           </div>
         )}

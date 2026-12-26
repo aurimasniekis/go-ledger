@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -301,5 +301,33 @@ describe('navigation', () => {
     await within(await findRail()).findByRole('link', { name: 'Review' })
     expect(screen.queryByRole('navigation', { name: 'Review pages' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Suggestions/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('a suggestion card while its decision is out', () => {
+  it.each(['Accept', 'Reject'])('%s: says nothing about the result when the list is read again, and after a lost answer that it may be saved', async (button) => {
+    const user = userEvent.setup()
+    let lose!: () => void
+    const gate = new Promise<void>((r) => (lose = r))
+    extra['POST /api/v1/suggestions/sg-a/' + button.toLowerCase()] = async () => {
+      sugs = []
+      await gate
+      throw new TypeError('Failed to fetch')
+    }
+    calls = installApi(routes())
+    const client = makeQueryClient()
+    renderApp('/suggestions', client)
+    await user.click(await screen.findByRole('button', { name: button }))
+    await act(() => client.refetchQueries({ queryKey: ['decisions'] }))
+    // The page has drawn the new list.
+    await screen.findByText(/Nothing left to review/)
+    const card = screen.getByRole('article')
+    expect(card).toHaveTextContent('Not confirmed yet')
+    expect(card).not.toHaveTextContent('Nothing was done')
+    expect(card).not.toHaveTextContent('No longer waiting')
+    await act(async () => lose())
+    await waitFor(() => expect(within(card).getByRole('alert')).toHaveTextContent('It may be saved: check before you try again.'))
+    expect(card).not.toHaveTextContent('Nothing was done')
+    expect(posts()).toHaveLength(1)
   })
 })
