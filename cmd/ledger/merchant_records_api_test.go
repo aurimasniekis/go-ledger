@@ -80,8 +80,31 @@ func TestMerchantRecordsAPI(t *testing.T) {
 	if code, m, _ = admin.do("POST", "/api/v1/merchants/"+mid+"/merge", `{"merchant_id":"`+oid+`"}`, "If-Match", `"1"`); code != 409 || m["code"] != "version_conflict" {
 		t.Errorf("stale merge: %d %v", code, m)
 	}
-	code, m, _ = admin.do("POST", "/api/v1/merchants/"+mid+"/merge", `{"merchant_id":"`+oid+`"}`, "If-Match", `"3"`)
-	if code != 200 || asMap(t, m["moved"])["aliases"] != float64(2) || len(asList(t, asMap(t, m["merchant"])["aliases"])) != 5 || m["replaced"] != float64(0) {
+	// The absorbed merchant was renamed since it was read at version 1.
+	if code, m, _ = admin.do("PATCH", "/api/v1/merchants/"+oid, `{"display_name":"Streamly Copy"}`, "If-Match", `"1"`, "Content-Type", "application/merge-patch+json"); code != 200 {
+		t.Fatalf("rename the duplicate: %d %v", code, m)
+	}
+	mergeBody := func(v string) string { return `{"merchant_id":"` + oid + `","merchant_version":` + v + `}` }
+	for _, bad := range []string{"0", "null", `"2"`, "1.5"} {
+		if code, m, _ = admin.do("POST", "/api/v1/merchants/"+mid+"/merge", mergeBody(bad), "If-Match", `"3"`); code != 400 || m["field"] != "merchant_version" {
+			t.Errorf("merchant_version %s: %d %v", bad, code, m)
+		}
+	}
+	code, m, hdr = admin.do("POST", "/api/v1/merchants/"+mid+"/merge", mergeBody("1"), "If-Match", `"3"`)
+	if code != 409 || m["code"] != "version_conflict" || m["field"] != "merchant_version" || hdr.Get("ETag") != `"2"` {
+		t.Fatalf("merge of a renamed merchant: %d %v %v", code, m, hdr)
+	}
+	recon := asMap(t, m["reconciliation"])
+	if cur := asMap(t, recon["current"]); recon["current_version"] != float64(2) || cur["id"] != oid || cur["display_name"] != "Streamly Copy" {
+		t.Errorf("reconciliation: %v", recon)
+	}
+	// A stale If-Match is reported first, about the remaining merchant.
+	if code, m, _ = admin.do("POST", "/api/v1/merchants/"+mid+"/merge", mergeBody("1"), "If-Match", `"1"`); code != 409 || m["field"] != nil || asMap(t, asMap(t, m["reconciliation"])["current"])["id"] != mid {
+		t.Errorf("both stale: %d %v", code, m)
+	}
+	// The refusals moved nothing; with the present version the merge goes through.
+	code, m, _ = admin.do("POST", "/api/v1/merchants/"+mid+"/merge", mergeBody("2"), "If-Match", `"3"`)
+	if code != 200 || asMap(t, m["moved"])["aliases"] != float64(3) || len(asList(t, asMap(t, m["merchant"])["aliases"])) != 6 || m["replaced"] != float64(0) {
 		t.Fatalf("merge: %d %v", code, m)
 	}
 	if code, m, _ = admin.do("GET", "/api/v1/merchants/"+oid, ""); code != 200 || m["merged_into"] != mid || m["archived"] != true {
@@ -109,7 +132,7 @@ func TestMerchantRecordsAPI(t *testing.T) {
 	}
 
 	// The audit: merchant ids, counts, never a name.
-	if e := f.auditAction(t, "merchant.merged"); e["merged_from"] != oid || e["aliases"] != "2" {
+	if e := f.auditAction(t, "merchant.merged"); e["merged_from"] != oid || e["aliases"] != "3" {
 		t.Errorf("merge audit: %v", e)
 	}
 	for _, e := range f.auditList(t, "?limit=200", "alice", 200).Items {

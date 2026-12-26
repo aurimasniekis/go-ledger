@@ -110,3 +110,12 @@ The merchant list and read (`GET /merchants`, `GET /merchants/{id}`) also give e
 check counts) and its `category` and `labels` (redacted without `organisation:read`). `GET /transactions?merchant_id=`
 lists its transactions. The writes keep answering with the plain record. Details in
 [ADR-0105](0105-merchant-usage-and-definition-used-by.md).
+
+## Amendment: the version of the absorbed merchant (2026-12-26)
+
+Point 6 checked only the version of the remaining merchant, so a rename, a new alias or an archive of the other one
+between the read and the merge went through unseen. `POST /merchants/{id}/merge` now takes an optional
+`merchant_version`, the version of the merchant named by `merchant_id`. It is compared inside the merge transaction;
+a difference is 409 `version_conflict` with `field: merchant_version` and that merchant in `reconciliation`, and
+nothing moves. The remaining merchant's version is checked first. It is optional so that existing clients work as
+before; the web form, and callers who read the merchant first, send it.

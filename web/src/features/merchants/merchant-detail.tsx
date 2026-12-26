@@ -8,7 +8,7 @@ import { CountWord } from '@/components/count'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
-import { NetworkError, splitErrors } from '@/lib/api'
+import { ApiError, NetworkError, splitErrors } from '@/lib/api'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { holds, useMe } from '@/lib/auth'
 import { useMediaQuery } from '@/lib/media'
@@ -633,9 +633,9 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
   const merge = async (from: MerchantRecord): Promise<Merged> => {
     const fromId = from.id
     try {
-      // Read just before sending: the server checks only the version of the one that remains, and the lists may be old.
+      // Read just before sending: the lists may be old, and reading says what changed in words.
       await check(from)
-      return await mergeMerchants(shown.into, fromId)
+      return await mergeMerchants(shown.into, from)
     } catch (e) {
       if (mayBeSaved(e)) {
         lost.set(fromId, from.display_name)
@@ -664,6 +664,11 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
         onConflict()
         throw new StoredBefore(`${name} was merged into ${into.display_name}, perhaps by your earlier try. This one was not saved: check it and press Merge again.`)
       }
+      if (e instanceof ApiError && isConflict(e)) {
+        // Changed after the read above: read both again and show them as they are now. Nothing is sent again.
+        const changed = e.field === 'merchant_version' ? from.display_name : shown.into.display_name
+        await check(from, `Not merged: ${changed} was changed elsewhere`)
+      }
       throw e
     }
   }
@@ -686,15 +691,19 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
     }
     return { said, then }
   }
-  const check = async (from: MerchantRecord) => {
+  /** Reads both and throws when either is not as shown. `refused`: what to say of a merge the server has just refused. */
+  const check = async (from: MerchantRecord, refused?: string) => {
     const [nowInto, nowFrom] = await Promise.all([orGone(getMerchant(into.id)), orGone(getMerchant(from.id))]).catch((e: unknown) => {
       const why = e instanceof NetworkError ? 'there is no connection to the server' : e instanceof Error ? e.message.replace(/[.\s]+$/, '') : 'the read failed'
-      throw new NotSent(`Not merged: the two merchants could not be checked first (${why}), so nothing was sent. Try again.`)
+      if (!refused) throw new NotSent(`Not merged: the two merchants could not be checked first (${why}), so nothing was sent. Try again.`)
+      onConflict()
+      throw new NotSent(`${refused}, and the two merchants could not be read again (${why}). Try again.`)
     })
     const { said, then } = await take(from, nowInto, nowFrom)
     if (said.length === 0) return
     onConflict()
-    throw new NotSent([...said, lost.size ? '' : 'Nothing was sent.', then].filter(Boolean).join(' '))
+    const nothing = refused ? 'Nothing was merged.' : 'Nothing was sent.'
+    throw new NotSent([...said, lost.size ? '' : nothing, then].filter(Boolean).join(' '))
   }
   const mut = useSave({
     what: 'The merge',

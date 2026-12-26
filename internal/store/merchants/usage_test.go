@@ -203,7 +203,7 @@ func TestUsageCountsWhatBlocksADelete(t *testing.T) {
 	if u := before[bare.ID]; u.Assignments != 1 {
 		t.Errorf("bare: %+v (the explicit no-category counts, the removal does not)", u)
 	}
-	if _, err := f.ms.Merge(f.ctx, alice, books.ID, books.Version, dup.ID); err != nil {
+	if _, err := f.ms.Merge(f.ctx, alice, books.ID, books.Version, dup.ID, 0); err != nil {
 		t.Fatal(err)
 	}
 	after, err := f.ms.Usage(f.ctx, []string{books.ID, dup.ID})

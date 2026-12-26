@@ -527,7 +527,7 @@ describe('merchant record', () => {
     expect(await screen.findByText(/Maxima was merged into Lidl and archived\. Moved: 1 alias, 2 decisions, 3 source answers, 1 category and 2 label assignments\..*: 1\. This cannot be undone in place/)).toBeInTheDocument()
     const req = calls.find((c) => c.method === 'POST' && c.path.endsWith('/merge'))!
     expect(req.headers['If-Match']).toBe('"1"')
-    expect(req.body).toEqual({ merchant_id: MAXIMA.id })
+    expect(req.body).toEqual({ merchant_id: MAXIMA.id, merchant_version: MAXIMA.version })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(screen.getByText(/Maxima was merged into Lidl/).closest('[role="status"]')))
   })
@@ -881,6 +881,55 @@ describe('a merge when a merchant changes behind the open form', () => {
     const tick = within(s.d).queryByLabelText(TICK)
     if (tick) expect(tick).not.toBeChecked()
     expect(s.sent()).toHaveLength(0)
+  })
+
+  const stale = (field?: string) => ({ status: 409, json: { code: 'version_conflict', message: 'the object was changed', field, request_id: 'req_1', reconciliation: { current_version: 2 } } })
+
+  // Changed between the form's own read and the merge request: only the server can see it.
+  it.each([
+    ['renamed', renamed, 'Maxima was renamed to Maxima LT. Nothing was merged. Check what the merge does and tick the box again.'],
+    ['given an alias', { ...MAXIMA, aliases: [...MAXIMA.aliases, alias('N9', 'Maxima XX')], version: 2 }, 'The alias Maxima XX was added to Maxima. Nothing was merged. Check what the merge does and tick the box again.'],
+    ['archived', { ...MAXIMA, archived: true, version: 2 }, 'Maxima was archived. Nothing was merged. Choose a merchant again.'],
+  ])('says what became of the one to absorb when the server refuses because it was %s, and sends nothing again by itself', async (_, changed, said) => {
+    let refuse = true
+    const s = await open(() => {
+      if (!refuse) return done()
+      refuse = false
+      s.now.from = changed
+      return stale('merchant_version')
+    })
+    await s.press()
+    expect(await within(s.d).findByRole('alert')).toHaveTextContent(said)
+    expect(within(s.d).getAllByRole('alert')).toHaveLength(1)
+    expect(within(s.d).getByRole('button', { name: 'Merge' })).toBeDisabled()
+    expect(s.sent()).toHaveLength(1)
+    expect(s.sent()[0]!.body).toEqual({ merchant_id: MAXIMA.id, merchant_version: 1 })
+    if (changed.archived) return
+    expect(within(s.d).getByLabelText('What the merge does')).toHaveTextContent(changed.aliases.map((a) => a.name).join(', '))
+    await s.user.click(within(s.d).getByLabelText(TICK))
+    await s.press()
+    await waitFor(() => expect(s.sent()).toHaveLength(2))
+    expect(s.sent()[1]!.body).toEqual({ merchant_id: MAXIMA.id, merchant_version: 2 })
+  })
+
+  it('says what became of the one that remains when the server refuses because of it', async () => {
+    const s = await open(() => {
+      s.now.into = { ...LIDL, display_name: 'Lidl LT', version: 2 }
+      return stale()
+    })
+    await s.press()
+    expect(await within(s.d).findByRole('alert')).toHaveTextContent('Lidl was renamed to Lidl LT. Nothing was merged. Check what the merge does and tick the box again.')
+    expect(within(s.d).getByLabelText(TICK)).not.toBeChecked()
+    expect(s.sent()).toHaveLength(1)
+  })
+
+  it('names the changed merchant also when the two cannot be read after the refusal', async () => {
+    const s = await open(() => {
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+      return stale('merchant_version')
+    })
+    await s.press()
+    expect(await within(s.d).findByRole('alert')).toHaveTextContent('Not merged: Maxima was changed elsewhere, and the two merchants could not be read again (there is no connection to the server). Try again.')
   })
 
   it('checks a merge that waited for the network before it sends it', async () => {
