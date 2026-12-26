@@ -102,7 +102,7 @@ export function Flag({ tone, icon: Icon = OctagonX, children }: { tone: keyof ty
 /** What the last action did, above the table it changed, until it is dismissed. The region around it stays, so it is announced; `box` lets a page move focus to it. */
 export function Outcome({ text, undo, onDismiss, box }: { text: string | undefined; undo?: { run: () => void; disabled?: boolean }; onDismiss: () => void; box?: Ref<HTMLDivElement> }) {
   return (
-    <div ref={box} tabIndex={box ? -1 : undefined} role="status" className="rounded-xl focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <div ref={box} tabIndex={box ? -1 : undefined} role="status" className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       {text && (
         <Band
           tone="neutral"

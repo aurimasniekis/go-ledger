@@ -264,7 +264,7 @@ const Result = ({ icon: Icon, tone, title, spin, children }: { icon: LucideIcon;
       <Icon className={cn('size-5', spin && 'motion-safe:animate-spin')} />
     </span>
     <div className="min-w-[min(12rem,100%)] flex-1">
-      <h3 data-arrive tabIndex={-1} className="rounded-sm text-heading font-semibold break-words focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+      <h3 data-arrive tabIndex={-1} className="rounded-sm text-heading font-semibold break-words focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         {title}
       </h3>
       <div className="mt-1 space-y-2 text-small text-muted-foreground">{children}</div>
