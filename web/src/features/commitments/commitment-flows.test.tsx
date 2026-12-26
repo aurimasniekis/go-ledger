@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -279,6 +279,38 @@ describe('end and delete', () => {
     const done = await within(screen.getByRole('region', { name: 'Stop this commitment' })).findByText(/End date restored\./)
     await waitFor(() => expect(done.closest('[role="status"]')).toHaveFocus())
     expect(calls.filter((c) => c.method === 'PATCH')[1]!.body).toEqual({ end_date: null, version: 4 })
+  })
+
+  // Kept on the page from one commitment to the next, the notice and its Undo would act on the second one.
+  it('drops the End notice and its Undo when the browser goes back over several entries to another commitment', async () => {
+    const user = userEvent.setup()
+    let rent = commitment()
+    // At the version the notice names: its Undo would be accepted here.
+    const gym = commitment({ id: 'c-gym', name: 'Gym', version: 4 })
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/commitments': page([]),
+      'GET /api/v1/commitments/c-gym': ok(gym),
+      'GET /api/v1/commitments/c-rent': () => ok(rent),
+      'PATCH /api/v1/commitments/c-rent': () => ok((rent = commitment({ end_date: '2026-12-31', version: 4 }))),
+    })
+    const { history } = renderApp('/commitments/c-gym')
+    await screen.findByRole('heading', { name: 'Gym' })
+    act(() => history.push('/commitments'))
+    await screen.findByRole('heading', { name: 'Commitments' })
+    act(() => history.push('/commitments/c-rent'))
+    await screen.findByRole('heading', { name: 'Rent' })
+    await user.click(await screen.findByRole('button', { name: 'End commitment' }))
+    const dialog = await screen.findByRole('dialog', { name: 'End Rent' })
+    await user.clear(within(dialog).getByLabelText('End date'))
+    await user.type(within(dialog).getByLabelText('End date'), '2026-12-31')
+    await user.click(within(dialog).getByRole('button', { name: 'End commitment' }))
+    await screen.findByText(/now ends on/)
+    act(() => history.go(-2))
+    await screen.findByRole('heading', { name: 'Gym' })
+    expect(screen.queryByText(/now ends on/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Undo/ })).toBeNull()
+    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.path)).toEqual(['/api/v1/commitments/c-rent'])
   })
 
   it('refuses an end date before the start date without asking the server, and shows a server refusal in the dialog', async () => {

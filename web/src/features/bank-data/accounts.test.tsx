@@ -390,6 +390,24 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     expect(emergencyRadio).toHaveFocus()
   })
 
+  it('closes one account’s Purpose history when the browser goes back over several entries to another account', async () => {
+    const user = userEvent.setup()
+    const { history } = detail(rainy, {
+      ['GET /api/v1/bank-accounts/' + emergency.id]: ok(emergency),
+      ['GET /api/v1/bank-accounts/' + emergency.id + '/balances']: ok({ items: [], next_cursor: null }),
+    })
+    await screen.findByRole('heading', { name: /Rainy-day savings/ })
+    act(() => history.push('/accounts'))
+    await screen.findByRole('heading', { name: 'Accounts' })
+    act(() => history.push('/accounts/' + emergency.id))
+    await screen.findByRole('heading', { name: /Emergency fund/ })
+    await user.click(await screen.findByRole('button', { name: 'History' }))
+    await screen.findByRole('dialog', { name: 'Purpose history' })
+    act(() => history.go(-2))
+    await screen.findByRole('heading', { name: /Rainy-day savings/, hidden: true })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Purpose history' })).toBeNull())
+  })
+
   it('shows the history alert when History is opened after the audit log repeated a cursor', async () => {
     const user = userEvent.setup()
     detail(emergency, {
