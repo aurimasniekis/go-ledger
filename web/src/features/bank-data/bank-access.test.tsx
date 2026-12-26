@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeQueryClient } from '@/lib/query'
 import { ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
+import { askedThenQuiet } from '@/test/me-quiet'
 import { pillReading } from '@/components/shell/freshness-pill'
 import { connectionFreshness, shownFreshness } from '@/features/banking/diagnosis'
 import { connection, reconnectRequired, run } from '@/features/banking/fixtures'
@@ -277,12 +278,7 @@ describe.each([
     const client = makeQueryClient()
     client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
     open(path, [bank()], [entry('a1', 'fresh')], { 'GET /api/v1/me': me }, ALL_GRANTS, client)
-    await new Promise((r) => setTimeout(r, 500))
-    const seen = asked
-    expect(seen).toBeGreaterThan(0)
-    expect(seen).toBeLessThanOrEqual(3)
-    await new Promise((r) => setTimeout(r, 300))
-    expect(asked).toBe(seen)
-    if (shown) expect(await screen.findAllByText(shown)).not.toHaveLength(0)
+    await askedThenQuiet(() => asked, client)
+    expect(await screen.findAllByText(shown)).not.toHaveLength(0)
   })
 })
