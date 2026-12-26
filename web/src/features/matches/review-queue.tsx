@@ -30,7 +30,7 @@ import { actorPhrase, wasUnmatched } from './explain'
 import { GROUP_MAX, matchAction, matchPath, matchQuery, matchesKey, refreshMatches, rejectGroup, useCommitmentLite, useCommitmentName, useDecidedMatch, useOccurrence } from './api'
 import { MatchCard, OFFLINE_NOTE_ID, shortRef, type MatchCardProps } from './match-card'
 import { replacedIds } from './replace-manual'
-import { AskedNotes, said, useStands, type Asked, type Send } from './asked'
+import { AskedNotes, perhapsOwn, said, useStands, type Asked, type Send } from './asked'
 import type { Decision } from './stable-queue'
 import type { MatchTransaction, PaymentMatch } from './types'
 import { REJECT_UNDO_RULE, undoOffer } from './undo'
@@ -266,6 +266,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
   const matches = waiting.slice(0, GROUP_MAX)
   const qc = useQueryClient()
   const toast = useToast()
+  const me = useSession().data?.user_id
   const uid = useId()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
@@ -303,7 +304,9 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
       setOpen(false)
       setReason('')
       // After a try that got no answer, the refusal says nothing about that one (ADR-0116, point 7).
-      if (asked.some((a) => a.lost)) toast({ title: 'Check: ' + where, tone: 'info', duration: STICKY, description: 'Your first try was not confirmed as saved, and these suggestions changed since, perhaps by it. Check what the list shows before you decide.' })
+      const current = e.reconciliation?.current as PaymentMatch | undefined
+      const perhaps = perhapsOwn(current?.state ? current : undefined, 'reject', me) ? ', perhaps by it' : ''
+      if (asked.some((a) => a.lost)) toast({ title: 'Check: ' + where, tone: 'info', duration: STICKY, description: 'Your first try was not confirmed as saved, and these suggestions changed since' + perhaps + '. Check what the list shows before you decide.' })
       else toast({ title: 'Not rejected: ' + where, tone: 'error', duration: STICKY, description: 'One of these suggestions changed elsewhere, so none was rejected. The list has been loaded again: look at it before you decide.' })
       card?.focus({ preventScroll: true })
     },

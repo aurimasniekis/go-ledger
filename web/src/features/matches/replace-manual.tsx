@@ -75,13 +75,15 @@ export interface ReplaceManualProps {
   onSaying?: (saying: boolean) => void
   /** What the review queue says of a try whose answer was lost; `first` words it beside the refusal of a later one. */
   lost?: Said & { read: boolean; first: Said }
+  /** The person has dismissed what this form said about a try. */
+  onDismiss?: () => void
 }
 
 /**
  * "This is the payment I recorded" (D45): a button and its form, rendered inside the card's action row. The save is not
  * optimistic: until the server answers the card says "Not confirmed yet", and a refusal says nothing changed (a lost answer or a 5xx, that it may be saved).
  */
-export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered, send, onSaying, lost }: ReplaceManualProps) {
+export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered, send, onSaying, lost, onDismiss }: ReplaceManualProps) {
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const first = useRef<HTMLInputElement>(null)
@@ -200,9 +202,9 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
                     : `${replaceRefusal(err?.code) ?? save.error?.message} Nothing was saved: the match and your records are unchanged.`}
               </p>
               <div className="flex flex-wrap gap-2">
-                {!overpaid && !final && err?.code !== 'version_conflict' && <Button size="sm" className="h-auto min-h-8 py-1" onClick={() => sendPicked(() => save.retry())}>Try again</Button>}
-                {overpaid && save.vars && <Button size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1" onClick={() => save.save({ ...save.vars!, allowOverpayment: true })}>Allow overpayment and try again</Button>}
-                <Button size="sm" variant="ghost" className="h-auto min-h-8 py-1" onClick={() => save.discard()}>Dismiss</Button>
+                {!overpaid && !final && err?.code !== 'version_conflict' && <Button type="button" size="sm" className="h-auto min-h-8 py-1" onClick={() => sendPicked(() => save.retry())}>Try again</Button>}
+                {overpaid && save.vars && <Button type="button" size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1" onClick={() => save.save({ ...save.vars!, allowOverpayment: true })}>Allow overpayment and try again</Button>}
+                <Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 py-1" onClick={() => { save.discard(); onDismiss?.(); first.current?.focus() }}>Dismiss</Button>
               </div>
             </div>
           )}

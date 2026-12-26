@@ -1703,6 +1703,46 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
         await check(page, electricity.getByRole('alert'), 'lost-replace-not-stored-' + tag)
       })
 
+      for (const refused of [false, true]) {
+        test('"This is the payment I recorded", Dismiss after ' + (refused ? 'a refusal' : 'a lost answer, not stored') + ' sends nothing, ' + theme, async ({ page }) => {
+          const { state } = await stub(page)
+          state.manual.push({ id: 'mp1', occurrence_id: 'occ-elec', version: 1, amount: eur('64.30'), paid_on: '2026-11-17', note: null, replaced_by_match_id: null, created_at: now })
+          await page.emulateMedia({ colorScheme: theme })
+          await page.goto('/matches')
+          const sent: string[] = []
+          await page.route(/payment-matches\/e\/confirm-replacing$/, (r) => {
+            sent.push(r.request().url())
+            return refused
+              ? r.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'forbidden', message: 'You are not allowed to do this.', request_id: 'r1' }) })
+              : r.abort('connectionreset')
+          })
+          const electricity = card(page, /Electricity/)
+          await electricity.getByRole('button', { name: 'This is the payment I recorded' }).click()
+          await electricity.getByRole('button', { name: 'Confirm and replace my record' }).click()
+          await expect(electricity.getByRole('alert')).toBeVisible()
+          await electricity.getByRole('button', { name: 'Dismiss' }).click()
+          await expect(electricity.getByRole('alert')).toHaveCount(0)
+          await page.waitForTimeout(300)
+          expect(sent).toHaveLength(1)
+          await expect(electricity.getByRole('button', { name: 'Dismiss' })).toHaveCount(0)
+          await expect(electricity.getByRole('checkbox')).toBeFocused()
+        })
+      }
+
+      test('Confirm, stored and undone since, the answer lost: said as undone, ' + theme, async ({ page }) => {
+        const { state } = await open(page)
+        const req = await hold(page, /payment-matches\/e\/confirm$/, () => {
+          state.matches = state.matches.map((m) => (m.id === 'e' ? { ...m, version: m.version + 2, history: [{ action: 'unconfirmed', state: 'suggested', amount: m.amount, by: me, reason: null, at: now }] } : m))
+        })
+        const electricity = card(page, /Electricity/)
+        await electricity.getByRole('button', { name: 'Confirm', exact: true }).click()
+        await expect.poll(() => req.sent.length).toBe(1)
+        req.lose()
+        await expect(electricity.getByRole('alert')).toContainText('No answer to your confirmation came back. You have undone it since: the match is a suggestion now.')
+        await expect(electricity).not.toContainText(/not confirmed as saved|may be saved/)
+        await check(page, electricity.getByRole('alert'), 'lost-undone-' + tag)
+      })
+
       for (const button of ['Confirm', 'Reject']) {
         test(button + ' by keyboard, stored: focus goes to the message, ' + theme, async ({ page }) => {
           const { state } = await open(page)

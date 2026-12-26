@@ -66,6 +66,10 @@ export function useStands(id: string, enabled: boolean): PaymentMatch | undefine
 /** The server shows the match as a suggestion that has changed since the request was sent (an Undo, say). */
 export const changedSinceSent = (a: Asked, now: PaymentMatch | undefined) => now?.state === 'suggested' && now.version > a.match.version
 
+/** A later refusal may be of the person's own lost try: not when the server shows that somebody else, or a rule, decided otherwise. */
+export const perhapsOwn = (now: PaymentMatch | undefined, action: Asked['action'], me?: string) =>
+  !now || now.state === 'suggested' || (actorPhrase(now.decided_by, me) === 'you' && now.state === (action === 'confirm' ? 'confirmed' : 'rejected'))
+
 export interface Said {
   status: 'pending' | 'stale' | 'save_failed'
   label: string
@@ -84,6 +88,9 @@ export function said(a: Asked, now: PaymentMatch | undefined, me?: string, opts:
   const unconfirmed = { pre: 'Your ' + what, post: ' was not confirmed as saved. ' }
   if (!now) return { status: 'stale', label: 'No answer', pre: unconfirmed.pre, post: unconfirmed.post + MAY_BE_SAVED }
   const many = opts.many ?? 1
+  const last = now.history.at(-1)
+  if (changedSinceSent(a, now) && /^un(confirm|reject)ed$/.test(last?.action ?? '') && actorPhrase(last?.by, me) === 'you')
+    return { status: 'stale', label: 'No answer', pre: 'No answer to your ' + what, post: ' came back. You have undone it since: ' + (many > 1 ? 'the matches are suggestions now.' : 'the match is a suggestion now.') }
   if (now.state === 'suggested') {
     const shows = changedSinceSent(a, now)
       ? many > 1 ? 'The matches changed since: they are suggestions now. Check them before you decide.' : 'The match changed since: it is a suggestion now. Check it before you decide.'

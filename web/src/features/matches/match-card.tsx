@@ -23,7 +23,7 @@ import { AMBIGUITY_CODES, actorPhrase, decisionLine, deciderMarker, historyVerb,
 import { matchAction, matchesKey, refreshMatches, useCommitmentName, useOccurrence, type ActionInput } from './api'
 import type { ManualPayment } from '@/features/month/types'
 import { ReplaceManual, replacedIds, useReplaceableRecords } from './replace-manual'
-import { AskedNotes, changedSinceSent, said, useStands, type Asked, type Send } from './asked'
+import { AskedNotes, changedSinceSent, perhapsOwn, said, useStands, type Asked, type Send } from './asked'
 import type { MatchAction, MatchState, PaymentMatch } from './types'
 import { REJECT_UNDO_RULE } from './undo'
 
@@ -337,7 +337,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
     if (refusal) refusalBox.current?.focus()
   }, [refusal])
   const replaceBtn = canReplace && (
-    <ReplaceManual match={m} records={replaceable} onSaying={setReplaceSaying} lost={lost && { ...lost, read: !!stands, first: firstTry! }} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary={paidBy === 'manual'} onRefused={setRefusal} onStart={() => setRefusal(null)} onAnswered={(saved) => onAnswered?.(saved, 'confirm', m)}
+    <ReplaceManual match={m} records={replaceable} onSaying={setReplaceSaying} onDismiss={() => { if (lost) onDismissAsked?.(listed.id) }} lost={lost && { ...lost, read: !!stands, first: firstTry! }} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary={paidBy === 'manual'} onRefused={setRefusal} onStart={() => setRefusal(null)} onAnswered={(saved) => onAnswered?.(saved, 'confirm', m)}
       send={send && ((request) => send([m], 'confirm', request))}
       onSaved={(saved, replaced) => { setRefusal(null); onSaved(saved, 'confirm', m, { name: name.data, month: occ.data?.month, replaced }) }} />
   )
@@ -604,7 +604,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
             {conflict && err && asked?.lost ? (
               // The refusal of a second try says nothing about the first (ADR-0116, point 7).
               <p>
-                Your first try was not confirmed as saved, and this match changed since, perhaps by it{latestKnown ? `: it is ${STATE_WORD[m.state]} now` : ''}. {rebased ? 'Check it, then save your change again on top of it.' : 'Check the match and its occurrence.'}
+                Your first try was not confirmed as saved, and this match changed since{perhapsOwn(latestKnown ? m : undefined, asked.action, me) ? ', perhaps by it' : ''}{latestKnown ? `: it is ${STATE_WORD[m.state]} now` : ''}. {rebased ? 'Check it, then save your change again on top of it.' : 'Check the match and its occurrence.'}
               </p>
             ) : conflict && err ? (
               <p>

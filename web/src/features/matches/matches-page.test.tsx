@@ -1305,6 +1305,24 @@ describe('"This is the payment I recorded" (D45)', () => {
     expect(card).not.toHaveTextContent('Cannot reach')
   })
 
+  it.each([
+    ['a lost answer, nothing stored', () => { throw new TypeError('Failed to fetch') }, 'The server still shows it as a suggestion.'],
+    ['a refusal', () => fail(403, 'forbidden', 'Refused for now.'), 'Refused for now.'],
+  ])('Dismiss after %s sends nothing, takes the message away and leaves the focus in the form', async (_, answer, said) => {
+    extra['POST /api/v1/payment-matches/a/confirm-replacing'] = answer
+    start()
+    const card = await openForm()
+    await submit(card)
+    await waitFor(() => expect(within(card).getByRole('alert')).toHaveTextContent(said))
+    await userEvent.click(within(card).getByRole('button', { name: 'Dismiss' }))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(posts()).toHaveLength(1)
+    expect(card).not.toHaveTextContent(said)
+    expect(within(card).queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+    const form = within(card).getByRole('form', { name: 'This is the payment I recorded' })
+    expect(within(form).getByRole('checkbox')).toHaveFocus()
+  })
+
   it('Undo uses unconfirm on the saved version and says the record counts again', async () => {
     extra['POST /api/v1/payment-matches/a/confirm-replacing'] = () => { store = [confirmedRepl()]; return ok(store[0]) }
     extra['POST /api/v1/payment-matches/a/unconfirm'] = () => {
@@ -2585,6 +2603,23 @@ describe('a decision that is out or unanswered is remembered by the page (ADR-01
     await waitFor(() => expect(card).toHaveTextContent('The match is rejected now, decided by the matching engine.'))
   })
 
+  it('a second try refused as changed, when the engine decided meanwhile: not said to be perhaps by the try', async () => {
+    const lose = held('/api/v1/payment-matches/a/confirm')
+    const { user, card } = await open()
+    await user.click(within(card).getByRole('button', { name: 'Confirm' }))
+    await lose()
+    const again = await within(card).findByRole('button', { name: 'Try again' })
+    extra['POST /api/v1/payment-matches/a/confirm'] = () => {
+      const current = decided('a', 'rejected', { decided_by: { kind: 'system', user_id: null } })
+      store = [current]
+      return fail(409, 'version_conflict', 'The match changed since you read it.', { reconciliation: { current_version: 2, current } })
+    }
+    installApi(routes())
+    await user.click(again)
+    await waitFor(() => expect(card).toHaveTextContent('Your first try was not confirmed as saved, and this match changed since: it is rejected now.'))
+    expect(card).not.toHaveTextContent('perhaps by')
+  })
+
   it('a second try that is refused says nothing about the first', async () => {
     const lose = held('/api/v1/payment-matches/a/confirm')
     const { user, card } = await open()
@@ -2754,6 +2789,16 @@ describe('a decision that is out or unanswered is remembered by the page (ADR-01
     await waitFor(() => expect(card).toHaveTextContent('The match changed since: it is a suggestion now.'))
     expect(card).not.toHaveTextContent('may be saved')
     expect(within(card).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  })
+
+  it('taken back with Undo by this person after a lost answer: said as undone, not as a try that was not saved', async () => {
+    const undone = match('a', { version: 3, history: [{ action: 'unconfirmed', state: 'suggested', amount: { amount: '10.00', currency: 'EUR' }, by: { kind: 'user', user_id: null }, reason: null, at: '2026-11-24T09:00:00Z' }] })
+    const lose = held('/api/v1/payment-matches/a/confirm', () => [undone])
+    const { user, card } = await open()
+    await user.click(within(card).getByRole('button', { name: 'Confirm' }))
+    await lose()
+    await waitFor(() => expect(card).toHaveTextContent('No answer to your confirmation came back. You have undone it since: the match is a suggestion now.'))
+    expect(card).not.toHaveTextContent(/not confirmed as saved|may be saved|Not confirmed/)
   })
 
   it('leaving the view and coming back while it is out: not confirmed yet, and no second press', async () => {
