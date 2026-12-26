@@ -87,6 +87,7 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
   const mark: Pick<TransferMark, 'mark' | 'version'> | null | undefined = carried ? t.transfer_mark : q.data
   const reload = () => Promise.all([transferMarkKey(t.id), [...bankDataKey, 'transaction', t.id], ...MARK_KEYS].map((queryKey) => qc.invalidateQueries({ queryKey })))
   const save = useOptimisticSave<MarkVars, TransferMark | null>({
+    what: 'The transfer mark',
     queryKey: transferMarkKey(t.id),
     alsoInvalidate: [[...bankDataKey, 'transaction', t.id], ...MARK_KEYS],
     mutationFn: async (v) => (v.next ? putTransferMark(t.id, v.next, v.version) : (await deleteTransferMark(t.id, v.version!), null)),

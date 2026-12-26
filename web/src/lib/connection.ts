@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { createContext, useSyncExternalStore } from 'react'
 import { NetworkError } from '@/lib/api'
 
 const subscribe = (cb: () => void) => {
@@ -14,6 +14,9 @@ const subscribe = (cb: () => void) => {
 export function useOnline(): boolean {
   return useSyncExternalStore(subscribe, () => navigator.onLine, () => true)
 }
+
+/** True where the shell already says that something of the page could not be loaded offline: a part then only names what is missing. */
+export const OfflineSaid = createContext(false)
 
 /** apiFetch wraps a fetch that never reached the server in a NetworkError; a bare TypeError is a programming error and is not "disconnected". */
 export function isNetworkError(e: unknown): boolean {

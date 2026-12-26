@@ -1,5 +1,5 @@
 import { CircleCheck, Clock, History as HistoryIcon, Trash2, Undo2 } from 'lucide-react'
-import { useId, useRef, useState, useEffect } from 'react'
+import { useId, useRef, useState, useEffect, type ComponentType, type ReactNode } from 'react'
 import { useAnnounce } from '@/components/announcer'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
@@ -66,6 +66,8 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged, onUndoUna
   const busy = act.isPending
   useSheetUnsaved(false, act.tracked)
   const planned = hasPlannedFee(plan)
+  // The server refuses any new or changed plan for it (deferrals.CheckOccurrence); undo and fees work.
+  const notRecorded = item.payment.timing === 'not_recorded'
   const name = item.commitment_name || item.commitment_id
 
   if (view === 'revise') {
@@ -113,9 +115,11 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged, onUndoUna
         />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setView('revise')} disabled={busy || offline}>
-            Change plan
-          </Button>
+          {!notRecorded && (
+            <Button variant="outline" size="sm" onClick={() => setView('revise')} disabled={busy || offline}>
+              Change plan
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -194,6 +198,16 @@ function Fees({ plan, offline, busy, save, run }: { plan: DeferralPlan; offline?
 
 const isZero = (a: string) => /^0+(\.0*)?$/.test(a)
 
+/** What became of a fee: plain inline text with the icon in it, so the icon stays beside its first word and a semicolon after its time. */
+function FeeState({ icon: Icon, children }: { icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; children: ReactNode }) {
+  return (
+    <span className="font-medium">
+      <Icon aria-hidden className="mr-1 inline size-4 align-[-0.1875em]" />
+      {children}
+    </span>
+  )
+}
+
 function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: DeferralPlan; offline?: boolean; busy: boolean; run: (label: string, fn: () => Promise<DeferralPlan>) => void }) {
   const state = a.removed_at ? 'removed' : a.paid_at ? 'paid' : 'planned'
   return (
@@ -203,23 +217,17 @@ function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: Def
         {a.note ? <span>, {a.note}</span> : null}
       </span>
       {state === 'planned' && (
-        <span className="inline-flex items-center gap-1 font-medium">
-          <Clock aria-hidden className="size-4" />
-          Planned, not paid
-        </span>
+        <FeeState icon={Clock}>Planned, not paid</FeeState>
       )}
       {state === 'paid' && a.paid_at && (
-        <span className="inline-flex flex-wrap items-center gap-1 font-medium">
-          <CircleCheck aria-hidden className="size-4" />
+        <FeeState icon={CircleCheck}>
           Marked paid <time dateTime={a.paid_at}>{formatInstantUtc(a.paid_at)}</time>
-        </span>
+        </FeeState>
       )}
       {state === 'removed' && a.removed_at && (
-        // Plain inline text with the icon in it: the icon stays beside "Removed" and the semicolon stays after the time.
-        <span className="font-medium">
-          <Trash2 aria-hidden className="mr-1 inline size-4 align-[-0.1875em]" />
+        <FeeState icon={Trash2}>
           Removed <time dateTime={a.removed_at}>{formatInstantUtc(a.removed_at)}</time>; kept as history, not counted
-        </span>
+        </FeeState>
       )}
       {state !== 'removed' && (
         <span className="ml-auto flex flex-wrap gap-2">
@@ -351,7 +359,8 @@ function UndoForm({ plan, item, offline, onCancel, onUndone, onUnanswered, onFou
     >
       <p className="text-sm break-words">
         Undo this plan? {item.commitment_name || item.commitment_id} is planned in {monthLabel(item.month)} again, on its original due date,{' '}
-        <DateText value={item.due_date} />. Nothing is marked paid and the history of the plan is kept. You can plan a later date again afterwards.
+        <DateText value={item.due_date} />. Nothing is marked paid and the history of the plan is kept.{' '}
+        {item.payment.timing === 'not_recorded' ? 'A new plan cannot be made for it afterwards, as it is not recorded.' : 'You can plan a later date again afterwards.'}
       </p>
       <label className="grid gap-1 text-sm">
         Reason (optional)

@@ -94,6 +94,7 @@ export function UsersPage() {
   // Disabling is reversible, so it acts at once, says what happened and offers Undo. The notice appears only after the
   // server has accepted the change.
   const toggle = useMutation({
+    meta: { what: (u: User) => (u.disabled ? 'The enabling of ' : 'The disabling of ') + u.username },
     mutationFn: (u: User) => setDisabled(u, !u.disabled),
     onMutate: () => {
       setProblem(undefined)

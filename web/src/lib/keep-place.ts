@@ -1,5 +1,8 @@
 import { useEffect, type RefObject } from 'react'
 
+/** How long the page has to stand still before room off the screen closes. */
+const REST_MS = 200
+
 /**
  * Keeps the card the person last pressed on where it is on screen, whatever appears, shrinks or disappears above it, so a
  * second press on the same spot stays on that card. It never has to tell a person's scroll from the page's:
@@ -10,6 +13,11 @@ import { useEffect, type RefObject } from 'react'
  *   page keeps its height, so a shorter page cannot pull the scroll back.
  * What scrolling cannot make up becomes room above the list, or below the page. Cards are the list's `[data-place]`
  * elements. A press outside the list (Run matching, a filter) or a new window width lets go.
+ *
+ * A decided card (`data-decided`) is as tall as it was while it was open, which leaves it mostly empty. That room closes
+ * once the card is wholly off the screen and the page has come to rest with no finger on it. Nothing on the screen moves:
+ * what is above the screen is made up for with the scroll, what is below it cannot be seen. A column beside the list
+ * (`data-beside-list`) would move with that scroll, so while it is on the screen the cards above keep their room.
  */
 export function useKeepPlace(list: RefObject<HTMLElement | null>, scope: string) {
   useEffect(() => {
@@ -65,6 +73,50 @@ export function useKeepPlace(list: RefObject<HTMLElement | null>, scope: string)
       delete root.dataset.keepsPlace
     }
     const observer = new ResizeObserver(settle)
+    const closeRoom = () => {
+      const el = list.current
+      if (!el) return
+      settle()
+      const from = el.getBoundingClientRect()
+      const besideInView = [...document.querySelectorAll('[data-beside-list]')].some((x) => {
+        const r = x.getBoundingClientRect()
+        return r.left >= from.right && r.bottom > 0 && r.top < window.innerHeight
+      })
+      const held = 'keepsPlace' in root.dataset
+      // Neither the browser nor `settle` makes up for this: it is made up for here.
+      root.dataset.keepsPlace = ''
+      for (const at of el.querySelectorAll<HTMLElement>('[data-place]')) {
+        if (!at.querySelector('[data-decided]')) continue
+        const { top, bottom } = at.getBoundingClientRect()
+        const above = bottom <= 0
+        if (above ? besideInView : top < window.innerHeight) continue
+        const height = at.offsetHeight
+        // Read before: near the end of the page the browser pulls the scroll back by itself as the page gets shorter.
+        const y = window.scrollY
+        // The block holds its new height from here on (HeldHeight).
+        at.style.minHeight = ''
+        const less = height - at.offsetHeight
+        if (less < 1) continue
+        // Down to the height the page has without that room, never so short that it pulls the scroll back.
+        if (body.style.minHeight) body.style.minHeight = Math.max(parseFloat(body.style.minHeight) - less, y - (above ? less : 0) + window.innerHeight) + 'px'
+        if (above) window.scrollTo({ top: y - less, behavior: 'instant' })
+        if (card && at !== card && at.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) place -= less
+      }
+      if (!held) requestAnimationFrame(() => { if (!card) delete root.dataset.keepsPlace })
+    }
+    let rest: ReturnType<typeof setTimeout> | undefined
+    let touching = false
+    const atRest = () => {
+      clearTimeout(rest)
+      if (!touching) rest = setTimeout(closeRoom, REST_MS)
+    }
+    const touched = (e: TouchEvent) => {
+      touching = e.touches.length > 0
+      atRest()
+    }
+    const touches = ['touchstart', 'touchend', 'touchcancel'] as const
+    for (const type of touches) document.addEventListener(type, touched, { capture: true, passive: true })
+    window.addEventListener('scroll', atRest, { passive: true })
     const press = (e: Event) => {
       // A key with nothing focused (the pressed button went away) says nothing about where the person is.
       if (e.type === 'keydown' && e.target === body) return
@@ -98,6 +150,9 @@ export function useKeepPlace(list: RefObject<HTMLElement | null>, scope: string)
     for (const type of presses) document.addEventListener(type, press, true)
     window.addEventListener('resize', resized)
     return () => {
+      clearTimeout(rest)
+      for (const type of touches) document.removeEventListener(type, touched, true)
+      window.removeEventListener('scroll', atRest)
       observer.disconnect()
       for (const type of presses) document.removeEventListener(type, press, true)
       window.removeEventListener('resize', resized)

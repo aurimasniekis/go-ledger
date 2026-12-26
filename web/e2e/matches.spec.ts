@@ -1093,10 +1093,207 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await page.addStyleTag({ content: '[data-toast] { display: none !important }' })
       await noOverflow(page)
       await axe(page, 'decided cards ' + size.width + ' ' + theme)
+      // A decided card is a border on the page's own ground, darker than an open card in the dark theme too.
+      const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      await expect(item(page, 0)).toHaveCSS('background-color', ground)
+      await expect(item(page, 2)).not.toHaveCSS('background-color', ground)
+      await expect(item(page, 0).getByTestId('cards-left')).toContainText('2 cards left to review below.')
+      await expect(item(page, 0).getByText('goes to the next one.')).toBeVisible({ visible: size.width >= 1024 })
       await item(page, 0).evaluate((e) => e.scrollIntoView({ block: 'start' }))
       await shot(page, 'decided-' + size.width + '-' + theme)
     })
   }
+}
+
+test.describe('the foot, Undo and J on a decided card', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('the foot counts the open cards below, and says nothing of J where no open card follows', async ({ page }) => {
+    await open(page)
+    const press = (i: number) => item(page, i).getByRole('button', { name: 'Confirm', exact: true }).click()
+    await press(3)
+    await expect(item(page, 3)).toContainText('Confirmed: Streaming service')
+    await expect(item(page, 3).getByTestId('cards-left')).toHaveCount(0)
+    await press(0)
+    await expect(item(page, 0).getByTestId('cards-left')).toContainText('2 cards left to review below. J goes to the next one.')
+    await press(1)
+    await expect(item(page, 0).getByTestId('cards-left')).toContainText('1 card left to review below.')
+    await page.keyboard.press('j')
+    await expect(item(page, 2)).toBeFocused()
+    await page.keyboard.press('c')
+    await expect(item(page, 2)).toContainText('Confirmed: Gym membership')
+    await expect(page.getByTestId('cards-left')).toHaveCount(0)
+  })
+
+  for (const [button, done] of [['Confirm', 'Payment confirmed'], ['Reject', 'Rejected: Server hosting']] as const) {
+    test('Undo on the card after ' + button + ' closes the notification that offered the same Undo', async ({ page }) => {
+      const { posts } = await open(page)
+      await item(page, 0).getByRole('button', { name: button, exact: true }).click()
+      await expect(toast(page, done)).toBeVisible()
+      await item(page, 0).getByRole('button', { name: /^Undo/ }).click()
+      await expect(toast(page, 'Undone: Server hosting is a suggestion again')).toBeVisible()
+      await expect(toast(page, done)).toHaveCount(0)
+      await expect(page.locator('[data-toast]')).toHaveCount(1)
+      expect(posts).toHaveLength(2)
+    })
+  }
+
+  test('an Undo refused by the server leaves the keyboard focus on its card', async ({ page }) => {
+    await open(page)
+    await page.route(/\/payment-matches\/p\/unconfirm$/, (r) =>
+      r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'match_undo_window_closed', message: 'raw', request_id: 'r1' }) }))
+    await page.keyboard.press('j')
+    await page.keyboard.press('c')
+    await expect(item(page, 0)).toContainText('Confirmed: Server hosting')
+    await item(page, 0).getByRole('button', { name: /^Undo/ }).focus()
+    await page.keyboard.press('Enter')
+    await expect(toast(page, 'Not undone: Server hosting')).toBeVisible()
+    await expect(item(page, 0).getByRole('button', { name: /^Undo/ })).toHaveCount(0)
+    await expect(item(page, 0)).toBeFocused()
+    await page.waitForTimeout(500)
+    await expect(item(page, 0)).toBeFocused()
+    await page.keyboard.press('j')
+    await expect(item(page, 1)).toBeFocused()
+  })
+
+  for (const height of [900, 600]) {
+    test('at 200 % text in a window ' + height + ' px high, J shows a card from its top', async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height })
+      await stub(page)
+      await page.goto('/matches')
+      await expect(queue(page).getByRole('article')).toHaveCount(3)
+      await page.addStyleTag({ content: 'html { font-size: 200% !important }' })
+      for (const i of [0, 1, 2]) {
+        await page.keyboard.press('j')
+        await expect(item(page, i)).toBeFocused()
+        const b = (await item(page, i).boundingBox())!
+        expect(b.y, 'card ' + i + ' shows its top').toBeGreaterThanOrEqual(0)
+        if (b.height > height) expect(b.y, 'card ' + i + ' starts at the top').toBeLessThanOrEqual(40)
+      }
+      await shot(page, 'j-200-' + height)
+    })
+  }
+})
+
+// A decided card keeps the height it had while it was open, so nothing moves under a second press. The room closes once
+// the card is off the screen and the page stands still; nothing on the screen moves then (ADR-0101, point 12).
+const queueOf = (n: number) =>
+  Array.from({ length: n }, (_, i) => {
+    const id = 'room' + String.fromCharCode(97 + i)
+    OCC['occ-' + id] = { name: 'Commitment ' + (i + 1), kind: 'service', due: '2026-11-22', amount: eur('20.00') }
+    return match(id, 'occ-' + id, { id: '01JD40R00M00000000000000' + String(i).padStart(2, '0'), date: '2026-11-16', account: BILLS, counterparty: null, description: 'INVOICE ' + (i + 1), amount: eur('-20.00') })
+  })
+const heights = (page: Page) => queue(page).locator(':scope > [role="listitem"]').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)))
+/** Scrolls so that the card is at the top of the screen, and says where every card on the screen is in that same moment. */
+const scrollToCard = (page: Page, i: number) => queue(page).locator(':scope > [role="listitem"]').evaluateAll((all, i) => {
+  all[i]!.scrollIntoView({ block: 'start', behavior: 'instant' })
+  return all.map((e) => Math.round(e.getBoundingClientRect().top))
+}, i)
+const onScreen = (page: Page) => queue(page).locator(':scope > [role="listitem"]').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)))
+async function openRoom(page: Page) {
+  const fake = await stub(page)
+  fake.state.matches = queueOf(14)
+  await page.goto('/matches')
+  await expect(queue(page).getByRole('article')).toHaveCount(14)
+  await expect(queue(page)).toContainText('Commitment 14')
+  return fake
+}
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    for (const motion of ['no-preference', 'reduce'] as const) {
+      const at = size.width + '-' + theme + (motion === 'reduce' ? '-reduced' : '')
+      test('the room of decided cards closes off the screen and moves nothing on it, ' + at, async ({ page }) => {
+        await page.setViewportSize(size)
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: motion })
+        const { posts } = await openRoom(page)
+        await page.addStyleTag({ content: '[data-toast] { display: none !important }' })
+        const before = await tops(page)
+        const held = await heights(page)
+        const decide = async (i: number) => {
+          await item(page, i).getByRole('button', { name: 'Confirm', exact: true }).click()
+          await expect(item(page, i)).toContainText('Confirmed: Commitment ' + (i + 1))
+        }
+        await decide(0)
+        // On a phone two cards fit, on a desktop window all three.
+        if (size.width > 1000) for (const i of [1, 2]) await decide(i)
+        await scrollToCard(page, 0)
+        await page.waitForTimeout(600)
+        expect(await tops(page), 'a decided card on the screen keeps its room').toEqual(before)
+        await shot(page, 'room-held-' + at)
+        if (size.width < 1000) for (const i of [1, 2]) await decide(i)
+
+        // Card 9 is under the pointer; the three decided ones are far above.
+        await page.mouse.move(size.width / 3, 120)
+        const seen = await scrollToCard(page, 8)
+        await expect.poll(async () => (await heights(page)).slice(0, 3).every((h, i) => h < held[i]! - 20), { message: 'the room closed' }).toBe(true)
+        const now = await onScreen(page)
+        for (const i of [8, 9, 10]) expect(Math.abs(now[i]! - seen[i]!), 'card ' + (i + 1) + ' stays where it was').toBeLessThanOrEqual(1)
+        expect((await heights(page)).slice(3), 'open cards keep their height').toEqual(held.slice(3))
+        await item(page, 8).getByRole('button', { name: 'Confirm', exact: true }).click()
+        await expect(item(page, 8)).toContainText('Confirmed: Commitment 9')
+        expect(posts.at(-1)).toBe('confirm:roomi')
+
+        // Back up: the decided cards are only as tall as what they say, and stay so.
+        await scrollToCard(page, 0)
+        await page.waitForTimeout(400)
+        await noOverflow(page)
+        await shot(page, 'room-closed-' + at)
+        // A decision below the screen closes as well, without a scroll.
+        expect((await heights(page))[8]).toBeLessThan(held[8]! - 20)
+      })
+    }
+
+    test('J moves on while the room above closes: the focused card stays still, ' + size.width + ' ' + theme, async ({ page }) => {
+      await page.setViewportSize(size)
+      await page.emulateMedia({ colorScheme: theme })
+      const { posts } = await openRoom(page)
+      const held = await heights(page)
+      for (let i = 0; i < 10; i++) {
+        await page.keyboard.press('j')
+        await expect(item(page, i)).toBeFocused()
+        const top = (await item(page, i).boundingBox())!.y
+        await page.waitForTimeout(350)
+        expect(Math.abs((await item(page, i).boundingBox())!.y - top), 'card ' + (i + 1)).toBeLessThanOrEqual(1)
+        await page.keyboard.press('c')
+        await expect(item(page, i)).toContainText('Confirmed: Commitment ' + (i + 1))
+        await expect(item(page, i)).toBeFocused()
+        expect(Math.abs((await item(page, i).boundingBox())!.y - top), 'card ' + (i + 1) + ' once decided').toBeLessThanOrEqual(1)
+      }
+      expect(posts).toHaveLength(10)
+      await page.keyboard.press('j')
+      await expect.poll(async () => (await heights(page))[0]!).toBeLessThan(held[0]! - 20)
+      // The one decision that can still be undone comes back in place, at its full height.
+      await item(page, 9).getByRole('button', { name: /^Undo/ }).click()
+      await expect(item(page, 9).getByRole('button', { name: 'Confirm', exact: true })).toBeVisible()
+    })
+  }
+}
+
+// Near the end of the page a shorter card makes the page shorter than the scroll: the browser pulls the scroll back by
+// itself, and that must not be made up for a second time.
+for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+  test('the room of decided cards closing at the end of the page moves nothing, ' + size.width, async ({ page }) => {
+    await page.setViewportSize(size)
+    const { posts } = await openRoom(page)
+    await page.addStyleTag({ content: '[data-toast] { display: none !important }' })
+    const held = await heights(page)
+    for (const i of [0, 1]) {
+      await item(page, i).getByRole('button', { name: 'Confirm', exact: true }).click()
+      await expect(item(page, i)).toContainText('Confirmed: Commitment ' + (i + 1))
+    }
+    await page.mouse.move(size.width / 3, 120)
+    const seen = await queue(page).locator(':scope > [role="listitem"]').evaluateAll((all) => {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+      return all.map((e) => Math.round(e.getBoundingClientRect().top))
+    })
+    const confirm = (await item(page, 13).getByRole('button', { name: 'Confirm', exact: true }).boundingBox())!
+    await expect.poll(async () => (await heights(page)).slice(0, 2).every((h, i) => h < held[i]! - 20), { message: 'the room closed' }).toBe(true)
+    const now = await onScreen(page)
+    for (const i of [11, 12, 13]) expect(Math.abs(now[i]! - seen[i]!), 'card ' + (i + 1) + ' stays where it was').toBeLessThanOrEqual(1)
+    await page.mouse.click(confirm.x + confirm.width / 2, confirm.y + confirm.height / 2)
+    await expect(item(page, 13)).toContainText('Confirmed: Commitment 14')
+    expect(posts.at(-1)).toBe('confirm:roomn')
+  })
 }
 
 // Undo of a rejection (D-REJECT-UNDO), wherever the page offers it. The real server's side is in journey.spec.ts.
@@ -1632,6 +1829,39 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
           await expect(electricity.getByRole('button', { name: 'Try again' })).toHaveCount(stored ? 0 : 1)
           await expect(queue(page)).not.toContainText('Nothing was done')
           expect(req.sent).toHaveLength(1)
+        })
+      }
+
+      for (const by of ['this person', 'another person']) {
+        test('Correct amount tried again after a lost answer, corrected by ' + by + ', ' + theme, async ({ page }) => {
+          const { state } = await open(page)
+          const amount = { amount: '7.50', currency: 'EUR' }
+          const actor = by === 'this person' ? me : { ...me, user_id: 'u-other' }
+          let tries = 0
+          await page.route(/payment-matches\/e\/correct$/, async (r) => {
+            if (++tries === 1) {
+              // Stored by this press, or somebody else's correction while it got no answer.
+              state.matches = state.matches.map((m) => (m.id === 'e' ? { ...m, amount, version: m.version + 1, history: [...m.history, { action: 'corrected', state: m.state, amount, by: actor, reason: null, at: now }] } : m))
+              return r.abort('connectionreset')
+            }
+            const current = state.matches.find((m) => m.id === 'e')!
+            return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'version_conflict', message: 'the object was changed', request_id: 'req_e2e', reconciliation: { current_version: current.version, current } }) })
+          })
+          const electricity = card(page, /Electricity/)
+          await electricity.getByRole('button', { name: 'Correct amount' }).click()
+          await electricity.getByLabel(/Allocated amount/).fill('7.5')
+          await electricity.getByRole('button', { name: 'Save correction' }).click()
+          await electricity.getByRole('button', { name: 'Try again' }).click()
+          const alert = electricity.getByRole('alert')
+          if (by === 'this person') {
+            await expect(alert).toContainText(/Your first try was not confirmed as saved, and it may have been stored: the amount is 7\.50 EUR.* now\./)
+            await expect(alert).not.toContainText('elsewhere')
+          } else {
+            await expect(alert).toContainText('This match changed elsewhere')
+            await expect(alert).toContainText('Your first try was not confirmed as saved.')
+          }
+          await check(page, alert, 'lost-correction-' + by.replace(' ', '-') + '-' + tag)
+          expect(tries).toBe(2)
         })
       }
 

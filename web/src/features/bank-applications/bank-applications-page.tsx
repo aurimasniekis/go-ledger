@@ -95,6 +95,7 @@ export function BankApplicationsPage() {
     return { version: now.version!, changed: changedSince(action === 'disable' ? 'Not disabled' : 'Not deleted', 'this application', action === 'disable' ? 'It is still enabled. Check it before you try again.' : 'It is still listed. Check it before you try again.') }
   }
   const enable = useMutation({
+    meta: { what: 'The enabling of a bank application' },
     mutationFn: (a: ManagedApplication) => updateApplication(refOf(q.data, a), a.version!, { enabled: true }),
     onMutate: () => setProblem(undefined),
     onSuccess: (s) => {

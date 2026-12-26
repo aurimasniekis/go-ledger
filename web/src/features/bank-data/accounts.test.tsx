@@ -313,7 +313,7 @@ describe('/accounts/:id and the PurposeControl', () => {
     expect(within(tiles).getByRole('region', { name: 'Bank data' })).toHaveTextContent('transactions through 2026-11-20')
     const facts = await screen.findByTestId('bank-facts')
     expect(facts).toHaveTextContent('Bank account typeSVGS (savings account)')
-    await waitFor(() => expect(screen.getByTestId('bank-facts')).toHaveTextContent('Consent until2027-03-01'))
+    await waitFor(() => expect(screen.getByTestId('bank-facts')).toHaveTextContent('Access until2027-03-01'))
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/Emergency fund\s*••\s*ending\s*0388/)
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Accounts')
   })

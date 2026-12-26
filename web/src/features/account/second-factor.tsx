@@ -7,6 +7,7 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components
 import { cardLinkClass } from '@/components/card'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
+import { SteadyLabel } from '@/components/steady-label'
 import { focusFirstInvalid } from '@/components/form-parts'
 import { lostAnswer, notConfirmedText } from '@/lib/saves'
 import { emptyFactor, FACTOR_FIELDS, factorMissing, type CurrentFactor } from './current-factor'
@@ -15,7 +16,7 @@ import { emptyFactor, FACTOR_FIELDS, factorMissing, type CurrentFactor } from '.
  * Asks for a code from the authenticator in use now, or, for someone without it at hand, one of
  * their recovery codes. Switching clears what was typed, so a code never goes to the wrong field.
  */
-export function CurrentFactorField({ value, onChange, error }: { value: CurrentFactor; onChange: (f: CurrentFactor) => void; error?: string }) {
+export function CurrentFactorField({ value, onChange, error, pending }: { value: CurrentFactor; onChange: (f: CurrentFactor) => void; error?: string; /** A save that took this code is under way: it cannot be changed. */ pending?: boolean }) {
   const totp = value.kind === 'totp'
   return (
     <div className="space-y-1">
@@ -36,12 +37,13 @@ export function CurrentFactorField({ value, onChange, error }: { value: CurrentF
             autoComplete={totp ? 'one-time-code' : 'off'}
             // Focused after a refusal, it brings its label along (three lines on a small phone with large text).
             className="scroll-mt-20"
+            readOnly={pending}
             value={value.value}
             onChange={(e) => onChange({ ...value, value: e.target.value })}
           />
         )}
       </Field>
-      <button type="button" className={cn(cardLinkClass, 'min-h-8 text-left text-small max-lg:min-h-11')} onClick={() => onChange({ kind: totp ? 'recovery' : 'totp', value: '' })}>
+      <button type="button" className={cn(cardLinkClass, 'min-h-8 text-left text-small max-lg:min-h-11', 'disabled:opacity-50')} disabled={pending} onClick={() => onChange({ kind: totp ? 'recovery' : 'totp', value: '' })}>
         {totp ? 'Use a recovery code instead' : 'Use your authenticator instead'}
       </button>
     </div>
@@ -106,6 +108,7 @@ export function SecondFactorDialog({
           noValidate
           onSubmit={async (e) => {
             e.preventDefault()
+            if (pending) return
             if (!factor.value.trim()) {
               setLocal(factorMissing(factor))
               return setRefusals((n) => n + 1)
@@ -134,8 +137,8 @@ export function SecondFactorDialog({
                 Cancel
               </Button>
             </AlertDialogCancel>
-            <Button type="submit" disabled={pending}>
-              {pending ? 'Working…' : confirmLabel}
+            <Button type="submit" className="aria-disabled:*:opacity-50" aria-disabled={pending || undefined}>
+              <SteadyLabel now={pending ? 'Working…' : confirmLabel} others={[confirmLabel, 'Working…']} />
             </Button>
           </div>
         </form>

@@ -477,24 +477,24 @@ async function expectNoLineStartsWithSemicolon(root: Locator, label: string) {
   expect(starts, label + ': a line starts with a semicolon').toEqual([])
 }
 
-// The bin icon of a removed fee is on the same line as the word "Removed", not alone above it.
-async function expectIconBesideRemoved(row: Locator, label: string) {
-  const apart = await row.evaluate((r) => {
+// The icon of a fee's state is on the same line as the state's first word, not alone above it.
+async function expectIconBeside(row: Locator, first: string, label: string) {
+  const apart = await row.evaluate((r, first) => {
     const icon = r.querySelector('svg')!.getBoundingClientRect()
     const walker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT)
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const at = (n as Text).data.indexOf('Removed')
+      const at = (n as Text).data.indexOf(first)
       if (at < 0) continue
       const range = document.createRange()
       range.setStart(n, at)
       range.setEnd(n, at + 1)
       const word = range.getClientRects()[0]!
       const middle = (icon.top + icon.bottom) / 2
-      return middle > word.top && middle < word.bottom ? null : 'icon ' + Math.round(icon.top) + '-' + Math.round(icon.bottom) + ' px, "Removed" ' + Math.round(word.top) + '-' + Math.round(word.bottom) + ' px'
+      return middle > word.top && middle < word.bottom ? null : 'icon ' + Math.round(icon.top) + '-' + Math.round(icon.bottom) + ' px, "' + first + '" ' + Math.round(word.top) + '-' + Math.round(word.bottom) + ' px'
     }
-    return 'no "Removed"'
-  })
-  expect(apart, label + ': the icon is not beside "Removed"').toBeNull()
+    return 'no "' + first + '"'
+  }, first)
+  expect(apart, label + ': the icon is not beside "' + first + '"').toBeNull()
 }
 
 // How many lines an amount (figure and currency) is drawn on.
@@ -567,7 +567,7 @@ for (const theme of reflowThemes) {
         await expectDateError(page, form, 'Save plan', 'the new plan form with its error, ' + at)
       })
 
-      test('long amounts stay whole inside their border, and a removed fee keeps its icon and semicolon in place', async ({ page }) => {
+      test('long amounts stay whole inside their border, and a fee keeps its icon beside its state and its semicolon in place', async ({ page }) => {
         await stubPlanned(page, null, { outstanding: '1234567.89', longFees: true })
         await openPlanSheet(page, 'Electricity', 'Manage plan')
         const sheet = page.getByRole('dialog', { name: 'Manage the plan' })
@@ -580,10 +580,18 @@ for (const theme of reflowThemes) {
         for (const removed of await sheet.getByTestId('fee-removed').all()) {
           await expect(removed).toContainText('kept as history, not counted')
           await expectNoLineStartsWithSemicolon(removed, 'a removed fee, ' + at)
-          await expectIconBesideRemoved(removed, 'a removed fee, ' + at)
         }
+        const iconsBeside = async (where: string) => {
+          for (const [state, first] of [['planned', 'Planned'], ['paid', 'Marked'], ['removed', 'Removed']] as const)
+            for (const row of await sheet.getByTestId('fee-' + state).all()) await expectIconBeside(row, first, 'a ' + state + ' fee, ' + where)
+        }
+        await iconsBeside(at)
+        const paid = sheet.getByTestId('fee-paid').first()
+        /** How far under the icon's line the time begins: it goes on beside the words "Marked paid". */
+        const timeBelow = () => paid.locator('time').evaluate((t) => Math.max(0, t.getClientRects()[0]!.top - t.parentElement!.querySelector('svg')!.getBoundingClientRect().bottom))
         await expectSheetForm(page, 'the plan with long fees, ' + at)
         if (process.env.PLAN_SHOTS_DIR) {
+          await paid.screenshot({ path: process.env.PLAN_SHOTS_DIR + '/paid-fee-' + width + 'px-' + text + '-' + theme + '.png' })
           await summary.screenshot({ path: process.env.PLAN_SHOTS_DIR + '/plan-summary-' + width + 'px-' + text + '-' + theme + '.png' })
           await sheet.getByTestId('fee-removed').first().screenshot({ path: process.env.PLAN_SHOTS_DIR + '/removed-fee-' + width + 'px-' + text + '-' + theme + '.png' })
         }
@@ -592,6 +600,9 @@ for (const theme of reflowThemes) {
           for (const w of width === 390 ? [390, 360, 340, 320] : [width]) {
             await page.setViewportSize({ width: w, height })
             expect(await amountLines(summary), 'lines of the still-owed amount at ' + w + ' px, ' + theme).toBe(1)
+            await iconsBeside(w + ' px, ' + theme)
+            expect(await timeBelow(), 'the time starts a line of its own under "Marked paid" at ' + w + ' px, ' + theme).toBe(0)
+            if (w === 340 && process.env.PLAN_SHOTS_DIR) await paid.screenshot({ path: process.env.PLAN_SHOTS_DIR + '/paid-fee-340px-100-' + theme + '.png' })
           }
         }
       })
