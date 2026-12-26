@@ -169,6 +169,11 @@ interface Words<T, V> {
   sends?: (vars: V) => Sent | undefined
   /** The waiting save was dropped: for state the caller keeps about it. */
   onDrop?: () => void
+  /**
+   * The answer to a save that was let go (a confirmation left while its request was out). onSuccess does not run then,
+   * and the notice says it: a form that is still there takes the answer here, so that it is not left behind it.
+   */
+  unheard?: (data: T, vars: V) => void
 }
 
 /** One form's save, as the close guard sees it. */
@@ -325,14 +330,14 @@ export function saveStateOf(saves: readonly TrackedSave[]): SheetState {
 export type SaveOptions<T, V, C> = Omit<UseMutationOptions<T, Error, V, C>, 'mutationFn' | 'mutationKey'> & Words<T, V> & { mutationFn: (vars: V) => Promise<T> }
 
 /** useMutation for what a form in a Sheet saves. Give `tracked` to the Sheet's guard (useSheetForm, GuardedSheet or useSheetUnsaved). */
-export function useSave<T, V = void, C = unknown>({ what, late, deletes, asks, unconfirmed, onDrop, sends, mutationFn, onSuccess, onError, ...options }: SaveOptions<T, V, C>): UseMutationResult<T, Error, V, C> & { tracked: TrackedSave } {
+export function useSave<T, V = void, C = unknown>({ what, late, deletes, asks, unconfirmed, onDrop, unheard, sends, mutationFn, onSuccess, onError, ...options }: SaveOptions<T, V, C>): UseMutationResult<T, Error, V, C> & { tracked: TrackedSave } {
   const client = useQueryClient()
   const [tracked] = useState(() => new TrackedSave(client))
   const m = useMutation<T, Error, V, C>({
     ...options,
     mutationKey: tracked.key,
     mutationFn: (vars) => tracked.send(() => mutationFn(vars), sends?.(vars)),
-    onSuccess: (...a) => (tracked.heard() ? onSuccess?.(...a) : undefined),
+    onSuccess: (...a) => (tracked.heard() ? onSuccess?.(...a) : unheard?.(a[0], a[1])),
     onError: (...a) => (tracked.heard() ? onError?.(...a) : undefined),
   })
   const { reset } = m
