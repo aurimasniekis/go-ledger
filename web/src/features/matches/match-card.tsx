@@ -9,7 +9,7 @@ import { Amount, DateText } from '@/components/formatted'
 import { ApiError } from '@/lib/api'
 import { spokenAmount } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
-import { kindOfUnsaved, mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { kindOfUnsaved, lostAnswer, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useLeaveGuard } from '@/components/leave-guard'
 import { useFocusRestore } from '@/lib/focus'
 import { cn } from '@/lib/utils'
@@ -226,6 +226,12 @@ function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
 }
 
 /** A match whose bank transaction is still stored: the reviewable card. */
+/** Two exact decimal amounts as text, such as "7.5" and "7.50". */
+const sameDecimal = (a: string, b: string) => {
+  const plain = (s: string) => s.replace(/^0+(?=\d)/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
+  return plain(a) === plain(b)
+}
+
 function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm, onPending, locked, onAnswered, send, asked, onDismissAsked, askedSaid }: MatchCardProps) {
   const qc = useQueryClient()
   const uid = useId()
@@ -240,6 +246,8 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   const field = useRef<HTMLInputElement>(null)
   const focus = useFocusRestore()
 
+  /** The amount of a correction that got no answer, until a later one is saved (asked.tsx remembers the decisions). */
+  const [lostAmount, setLostAmount] = useState<string>()
   const save = useOptimisticSave<ActionInput, PaymentMatch>({
     what: 'The decision on a payment match',
     queryKey: matchesKey,
@@ -249,7 +257,16 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
         onAnswered?.(saved, v.action, listed)
         return saved
       }
-      return send && (v.action === 'confirm' || v.action === 'reject') ? send([listed], v.action, request) : request()
+      if (send && (v.action === 'confirm' || v.action === 'reject')) return send([listed], v.action, request)
+      if (v.action !== 'correct') return request()
+      try {
+        const saved = await request()
+        setLostAmount(undefined)
+        return saved
+      } catch (e) {
+        if (lostAnswer(e)) setLostAmount(v.amount)
+        throw e
+      }
     },
     rebase: rebaseInput,
     onSaved: (saved, v) => {
@@ -309,6 +326,18 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   const chip = lost && decides ? (conflict && latestKnown ? said(asked!, m, me) : lost) : undefined
   const [replaceSaying, setReplaceSaying] = useState(false)
   const actions = staleUnknown || decidedNow ? [] : actionsFor(m.state)
+  // A second try of a correction after a lost answer: its refusal may be of the person's own first one (ADR-0116, point 7).
+  const lostFix = failed && !unconfirmed && !invalid && save.vars?.action === 'correct' && lostAmount !== undefined
+  const lastEvent = conflict && latestKnown ? m.history.at(-1) : undefined
+  const lostFixStored = lostFix && lastEvent?.action === 'corrected' && actorPhrase(lastEvent.by, me) === 'you' && sameDecimal(m.amount.amount, lostAmount!)
+  const lostFixText = !lostFix ? null : !conflict ? (
+    <p>{sentence(save.error?.message)} This try was refused. Your first try was not confirmed as saved and may have been stored: check the amount.</p>
+  ) : lostFixStored || !latestKnown ? (
+    <p>
+      Your first try was not confirmed as saved, and it may have been stored{latestKnown ? <>: the amount is <Amount wrapCode className="font-mono" amount={m.amount.amount} currency={m.amount.currency} /> now</> : null}.{' '}
+      {rebased ? 'Check it, then save your change again on top of it.' : 'Check the match and its occurrence.'}
+    </p>
+  ) : null
   // After a conflict that cannot be re-applied the form has nothing left to send: it is hidden, not left enabled (R1).
   const formLive = form !== null && !(conflict && !rebased) && !decidedNow
   // Another transaction already pays this occurrence: a suggestion for it is no longer a choice (R2).
@@ -597,12 +626,14 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
 
         {failed && (
           <div ref={alertBox} tabIndex={-1} role="alert" className="scroll-my-4 space-y-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-            {chip ? (
+            {lostFixText ? (
+              <StatusBadge status="stale" label="No answer" />
+            ) : chip ? (
               <StatusBadge status={chip.status === 'save_failed' ? 'save_failed' : 'stale'} label={chip.label} />
             ) : (
               <StatusBadge status="save_failed" label={unconfirmed ? 'Not confirmed' : conflict ? 'Not saved: changed elsewhere' : 'Not saved'} />
             )}
-            {conflict && err && asked?.lost ? (
+            {lostFixText ?? (conflict && err && asked?.lost ? (
               // The refusal of a second try says nothing about the first (ADR-0116, point 7).
               <p>
                 Your first try was not confirmed as saved, and this match changed since{perhapsOwn(latestKnown ? m : undefined, asked.action, me) ? ', perhaps by it' : ''}{latestKnown ? `: it is ${STATE_WORD[m.state]} now` : ''}. {rebased ? 'Check it, then save your change again on top of it.' : 'Check the match and its occurrence.'}
@@ -610,6 +641,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
             ) : conflict && err ? (
               <p>
                 {latestKnown ? `This match changed elsewhere, so your change was not sent as it was. The latest version is shown above (it is now ${STATE_WORD[m.state]}).` : 'This match changed elsewhere, so your change was not sent as it was. The card above is out of date.'}{' '}
+                {lostFix && 'Your first try was not confirmed as saved. '}
                 {rebased ? 'Check it, then save your change again on top of it.' : latestKnown ? (actions.length > 0 ? 'It no longer allows this change; choose from what it allows now.' : 'It no longer allows any change, so nothing more can be done here.') : 'Reload the list to see the latest.'}
               </p>
             ) : firstTry && decides && !unconfirmed ? (
@@ -618,7 +650,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
               <p>{amountInvalid ? 'Nothing was saved. Fix the amount above and save again.' : `${save.error?.message} Nothing was saved.`}</p>
             ) : (
               <p>{unconfirmed ? (lost && decides && stands ? lost.pre + lost.post : maybeSavedText(save.error?.message)) : `${overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.`}</p>
-            )}
+            ))}
             <div className="flex flex-wrap gap-2">
               {conflict && rebased && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Save again on the latest version</Button>}
               {!conflict && !overpaid && !invalid && !decidedNow && !takenBack && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Try again</Button>}
@@ -837,17 +869,18 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
 
       {failed && (
         <div ref={alertBox} tabIndex={-1} role="alert" className="scroll-my-4 space-y-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-          <StatusBadge status="save_failed" label={conflict ? 'Not saved: changed elsewhere' : unconfirmed ? 'Not confirmed' : 'Not saved'} />
-          {conflict && err ? (
+          {lostFixText ? <StatusBadge status="stale" label="No answer" /> : <StatusBadge status="save_failed" label={conflict ? 'Not saved: changed elsewhere' : unconfirmed ? 'Not confirmed' : 'Not saved'} />}
+          {lostFixText ?? (conflict && err ? (
             <p>
               {latestKnown ? `This match changed elsewhere, so your change was not sent as it was. The latest version is shown above (it is now ${STATE_WORD[m.state]}).` : 'This match changed elsewhere, so your change was not sent as it was. The card above is out of date.'}{' '}
-              {rebased ? 'Check it, then save your change again on top of it.' : latestKnown ? (actions.length > 0 ? 'It no longer allows this change; choose from what it allows now.' : 'It no longer allows any change, so nothing more can be done here.') : 'Reload the list to see the latest.'}
+              {lostFix && 'Your first try was not confirmed as saved. '}
+                {rebased ? 'Check it, then save your change again on top of it.' : latestKnown ? (actions.length > 0 ? 'It no longer allows this change; choose from what it allows now.' : 'It no longer allows any change, so nothing more can be done here.') : 'Reload the list to see the latest.'}
             </p>
           ) : invalid ? (
             <p>{amountInvalid ? 'Nothing was saved. Fix the amount above and save again.' : `${save.error?.message} Nothing was saved.`}</p>
           ) : (
             <p>{unconfirmed ? maybeSavedText(save.error?.message) : `${overpaid ? 'This would pay more than the amount due.' : save.error?.message} Nothing was saved; the match is unchanged.`}</p>
-          )}
+          ))}
           <div className="flex flex-wrap gap-2">
             {conflict && rebased && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Save again on the latest version</Button>}
             {!conflict && !overpaid && !invalid && <Button size="sm" className={CTRL} onClick={() => save.retry()}>Try again</Button>}

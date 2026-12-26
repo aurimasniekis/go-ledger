@@ -29,6 +29,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
+- **Correct amount tried again after a lost answer** (web): it no longer says that the match changed elsewhere when the change may be your own earlier one; it says so and shows the amount the server has now. A change by someone else is still named as one.
 - **A lost decision on a payment match** (web): "You have undone it since" is said only after the undo of that decision, and the line about Reject both is no longer split in two while the matches are read back.
 - **Reject both rejects exactly what was shown** (web): when the request had to wait for the network, it took the matches and the reason as they were when it was sent. They are now taken at the press.
 - **Merging merchants: two sentences that could be untrue, and a deleted remaining merchant** (web): a refused merge no longer says "changed elsewhere" or "Nothing was merged" where it cannot know that, and once the merchant that was to remain is deleted the form offers only Close.

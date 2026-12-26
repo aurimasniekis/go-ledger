@@ -2863,6 +2863,34 @@ describe('a decision that is out or unanswered is remembered by the page (ADR-01
     watch.disconnect()
   })
 
+  it.each([
+    ['by this person: the earlier try may have been stored', null, '7.50', 'No answer', /Your first try was not confirmed as saved, and it may have been stored: the amount is 7\.50 EUR.* now\./],
+    ['by another person', 'u-other', '8.00', 'Not saved: changed elsewhere', 'This match changed elsewhere, so your change was not sent as it was.'],
+  ])('Correct amount tried again after a lost answer, the match corrected %s', async (_, user_id, stands, chip, says) => {
+    const at = (amount: string, version: number, by: string | null) =>
+      match('a', { state: 'confirmed', version, counts_as_evidence: true, amount: { amount, currency: 'EUR' }, history: [{ action: 'corrected', state: 'confirmed', amount: { amount, currency: 'EUR' }, by: { kind: 'user', user_id: by }, reason: null, at: '2026-11-24T09:00:00Z' }] })
+    store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true })]
+    extra['POST /api/v1/payment-matches/a/correct'] = () => {
+      store = [at(stands, 3, user_id)]
+      throw new TypeError('Failed to fetch')
+    }
+    start()
+    await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
+    const card = await details('Rent')
+    await userEvent.click(within(card).getByRole('button', { name: 'Correct amount' }))
+    await userEvent.clear(within(card).getByLabelText(/Allocated amount/))
+    await userEvent.type(within(card).getByLabelText(/Allocated amount/), '7.5')
+    await userEvent.click(within(card).getByRole('button', { name: 'Save correction' }))
+    const again = await within(card).findByRole('button', { name: 'Try again' })
+    extra['POST /api/v1/payment-matches/a/correct'] = () => fail(409, 'version_conflict', 'changed', { reconciliation: { current_version: 3, current: store[0] } })
+    installApi(routes())
+    await userEvent.click(again)
+    await waitFor(() => expect(within(card).getByRole('alert')).toHaveTextContent(says))
+    expect(within(card).getByRole('alert')).toHaveTextContent(chip)
+    if (user_id) expect(within(card).getByRole('alert')).toHaveTextContent('Your first try was not confirmed as saved.')
+    else expect(within(card).getByRole('alert')).not.toHaveTextContent('elsewhere')
+  })
+
   it('leaving the view and coming back while it is out: not confirmed yet, and no second press', async () => {
     const lose = held('/api/v1/payment-matches/a/confirm')
     const { user, card } = await open()
