@@ -7,6 +7,7 @@ import { admin, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Hand
 import { account, ACC1, tx } from '@/features/bank-data/fixtures'
 import { commitment } from '@/features/commitments/fixtures'
 import { alert, suggestion } from '@/features/decisions/fixtures'
+import { ME_UNREAD } from '@/components/me-unread'
 
 // What each page shows when GET /me fails, so that no grant is known: why, with a "Try again" that works. Never a page
 // that loads for good, a guess that the person may not see it, or a request for /me made again and again.
@@ -238,6 +239,145 @@ describe('A transaction on a phone when /me fails', () => {
     await retry(PERMISSIONS)
     await waitFor(() => expect(screen.queryByText(held)).not.toBeInTheDocument())
     expect(screen.queryByText('Not loaded')).not.toBeInTheDocument()
+  })
+})
+
+describe('The shared line when /me fails', () => {
+  const line = () => screen.queryByText(ME_UNREAD, { ignore: '[data-announcer]' })
+  const spoken = () => document.querySelector('[data-announcer="polite"]')?.textContent ?? ''
+  const PAGES = ['/month', '/accounts', '/accounts/' + ACC1, '/merchants/01JD3Y4C8V9M2Q7W5R6T0XZM01', '/admin/users', '/admin/tokens', '/admin/settings', '/merchants', '/admin/bank-applications', '/outlook', '/matches']
+
+  it.each(PAGES)('%s says that actions are missing, speaks it, and drops it after Try again', async (path) => {
+    const { calls, up } = open(path, '500')
+    await waitFor(() => expect(line()).toBeInTheDocument())
+    await waitFor(() => expect(spoken()).toContain(ME_UNREAD), { timeout: 3000 })
+    expect(screen.getAllByText(ME_UNREAD, { ignore: '[data-announcer]' })).toHaveLength(1)
+    await settled(calls)
+    expect(document.title).not.toContain('Page not found')
+    up()
+    await userEvent.click(within(line()!.closest<HTMLElement>('[data-me-unread]')!).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(line()).not.toBeInTheDocument())
+  })
+
+  it('is spoken once, not again on the next page', async () => {
+    open('/merchants', '403')
+    await waitFor(() => expect(spoken()).toContain(ME_UNREAD), { timeout: 3000 })
+    const said: string[] = []
+    const region = document.querySelector('[data-announcer="polite"]')!
+    const seen = new MutationObserver(() => said.push(region.textContent ?? ''))
+    seen.observe(region, { childList: true, subtree: true, characterData: true })
+    await userEvent.click(screen.getAllByRole('link', { name: 'Month' })[0]!)
+    await screen.findByRole('heading', { level: 1, name: /2026|Month/ })
+    await act(() => new Promise<void>((r) => setTimeout(r, 900)))
+    seen.disconnect()
+    expect(line()).toBeInTheDocument()
+    expect(said.filter((t) => t.includes(ME_UNREAD))).toEqual([])
+  })
+
+  it.each([
+    ['Home', '/', /Home not loaded/],
+    ['Organisation', '/organisation', /Organisation not loaded/],
+    ['Transactions', '/transactions', /Could not load transactions/],
+    ['Bank connections', '/connections', /Could not load bank connections/],
+    ['Account security', '/account/security', /Could not load your account/],
+    ['Commitments', '/commitments', /Could not load the server's reporting date/],
+    ['the matching rules', '/admin/rules', PERMISSIONS],
+    ['a commitment', '/commitments/c1', PERMISSIONS],
+  ])('%s says it itself, so the line is not added', async (_, path, own) => {
+    open(path, '500')
+    await screen.findByText(own)
+    await act(() => new Promise<void>((r) => setTimeout(r, 900)))
+    expect(line()).not.toBeInTheDocument()
+    expect(spoken()).not.toContain(ME_UNREAD)
+  })
+
+  it('is spoken once also on a way back through Home', async () => {
+    open('/merchants', '403')
+    await waitFor(() => expect(spoken()).toContain(ME_UNREAD), { timeout: 3000 })
+    const said: string[] = []
+    const region = document.querySelector('[data-announcer="polite"]')!
+    const seen = new MutationObserver(() => said.push(region.textContent ?? ''))
+    seen.observe(region, { childList: true, subtree: true, characterData: true })
+    await userEvent.click(screen.getAllByRole('link', { name: 'Home' })[0]!)
+    await screen.findByText(/Home not loaded/)
+    expect(line()).not.toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('link', { name: 'Month' })[0]!)
+    await waitFor(() => expect(line()).toBeInTheDocument())
+    await act(() => new Promise<void>((r) => setTimeout(r, 900)))
+    seen.disconnect()
+    expect(said.filter((t) => t.includes(ME_UNREAD))).toEqual([])
+  })
+
+  it('says Trying again while a press is answered, keeps the focus, and speaks again when it fails too', async () => {
+    let held: Promise<void> = Promise.resolve()
+    installApi({ ...signedIn(undefined, GRANTS), ...ROUTES, 'GET /api/v1/me': () => held.then(() => fail(500, 'internal', 'boom')) })
+    const client = makeQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    renderApp('/merchants', client)
+    await waitFor(() => expect(spoken()).toContain(ME_UNREAD), { timeout: 3000 })
+    const said: string[] = []
+    const region = document.querySelector('[data-announcer="polite"]')!
+    const seen = new MutationObserver(() => said.push(region.textContent ?? ''))
+    seen.observe(region, { childList: true, subtree: true, characterData: true })
+    // A read of /me that nobody pressed for says nothing.
+    await act(() => client.refetchQueries({ queryKey: ['me'] }))
+    await act(() => new Promise<void>((r) => setTimeout(r, 900)))
+    expect(said.filter((t) => t.includes(ME_UNREAD))).toEqual([])
+    let answer = () => {}
+    held = new Promise<void>((r) => void (answer = r))
+    const button = within(line()!.closest<HTMLElement>('[data-me-unread]')!).getByRole('button', { name: 'Try again' })
+    await userEvent.click(button)
+    await waitFor(() => expect(button).toHaveAccessibleName('Trying again…'))
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveFocus()
+    answer()
+    await waitFor(() => expect(button).toHaveAccessibleName('Try again'))
+    expect(button).toHaveFocus()
+    await waitFor(() => expect(said.filter((t) => t.includes(ME_UNREAD))).toHaveLength(1))
+    seen.disconnect()
+  })
+
+  it('is not there while /me is slow', async () => {
+    installApi({ ...signedIn(undefined, GRANTS), ...ROUTES, 'GET /api/v1/me': () => new Promise<never>(() => {}) })
+    renderApp('/merchants', makeQueryClient())
+    await screen.findByRole('heading', { level: 1, name: 'Merchants' })
+    await act(() => new Promise<void>((r) => setTimeout(r, 1200)))
+    expect(line()).not.toBeInTheDocument()
+  })
+
+  it('is not there when a later read of /me fails', async () => {
+    let down = false
+    installApi({ ...signedIn(undefined, GRANTS), ...ROUTES, 'GET /api/v1/me': () => (down ? fail(500, 'internal', 'boom') : ok(admin(GRANTS))) })
+    const client = makeQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    renderApp('/merchants', client)
+    await screen.findByRole('button', { name: /Add merchant/ })
+    down = true
+    await act(() => client.refetchQueries({ queryKey: ['me'] }))
+    await waitFor(() => expect(client.getQueryState(['me'])?.status).toBe('error'))
+    await act(() => new Promise<void>((r) => setTimeout(r, 700)))
+    expect(line()).not.toBeInTheDocument()
+  })
+})
+
+describe.each([
+  ['A transaction on a phone', '/transactions/t1', false],
+  ['Transactions', '/transactions', true],
+  ['Accounts', '/accounts', true],
+])('%s while /me is slow', (_, path, desktop) => {
+  it('shows and speaks the loading sign after a second, and takes it away with the answer', async () => {
+    if (!desktop) vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false }))
+    let answer = () => {}
+    const held = new Promise<void>((r) => void (answer = r))
+    installApi({ ...signedIn(undefined, GRANTS), ...ROUTES, 'GET /api/v1/me': () => held.then(() => ok(admin(GRANTS))) })
+    renderApp(path, makeQueryClient())
+    const sign = () => screen.queryByText('Loading your permissions…', { ignore: '[data-announcer]' })
+    await screen.findByRole('heading', { level: 1 })
+    expect(sign()).not.toBeInTheDocument()
+    await waitFor(() => expect(sign()).toBeInTheDocument(), { timeout: 3000 })
+    await waitFor(() => expect(document.querySelector('[data-announcer="polite"]')).toHaveTextContent('Loading your permissions…'))
+    answer()
+    await waitFor(() => expect(sign()).not.toBeInTheDocument())
   })
 })
 

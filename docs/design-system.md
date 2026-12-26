@@ -283,6 +283,8 @@ Reuse these before writing screen-specific markup.
 | Give focus back | `useFocusRestore` (`lib/focus.ts`); dialogs do it themselves | falls back to the main region, never BODY |
 | Amounts and dates for display | `Amount`, `DateText`, `formatAmount`, `formatDate` | the server's decimal strings are grouped as text; nothing is parsed into a number |
 
+**When `/me` cannot be read.** While `/me` has never been read and has failed, the shell puts one line under the page title ("Ledger could not read your permissions, so some pages and actions are missing.", with Try again) and announces it once (`components/me-unread.tsx`). While a press is being answered the button reads "Trying again…" and keeps the focus; if that fails too, the sentence is announced again. A page that says it itself (`Unread`, or a panel of its own that calls `useSaysMeUnread`) keeps the line away. Nothing while `/me` is loading, and nothing when a later read of it fails.
+
 Layout rules the shell checks (Playwright, `e2e/shell-responsive.spec.ts`): no horizontal scrolling on any route at 1440, 1024, 1023, 768, 390 and 320 CSS px; the h1 on the top bar's row on desktop and before the pill on a phone, and the tools, tab bar, avatar menu and More sheet inside the viewport at 320 CSS px, at 200% page zoom and at 320 px with 200% text size. Fixed widths need `max-w-full` (and flex items `min-w-0`), long labels need to wrap (`whitespace-normal`), and a menu panel is anchored to its corner and capped at the viewport width.
 
 Headings: one h1 per page, sections h2, members h3. Navigation group labels are not headings.
