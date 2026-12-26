@@ -8,6 +8,7 @@ import { account, ACC1, tx } from '@/features/bank-data/fixtures'
 import { commitment } from '@/features/commitments/fixtures'
 import { alert, suggestion } from '@/features/decisions/fixtures'
 import { ME_UNREAD } from '@/components/me-unread'
+import { askedThenQuiet } from '@/test/me-quiet'
 
 // What each page shows when GET /me fails, so that no grant is known: why, with a "Try again" that works. Never a page
 // that loads for good, a guess that the person may not see it, or a request for /me made again and again.
@@ -61,19 +62,9 @@ function open(path: string, kind: (typeof FAILURES)[number]) {
   const client = makeQueryClient()
   client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
   renderApp(path, client)
-  return { calls, up: () => void (down = false) }
+  return { calls, up: () => void (down = false), settled: () => askedThenQuiet(() => calls.filter((c) => c.path === '/api/v1/me').length, client) }
 }
 
-const asked = (calls: Req[]) => calls.filter((c) => c.path === '/api/v1/me').length
-/** /me was asked a few times and then left alone. */
-async function settled(calls: Req[]) {
-  await new Promise((r) => setTimeout(r, 300))
-  const seen = asked(calls)
-  expect(seen).toBeGreaterThan(0)
-  expect(seen).toBeLessThanOrEqual(3)
-  await new Promise((r) => setTimeout(r, 300))
-  expect(asked(calls)).toBe(seen)
-}
 const failure = async (words: RegExp) => {
   const el = await screen.findByText(words)
   return within(el.closest<HTMLElement>('[role=alert]')!)
@@ -96,9 +87,9 @@ const CASES: [string, string, RegExp, () => Promise<unknown>][] = [
 
 describe.each(CASES)('%s when /me fails', (_, path, words, recovered) => {
   it.each(FAILURES)('says so after %s, stops asking and recovers with Try again', async (kind) => {
-    const { calls, up } = open(path, kind)
+    const { up, settled } = open(path, kind)
     await failure(words)
-    await settled(calls)
+    await settled()
     expect(screen.queryByText(/You are not permitted/)).not.toBeInTheDocument()
     up()
     await retry(words)
@@ -209,9 +200,9 @@ describe('Transactions when /me fails', () => {
   const listed = (calls: Req[]) => calls.filter((c) => c.path === '/api/v1/transactions')
 
   it.each(FAILURES)('shows no list after %s, and with Try again the list of the address', async (kind) => {
-    const { calls, up } = open('/transactions?match=unmatched&direction=out', kind)
+    const { calls, up, settled } = open('/transactions?match=unmatched&direction=out', kind)
     await failure(/Could not load transactions/)
-    await settled(calls)
+    await settled()
     // Without grants the match filter would be dropped, and every transaction shown as if it were the answer.
     expect(listed(calls)).toHaveLength(0)
     up()
@@ -248,11 +239,11 @@ describe('The shared line when /me fails', () => {
   const PAGES = ['/month', '/accounts', '/accounts/' + ACC1, '/merchants/01JD3Y4C8V9M2Q7W5R6T0XZM01', '/admin/users', '/admin/tokens', '/admin/settings', '/merchants', '/admin/bank-applications', '/outlook', '/matches']
 
   it.each(PAGES)('%s says that actions are missing, speaks it, and drops it after Try again', async (path) => {
-    const { calls, up } = open(path, '500')
+    const { up, settled } = open(path, '500')
     await waitFor(() => expect(line()).toBeInTheDocument())
     await waitFor(() => expect(spoken()).toContain(ME_UNREAD), { timeout: 3000 })
     expect(screen.getAllByText(ME_UNREAD, { ignore: '[data-announcer]' })).toHaveLength(1)
-    await settled(calls)
+    await settled()
     expect(document.title).not.toContain('Page not found')
     up()
     await userEvent.click(within(line()!.closest<HTMLElement>('[data-me-unread]')!).getByRole('button', { name: 'Try again' }))
@@ -383,11 +374,11 @@ describe.each([
 
 describe('Commitments when /me fails', () => {
   it.each(FAILURES)('lists every commitment after %s and offers Try again', async (kind) => {
-    const { calls, up } = open('/commitments', kind)
+    const { up, settled } = open('/commitments', kind)
     const note = await screen.findByTestId('commitments-no-today')
     expect(await screen.findByRole('table')).toHaveTextContent('Hosting')
     expect(screen.queryByText(/Loading the commitments/)).not.toBeInTheDocument()
-    await settled(calls)
+    await settled()
     up()
     await userEvent.click(within(note).getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(screen.queryByTestId('commitments-no-today')).not.toBeInTheDocument())
@@ -396,12 +387,12 @@ describe('Commitments when /me fails', () => {
 
 describe('Create a token when /me fails', () => {
   it.each(FAILURES)('says after %s that the role could not be read, and recovers with Try again', async (kind) => {
-    const { calls, up } = open('/account/tokens', kind)
+    const { up, settled } = open('/account/tokens', kind)
     await userEvent.click(await screen.findByRole('button', { name: 'Create token' }))
     const sheet = await screen.findByRole('dialog')
     const words = /Could not load what your role allows/
     await within(sheet).findByText(words)
-    await settled(calls)
+    await settled()
     up()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Try again' }))
     expect(await within(sheet).findByRole('group', { name: 'May do' })).toBeInTheDocument()
