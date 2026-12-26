@@ -50,6 +50,17 @@ const toDraft = (r: MatchingRule | null): Draft => ({
   enabled: r?.enabled ?? true,
   confirming: r?.confirming ?? false,
 })
+/**
+ * What one press of Save sends, all read at the press: a save that waits for the network must not take what is changed
+ * while it waits, which nobody has checked or confirmed.
+ */
+interface Press {
+  draft: Draft
+  body: Pick<MatchingRule, 'name' | 'expression' | 'confirming' | 'enabled' | 'priority'>
+  base: MatchingRule | null
+  /** The rule as each save without an answer would have left it. */
+  sentAs: Partial<MatchingRule>[]
+}
 const byteLength = (s: string) => new TextEncoder().encode(s).length
 
 const BACK = { to: '/admin/rules', label: 'Matching rules' }
@@ -129,8 +140,6 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   const [stored, setStored] = useState(false)
   /** Whether the last save or unarchive was refused: only then is it known that nothing was saved. */
   const [refused, setRefused] = useState(false)
-  /** The draft as the save that is out read it: what was typed after it stays when its answer is here. */
-  const sentDraft = useRef(draft)
   const [notice, setNotice] = useState<string | undefined>(created ? 'The rule was created.' : undefined)
   const [local, setLocal] = useState<Record<string, string>>({})
   const [exprProblem, setExprProblem] = useState<string>()
@@ -185,31 +194,30 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     return Object.keys(e).length === 0
   }
 
-  /** The form moves on to the answer of its own save. */
-  const answered = (r: MatchingRule, said: string) => {
+  const press = (): Press => ({ draft, base, sentAs, body: { name: draft.name.trim(), expression: draft.expression, confirming: draft.confirming, enabled: draft.enabled, priority: priorityNum } })
+
+  /** The form moves on to the answer of its own save. `was`: the draft at its press; what was typed since stays. */
+  const answered = (r: MatchingRule, was: Draft, said: string) => {
     qc.setQueryData(ruleKey(r.id), r)
     // Not waited for: the question over the page closes on the answer (ADR-0116, point 9).
     void qc.invalidateQueries({ queryKey: rulesKey })
     setBase(r)
-    const was = sentDraft.current
     const now = toDraft(r)
     setDraft((d) => ({ ...now, ...Object.fromEntries((Object.keys(d) as (keyof Draft)[]).filter((k) => d[k] !== was[k]).map((k) => [k, d[k]])) }))
     setRefused(false)
     setNotice(said)
   }
-  const saved = (r: MatchingRule) => answered(r, `Saved. The rule is at version ${r.version}.`)
-  const archivedOrNot = (r: MatchingRule, to: boolean) =>
-    answered(r, to ? 'The rule is archived: it is kept and no longer evaluated. Suggestions it made are dropped at the next matching run.' : 'The rule is active again.')
+  const saved = (r: MatchingRule, was: Draft) => answered(r, was, `Saved. The rule is at version ${r.version}.`)
+  const archivedOrNot = (r: MatchingRule, was: Draft, to: boolean) =>
+    answered(r, was, to ? 'The rule is archived: it is kept and no longer evaluated. Suggestions it made are dropped at the next matching run.' : 'The rule is active again.')
 
-  const save = useSave<MatchingRule>({
+  const save = useSave<MatchingRule, Press>({
     what: 'The rule',
     // Left with the request out but still on the form (another entry of the same rule): it takes the answer all the same.
-    unheard: (r) => {
-      if (base && onPage.current) saved(r)
+    unheard: (r, { base, draft }) => {
+      if (base && onPage.current) saved(r, draft)
     },
-    mutationFn: async () => {
-      sentDraft.current = draft
-      const body = { name: draft.name.trim(), expression: draft.expression, confirming: draft.confirming, enabled: draft.enabled, priority: priorityNum }
+    mutationFn: async ({ body, base, sentAs }) => {
       if (!base) return createRule(body)
       const patch: Partial<typeof body> = {}
       // Also what differs from what a save without an answer would have left: a value put back is sent.
@@ -228,7 +236,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
       setStored(false)
       setRefused(false)
     },
-    onSuccess: async (r) => {
+    onSuccess: async (r, { base, draft }) => {
       if (!base) {
         qc.setQueryData(ruleKey(r.id), r)
         void qc.invalidateQueries({ queryKey: rulesKey })
@@ -237,7 +245,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         if (onPage.current) await navigate({ to: '/admin/rules/$id', params: { id: r.id }, search: { created: true }, ignoreBlocker: true })
         return
       }
-      saved(r)
+      saved(r, draft)
       announce(`Rule ${r.name} saved.`)
     },
     onError: (e) => {
@@ -260,7 +268,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     setNotice(undefined)
     if (!validate()) return
     // Every sensitive edit asks first, not only making a rule confirming.
-    if (!sensitive) return save.mutate()
+    if (!sensitive) return save.mutate(press())
     setAsking(becomingConfirming ? 'make' : 'change')
     setConfirmingOn(true)
   }
@@ -279,22 +287,19 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     },
   })
 
-  const archive = useSave({
+  const archive = useSave<MatchingRule, { to: boolean; draft: Draft; base: MatchingRule }>({
     what: 'The rule',
-    mutationFn: (to: boolean) => {
-      sentDraft.current = draft
-      return unanswered.send({ version: base!.version, values: { archived: to } }, () => archiveRule(base!, to))
-    },
+    mutationFn: ({ to, base }) => unanswered.send({ version: base.version, values: { archived: to } }, () => archiveRule(base, to)),
     onMutate: () => {
       setRowError(undefined)
       setRefused(false)
     },
     // Left with the request out but still on the form (another entry of the same rule): it takes the answer all the same.
-    unheard: (r, to) => {
-      if (onPage.current) archivedOrNot(r, to)
+    unheard: (r, { to, draft }) => {
+      if (onPage.current) archivedOrNot(r, draft, to)
     },
-    onSuccess: async (r, to) => {
-      archivedOrNot(r, to)
+    onSuccess: async (r, { to, draft }) => {
+      archivedOrNot(r, draft, to)
       announce(to ? 'Rule archived.' : 'Rule unarchived.')
     },
     onError: (e) => {
@@ -540,7 +545,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
             </p>
             {dirty && <p className="mt-2 text-xs text-muted-foreground">You have unsaved changes above: save them first, so they are not lost.</p>}
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button type="button" variant="outline" disabled={busy || dirty} onClick={() => (archived && base.confirming ? setUnarchiving(true) : archive.mutate(!archived))}>
+              <Button type="button" variant="outline" disabled={busy || dirty} onClick={() => (archived && base.confirming ? setUnarchiving(true) : archive.mutate({ to: !archived, draft, base }))}>
                 {archive.isPending ? 'Saving…' : archived ? 'Unarchive' : 'Archive'}
               </Button>
               <Button type="button" variant="destructive" disabled={busy || dirty} onClick={() => setDeleting(true)}>
@@ -572,7 +577,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         }
         version={base?.version}
         save={save}
-        onConfirm={() => save.mutateAsync()}
+        onConfirm={() => save.mutateAsync(press())}
       />
       <ConfirmDialog
         open={unarchiving}
@@ -585,7 +590,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         standing={() => standing('Not unarchived', { archived: false }, 'This rule is already unarchived.')}
         version={base?.version}
         save={archive}
-        onConfirm={() => archive.mutateAsync(false)}
+        onConfirm={() => archive.mutateAsync({ to: false, draft, base: base! })}
       />
       <ConfirmDialog
         open={deleting}

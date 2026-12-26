@@ -592,6 +592,50 @@ test('somebody else changes the rule after a save of the form was stored: report
   await expect(page.getByText('Nothing was saved')).toHaveCount(0)
 })
 
+// A save waits for the network with what was on the screen at the press: what is changed while it waits was neither
+// checked nor confirmed, and stays in the form.
+for (const c of [
+  {
+    changed: 'the expression',
+    over: { confirming: true },
+    change: (page: Page) => page.getByLabel('Expression').fill("tx.description contains 'y'"),
+    next: (page: Page) => expect(page.getByRole('alertdialog')).toContainText('Change this confirming rule?'),
+  },
+  {
+    changed: 'the Confirming switch',
+    over: {},
+    change: (page: Page) => page.getByRole('switch', { name: 'Confirming' }).click(),
+    next: (page: Page) => expect(page.getByRole('alertdialog')).toContainText('Make this rule confirming?'),
+  },
+  {
+    changed: 'the priority, to what is no number',
+    over: { confirming: true },
+    change: (page: Page) => page.getByRole('textbox', { name: 'Priority' }).fill('abc'),
+    next: (page: Page) => expect(page.getByText('The priority is a whole number')).toBeVisible(),
+  },
+])
+  test(`a save that waited for the network sends what was pressed, though ${c.changed} was changed meanwhile`, async ({ page }) => {
+    await signIn(page)
+    const rule = await newRule(page, c.over)
+    const before = await getRule(page, rule.id)
+    await go(page, '/admin/rules/' + rule.id)
+    const name = 'Pressed offline ' + rule.id
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
+    await network(page, false)
+    const sent: (string | null)[] = []
+    page.on('request', (r) => void (r.method() === 'PATCH' && sent.push(r.postData())))
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible()
+    await c.change(page)
+    await network(page, true)
+    await expect(page.getByTestId('rule-notice')).toHaveText('Saved. The rule is at version 2.')
+    expect(sent.map((s) => JSON.parse(s!))).toEqual([{ name }])
+    expect(await getRule(page, rule.id)).toEqual({ ...before, name, version: 2, updated_at: expect.anything() })
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await c.next(page)
+    expect(sent).toHaveLength(1)
+  })
+
 for (const q of ruleQuestions)
   test(`${q.name}: the question closes on the answer, not after the rule is read again`, async ({ page }) => {
     await signIn(page)
