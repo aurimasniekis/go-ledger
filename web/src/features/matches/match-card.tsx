@@ -12,6 +12,7 @@ import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { kindOfUnsaved, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useLeaveGuard } from '@/components/leave-guard'
 import { useFocusRestore } from '@/lib/focus'
+import { useLetterKeys } from '@/lib/letter-keys'
 import { cn } from '@/lib/utils'
 import { ProvenanceMarker } from '@/features/month/provenance'
 import { useManualPayments } from '@/features/month/api'
@@ -387,7 +388,8 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   }
   const when = t.booking_date ?? t.value_date ?? t.date
   // In a review card, C and X press the visible Confirm and Reject buttons of the focused card (data-key, see useReviewKeys).
-  const key = layout === 'choice' ? (a: MatchAction) => (a === 'confirm' ? 'C' : a === 'reject' ? 'X' : undefined) : () => undefined
+  const letters = useLetterKeys()
+  const key = layout === 'choice' && letters ? (a: MatchAction) => (a === 'confirm' ? 'C' : a === 'reject' ? 'X' : undefined) : () => undefined
   const btn = (a: MatchAction, variant: 'default' | 'outline' | 'ghost' = 'outline') => (
     <Button key={a} size="sm" variant={variant} className={CTRL} aria-disabled={pending || locked || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
       data-key={key(a)?.toLowerCase()} aria-keyshortcuts={key(a)}

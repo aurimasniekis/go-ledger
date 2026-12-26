@@ -85,7 +85,7 @@ export function MerchantsPage() {
         description="Nothing is merged automatically: two spellings stay two merchants until you merge them."
         actions={
           canWrite ? (
-            <Button onClick={() => setAdding(true)}>
+            <Button data-command="merchant" onClick={() => setAdding(true)}>
               <Plus aria-hidden className="size-4" />
               Add merchant
             </Button>

@@ -16,7 +16,8 @@ import { Button } from '@/components/ui/button'
 import { FormError } from '@/components/form-error'
 import { SteadyLabel } from '@/components/steady-label'
 import { AreaNav, Rail, TabBar } from '@/components/shell/navigation'
-import { AccountMenu, SearchPlaceholder, ThemeToggle } from '@/components/shell/top-bar'
+import { CommandHost, SearchTrigger } from '@/components/shell/palette'
+import { AccountMenu, ThemeToggle } from '@/components/shell/top-bar'
 import { FreshnessPill } from '@/components/shell/freshness-pill'
 import { SLOT_ON_DESKTOP, ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
 import { SignedOutHeader } from '@/components/signed-out'
@@ -90,6 +91,7 @@ export function AppShell() {
                   </div>
                 </div>
                 {navigable && <TabBar />}
+                {navigable && <CommandHost />}
               </div>
             </MeUnreadProvider>
           </ToastProvider>
@@ -108,7 +110,7 @@ export function AppShell() {
 function TopBar({ navigable }: { navigable: boolean }) {
   return (
     <header data-shell-topbar className="float-right mb-2 ml-3 flex max-w-full items-center gap-2 lg:ml-6">
-      {navigable && <SearchPlaceholder className="min-w-11 shrink-[100000] max-lg:hidden" />}
+      {navigable && <SearchTrigger className="min-w-11 shrink-[100000] max-lg:hidden" />}
       {navigable && <FreshnessPill className="max-w-96 min-w-0 max-lg:hidden" />}
       <ThemeToggle className="max-lg:hidden" />
       <AccountMenu />

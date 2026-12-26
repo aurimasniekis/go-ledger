@@ -14,7 +14,7 @@ A card you decide stays where it is and says what was decided, with **Undo**, so
 
 You can undo your latest confirmation or rejection until you decide another match or something else changes its occurrence, such as a payment you record by hand. **Undo** is on the card, in the notification, under **Recently decided** and in the **Confirmed** and **Closed** lists, and puts the match back as a suggestion. On a transaction's page the Undo is in the notification; once that closes, use **Recently decided** in Review. **Reject both** is one decision: it rejects both or none, and **Undo both** brings both back. To say why you reject one, choose **Reject with a reason…** in the card's **⋯** menu. Unmatch and Reverse are final.
 
-On a computer the keyboard works the queue: **J** and **K** move between the cards still to decide, **↑** and **↓** change the chosen transaction, **C** confirms and **X** rejects (with several transactions it opens **Reject both**, which asks first). Each key presses a visible button, so nothing happens on a card that is still saving or inside a text field.
+On a computer the keyboard works the queue: **J** and **K** move between the cards still to decide, **↑** and **↓** change the chosen transaction, **C** confirms and **X** rejects (with several transactions it opens **Reject both**, which asks first). Each key presses a visible button, so nothing happens on a card that is still saving or inside a text field. Press **?** for every shortcut of Ledger; the letters can be switched off there.
 
 **Confirmed** and **Closed** list what was decided as a table: open a row's **Details** to correct, unmatch or reverse it, and see its history.
 

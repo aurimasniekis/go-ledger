@@ -422,7 +422,7 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
         </ul>
         {/* Not while a refresh can help no bank: then the Reconnect links are what there is to do. */}
         {canWrite && (busy || items.some((c) => c.status === 'active' && !accessEnded(c))) && (
-          <Button className="mt-3 w-full" onClick={() => void refreshAll()} disabled={busy || !online} title={!online ? 'Not available offline' : undefined}>
+          <Button data-command="refresh" aria-busy={busy || undefined} className="mt-3 w-full" onClick={() => void refreshAll()} disabled={busy || !online} title={!online ? 'Not available offline' : undefined}>
             <RefreshCw aria-hidden className={cn('size-4', busy && 'motion-safe:animate-spin')} />
             {busy ? 'Refreshing…' : 'Refresh all'}
           </Button>

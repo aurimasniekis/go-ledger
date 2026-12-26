@@ -36,7 +36,7 @@ export function MyTokensPage() {
         titleRef={titleRef}
         description="A token lets a script or tool use the API as you, within what you allow. It skips two-factor and password checks."
         actions={
-          <Button id="create-token-button" onClick={() => setCreating(true)}>
+          <Button id="create-token-button" data-command="token" onClick={() => setCreating(true)}>
             <Plus aria-hidden className="size-4 shrink-0" />
             Create token
           </Button>

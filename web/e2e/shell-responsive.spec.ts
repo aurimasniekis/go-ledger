@@ -197,12 +197,11 @@ test.describe('1440 CSS px wide: the rail', () => {
     await expect(page).toHaveTitle('Month - Ledger')
   })
 
-  test('the top bar: search placeholder, freshness pill, theme toggle and avatar menu', async ({ page }) => {
+  test('the top bar: search field, freshness pill, theme toggle and avatar menu', async ({ page }) => {
     await signedIn(page)
     await page.goto('/month?month=2026-11')
-    const search = page.getByRole('button', { name: /Search or jump to/ })
-    await expect(search).toHaveAttribute('aria-disabled', 'true')
-    await expect(search).toHaveAttribute('title', 'Search comes later')
+    const search = page.getByRole('button', { name: 'Find a page or action' })
+    await expect(search).toHaveAttribute('aria-haspopup', 'dialog')
     await expect(page.getByRole('link', { name: 'No bank connected' })).toBeVisible()
     const toggle = page.getByRole('button', { name: 'Theme: System' })
     await toggle.click()
@@ -415,7 +414,7 @@ test.describe('the page title and the top bar', () => {
       const r = range.getBoundingClientRect()
       return { x: r.x, y: r.y, width: r.width, height: r.height }
     })
-    const search = await page.getByRole('button', { name: /Search or jump to/ }).boundingBox()
+    const search = await page.getByRole('button', { name: 'Find a page or action' }).boundingBox()
     const pill = await page.getByRole('link', { name: 'No bank connected' }).boundingBox()
     expect(h1 && search && pill).toBeTruthy()
     expect(h1!.y).toBeLessThan(search!.y + search!.height)
@@ -518,7 +517,7 @@ test.describe('the top bar with a long freshness pill at 200% text', () => {
       await expect(pill).toHaveAttribute('data-freshness', 'stale')
       await page.evaluate(() => document.fonts.ready)
       const column = (await page.locator('main').boundingBox())!
-      const controls = [page.getByRole('button', { name: /Search or jump to/ }), pill, page.getByRole('button', { name: /^Theme:/ }), page.getByRole('button', { name: 'Account menu' })]
+      const controls = [page.getByRole('button', { name: 'Find a page or action' }), pill, page.getByRole('button', { name: /^Theme:/ }), page.getByRole('button', { name: 'Account menu' })]
       for (const control of controls) {
         const box = (await control.boundingBox())!
         expect(box.x, 'starts inside the content column').toBeGreaterThanOrEqual(column.x - 0.5)

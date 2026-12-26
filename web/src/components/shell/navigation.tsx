@@ -6,6 +6,7 @@ import { useSessionEnd } from '@/lib/session-end'
 import { cn } from '@/lib/utils'
 import { useMe } from '@/lib/auth'
 import { reviewCount, useAttention, type Attention } from '@/lib/attention'
+import { SearchTrigger, openPalette } from './palette'
 import { RemProbe, TabLabelViewer, useTabLabelViewer, type ViewerShown } from './tab-label-viewer'
 import { ACCOUNT_PAGES, activeArea, moreAreas, phoneTabs, visibleAreas, type AreaPage, type VisibleArea } from './nav-model'
 
@@ -271,6 +272,7 @@ export function MoreSheet({ areas, review, current, held = false }: { areas: Vis
   if (over && openAt !== null) setOpenAt(null)
   const open = !over && openAt === pathname
   const navigating = useRef(false)
+  const finding = useRef(false)
   const pick = (to: string) => {
     // Only a real navigation hands focus to the new page's h1; the same page would leave it on <body> (S2b code review).
     navigating.current = clean(to) !== clean(pathname)
@@ -297,6 +299,11 @@ export function MoreSheet({ areas, review, current, held = false }: { areas: Vis
               navigating.current = false
               e.preventDefault()
             }
+            // The palette opens once More has the focus again, so that closing it leads back there.
+            if (finding.current) {
+              finding.current = false
+              setTimeout(openPalette)
+            }
           }}
           className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-[20px] border-t border-border bg-surface-raised px-[min(1rem,5vw)] pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-card focus:outline-none"
         >
@@ -310,7 +317,15 @@ export function MoreSheet({ areas, review, current, held = false }: { areas: Vis
               <X aria-hidden className="size-5" />
             </Dialog.Close>
           </div>
-          <nav aria-label="More" className="mt-2 space-y-4 @container">
+          <SearchTrigger
+            inSheet
+            className="mt-1 h-auto min-h-11 w-full py-2 xl:w-full"
+            onClick={() => {
+              finding.current = true
+              setOpenAt(null)
+            }}
+          />
+          <nav aria-label="More" className="mt-3 space-y-4 @container">
             {single.length > 0 && (
               <ul className="space-y-1">
                 {single.map((a) => (
