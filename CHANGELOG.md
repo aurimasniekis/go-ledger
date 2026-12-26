@@ -6,6 +6,8 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+## [0.1.4] - TBD
+
 ### Added
 
 - **Command palette and keyboard shortcuts** ([ADR-0091](docs/decisions/0091-bento-app-shell.md), point 11): **Find a page or action** in the top bar, first under **More** on a phone, and Ctrl K (⌘ K on a Mac) everywhere. It opens every page and starts the common actions: record a payment, new commitment, connect a bank, refresh all banks, add a category or a user, switch the theme, sign out. It finds pages and actions, not your records, and offers only what your account may use. **G** then a letter opens a page, **P** and **N** open the forms for a payment and a commitment, and **?** lists the shortcuts, where the letters can be switched off for this browser, those on Payment matches too. Letters are never read in a text field or under an open form, and unsaved changes are asked about as before. On Home, **Record a payment** now says so when nothing is to be paid.
@@ -254,7 +256,8 @@ First release: the initial build. Design decisions are in [docs/decisions](docs/
 
 Not verified for this release: live Enable Banking, live decision providers, a real identity provider, a manual accessibility pass, real container-registry publication, and a deployment behind real proxies. Verification was offline, with fixtures, test doubles and an end-to-end suite against the real binary and a simulated bank. See [docs/verification-report.md](docs/verification-report.md) §3–4 for the full list of what was not verified (including load, soak and large-database behaviour, real devices beyond Chromium, backup and restore on network file systems, and release signing).
 
-[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.0...v0.1.1

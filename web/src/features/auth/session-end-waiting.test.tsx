@@ -173,7 +173,7 @@ describe('a save waiting when the session ends', () => {
     expect(await notice()).not.toHaveTextContent('disabling of bob')
   })
 
-  it('is not named as not saved by a lost answer after a refusal elsewhere', async () => {
+  it('is named as not known, not as not saved, by a lost answer after a refusal elsewhere', async () => {
     const client = makeQueryClient()
     onlineManager.setOnline(false)
     const save = client.getMutationCache().build(client, { mutationFn: () => Promise.reject(new TypeError('Failed to fetch')), meta: { what: 'The merchant' } })
@@ -184,6 +184,7 @@ describe('a save waiting when the session ends', () => {
     await client.resumePausedMutations()
     await done
     expect(sessionEnd().notSaved).toEqual([])
+    expect(sessionEnd().notKnown).toEqual(['The merchant'])
   })
 
   it('leaves for sign-in at once when nothing waits', async () => {
