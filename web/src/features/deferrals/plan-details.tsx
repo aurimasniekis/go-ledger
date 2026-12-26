@@ -1,5 +1,5 @@
 import { CircleCheck, Clock, History as HistoryIcon, Trash2, Undo2 } from 'lucide-react'
-import { useId, useRef, useState, useEffect } from 'react'
+import { useId, useRef, useState, useEffect, type ComponentType, type ReactNode } from 'react'
 import { useAnnounce } from '@/components/announcer'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
@@ -194,6 +194,16 @@ function Fees({ plan, offline, busy, save, run }: { plan: DeferralPlan; offline?
 
 const isZero = (a: string) => /^0+(\.0*)?$/.test(a)
 
+/** What became of a fee: plain inline text with the icon in it, so the icon stays beside its first word and a semicolon after its time. */
+function FeeState({ icon: Icon, children }: { icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; children: ReactNode }) {
+  return (
+    <span className="font-medium">
+      <Icon aria-hidden className="mr-1 inline size-4 align-[-0.1875em]" />
+      {children}
+    </span>
+  )
+}
+
 function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: DeferralPlan; offline?: boolean; busy: boolean; run: (label: string, fn: () => Promise<DeferralPlan>) => void }) {
   const state = a.removed_at ? 'removed' : a.paid_at ? 'paid' : 'planned'
   return (
@@ -203,23 +213,17 @@ function Fee({ a, plan, offline, busy, run }: { a: DeferralAdjustment; plan: Def
         {a.note ? <span>, {a.note}</span> : null}
       </span>
       {state === 'planned' && (
-        <span className="inline-flex items-center gap-1 font-medium">
-          <Clock aria-hidden className="size-4" />
-          Planned, not paid
-        </span>
+        <FeeState icon={Clock}>Planned, not paid</FeeState>
       )}
       {state === 'paid' && a.paid_at && (
-        <span className="inline-flex flex-wrap items-center gap-1 font-medium">
-          <CircleCheck aria-hidden className="size-4" />
+        <FeeState icon={CircleCheck}>
           Marked paid <time dateTime={a.paid_at}>{formatInstantUtc(a.paid_at)}</time>
-        </span>
+        </FeeState>
       )}
       {state === 'removed' && a.removed_at && (
-        // Plain inline text with the icon in it: the icon stays beside "Removed" and the semicolon stays after the time.
-        <span className="font-medium">
-          <Trash2 aria-hidden className="mr-1 inline size-4 align-[-0.1875em]" />
+        <FeeState icon={Trash2}>
           Removed <time dateTime={a.removed_at}>{formatInstantUtc(a.removed_at)}</time>; kept as history, not counted
-        </span>
+        </FeeState>
       )}
       {state !== 'removed' && (
         <span className="ml-auto flex flex-wrap gap-2">
