@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectBreadcrumbClear } from './reflow'
@@ -429,7 +430,7 @@ test.describe('the page title and the top bar', () => {
     const h1 = page.getByRole('heading', { level: 1, name: 'Roles' })
     const pill = page.getByRole('link', { name: 'No bank connected' })
     await expect(pill).toBeVisible()
-    const [hb, pb, ab] = await Promise.all([h1.boundingBox(), pill.boundingBox(), page.getByRole('navigation', { name: 'Settings pages' }).boundingBox()])
+    const [hb, pb, ab] = await boxesTogether(page, h1, pill, page.getByRole('navigation', { name: 'Settings pages' }))
     expect(pb!.y).toBeGreaterThan(hb!.y + hb!.height - 1)
     expect(ab!.y).toBeGreaterThan(hb!.y + hb!.height - 1)
   })

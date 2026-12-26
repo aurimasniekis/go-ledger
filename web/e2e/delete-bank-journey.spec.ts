@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { chmodSync, mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -351,10 +352,10 @@ test('a bank whose application was removed is disconnected, told that access was
   await expect(notice).toContainText('Ledger did not end the access at your bank. If it is still open, it ends on ')
   await expect(notice).toBeInViewport()
   await expectFocusRing(page, page.getByRole('heading', { name: /^Not connected/ }), 'not-connected-heading')
-  // The line under it starts beyond the ring (2 px at an offset of 2).
-  const under = (await page.getByText('Nothing new is fetched.').boundingBox())!.y
-  const headingBox = (await page.getByRole('heading', { name: /^Not connected/ }).boundingBox())!
-  expect(under - (headingBox.y + headingBox.height)).toBeGreaterThanOrEqual(4)
+  // The line under it starts beyond the ring (2 px at an offset of 2). Both boxes come from one read of the page: read one after
+  // the other, a move between the two reads gave -12 px here (PR 468, a fixed 16 px move), where at least 4 is expected.
+  const [headingBox, line] = await boxesTogether(page, page.getByRole('heading', { name: /^Not connected/ }), page.getByText('Nothing new is fetched.'))
+  expect(line.y - (headingBox.y + headingBox.height)).toBeGreaterThanOrEqual(4)
   await axe(page, 'not ended')
 
   await page.getByRole('button', { name: 'Actions for ' + BANK }).click()

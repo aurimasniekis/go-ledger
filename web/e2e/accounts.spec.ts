@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
@@ -296,7 +297,7 @@ test.describe('320 px', () => {
     await shot(page, 'account-320-light')
     // "Change" shares the line with "Purpose" and the chip at 320 px, rather than wrapping onto a line of its own.
     const summary = page.getByTestId('purpose-summary')
-    const [label, change] = await Promise.all([summary.getByText('Purpose', { exact: true }).boundingBox(), summary.getByRole('button', { name: 'Change purpose' }).boundingBox()])
+    const [label, change] = await boxesTogether(page, summary.getByText('Purpose', { exact: true }), summary.getByRole('button', { name: 'Change purpose' }))
     const centre = (b: { y: number; height: number }) => b.y + b.height / 2
     expect(Math.abs(centre(change!) - centre(label!)), 'Change is on the line of Purpose').toBeLessThan(20)
     await summary.getByRole('button', { name: 'Change purpose' }).click()
@@ -529,7 +530,7 @@ const tileBoxes = (page: Page) =>
 /** The switch's thumb lies inside its track, its centre in the left half when off and the right half when on. */
 async function switchGeometry(page: Page, name: string) {
   const sw = page.getByRole('switch', { name })
-  const [track, thumb] = await Promise.all([sw.locator('[data-switch-track]').boundingBox(), sw.locator('[data-switch-thumb]').boundingBox()])
+  const [track, thumb] = await boxesTogether(page, sw.locator('[data-switch-track]'), sw.locator('[data-switch-thumb]'))
   expect(track && thumb, 'track and thumb are drawn').toBeTruthy()
   const mid = track!.x + track!.width / 2
   return {
