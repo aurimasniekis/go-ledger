@@ -1,4 +1,4 @@
-import { useCallback, useEffect, Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
@@ -527,10 +527,10 @@ function Pills({ s, set, canMatch, counts, lead, trail }: { s: TxSearch; set: (n
 
 const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase'
 
-function SortHeader({ label, dir, onClick, className }: { label: string; dir: 'ascending' | 'descending' | 'none'; onClick: () => void; className?: string }) {
+function SortHeader({ label, dir, onClick, className, style }: { label: string; dir: 'ascending' | 'descending' | 'none'; onClick: () => void; className?: string; style?: CSSProperties }) {
   const Icon = dir === 'ascending' ? ArrowUp : dir === 'descending' ? ArrowDown : ArrowDownUp
   return (
-    <th scope="col" aria-sort={dir} className={cn(TH, className)}>
+    <th scope="col" aria-sort={dir} className={cn(TH, className)} style={style}>
       <button type="button" onClick={onClick} className="-mx-1 inline-flex items-center gap-1 rounded-sm px-1 uppercase hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         {label}
         <Icon aria-hidden className="size-3.5" />
@@ -562,10 +562,15 @@ interface ListProps {
  *
  * The columns follow the list's own width (container queries on the list column), so the payee keeps 200 px or more
  * beside the open panel: below 40rem the matching chip moves into the payee cell's second line, and Account and
- * Category get their own columns only from 56rem (the account is named under the payee until then).
+ * Category get their own columns only from 56rem (the account is named under the payee until then). Below 28rem (large
+ * text beside the rail and the panel) each row stacks as on a phone: date, payee, amount, all wrapping, so no amount is
+ * cut; the sort buttons stay above the rows.
  */
 function TxTable({ items, accounts, selected, search, select, open, setOrder, tbody }: ListProps & { setOrder: (o: TxSearch['order']) => void; tbody: React.RefObject<HTMLTableSectionElement | null> }) {
   const hasCategory = items.some((t) => t.category !== undefined && !t.category_redacted)
+  // The amount column holds the longest amount whole: it widens past w-28 only for a figure longer than "−2 318.45".
+  const longest = Math.max(...items.map((t) => signedLength(t.amount.amount)))
+  const amountWidth = longest > 9 ? { width: longest * 0.5 + 3.75 + 'rem' } : undefined
   const tabbable = selected && items.some((t) => t.id === selected) ? selected : items[0]?.id
   const dateDir = search.order === 'oldest' ? 'ascending' : !search.order ? 'descending' : 'none'
   const amountDir = search.order === 'amount_asc' ? 'ascending' : search.order === 'amount_desc' ? 'descending' : 'none'
@@ -584,12 +589,12 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
   }
   return (
     <Card className="overflow-hidden">
-      <table className="w-full table-fixed text-left text-small">
+      <table className="w-full table-fixed text-left text-small @max-[28rem]:block">
         <caption className="sr-only">Bank transactions, {orderWords(search)}. Select a row to see its details beside the list.</caption>
-        <thead className="border-b border-border">
-          <tr>
-            <SortHeader label="Date" dir={dateDir} onClick={() => setOrder(search.order === undefined ? 'oldest' : undefined)} className="w-[6.5rem] pr-2 pl-4" />
-            <th scope="col" className={TH}>
+        <thead className="border-b border-border @max-[28rem]:block">
+          <tr className="@max-[28rem]:flex @max-[28rem]:flex-wrap @max-[28rem]:justify-between">
+            <SortHeader label="Date" dir={dateDir} onClick={() => setOrder(search.order === undefined ? 'oldest' : undefined)} className="w-[6.5rem] pr-2 pl-4 @max-[28rem]:w-auto" />
+            <th scope="col" className={cn(TH, '@max-[28rem]:sr-only')}>
               Payee and bank text
             </th>
             <th scope="col" className={cn(TH, 'hidden w-36 @min-[56rem]:table-cell')}>
@@ -603,10 +608,10 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
             <th scope="col" className={cn(TH, 'hidden w-48 @min-[40rem]:table-cell')}>
               Matching
             </th>
-            <SortHeader label="Amount" dir={amountDir} onClick={() => setOrder(search.order === 'amount_desc' ? 'amount_asc' : 'amount_desc')} className="w-28 pr-4 text-right [&>button]:ml-auto [&>button]:flex" />
+            <SortHeader label="Amount" dir={amountDir} onClick={() => setOrder(search.order === 'amount_desc' ? 'amount_asc' : 'amount_desc')} className="w-28 pr-4 text-right @max-[28rem]:!w-auto [&>button]:ml-auto [&>button]:flex" style={amountWidth} />
           </tr>
         </thead>
-        <tbody ref={tbody} className="divide-y divide-border">
+        <tbody ref={tbody} className="divide-y divide-border @max-[28rem]:block">
           {items.map((t, i) => {
             const on = t.id === selected
             const account = accounts.get(t.account_id)
@@ -622,15 +627,16 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                 onKeyDown={(e) => move(e, i)}
                 className={cn(
                   'h-13 cursor-pointer align-middle outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                  '@max-[28rem]:block @max-[28rem]:h-auto @max-[28rem]:py-1',
                   on ? 'bg-secondary/60 [&>td:first-child]:shadow-[inset_3px_0_0_var(--color-primary)]' : 'hover:bg-muted/60',
                 )}
               >
-                <td className="py-2 pr-2 pl-4 whitespace-nowrap text-muted-foreground">
+                <td className="py-2 pr-2 pl-4 whitespace-nowrap text-muted-foreground @max-[28rem]:block @max-[28rem]:py-1">
                   <DateText value={t.date} />
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-3 py-2 @max-[28rem]:block @max-[28rem]:px-4 @max-[28rem]:py-0">
                   <span className="flex min-w-0 items-center gap-3">
-                    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
+                    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground @max-[28rem]:hidden">
                       {payeeInitials(t)}
                     </span>
                     <span className="min-w-0">
@@ -641,17 +647,18 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                         replace
                         resetScroll={false}
                         tabIndex={-1}
-                        className={cn('block truncate font-semibold hover:underline', t.bank_text_redacted && 'font-medium text-muted-foreground')}
+                        data-payee
+                        className={cn('block truncate font-semibold hover:underline @max-[28rem]:break-words @max-[28rem]:whitespace-normal', t.bank_text_redacted && 'font-medium text-muted-foreground')}
                       >
                         {name}
                       </Link>
-                      <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex min-w-0 items-center gap-2 @max-[28rem]:flex-col @max-[28rem]:items-start @max-[28rem]:gap-1">
                         {/* Below 40rem of list the matching chip leads the second line (its column is hidden). */}
                         <span className="flex max-w-full min-w-0 shrink-0 empty:hidden @min-[40rem]:hidden">
                           {/* Below 24rem of list (a 200 % text table beside the panel) the chip wraps inside the payee cell. */}
                           <MatchingChip t={t} compact className="max-w-full @max-[24rem]:whitespace-normal" />
                         </span>
-                        <span className="min-w-0 truncate font-mono text-label text-muted-foreground">
+                        <span className="min-w-0 truncate font-mono text-label text-muted-foreground @max-[28rem]:max-w-full @max-[28rem]:break-words @max-[28rem]:whitespace-normal">
                           {t.bank_text_redacted ? '' : t.counterparty && t.description ? t.description : ''}
                           <span className="@min-[56rem]:hidden">{account ? (t.counterparty && t.description && !t.bank_text_redacted ? ' · ' : '') + accountTitle(account) : ''}</span>
                         </span>
@@ -670,8 +677,8 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                     <MatchingChip t={t} />
                   </span>
                 </td>
-                <td className="py-2 pr-4 pl-2 text-right">
-                  <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="block" />
+                <td className="py-2 pr-4 pl-2 text-right @max-[28rem]:block @max-[28rem]:py-1 @max-[28rem]:pl-4 @max-[28rem]:text-left">
+                  <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode className="block @min-[28rem]:whitespace-nowrap" />
                   {t.booking_status !== 'booked' && <span className="block text-label font-semibold text-status-stale">{bookingLabel(t)}</span>}
                   {!t.freshness.reported && <span className="block text-label text-muted-foreground">No longer reported</span>}
                 </td>
@@ -682,6 +689,12 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
       </table>
     </Card>
   )
+}
+
+/** The characters of a signed amount's figure: the sign, the digits with their group separators, and the fraction. */
+function signedLength(amount: string) {
+  const [whole, fraction] = amount.trim().replace(/^[-+]/, '').split('.')
+  return 1 + whole!.length + Math.floor((whole!.length - 1) / 3) + (fraction === undefined ? 0 : 1 + fraction.length)
 }
 
 /** The phone feed (spec v2 6.3): day headings, rows of avatar · payee · account (· Pending) · chips · signed amount; a tap opens the page. */
@@ -713,7 +726,7 @@ function TxFeed({ items, accounts, search, list, onOpen }: Pick<ListProps, 'item
                         {payeeInitials(t)}
                       </span>
                       <span className="min-w-0">
-                        <span className={cn('block truncate text-small font-semibold @max-[17rem]:whitespace-normal @max-[17rem]:break-words', t.bank_text_redacted && 'font-medium text-muted-foreground')}>{payee(t)}</span>
+                        <span data-payee className={cn('block truncate text-small font-semibold @max-[17rem]:whitespace-normal @max-[17rem]:break-words', t.bank_text_redacted && 'font-medium text-muted-foreground')}>{payee(t)}</span>
                         <span className="block truncate text-label text-muted-foreground @max-[17rem]:whitespace-normal @max-[17rem]:break-words">
                           {account ? accountTitle(account) : 'Unknown account'}
                           {t.booking_status !== 'booked' && (
@@ -725,7 +738,7 @@ function TxFeed({ items, accounts, search, list, onOpen }: Pick<ListProps, 'item
                           {!t.freshness.reported && ' · No longer reported'}
                         </span>
                       </span>
-                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="row-span-2 self-center text-small @max-[17rem]:col-start-1 @max-[17rem]:row-span-1 @max-[17rem]:justify-self-start" />
+                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode className="row-span-2 self-center text-small @min-[17rem]:whitespace-nowrap @max-[17rem]:col-start-1 @max-[17rem]:row-span-1 @max-[17rem]:justify-self-start" />
                       <span className="col-start-2 flex min-w-0 pt-1 empty:hidden @max-[17rem]:col-start-1">
                         <MatchingChip t={t} compact />
                       </span>

@@ -236,7 +236,7 @@ function AccountRow({ a, connection, disconnected, why, counts }: { a: BankAccou
       <div className="ml-auto min-w-0 text-right">
         {b ? (
           <>
-            <Money amount={b.amount.amount} currency={b.amount.currency} size="row" />
+            <Money amount={b.amount.amount} currency={b.amount.currency} size="row" wrapCode />
             {b.type !== 'booked' && <span className="ml-1 text-label text-muted-foreground">{b.type}</span>}
           </>
         ) : (
@@ -291,7 +291,7 @@ function GroupCard({ g, outlook, bank }: { g: AccountGroup; outlook: Outlook | u
           {g.totals === undefined ? null : g.totals.length === 0 ? (
             <span className="text-small text-muted-foreground">{gone ? 'Nothing counted' : 'No usable balance'}</span>
           ) : (
-            g.totals.map((m) => <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" />)
+            g.totals.map((m) => <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode />)
           )}
         </div>
       </header>
