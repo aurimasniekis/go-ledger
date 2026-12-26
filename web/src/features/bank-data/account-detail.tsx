@@ -149,7 +149,7 @@ function LatestTransactions({ id }: { id: string }) {
     body = (
       <ul className="-my-1 divide-y divide-border">
         {q.data.map((t) => (
-          <li key={t.id} className="relative flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+          <li key={t.id} className="@container relative flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
             <div className="min-w-[min(10rem,100%)] flex-1">
               <p className="text-small font-semibold">
                 <Link to="/transactions/$id" params={{ id: t.id }} className="rounded-sm after:absolute after:inset-0 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
@@ -163,7 +163,7 @@ function LatestTransactions({ id }: { id: string }) {
                 {t.booking_status === 'pending' ? SEP + 'pending' : ''}
               </p>
             </div>
-            <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode className="max-w-full" />
+            <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode className="max-w-full" fit />
           </li>
         ))}
       </ul>

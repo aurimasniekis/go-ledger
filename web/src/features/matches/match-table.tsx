@@ -5,6 +5,7 @@ import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { RelativeTime } from '@/components/relative-time'
 import { useSession } from '@/lib/auth'
+import { formatAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { actorPhrase } from './explain'
 import { MatchCard, OFFLINE_NOTE_ID, type MatchCardProps } from './match-card'
@@ -45,6 +46,9 @@ export function MatchTable({ items, label, offline, onSaved, onHold = noop, kept
         </ul>
       </div>
     )
+  // The amount column holds the longest amount whole: it widens past w-28 only for a figure longer than "2 318.45".
+  const longest = Math.max(0, ...items.map((m) => formatAmount(m.amount.amount).length))
+  const amountWidth = longest > 9 ? { width: longest * 0.5 + 3.75 + 'rem' } : undefined
   return (
     <div ref={box} className="@container relative min-w-0 overflow-hidden rounded-card border border-border bg-surface shadow-card">
       <table className="w-full table-fixed border-collapse text-sm" aria-label={label}>
@@ -53,7 +57,7 @@ export function MatchTable({ items, label, offline, onSaved, onHold = noop, kept
             <th scope="col" className={cn(TH, 'hidden w-28 @min-[40rem]:table-cell')}>Date</th>
             <th scope="col" className={TH}>Commitment</th>
             <th scope="col" className={cn(TH, 'hidden @min-[48rem]:table-cell')}>Bank transaction</th>
-            <th scope="col" className={cn(TH, 'w-28 text-right')}>Amount</th>
+            <th scope="col" className={cn(TH, 'w-28 text-right')} style={amountWidth}>Amount</th>
             {/* Origin and who decided share a column, so the bank transaction gets the width (design review R1). */}
             <th scope="col" className={cn(TH, 'hidden w-44 @min-[56rem]:table-cell')}>Decided</th>
             <th scope="col" className={cn(TH, anyUndo ? 'w-52' : 'w-32')}><span className="sr-only">Actions</span></th>
@@ -98,7 +102,7 @@ function MatchItem(p: RowProps) {
   const { m, me } = p
   const { uid, date, bank, origin, actions, card } = useRow(p)
   return (
-    <li data-match-row={m.id} data-state={m.state} className="space-y-2 p-3">
+    <li data-match-row={m.id} data-state={m.state} className="@container space-y-2 p-3">
       {/* The amount goes under the facts when there is no room beside them (large text). */}
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
         <div className="min-w-0 flex-1 basis-32">
@@ -111,7 +115,7 @@ function MatchItem(p: RowProps) {
             {m.decided_at && <> · <RelativeTime value={m.decided_at} /></>}
           </p>
         </div>
-        <Money amount={m.amount.amount} currency={m.amount.currency} className="shrink-0" />
+        <Money amount={m.amount.amount} currency={m.amount.currency} className="ml-auto max-w-full" fit />
       </div>
       {actions}
       {card && <div id={uid}>{card}</div>}

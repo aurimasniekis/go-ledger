@@ -89,12 +89,12 @@ function BalanceTileView({ line, caption, converted }: { line: BalanceLine; capt
       }
       footer={
         converted ? (
-          <p data-testid="balance-converted" className="flex flex-wrap items-baseline gap-x-1.5 rounded-lg border border-dashed border-border-control px-2 py-1">
+          <p data-testid="balance-converted" className="@container flex flex-wrap items-baseline gap-x-1.5 rounded-lg border border-dashed border-border-control px-2 py-1">
             {converted.amount && (
               <>
                 <span aria-hidden>≈</span>
                 <span className="sr-only">About </span>
-                <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" className="font-semibold text-foreground" />
+                <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" className="font-semibold text-foreground" fit />
               </>
             )}
             <span>{converted.text}</span>
@@ -124,7 +124,7 @@ function PurposeTile({ label, rows, empty, note, gone }: { label: string; rows: 
                   {r.totals.map((m) => (
                     // The first purpose's figure leads; the next (the emergency fund under savings) is a step smaller, as in the
                     // render, and never larger than the lead at any text size (MoneyScope caps a stat at the page's tile figures).
-                    <Money key={m.currency} amount={m.amount} currency={m.currency} size={i === 0 ? 'tile' : 'stat'} />
+                    <Money key={m.currency} amount={m.amount} currency={m.currency} size={i === 0 ? 'tile' : 'stat'} fit={i > 0} />
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -206,7 +206,7 @@ function AccountRow({ a, connection, disconnected, why, counts }: { a: BankAccou
   const off = why === 'application_off'
   const fetch = why ? OFF_FETCH[why] : worstFetch([shownFreshness(a.freshness, a.freshness.last_error?.kind, connection)])
   return (
-    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-1 py-3 hover:bg-muted/50 sm:@min-[22rem]:flex-nowrap" data-testid="account-row" data-account-id={a.id} data-freshness={a.freshness.state}>
+    <li className="@container relative flex flex-wrap items-center gap-x-3 gap-y-1 py-3 hover:bg-muted/50 sm:@min-[22rem]:flex-nowrap" data-testid="account-row" data-account-id={a.id} data-freshness={a.freshness.state}>
       <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
         {initials(a.institution.name)}
       </span>
@@ -236,7 +236,7 @@ function AccountRow({ a, connection, disconnected, why, counts }: { a: BankAccou
       <div className="ml-auto min-w-0 text-right">
         {b ? (
           <>
-            <Money amount={b.amount.amount} currency={b.amount.currency} size="row" wrapCode />
+            <Money amount={b.amount.amount} currency={b.amount.currency} size="row" wrapCode fit alignEnd />
             {b.type !== 'booked' && <span className="ml-1 text-label text-muted-foreground">{b.type}</span>}
           </>
         ) : (
@@ -274,7 +274,7 @@ function GroupCard({ g, outlook, bank }: { g: AccountGroup; outlook: Outlook | u
   const gone = disconnectedCount(outlook, of, g.owed)
   return (
     <section aria-labelledby={id} className="rounded-card border border-border bg-surface p-4 shadow-card sm:p-5" data-testid={'group-' + g.purpose}>
-      <header className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border pb-3">
+      <header className="@container flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border pb-3">
         <IconBox icon={PURPOSE_ICON[g.purpose]} size="md" />
         <div className="min-w-[min(10rem,100%)] flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -291,7 +291,7 @@ function GroupCard({ g, outlook, bank }: { g: AccountGroup; outlook: Outlook | u
           {g.totals === undefined ? null : g.totals.length === 0 ? (
             <span className="text-small text-muted-foreground">{gone ? 'Nothing counted' : 'No usable balance'}</span>
           ) : (
-            g.totals.map((m) => <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode />)
+            g.totals.map((m) => <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode fit />)
           )}
         </div>
       </header>

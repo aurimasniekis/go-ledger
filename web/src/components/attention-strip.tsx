@@ -114,7 +114,10 @@ export function AttentionStrip({
                         {' '}
                         <span className="@max-[15rem]:hidden">·</span>
                         {' '}
-                        <Money amount={c.amount.amount} currency={c.amount.currency} size="row" wrapCode className="font-medium @max-[15rem]:block" />
+                        {/* On its own line the amount's box is the text's width, which the amount fits (Money, `fit`). */}
+                        <span className="@max-[15rem]:@container @max-[15rem]:block">
+                          <Money amount={c.amount.amount} currency={c.amount.currency} size="row" wrapCode fit className="font-medium" />
+                        </span>
                       </>
                     )}
                     {c.since && (

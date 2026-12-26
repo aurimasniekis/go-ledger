@@ -277,7 +277,7 @@ function RemainderRow({ r }: { r: OverdueRemainder }) {
           <span className="ml-auto flex min-w-0 max-w-full flex-col items-end text-right">
             {r.amounts.map((m) => (
               // The link is the size container, so a figure too wide for the row's content shrinks to it (Money, `fit`).
-              <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode fit className="text-small" />
+              <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" wrapCode fit alignEnd className="text-small" />
             ))}
           </span>
         )}
@@ -351,25 +351,26 @@ function Row({
     // 8 rem or more, the same break as the status chip). Narrower than that they may wrap between their words (320 px at
     // 200 % text), never inside the date (DateText).
     carried && item.deferral ? (
-      <span key="p" className="@[8rem]:whitespace-nowrap">
+      <span key="p" className="@[8rem]/rows:whitespace-nowrap">
         planned <DateText value={item.deferral.planned_date} />
       </span>
     ) : null,
     partial ? (
       <span key="m" data-testid="row-paid">
-        <Money amount={paid.amount} currency={paid.currency} size="inline" /> of{' '}
-        <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} /> paid
+        <Money amount={paid.amount} currency={paid.currency} size="inline" fit /> of{' '}
+        <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} fit /> paid
       </span>
     ) : null,
-    waiting ? <span key="w" className="@[8rem]:whitespace-nowrap">suggestion waiting</span> : null,
+    waiting ? <span key="w" className="@[8rem]/rows:whitespace-nowrap">suggestion waiting</span> : null,
   ].filter(Boolean)
   const menuId = 'row-menu-' + item.id
   return (
     <li
       data-testid={'row-' + item.id}
-      className={cn('flex min-h-14 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl py-2 pr-1 pl-3', tone === 'overdue' ? 'bg-status-overdue-bg' : 'bg-muted')}
+      // A size container: an amount is fitted to the row, not to the wider list (the list's own queries are named).
+      className={cn('@container flex min-h-14 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl py-2 pr-1 pl-3', tone === 'overdue' ? 'bg-status-overdue-bg' : 'bg-muted')}
     >
-      <span aria-hidden className={cn('hidden size-8 shrink-0 place-items-center rounded-lg bg-surface @[22rem]:grid', tone === 'overdue' ? 'text-status-overdue' : 'text-muted-foreground')}>
+      <span aria-hidden className={cn('hidden size-8 shrink-0 place-items-center rounded-lg bg-surface @[22rem]/rows:grid', tone === 'overdue' ? 'text-status-overdue' : 'text-muted-foreground')}>
         <Icon aria-hidden className="size-4" />
       </span>
       <div className="min-w-0 flex-1 basis-24">
@@ -390,12 +391,12 @@ function Row({
           // The code and "left" are joined by a no-break space, so they wrap together (never "left" alone); the figure and
           // its words are right-aligned on every line.
           <span data-testid="row-remainder" className="block min-w-0 max-w-full text-right">
-            <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" wrapCode className="text-small" />
+            <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" wrapCode className="text-small" fit alignEnd />
             {' '}
             <span className="text-label font-normal text-muted-foreground">left</span>
           </span>
         ) : (
-          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" wrapCode className="text-small" />
+          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" wrapCode className="text-small" fit alignEnd />
         )}
         {/* A partly paid row that is overdue takes the overdue state (its colour, not the upcoming blue). Below 8rem of list
             (a 320 px phone at 200 % text) the icon goes and the words wrap, so the chip never runs past the row; wider
@@ -405,7 +406,7 @@ function Row({
           timing={item.payment.timing}
           size="xs"
           className={cn(
-            'h-auto min-h-5 max-w-full py-0.5 whitespace-normal text-left [&>svg]:hidden @[8rem]:[&>svg]:block',
+            'h-auto min-h-5 max-w-full py-0.5 whitespace-normal text-left [&>svg]:hidden @[8rem]/rows:[&>svg]:block',
             tone === 'overdue' && 'bg-surface',
           )}
         />
