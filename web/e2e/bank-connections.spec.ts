@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectFocusRing } from './focus-ring'
 import { expectNoSideways, reflowSetUp } from './reflow'
 import { expectWholeWords, expectWordsInside } from './settings-screens'
 
@@ -36,6 +37,19 @@ class FakeBank {
     }
   }
 }
+
+test('when the pressed button leaves with its band, the bank name takes the focus and shows the ring', async ({ page }) => {
+  const bank = new FakeBank()
+  await fakeApi(page, bank)
+  bank.conn = bank.view({
+    freshness: 'failed', accounts: [bank.account('failed', { kind: 'retryable', code: 'TIMEOUT' })],
+    last_refresh_run: { id: 'R', started_at: T0, finished_at: T0, outcome: 'failed', error: { kind: 'retryable', code: 'TIMEOUT' }, accounts_failed: 0, transactions_inserted: 0, transactions_rejected: 0 },
+  })
+  await page.goto('/connections')
+  const card = page.getByRole('article', { name: 'Fake Bank' })
+  await card.getByRole('button', { name: 'Try again' }).press('Enter')
+  await expectFocusRing(page, card.getByRole('heading', { name: 'Fake Bank' }), 'bank-name-heading')
+})
 
 async function fakeApi(page: Page, bank: FakeBank) {
   const json = (route: Route, body: unknown, status = 200, headers: Record<string, string> = {}) =>
