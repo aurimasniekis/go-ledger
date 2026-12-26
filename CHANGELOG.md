@@ -29,6 +29,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
+- **A plan of a "Not recorded" occurrence no longer promises what is refused** (web): Manage plan offers no "Change plan", does not call the amount still owed, and Undo no longer says that a new plan can be made. Undo and fees work as before.
 - **A second press on Dismiss no longer dismisses the next alert** (web): a dismissed alert keeps its place and says on its card what came of it, as a model suggestion does ([ADR-0101](docs/decisions/0101-review-queue-and-detail-tables.md), point 12).
 - **An ended session no longer drops a waiting save without a word** (web UI, [ADR-0116](docs/decisions/0116-offline-reports-and-signing-out.md), point 10): a save or action that was waiting for the network is never sent, and the page now stays with a notice that names it. With nothing typed it used to go straight to sign-in, and with text typed the notice spoke only of the text.
 - **A save that waits for the network sends what you saw when you pressed** (web UI, [ADR-0116](docs/decisions/0116-offline-reports-and-signing-out.md), point 8): a user's role, a password, an authenticator code, whether a bank application is enabled, a merchant's name, a label and the replacement on deleting one could be changed while the save waited, and the changed value was sent. Those fields are now locked until the answer.

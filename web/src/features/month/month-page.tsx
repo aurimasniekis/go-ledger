@@ -364,7 +364,7 @@ export function MonthPage({ month }: { month: string }) {
             {sheet.kind === 'plan' &&
               (planned ? (
                 <div className="space-y-4">
-                  <PlanSummary plan={planned} ownMonth={item.month} />
+                  <PlanSummary plan={planned} ownMonth={item.month} notRecorded={item.payment.timing === 'not_recorded'} />
                   <PlanDetails
                     key={item.id}
                     item={item}
@@ -379,7 +379,7 @@ export function MonthPage({ month }: { month: string }) {
               ) : (
                 <div className="space-y-4">
                   {undo && <UndoneInstead item={item} ours={undo.ours} />}
-                  <PlanForm key={item.id} item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(plan, kind) => planChanged({ kind, plan, item })} />
+                  {item.payment.timing !== 'not_recorded' && <PlanForm key={item.id} item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(plan, kind) => planChanged({ kind, plan, item })} />}
                 </div>
               ))}
             {sheet.kind === 'mark-paid' && <OverrideForm item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(v) => overrideSaved(item, v)} />}
@@ -389,7 +389,7 @@ export function MonthPage({ month }: { month: string }) {
             {sheet.kind === 'details' && (
               <div className="space-y-4">
                 <OccurrenceFacts item={item} carriedInto={carriedInto} />
-                {item.deferral && <PlanSummary plan={item.deferral} ownMonth={item.month} />}
+                {item.deferral && <PlanSummary plan={item.deferral} ownMonth={item.month} notRecorded={item.payment.timing === 'not_recorded'} />}
                 <ReplacedRecords occurrenceId={item.id} unmatchLink />
                 {waiting?.get(item.id)?.length ? <SuggestionPointer item={item} suggestions={waiting.get(item.id)!} /> : null}
               </div>
