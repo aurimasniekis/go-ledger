@@ -1,5 +1,5 @@
 import { ApiError, NetworkError } from '@/lib/api'
-import { mayBeSaved, notConfirmedText, StoredBefore } from '@/lib/saves'
+import { mayBeSaved, NotSent, notConfirmedText } from '@/lib/saves'
 
 const UNKNOWN = 'The result is unknown: reload the merchant to check before trying again.'
 
@@ -8,7 +8,7 @@ export class Unconfirmed extends Error {}
 
 /** Why a merchant change was not saved, in words: nothing is shown as saved until the server accepted it. */
 export function merchantProblem(e: unknown, open = UNKNOWN): string {
-  if (e instanceof StoredBefore || e instanceof Unconfirmed) return e.message
+  if (e instanceof NotSent || e instanceof Unconfirmed) return e.message
   // Only a refusal proves nothing was changed (lib/saves, mayBeSaved).
   if (e instanceof NetworkError || (e instanceof ApiError && mayBeSaved(e))) return notConfirmedText(e, open)
   if (e instanceof ApiError) {
