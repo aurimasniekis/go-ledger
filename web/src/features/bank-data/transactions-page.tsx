@@ -626,9 +626,12 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                 onClick={() => select(t.id)}
                 onKeyDown={(e) => move(e, i)}
                 className={cn(
-                  'h-13 cursor-pointer align-middle outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                  // No outline-none here: it sets the outline style that outline-2 reads, so no ring would be drawn.
+                  'h-13 cursor-pointer align-middle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                  // The last row lies in the card's rounded corners: its ring follows them.
+                  'last:rounded-b-[calc(var(--radius-card)-1px)]',
                   '@max-[28rem]:block @max-[28rem]:h-auto @max-[28rem]:py-1',
-                  on ? 'bg-secondary/60 [&>td:first-child]:shadow-[inset_3px_0_0_var(--color-primary)]' : 'hover:bg-muted/60',
+                  on ? SELECTED_ROW : 'hover:bg-muted/60',
                 )}
               >
                 <td className="py-2 pr-2 pl-4 whitespace-nowrap text-muted-foreground @max-[28rem]:block @max-[28rem]:py-1">
@@ -691,6 +694,14 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
   )
 }
 
+// The selected row's tint and 3 px bar: on the first cell in the table, on the whole row where it is stacked. With the
+// keyboard focus the bar is 5 px, so that 3 px of it still show inside the 2 px ring.
+const SELECTED_ROW = cn(
+  'bg-secondary/60',
+  '@min-[28rem]:[&>td:first-child]:shadow-[inset_3px_0_0_var(--color-primary)] @min-[28rem]:focus-visible:[&>td:first-child]:shadow-[inset_5px_0_0_var(--color-primary)]',
+  '@max-[28rem]:shadow-[inset_3px_0_0_var(--color-primary)] @max-[28rem]:focus-visible:shadow-[inset_5px_0_0_var(--color-primary)]',
+)
+
 /** The characters of a signed amount's figure: the sign, the digits with their group separators, and the fraction. */
 function signedLength(amount: string) {
   const [whole, fraction] = amount.trim().replace(/^[-+]/, '').split('.')
@@ -720,7 +731,7 @@ function TxFeed({ items, accounts, search, list, onOpen }: Pick<ListProps, 'item
                       params={{ id: t.id }}
                       search={search}
                       onClick={onOpen}
-                      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[17rem]:grid-cols-[minmax(0,1fr)]"
+                      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:rounded-xl focus-visible:outline-ring @max-[17rem]:grid-cols-[minmax(0,1fr)]"
                     >
                       <span aria-hidden className="row-span-2 grid size-9 place-items-center self-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground @max-[17rem]:hidden">
                         {payeeInitials(t)}
