@@ -4,12 +4,12 @@ import { expect } from './fixtures'
 /**
  * The design system's focus ring (2 px, offset 2 px, the ring colour) on an element the page itself gave the focus after a
  * key press: drawn, and whole in a screenshot, so a ring cut by a card or a scrolling box fails. Checked at 1440x900 and
- * 390x844 in both themes; FOCUS_RING_SHOTS_DIR, when set, receives a capture of each. The viewport is put back after it.
+ * 390x844 in both themes (`sizes` for a page that lays itself out again between the two); FOCUS_RING_SHOTS_DIR, when set, receives a capture of each. The viewport is put back after it.
  */
-export async function expectFocusRing(page: Page, target: Locator, name: string) {
+export async function expectFocusRing(page: Page, target: Locator, name: string, sizes = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   const before = page.viewportSize()!
   const dir = process.env.FOCUS_RING_SHOTS_DIR
-  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  for (const size of sizes) {
     await page.setViewportSize(size)
     for (const theme of ['light', 'dark'] as const) {
       const label = [name, size.width, theme].join('-')
@@ -65,4 +65,22 @@ export async function expectFocusRing(page: Page, target: Locator, name: string)
   }
   await page.setViewportSize(before)
   await page.emulateMedia({ colorScheme: null })
+}
+
+/**
+ * Where the browser itself left a focused notice (no scrolling done here): it and its 4 px ring are above the phone's tab
+ * bar and below the top of the screen. One taller than that room must at least start in it.
+ */
+export async function expectRingAboveTabBar(page: Page, target: Locator, label: string) {
+  await expect(target, label).toBeFocused()
+  const bar = page.locator('[data-shell="tabs"]')
+  await expect(bar, label + ': the tab bar').toBeVisible()
+  await expect
+    .poll(async () => {
+      const [box, top] = [(await target.boundingBox())!, (await bar.boundingBox())!.y]
+      const fits = box.height + 8 <= top
+      const seen = box.y >= 4 && (!fits || box.y + box.height + 4 <= top)
+      return seen ? 'clear' : `at ${Math.round(box.y)}..${Math.round(box.y + box.height)}, bar at ${Math.round(top)}`
+    }, { message: label })
+    .toBe('clear')
 }

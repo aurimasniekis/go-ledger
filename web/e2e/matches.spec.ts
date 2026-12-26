@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectFocusRing } from './focus-ring'
 import { expectChipOutlines } from './reflow'
 
 // The /matches screen (spec v2 6.5, S6) against the real embedded UI with the API stubbed in the browser (fake data, no
@@ -392,6 +393,26 @@ test.describe('desktop', () => {
     await expect(toast(page, 'Unmatched: Gym membership, November 2026')).toBeVisible()
     expect(posts).toEqual(['unmatch:gym'])
     await shot(page, 'matches-confirmed-1440')
+  })
+
+  test('a save refused as changed elsewhere gives its alert box the focus and the ring, on a review card and on a table card', async ({ page }) => {
+    await stub(page)
+    await page.route(/\/api\/v1\/payment-matches\/(e\/confirm|gym\/unmatch)$/, (r) =>
+      r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'version_conflict', message: 'changed', request_id: 'r1' }) }))
+    await page.goto('/matches')
+    const elec = card(page, 'Electricity')
+    await elec.getByRole('button', { name: 'Confirm', exact: true }).press('Enter')
+    await expectFocusRing(page, elec.getByRole('alert'), 'match-alert-review')
+    // The confirmed list is a table on a wide screen and cards on a narrow one; each opens its own card.
+    for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(size)
+      await page.goto('/matches?view=confirmed')
+      await page.locator('[data-match-row="gym"]').getByRole('button', { name: 'Details' }).press('Enter')
+      const details = page.locator('article[data-match-id="gym"]')
+      await details.getByRole('button', { name: 'Unmatch (final)' }).press('Enter')
+      await details.getByRole('button', { name: 'Unmatch now' }).press('Enter')
+      await expectFocusRing(page, details.getByRole('alert'), 'match-alert-table', [size])
+    }
   })
 
   test('Closed: a rejected match, with no action on its card, says who closed it', async ({ page }) => {

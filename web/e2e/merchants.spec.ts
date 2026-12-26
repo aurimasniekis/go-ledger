@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
-import { expectFocusRing } from './focus-ring'
+import { expectFocusRing, expectRingAboveTabBar } from './focus-ring'
 import { expectChipOutlines, expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // The group separator of counts and amounts (U+202F narrow no-break space).
 const G = String.fromCharCode(0x202f)
@@ -75,6 +75,26 @@ test('archiving from the keyboard moves the focus to the notice, which shows the
   await page.getByRole('menuitem', { name: 'Archive' }).press('Enter')
   const notice = page.getByRole('status').filter({ hasText: 'Lidl is archived.' })
   await expectFocusRing(page, notice, 'merchant-notice')
+  // Undo takes its button away: the focus waits on the "Saving…" line, which shows the ring too.
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/unarchive', () => {})
+  await notice.getByRole('button', { name: 'Undo' }).press('Enter')
+  await expectFocusRing(page, page.getByRole('status').filter({ hasText: 'Saving…' }), 'merchant-saving')
+})
+
+test('at 390 px with 200 % text the notice and the "Saving…" line that take the focus are above the tab bar', async ({ page }) => {
+  await reflowSetUp(page, 'light')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page)
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/archive', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...LIDL, archived: true, archived_at: now, version: 2 }) }))
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/unarchive', () => {})
+  await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
+  await page.getByRole('button', { name: 'Actions for Lidl' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Archive' }).press('Enter')
+  const notice = page.getByRole('status').filter({ hasText: 'Lidl is archived.' })
+  await expectRingAboveTabBar(page, notice, 'merchant-notice')
+  await notice.getByRole('button', { name: 'Undo' }).press('Enter')
+  await expectRingAboveTabBar(page, page.getByRole('status').filter({ hasText: 'Saving…' }), 'merchant-saving')
 })
 
 test('the merchant list links to a record with its aliases', async ({ page }) => {

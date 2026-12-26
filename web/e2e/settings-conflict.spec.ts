@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectFocusRing } from './focus-ring'
+import { expectFocusRing, expectRingAboveTabBar } from './focus-ring'
+import { reflowSetUp } from './reflow'
 import { checkScreens } from './settings-screens'
 
 // A settings group edited while somebody else changes it, against the embedded UI with the API stubbed in the browser:
@@ -119,6 +120,13 @@ async function storedBefore(page: Page) {
   await expect(page.locator('[data-stored-note]')).toBeVisible()
   return s
 }
+
+test('at 390 px with 200 % text the stored note that takes the focus is above the tab bar', async ({ page }) => {
+  await reflowSetUp(page, 'light')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await storedBefore(page)
+  await expectRingAboveTabBar(page, page.locator('[data-stored-note]'), 'stored-note')
+})
 
 test('a save whose answer was lost is not called a change made elsewhere', async ({ page }) => {
   const s = await storedBefore(page)

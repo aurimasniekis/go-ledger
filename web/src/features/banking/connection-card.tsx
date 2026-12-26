@@ -509,7 +509,7 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
           </span>
           <div className="min-w-[min(9rem,100%)] flex-1">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 id={headingId} ref={heading} tabIndex={-1} className="text-heading font-semibold [overflow-wrap:anywhere] focus:outline-none">
+              <h2 id={headingId} ref={heading} tabIndex={-1} className="rounded-sm text-heading font-semibold [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 {name}
               </h2>
               <span className={WRAPS}>
@@ -668,7 +668,7 @@ export function NotConnected({ banks, canWrite, onDisconnect, onDelete, notices 
           <h2 id={NOT_CONNECTED} tabIndex={-1} className="rounded-sm text-heading font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             Not connected <span className="ml-1 font-medium text-muted-foreground">{banks.length}</span>
           </h2>
-          <p className="text-xs text-muted-foreground">Nothing new is fetched. What was stored stays, with its dates{canWrite && ', until you delete it'}.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Nothing new is fetched. What was stored stays, with its dates{canWrite && ', until you delete it'}.</p>
         </div>
       </div>
       {notices}

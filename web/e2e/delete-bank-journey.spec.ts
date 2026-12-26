@@ -351,6 +351,10 @@ test('a bank whose application was removed is disconnected, told that access was
   await expect(notice).toContainText('Ledger did not end the access at your bank. If it is still open, it ends on ')
   await expect(notice).toBeInViewport()
   await expectFocusRing(page, page.getByRole('heading', { name: /^Not connected/ }), 'not-connected-heading')
+  // The line under it starts beyond the ring (2 px at an offset of 2).
+  const under = (await page.getByText('Nothing new is fetched.').boundingBox())!.y
+  const headingBox = (await page.getByRole('heading', { name: /^Not connected/ }).boundingBox())!
+  expect(under - (headingBox.y + headingBox.height)).toBeGreaterThanOrEqual(4)
   await axe(page, 'not ended')
 
   await page.getByRole('button', { name: 'Actions for ' + BANK }).click()

@@ -317,7 +317,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
           </div>
         )}
         {pending && (
-          <p ref={pendingBox} tabIndex={-1} role="status" className="text-xs text-muted-foreground focus:outline-none">
+          <p ref={pendingBox} tabIndex={-1} role="status" className="rounded-sm text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             Saving… this change is not confirmed until the server answers.
           </p>
         )}

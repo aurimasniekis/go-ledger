@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectFocusRing } from './focus-ring'
+import { expectFocusRing, expectRingAboveTabBar } from './focus-ring'
 import { expectTextScales, reflowSetUp } from './reflow'
 import { checkScreens, type Screen } from './settings-screens'
 
@@ -252,6 +252,27 @@ test('disabling a user acts at once and Undo takes it back', async ({ page }) =>
   await expect(page.getByText('bob is enabled again.')).toBeVisible()
   expect(sent).toEqual([{ disabled: true }, { disabled: false }])
   await expectFocusRing(page, page.getByRole('status').filter({ hasText: 'bob is enabled again.' }), 'settings-outcome')
+})
+
+test('at 390 px with 200 % text the outcome that takes the focus is above the tab bar', async ({ page }) => {
+  await reflowSetUp(page, 'light')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await at('/admin/users')(page)
+  let bob = USERS[1]!
+  const sent: unknown[] = []
+  await page.route('**/api/v1/users*', (r) => r.fulfill(list([USERS[0], bob])))
+  await page.route('**/api/v1/users/u2', (r) => {
+    sent.push(r.request().postDataJSON())
+    bob = { ...bob, ...(r.request().postDataJSON() as G), version: (bob.version as number) + 1 }
+    bob.disabled_at = bob.disabled ? now : null
+    return r.fulfill(body(bob))
+  })
+  await page.getByRole('button', { name: 'Actions for bob' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Disable' }).press('Enter')
+  await expect(page.getByText('bob is disabled; their sessions and tokens stopped working.')).toBeVisible()
+  await page.getByRole('button', { name: 'Undo' }).press('Enter')
+  await expect(page.getByText('bob is enabled again.')).toBeVisible()
+  await expectRingAboveTabBar(page, page.getByRole('status').filter({ hasText: 'bob is enabled again.' }), 'settings-outcome')
 })
 
 test('without the write grant there is nothing that writes', async ({ page }) => {
