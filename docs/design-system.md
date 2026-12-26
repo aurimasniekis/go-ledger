@@ -208,7 +208,8 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 | Data state | Error (a failed refresh is labelled "Refresh failed", whether or not a retry can help) | octagon X | strong |
 | Data state | Not confirmed yet (pending save) | spinner | default |
 | Data state | Disconnected | unplug | default |
-| Data state | Not saved (save refused). After no answer or a 5xx the label is "Not confirmed": it may be saved | save off | strong |
+| Data state | Not saved (save refused). After no answer or a 5xx the label is "Not confirmed": it may be saved. A decision on a payment match the server still shows as a suggestion: "Not confirmed", a rejection "Not rejected" (ADR-0116, point 7) | save off | strong |
+| Data state | No answer: a lost decision on a payment match that the server now shows as decided, or that has not been read back (ADR-0116, point 7). "No answer to your confirmation came back. The match is confirmed now, perhaps by your press." | history | default, the stale (caution) look |
 | Data state | Reconnect needed (bank consent ended; retrying cannot help) | link off | strong |
 | Data state | Waiting for the bank (consent started, not completed) | key | default |
 | Data state | Plan date passed (a deferral plan's date has passed and something planned is still unpaid; DF3) | calendar X | default |
