@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 import { expectPageStays, expectPopoverInReach, inPopoverView, reflowSetUp } from './reflow'
@@ -529,6 +529,139 @@ test.describe('phone', () => {
     await expect(page).toHaveURL(/\/transactions\?direction=out$/)
   })
 })
+
+// The keyboard focus on a row: a ring of the focus colour, 2 px wide, drawn whole inside the row. The pixels are read
+// from a screenshot, so a ring cut by the card's corners or painted over by the next row fails. Returns the lowest
+// contrast of the ring against what is just inside and just outside it.
+async function ringOnScreen(page: Page, target: Locator, label: string) {
+  await target.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+  await page.mouse.move(0, 0)
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  const look = await target.evaluate((e) => {
+    const s = getComputedStyle(e)
+    const b = e.getBoundingClientRect()
+    return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), color: s.outlineColor, radius: [parseFloat(s.borderTopLeftRadius), parseFloat(s.borderBottomLeftRadius)], x: b.x, y: b.y, w: b.width, h: b.height }
+  })
+  expect(look.style, label + ': the ring is drawn').toBe('solid')
+  expect(look.width, label + ': ring width').toBeGreaterThanOrEqual(2)
+  const png = (await page.screenshot({ scale: 'css' })).toString('base64')
+  const wrong = await page.evaluate(async ({ png, look }) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + png
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = img.width
+    c.height = img.height
+    const g = c.getContext('2d')!
+    g.drawImage(img, 0, 0)
+    const rgb = (x: number, y: number) => [...g.getImageData(Math.floor(x), Math.floor(y), 1, 1).data.slice(0, 3)]
+    const lum = (p: number[]) => p.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0)
+    const contrast = (a: number[], b: number[]) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+    g.fillStyle = look.color
+    g.fillRect(0, 0, 1, 1)
+    const ring = rgb(0, 0)
+    g.drawImage(img, 0, 0)
+    const { x, y, w, h } = look
+    const [top, bottom] = look.radius as [number, number]
+    // The middle of the ring: along each side, and in each corner (on its arc where it is rounded).
+    const points: [string, number, number][] = []
+    // The sides are sampled on their straight part, between the corners.
+    for (const f of [0.25, 0.5, 0.75]) {
+      const down = y + top + (h - top - bottom) * f
+      points.push(['top', x + w * f, y + 1], ['bottom', x + w * f, y + h - 1], ['left', x + 1, down], ['right', x + w - 1, down])
+    }
+    const arc = (r: number) => (r > 2 ? r - (r - 1) * Math.SQRT1_2 : 1)
+    points.push(['top left', x + arc(top), y + arc(top)], ['top right', x + w - arc(top), y + arc(top)], ['bottom left', x + arc(bottom), y + h - arc(bottom)], ['bottom right', x + w - arc(bottom), y + h - arc(bottom)])
+    const cut = points.filter(([, px, py]) => contrast(rgb(px, py), ring) > 1.25).map(([at, px, py]) => at + ' is ' + rgb(px, py).join(',') + ' not ' + ring.join(','))
+    // Against the row inside the ring, clear of the text and of the selected row's bar, and against the card outside it.
+    const around = [rgb(x + w - 4, y + h / 2), rgb(x + w / 2, y + 3), rgb(x + w + 1, y + h / 2)]
+    return { cut, contrast: Math.min(...around.map((p) => contrast(p, ring))) }
+  }, { png, look })
+  expect(wrong.cut, label + ': the ring is whole').toEqual([])
+  expect(wrong.contrast, label + ': ring contrast').toBeGreaterThanOrEqual(3)
+}
+// The width of the selected row's bar, and whether it runs down the whole row (a stacked row is several lines tall).
+const bar = (r: Locator) =>
+  r.evaluate((e) => {
+    const drawnOn = [e, e.querySelector('td')!].filter((n) => getComputedStyle(n).boxShadow !== 'none')
+    if (drawnOn.length !== 1) return { width: drawnOn.length, whole: false }
+    const on = drawnOn[0]!
+    return { width: parseFloat(/(-?[\d.]+)px 0px 0px 0px inset/.exec(getComputedStyle(on).boxShadow)?.[1] ?? '0'), whole: Math.abs(on.getBoundingClientRect().height - e.getBoundingClientRect().height) <= 1.5 }
+  })
+
+for (const size of [{ width: 1440, height: 900, text: 100 }, { width: 1440, height: 900, text: 200 }, { width: 1024, height: 768, text: 100 }, { width: 1024, height: 768, text: 200 }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    const at = size.width + (size.text > 100 ? '-t200-' : '-') + theme
+    test('the table row with the keyboard focus has a whole ring, told apart from the selected row, ' + at, async ({ page }) => {
+      await page.setViewportSize(size)
+      await page.emulateMedia({ colorScheme: theme })
+      await stub(page)
+      await page.goto('/transactions')
+      if (size.text > 100) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const [first, second, last] = [row(page, 't01'), row(page, 't02'), row(page, 't14')]
+      // Focus, not selected: the keyboard comes to the first row.
+      await table(page).getByRole('columnheader', { name: 'Amount' }).getByRole('button').focus()
+      await page.keyboard.press('Tab')
+      await expect(first).toBeFocused()
+      await expect(first).toHaveAttribute('aria-selected', 'false')
+      await ringOnScreen(page, first, at + ', first row, not selected')
+      await shot(page, 'row-focus-' + at)
+      // Focused and selected.
+      await page.keyboard.press('ArrowDown')
+      await expect(second).toBeFocused()
+      await expect(second).toHaveAttribute('aria-selected', 'true')
+      await ringOnScreen(page, second, at + ', second row, selected')
+      expect(await bar(second), at + ': the bar with the focus').toEqual({ width: 5, whole: true })
+      await shot(page, 'row-focus-selected-' + at)
+      await axe(page, 'transactions with a focused row, ' + at)
+      // The last row lies in the card's rounded corners.
+      await page.keyboard.press('End')
+      await expect(last).toBeFocused()
+      await ringOnScreen(page, last, at + ', last row')
+      await shot(page, 'row-focus-last-' + at)
+      // Selected, not focused: the bar and the tint, no ring.
+      await last.evaluate((e: HTMLElement) => e.blur())
+      expect(await bar(last), at + ': the bar without the focus').toEqual({ width: 3, whole: true })
+      expect(await last.evaluate((e) => getComputedStyle(e).outlineStyle), at + ': no ring without the focus').toBe('none')
+      await shot(page, 'row-selected-' + at)
+      // A pointer selects without a ring.
+      await second.locator('td').first().click()
+      await expect(second).toHaveAttribute('aria-selected', 'true')
+      expect(await second.evaluate((e) => getComputedStyle(e).outlineStyle), at + ': no ring after a click').toBe('none')
+      // The arrow keys from there bring it.
+      await page.keyboard.press('ArrowDown')
+      await expect(row(page, 't03')).toBeFocused()
+      expect(await row(page, 't03').evaluate((e) => getComputedStyle(e).outlineStyle), at + ': the ring with the arrow keys').toBe('solid')
+    })
+  }
+}
+
+for (const text of [100, 200]) {
+  for (const theme of ['light', 'dark'] as const) {
+    const at = '390' + (text > 100 ? '-t200-' : '-') + theme
+    test('the phone feed row with the keyboard focus has a whole ring, ' + at, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.emulateMedia({ colorScheme: theme })
+      await stub(page)
+      await page.goto('/transactions')
+      if (text > 100) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const links = page.getByTestId('tx-feed').getByRole('link')
+      await expect(links).toHaveCount(14)
+      // Reached with Tab, from the row before it.
+      await links.nth(0).focus()
+      await page.keyboard.press('Tab')
+      await expect(links.nth(1)).toBeFocused()
+      await ringOnScreen(page, links.nth(1), at + ', second row')
+      await shot(page, 'row-focus-' + at)
+      await links.nth(12).focus()
+      await page.keyboard.press('Tab')
+      await expect(links.nth(13)).toBeFocused()
+      await ringOnScreen(page, links.nth(13), at + ', last row')
+      await shot(page, 'row-focus-last-' + at)
+      await axe(page, 'phone feed with a focused row, ' + at)
+    })
+  }
+}
 
 // Design review round 1 (PR #302): the payee keeps its room beside the open panel, the payment match is in view at
 // 1440x900 with the stale banner shown, and the Toast never covers the panel's change it confirms.
