@@ -4917,7 +4917,8 @@ paths:
         archived but not merged (409 merchant_archived). Merging a merchant into itself is a 400.
         With merchant_version, the other merchant must also be at that version: otherwise 409
         version_conflict with field merchant_version and, in reconciliation, that merchant's current
-        version and representation (not this one's), and nothing is merged. Without it the other
+        version and representation (not this one's), and nothing is merged. The ETag header of that
+        answer is still this merchant's, as at every version conflict. Without it the other
         merchant is merged as it is now. A stale If-Match is reported first.
         Audited (merchant.merged with merged_from and the counts: aliases, decisions, enrichments,
         categories, labels, kept, and replaced automatic assignments).

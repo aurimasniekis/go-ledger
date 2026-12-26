@@ -117,5 +117,6 @@ Point 6 checked only the version of the remaining merchant, so a rename, a new a
 between the read and the merge went through unseen. `POST /merchants/{id}/merge` now takes an optional
 `merchant_version`, the version of the merchant named by `merchant_id`. It is compared inside the merge transaction;
 a difference is 409 `version_conflict` with `field: merchant_version` and that merchant in `reconciliation`, and
-nothing moves. The remaining merchant's version is checked first. It is optional so that existing clients work as
+nothing moves. The `ETag` of that answer stays the remaining merchant's, the one the URL names. The remaining
+merchant's version is checked first. It is optional so that existing clients work as
 before; the web form, and callers who read the merchant first, send it.

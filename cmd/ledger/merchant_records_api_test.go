@@ -91,7 +91,7 @@ func TestMerchantRecordsAPI(t *testing.T) {
 		}
 	}
 	code, m, hdr = admin.do("POST", "/api/v1/merchants/"+mid+"/merge", mergeBody("1"), "If-Match", `"3"`)
-	if code != 409 || m["code"] != "version_conflict" || m["field"] != "merchant_version" || hdr.Get("ETag") != `"2"` {
+	if code != 409 || m["code"] != "version_conflict" || m["field"] != "merchant_version" || hdr.Get("ETag") != `"3"` {
 		t.Fatalf("merge of a renamed merchant: %d %v %v", code, m, hdr)
 	}
 	recon := asMap(t, m["reconciliation"])

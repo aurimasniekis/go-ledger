@@ -426,6 +426,9 @@ func registerMerchantRecords(s *Server, st merchants.EntityStore, org organisati
 				out = VersionConflict(cur.Version, toMerchantRecordJSON(cur))
 			}
 			out.Field = "merchant_version"
+			// The ETag stays that of the merchant the URL names, which was at
+			// the expected version.
+			out.etagVersion = expected
 			WriteError(w, r, out)
 			return
 		}

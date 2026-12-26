@@ -786,11 +786,11 @@ describe('a merge when a merchant changes behind the open form', () => {
   const rimi = merchant('R00', 'Rimi')
 
   async function open(answer = done) {
-    const now = { into: LIDL, from: MAXIMA as typeof MAXIMA | null }
+    const now = { into: LIDL as typeof LIDL | null, from: MAXIMA as typeof MAXIMA | null }
     const calls = installApi(
       routes({
         'GET /api/v1/merchants': () => page([now.into, now.from, rimi].filter((m) => m && !m.archived)),
-        ['GET /api/v1/merchants/' + LIDL.id]: () => ok(now.into),
+        ['GET /api/v1/merchants/' + LIDL.id]: () => (now.into ? ok(now.into) : fail(404, 'not_found', 'no such resource')),
         ['GET /api/v1/merchants/' + MAXIMA.id]: () => (now.from ? ok(now.from) : fail(404, 'not_found', 'no such resource')),
         ['GET /api/v1/merchants/' + rimi.id]: ok(rimi),
         [MERGE]: answer,
@@ -920,6 +920,68 @@ describe('a merge when a merchant changes behind the open form', () => {
     await s.press()
     expect(await within(s.d).findByRole('alert')).toHaveTextContent('Lidl was renamed to Lidl LT. Nothing was merged. Check what the merge does and tick the box again.')
     expect(within(s.d).getByLabelText(TICK)).not.toBeChecked()
+    expect(s.sent()).toHaveLength(1)
+  })
+
+  const refusal = (status: number, code: string, field?: string) => ({ status, json: { code, message: 'refused', field, request_id: 'req_1' } })
+
+  // Refusals other than a stale version that a change to one of the two explains.
+  it.each([
+    ['the absorbed one was merged into a third', refusal(409, 'merchant_archived'), 'from', { ...MAXIMA, archived: true, merged_into: rimi.id, version: 2 }, 'Maxima was merged into Rimi. Nothing was merged. Choose a merchant again.'],
+    ['the absorbed one was deleted', refusal(400, 'validation_failed', 'merchant_id'), 'from', null, 'Maxima was deleted. Nothing was merged. Choose a merchant again.'],
+    ['the one that remains was merged away', refusal(409, 'merchant_archived'), 'into', { ...LIDL, archived: true, merged_into: rimi.id, version: 2 }, 'Lidl was merged into Rimi. Nothing was merged. Only an active merchant can remain.'],
+    ['the one that remains was deleted', refusal(404, 'not_found'), 'into', null, 'Lidl was deleted. Nothing was merged. There is nothing to merge into.'],
+  ] as const)('says what happened when the server refuses because %s', async (_, answer, which, changed, said) => {
+    const s = await open(() => {
+      Object.assign(s.now, { [which]: changed })
+      return answer
+    })
+    await s.press()
+    expect(await within(s.d).findByText(said)).toBeInTheDocument()
+    expect(within(s.d).getAllByRole('alert')).toHaveLength(1)
+    const tick = within(s.d).queryByLabelText(TICK)
+    if (tick) expect(tick).not.toBeChecked()
+    expect(within(s.d).getByRole('button', { name: 'Merge' })).toBeDisabled()
+    expect(s.sent()).toHaveLength(1)
+  })
+
+  // The same pair merged in the meantime, in another tab or by the same request arriving twice.
+  it.each([
+    ['before the form sends', false],
+    ['before the server answers', true],
+  ])('says that the two are merged already when that happened %s', async (_, sends) => {
+    const merged = () => {
+      s.now.from = { ...MAXIMA, archived: true, merged_into: LIDL.id, version: 2 }
+      s.now.into = { ...LIDL, aliases: [...LIDL.aliases, ...MAXIMA.aliases], version: 2 }
+    }
+    const s = await open(() => {
+      merged()
+      return stale()
+    })
+    if (!sends) merged()
+    await s.press()
+    expect(await within(s.d).findByText('Maxima is merged into Lidl already.')).toBeInTheDocument()
+    expect(within(s.d).getAllByRole('alert')).toHaveLength(1)
+    expect(within(s.d).queryByText(/Nothing was/)).toBeNull()
+    expect(s.sent()).toHaveLength(sends ? 1 : 0)
+  })
+
+  it('shows one message when only the single reads fail after a refusal and the list loads', async () => {
+    const down = { single: false }
+    const s = await open(() => {
+      down.single = true
+      s.now.from = renamed
+      return stale('merchant_version')
+    })
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (down.single && (init?.method ?? 'GET') === 'GET' && url.includes('/merchants/' + MAXIMA.id)) throw new TypeError('Failed to fetch')
+      return real(input, init)
+    }))
+    await s.press()
+    expect(await within(s.d).findByText('Maxima was renamed to Maxima LT. Check what the merge does and tick the box again.')).toBeInTheDocument()
+    await waitFor(() => expect(within(s.d).getAllByRole('alert')).toHaveLength(1))
     expect(s.sent()).toHaveLength(1)
   })
 
