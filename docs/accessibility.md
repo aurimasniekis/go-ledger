@@ -10,6 +10,8 @@ Screens: sign-in; monthly view; monthly view with a deferred occurrence (the Gym
 
 `web/e2e/signin.spec.ts` runs the same axe rules on every state of sign-in, the recovery-link page and "Page not found" at 390 px in both themes, with the API's answers stubbed, and checks 320 px with the text at 200 % for sideways scrolling. One rule is off for one state: "Checking your session…", a line shown for a moment, has no heading.
 
+Below 1024 px the tab bar is fixed over the page, so the spec also tabs through the main screens forwards and backwards at 320, 390 and 768 px, with the text at 100 % and 200 %, and fails when what has the focus is not fully above the bar (WCAG 2.4.11); `transactions.spec.ts` does the same with a long feed.
+
 Modes (each screen in each): light; dark; reduced motion (light and dark); 320 CSS px (light and dark); "200% zoom" (light and dark). At 320 and 640 px the spec also fails on horizontal page scroll (WCAG 1.4.10), measured on the document only: content inside its own scrolling region (a wide table) is not checked for reachability, which 1.4.10 allows for tables.
 
 - **Reduced motion is emulation only.** Playwright sets the media query; the spec asserts it matches and that no infinite animation runs, but axe has no motion rule, so these runs add no axe detection over light and dark. Checklist item 4 stays manual.

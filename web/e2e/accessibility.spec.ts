@@ -156,7 +156,8 @@ test.describe('setup', () => {
 })
 
 // The phone's tab bar is fixed over the page: tabbing never leaves what has the focus behind it (WCAG 2.4.11).
-for (const { width, height, text } of tabBarModes) {
+// Each width once and both text sizes; the long feed in transactions.spec.ts takes every combination.
+for (const { width, height, text } of tabBarModes.filter((m) => ['320/100', '390/200', '768/100'].includes(m.width + '/' + m.text))) {
   test.describe('tab bar, ' + width + ' px, ' + text + ' % text', () => {
     test.use({ viewport: { width, height } })
 
