@@ -1,5 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { fitRowSize, FIT_TENTHS_EM_PER_CHARACTER, FIT_TENTHS_EM_SEPARATOR } from '@/lib/fit'
 import { formatAmount, GROUP_SEPARATOR, spokenAmount } from '@/lib/format'
 
 export type MoneySize = 'hero' | 'tile' | 'stat' | 'row' | 'inline'
@@ -39,11 +40,6 @@ const FIT: Partial<Record<MoneySize, { value: string }>> = {
   hero: { value: '[--money-size:var(--text-hero-sm)] [--money-base:40px] [--money-code:2.25rem] leading-[1.2] lg:[--money-size:var(--text-hero)] lg:[--money-base:44px] lg:[--money-code:2.5rem] lg:leading-[calc(48/44)]' },
   tile: { value: '[--money-size:min(var(--text-tile-sm),40px)] [--money-base:22px] [--money-code:1.75rem] leading-[calc(28/22)] lg:[--money-size:min(var(--text-tile),44px)] lg:[--money-base:30px] lg:[--money-code:2rem] lg:leading-[1.2]' },
 }
-// A row amount given `fit` uses the same rule in a row that is its size container (@container on an ancestor): its 100 %
-// size is also its floor, so it shrinks only when the figure does not fit the row, and never below that.
-const FIT_ROW = '[--money-size:var(--text-small)] [--money-base:13px] [--money-code:1.75rem]'
-const FIT_TENTHS_EM_PER_CHARACTER = 6
-const FIT_TENTHS_EM_SEPARATOR = 3
 
 // The figure length the fitted size is worked out for: a row of tiles (MoneyFitRow) gives its longest figure, so the
 // tiles of one row share one size.
@@ -138,6 +134,10 @@ function fitSize(n: number) {
   return 'max(min(var(--money-size), (100cqi - var(--money-code)) / ' + withCode + '), min(var(--money-size), 100cqi / ' + alone + ', max(var(--money-base), 1rem)))'
 }
 
+// Where a fitted amount without wrapCode may break before its code: only in a narrow @container. (A wbr breaks even in a
+// no-break run, so it is taken out of the layout.)
+const FIT_BREAK = 'hidden @max-[11rem]:inline'
+
 // A U+202F separator in its own span: normal tracking, and 0.07em of space before it, so the separator reads apart when
 // the figure is tracked tight (tile and hero sizes). Used between groups and before the currency code. The characters
 // are unchanged; only the spacing differs.
@@ -174,6 +174,10 @@ function Grouped({ text, breakAt = false }: { text: string; breakAt?: boolean })
  *   is already beside it; the spoken text keeps it.
  * - `wrapCode`: let a row or inline amount's code move under (or after) its figure when the two do not fit (outside
  *   tables only): a long amount in a sentence on a phone at 200 % text.
+ * - `fit`: a row or inline amount shrinks, never below 13 px, when its figure does not fit the nearest @container: the
+ *   figure stays one number on one line. It never grows past the size around it, so it is unchanged where it fits. Its
+ *   code may move under the figure; without `wrapCode` only in a @container under 11rem (large text, or a very narrow column),
+ *   so that a flex row or a table does not squeeze the amount into two lines where there is room.
  * - `secondary`: a figure of a further-currency well inside a tile (not the lead figure); it does not lower the stat cap.
  * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
  *   coloured as an error: money direction is not good or bad.
@@ -188,6 +192,7 @@ export function Money({
   code = true,
   wrapCode = false,
   fit: fitRow = false,
+  alignEnd = false,
   secondary = false,
   className,
 }: {
@@ -198,8 +203,10 @@ export function Money({
   direction?: boolean
   code?: boolean
   wrapCode?: boolean
-  /** A row amount with `wrapCode` that must stay inside a narrow row at large text sizes (see FIT_ROW). */
+  /** A row or inline amount that must stay inside a narrow box at large text sizes (see lib/fit.ts). */
   fit?: boolean
+  /** The amount stands in an end-aligned box: a code that moves under its figure ends where the figure ends. */
+  alignEnd?: boolean
   /** A figure of a secondary-currency well inside a tile: it is fitted and capped as a tile, but is left out of the
    *  stat cap (decision C-UI-TS-3). */
   secondary?: boolean
@@ -223,7 +230,6 @@ export function Money({
   const statCap = scope?.caps.tile ?? heroCap
   let fontSize: string | undefined
   if (fit) fontSize = fitSize(Math.max(shown.length, rowChars))
-  if (fitRow) fontSize = 'max(var(--money-base), ' + fitSize(shown.length) + ')'
   if (size === 'tile' && heroCap !== undefined) fontSize = 'min(' + fontSize + ', ' + heroCap + 'px)'
   if (size === 'stat' && statCap !== undefined) fontSize = 'max(' + STAT_BASE + ', min(var(--text-stat), ' + statCap + 'px))'
   // A tile whose size changed (the hero cap reached it) changes the tile cap in turn: measured again before the paint.
@@ -235,26 +241,34 @@ export function Money({
   // A stat amount (and a row amount given wrapCode) stays on one line, but its code may move under the figure when the
   // two do not fit (a phone at 200 % text); the figure itself never breaks. Other row amounts and inline amounts never
   // break: in an auto-layout table a break opportunity would let the column shrink and wrap the code at 100 % text.
-  const codeBreak = !!fit || size === 'stat' || ((size === 'row' || size === 'inline') && wrapCode)
+  const codeBreak = !!fit || size === 'stat' || ((size === 'row' || size === 'inline') && (wrapCode || fitRow))
+  // Where a fitted row's code may move under its figure (see FIT_BREAK).
+  const breakClass = wrapCode || size === 'stat' ? undefined : FIT_BREAK
   return (
     <span
       ref={ref}
-      className={cn('tabular-nums', fit ? fit.value : !codeBreak && 'whitespace-nowrap', fitRow && FIT_ROW, s.value, direction && !negative && !zero && 'text-status-paid', className)}
+      className={cn('tabular-nums', fit ? fit.value : !codeBreak && 'whitespace-nowrap', s.value, direction && !negative && !zero && 'text-status-paid', className)}
       data-money={size === 'hero' || size === 'tile' || size === 'stat' ? size : undefined}
-      data-money-fit={fit ? '' : undefined}
+      data-money-fit={fit || fitRow ? '' : undefined}
       data-money-secondary={secondary ? '' : undefined}
       style={fontSize ? { fontSize } : undefined}
     >
-      <span aria-hidden data-amount="visual">
+      <span aria-hidden data-amount="visual" style={fitRow ? { fontSize: fitRowSize(shown.length, code) } : undefined}>
         {size === 'stat' ? (
           // The figure keeps the stat line height (28/20); the amount's own line height is 1, so a currency code that
           // wraps under the figure sits close under it instead of a full stat line below.
           <span className="leading-[1.4]">
-            <Grouped text={shown} breakAt />
+            {fitRow ? (
+              <span className="whitespace-nowrap">
+                <Grouped text={shown} />
+              </span>
+            ) : (
+              <Grouped text={shown} breakAt />
+            )}
           </span>
         ) : // A row amount given wrapCode keeps its figure whole (the groups and the separators between them): only its code
         // may move under it.
-        size === 'row' && wrapCode ? (
+        fitRow || (size === 'row' && wrapCode) ? (
           <span className="whitespace-nowrap">
             <Grouped text={shown} />
           </span>
@@ -263,13 +277,16 @@ export function Money({
         )}
         {code && (
           <>
-            {/* A fitted row's separator goes down with its code, so that the wrapped code ends where the figure ends. */}
-            {fitRow && <wbr />}
+            {/* Where the code may move under its figure, the separator stays on the side that is not aligned, so that the two
+                share the aligned edge: it goes down with the code in an end-aligned box (alignEnd). */}
+            {codeBreak && alignEnd && <wbr className={fitRow ? breakClass : undefined} />}
             <span className={SEPARATOR_CLASS}>
               {GROUP_SEPARATOR}
-              {codeBreak && !fitRow && <wbr />}
+              {codeBreak && !fitRow && !alignEnd && <wbr />}
             </span>
-            <span className={cn('tracking-normal', s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
+            {fitRow && !alignEnd && <wbr className={breakClass} />}
+            {/* A currency code is never split, also in a box that breaks long words. */}
+            <span className={cn('tracking-normal whitespace-nowrap break-normal', s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
               {currency}
             </span>
           </>

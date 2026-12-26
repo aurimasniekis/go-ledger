@@ -128,7 +128,8 @@ const EXCLUDED_REASON: Record<string, string> = {
 const ROW = 'grid grid-cols-1 items-baseline gap-x-4 gap-y-0.5 border-t border-border py-3 first:border-t-0 @min-[16rem]:grid-cols-[minmax(0,1fr)_auto]'
 const ROW_LABEL = 'min-w-0 text-sm font-semibold text-foreground'
 const SUB_ROW = 'grid grid-cols-1 items-baseline gap-x-4 gap-y-0.5 py-1 pl-4 text-small @min-[16rem]:grid-cols-[minmax(0,1fr)_auto]'
-const FIGURE = '@min-[16rem]:text-right'
+// Stacked under its label, the figure's cell is the box it fits (Money, `fit`).
+const FIGURE = '@min-[16rem]:text-right @max-[16rem]:@container'
 const PILLISH = 'h-11 w-auto min-w-0 max-w-full rounded-xl pr-8 pl-3 text-small font-medium lg:h-9'
 
 /** The months the "through" select offers: from the month of as_of to twelve months on, and the one shown if later. */
@@ -495,7 +496,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
                 {'Bank balance, ' + balanceCaption(data)}
               </dt>
               <dd className={FIGURE}>
-                {l.balance ? <Money amount={l.balance.amount} currency={l.balance.currency} size="stat" /> : <span className="text-small text-muted-foreground">{shown ? 'No balance in ' + l.currency : 'Not shown'}</span>}
+                {l.balance ? <Money amount={l.balance.amount} currency={l.balance.currency} size="stat" fit /> : <span className="text-small text-muted-foreground">{shown ? 'No balance in ' + l.currency : 'Not shown'}</span>}
               </dd>
               {l.balance && (
                 <dd data-testid={'outlook-balance-meta-' + l.currency} className="col-span-full text-xs text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
@@ -514,7 +515,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
                 Commitments still due through {monthLabel(through)}
               </dt>
               <dd className={FIGURE}>
-                <Money amount={l.still_due.amount} currency={l.still_due.currency} size="stat" />
+                <Money amount={l.still_due.amount} currency={l.still_due.currency} size="stat" fit />
               </dd>
             </div>
             <div className={SUB_ROW}>
@@ -523,7 +524,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
                 Overdue (past original due date)
               </dt>
               <dd className={FIGURE}>
-                <Money amount={l.overdue.amount} currency={l.overdue.currency} size="inline" className={overdue ? 'font-semibold text-status-overdue' : undefined} />
+                <Money amount={l.overdue.amount} currency={l.overdue.currency} size="inline" fit className={overdue ? 'font-semibold text-status-overdue' : undefined} />
               </dd>
               {l.overdue_months.length > 0 && (
                 <dd className="col-span-full text-xs text-muted-foreground">
@@ -536,7 +537,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
                           {monthLabel(m.month)}
                         </Link>{' '}
                         <span>
-                          ({m.count} {m.count === 1 ? 'item' : 'items'}, <Money amount={m.amount.amount} currency={m.amount.currency} size="inline" />)
+                          ({m.count} {m.count === 1 ? 'item' : 'items'}, <Money amount={m.amount.amount} currency={m.amount.currency} size="inline" fit />)
                         </span>
                       </li>
                     ))}
@@ -547,7 +548,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
             <div className={cn(SUB_ROW, 'pb-3')}>
               <dt className="text-muted-foreground">Upcoming</dt>
               <dd className={FIGURE}>
-                <Money amount={l.upcoming.amount} currency={l.upcoming.currency} size="inline" />
+                <Money amount={l.upcoming.amount} currency={l.upcoming.currency} size="inline" fit />
               </dd>
             </div>
             {l.balance_less_still_due && (
@@ -556,15 +557,15 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
                   Balance minus commitments still due
                 </dt>
                 <dd className={FIGURE}>
-                  <Money amount={l.balance_less_still_due.amount} currency={l.balance_less_still_due.currency} size="stat" />
+                  <Money amount={l.balance_less_still_due.amount} currency={l.balance_less_still_due.currency} size="stat" fit />
                 </dd>
                 {after && (
                   // The caution sits in the row it qualifies, under its label and figure, across the card.
                   <dd className="col-span-full">
                     <p role="note" data-testid={'outlook-after-' + l.currency} className="mt-1 flex items-start gap-1.5 rounded-md bg-status-stale-bg px-2 py-1.5 text-xs font-normal text-foreground">
                       <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-status-stale" />
-                      <span>
-                        <strong className="font-semibold">This difference may be too high.</strong> {after.count} {after.count === 1 ? 'payment' : 'payments'} (<Money amount={after.amount.amount} currency={after.amount.currency} size="inline" wrapCode />) recorded as paid after this balance's date {after.count === 1 ? 'is' : 'are'} already off "still due" but may not be in the bank balance yet. The balance is shown as the bank reported it.
+                      <span className="@container min-w-0 flex-1">
+                        <strong className="font-semibold">This difference may be too high.</strong> {after.count} {after.count === 1 ? 'payment' : 'payments'} (<Money amount={after.amount.amount} currency={after.amount.currency} size="inline" fit wrapCode />) recorded as paid after this balance's date {after.count === 1 ? 'is' : 'are'} already off "still due" but may not be in the bank balance yet. The balance is shown as the bank reported it.
                       </span>
                     </p>
                   </dd>
@@ -611,7 +612,7 @@ function PlannedOutflows({ p, through }: { p: NonNullable<OutlookCurrency['plann
   const missed = p.missed_count ?? 0
   const amount = (m: MoneyT, testId?: string) => (
     <dd data-testid={testId} className={FIGURE}>
-      <Money amount={m.amount} currency={m.currency} size="inline" />
+      <Money amount={m.amount} currency={m.currency} size="inline" fit />
     </dd>
   )
   return (
@@ -675,7 +676,7 @@ function Approx({ m }: { m: MoneyT }) {
         ≈
       </span>
       <span className="sr-only">About </span>
-      <Money amount={m.amount} currency={m.currency} size="row" />
+      <Money amount={m.amount} currency={m.currency} size="row" fit />
     </>
   )
 }
@@ -788,7 +789,7 @@ function AccountBalances({ a }: { a: OutlookAccount }) {
     <ul className="space-y-0.5">
       {a.balances.map((b) => (
         <li key={b.amount.currency + b.type}>
-          <Money amount={b.amount.amount} currency={b.amount.currency} size="row" className="font-medium" />
+          <Money amount={b.amount.amount} currency={b.amount.currency} size="row" fit alignEnd className="font-medium" />
           <span className="block text-xs text-muted-foreground">
             {b.type}
             {several && b.reference_date ? <>, <DateText value={b.reference_date} /></> : null}
@@ -907,7 +908,7 @@ function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceNa
       ) : (
         <ul className="divide-y divide-border border-t border-border">
           {data.accounts.map((a) => (
-            <li key={a.id} data-testid={'account-' + a.id} className="space-y-2 px-4 py-3 text-small">
+            <li key={a.id} data-testid={'account-' + a.id} className="@container space-y-2 px-4 py-3 text-small">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <span className="min-w-0">
                   <span className="block font-medium break-words">{a.name || 'Unnamed account'}</span>

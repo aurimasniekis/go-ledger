@@ -93,7 +93,7 @@ function TxLine({ m, account, children }: { m: PaymentMatch; account?: string; c
   const t = m.transaction!
   const when = t.booking_date ?? t.value_date ?? t.date
   return (
-    <span className="flex min-w-0 flex-1 flex-wrap items-start gap-3">
+    <span className="@container flex min-w-0 flex-1 flex-wrap items-start gap-3">
       {children}
       {/* The amount moves under the text when both do not fit (a phone at 200 % text). */}
       <span className="min-w-[min(8rem,100%)] flex-1">
@@ -114,7 +114,7 @@ function TxLine({ m, account, children }: { m: PaymentMatch; account?: string; c
           </span>
         </span>
       </span>
-      <Money amount={t.amount.amount} currency={t.amount.currency} wrapCode className="ml-auto max-w-full shrink-0 font-semibold" />
+      <Money amount={t.amount.amount} currency={t.amount.currency} wrapCode fit className="ml-auto max-w-full shrink-0 font-semibold" />
     </span>
   )
 }
@@ -157,7 +157,7 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
       <div className="flex min-w-0 items-start gap-3">
         <IconBox icon={kindIcon(commitment.data?.kind)} size="md" className="max-sm:hidden" />
         <div className="min-w-0 flex-1 space-y-3">
-          <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <header className="@container flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
             <p className="min-w-0 text-heading font-semibold break-words">
               <span id={uid + '-h'}>{name}</span>
               {occ.data && (
@@ -165,7 +165,7 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
                   {' · due '}
                   <DateText value={occ.data.due_date} />
                   {' · '}
-                  <Money amount={occ.data.amount.amount} currency={occ.data.amount.currency} size="inline" />
+                  <Money amount={occ.data.amount.amount} currency={occ.data.amount.currency} size="inline" fit />
                 </span>
               )}
             </p>
@@ -395,7 +395,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
             </span>
           </header>
           <p className="text-small text-muted-foreground">
-            The bank no longer reports {what ? <span className="font-medium text-foreground">{what}</span> : 'this transaction'} (<Money amount={t.amount.amount} currency={t.amount.currency} size="inline" />, <DateText value={when} />)
+            The bank no longer reports {what ? <span className="font-medium text-foreground">{what}</span> : 'this transaction'} (<Money amount={t.amount.amount} currency={t.amount.currency} size="inline" fit />, <DateText value={when} />)
             {t.superseded_by ? ', it was replaced by another transaction' : ''}.{' '}
             {m.counts_as_evidence
               ? label + ' shows as paid because of this match.'
@@ -576,7 +576,7 @@ export function DecidedCard({ matches, decision, offline, current, onFocus, othe
             <p key={m.id} className="break-words">
               {bankWords(m.transaction!, m.bank_text_redacted) ?? 'Bank transaction'}
               {', '}
-              <Money amount={m.transaction!.amount.amount} currency={m.transaction!.amount.currency} size="inline" />
+              <Money amount={m.transaction!.amount.amount} currency={m.transaction!.amount.currency} size="inline" fit />
             </p>
           ))}
           {!decision && !unanswered && <p>It was decided or changed elsewhere. Nothing was done from this card.</p>}

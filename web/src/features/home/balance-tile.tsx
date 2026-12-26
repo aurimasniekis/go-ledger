@@ -154,11 +154,11 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
         </ul>
       )}
       {converted && (
-        <p data-testid="balance-converted" className="mt-2 rounded-xl border border-dashed border-border-control px-3 py-2 text-xs text-muted-foreground">
+        <p data-testid="balance-converted" className="@container mt-2 rounded-xl border border-dashed border-border-control px-3 py-2 text-xs text-muted-foreground">
           {converted.amount && (
             <>
               <span className="font-semibold text-foreground">
-                ≈ <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" />
+                ≈ <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" fit />
               </span>{' '}
             </>
           )}

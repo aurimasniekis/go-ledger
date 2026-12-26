@@ -208,9 +208,10 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
 }
 
 /** One fact of the bank's record: the term on the left, the value on the right (wrapping under it when narrow). */
+// Each row is a size container: an amount in it is fitted to the row's width.
 function Fact({ term, children, mono }: { term: string; children: ReactNode; mono?: boolean }) {
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-border py-1.5 last:border-b-0">
+    <div className="@container flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-border py-1.5 last:border-b-0">
       <dt className="text-small text-muted-foreground">{term}</dt>
       <dd className={cn('ml-auto min-w-0 text-right text-small break-words', mono && 'font-mono text-label')}>{children}</dd>
     </div>
@@ -346,7 +347,8 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
   }
   return (
     <div className="space-y-2" data-testid="match-block" data-state={link.state}>
-      <p className="text-small font-semibold">
+      {/* A size container: the amount is fitted to this block, not to a wider ancestor. */}
+      <p className="@container text-small font-semibold">
         {subject.name ?? <span className="text-muted-foreground">Commitment</span>}
         {subject.due && (
           <>
@@ -355,7 +357,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
           </>
         )}
         {' · '}
-        <Money amount={link.amount.amount} currency={link.amount.currency} size="inline" />
+        <Money amount={link.amount.amount} currency={link.amount.currency} size="inline" fit />
       </p>
       {/* One paragraph: the state, the engine's reason and, for a suggestion, that a similarity is a hint, never proof. Run
           together, the lines share their ends, which keeps Confirm and Reject above the fold on a laptop (1440x900). */}
@@ -517,11 +519,11 @@ export function TransactionPanel({
           </Fact>
           <Fact term="Counterparty">{t.bank_text_redacted ? <span className="text-muted-foreground">{TEXT_HIDDEN}</span> : t.counterparty || <span className="text-muted-foreground">None given</span>}</Fact>
           <Fact term="Amount">
-            <Money amount={t.amount.amount} currency={t.amount.currency} signed />
+            <Money amount={t.amount.amount} currency={t.amount.currency} signed fit alignEnd />
           </Fact>
           {t.instructed_amount && (
             <Fact term="Instructed amount">
-              <Money amount={t.instructed_amount.amount} currency={t.instructed_amount.currency} />
+              <Money amount={t.instructed_amount.amount} currency={t.instructed_amount.currency} fit alignEnd />
             </Fact>
           )}
           <Fact term="Status">

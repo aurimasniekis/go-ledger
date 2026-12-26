@@ -400,7 +400,7 @@ function NameLink({ r, wrap = false, className }: { r: Row; wrap?: boolean; clas
         'block rounded-sm font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         // Wrapped names break between words; a word longer than the line still breaks rather than overflow. Below 17rem
         // (a phone at 200 % text) the whole name shows, unclamped.
-        wrap ? 'line-clamp-2 break-words @max-[17rem]:line-clamp-none' : 'truncate',
+        wrap ? 'line-clamp-2 break-words @max-[17rem]/row:line-clamp-none' : 'truncate',
         className,
       )}
     >
@@ -542,20 +542,23 @@ function CommitmentFeed({ rows, facts, ...menu }: ListProps) {
           // "Due" for an occurrence this month that is past due or that an ended commitment still owes; "Next" otherwise.
           const prefix = due && (due.pastDue || ended) ? 'Due ' : due ? 'Next ' : ''
           return (
-            <li key={r.id} data-commitment={r.id} className="@container">
+            <li key={r.id} data-commitment={r.id} className="@container/row">
               <div className="flex items-start gap-3 py-2.5 pr-2 pl-4">
                 <IconBox icon={kindIcon(r.kind)} className="mt-0.5 hidden bg-muted text-muted-foreground @min-[20rem]:grid" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1">
-                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+                  {/* In a row under 14rem (large text on a phone) the menu stays beside the name, and the amount has the whole
+                      line under them, the menu's room too. */}
+                  <div className="flex items-center gap-1 @max-[14rem]/row:grid @max-[14rem]/row:grid-cols-[minmax(0,1fr)_auto]">
+                    {/* The room beside the menu, which the amount fits (Money, `fit`). */}
+                    <div className="@container flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 @max-[14rem]/row:contents">
                       <NameLink r={r} wrap className="min-w-0 flex-[1_1_6rem] text-small" />
                       {r.amount && (
-                        <span className="ml-auto max-w-full shrink-0 text-right" data-part="amount">
-                          <Money amount={r.amount.amount} currency={r.amount.currency} className="text-small" />
+                        <span className="ml-auto max-w-full shrink-0 text-right @max-[14rem]/row:@container @max-[14rem]/row:col-span-2 @max-[14rem]/row:row-start-2 @max-[14rem]/row:ml-0 @max-[14rem]/row:text-left" data-part="amount">
+                          <Money amount={r.amount.amount} currency={r.amount.currency} className="text-small" fit />
                         </span>
                       )}
                     </div>
-                    <span className="-my-2.5 flex shrink-0">
+                    <span className="-my-2.5 flex shrink-0 @max-[14rem]/row:col-start-2 @max-[14rem]/row:row-start-1">
                       <RowMenu r={r} {...menu} />
                     </span>
                   </div>
