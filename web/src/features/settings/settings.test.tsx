@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
+import { render } from '@testing-library/react'
 import { onlineManager } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, none, ok, renderApp, session, signedIn, type Handler, type Reply } from '@/test/fake-api'
@@ -9,6 +10,7 @@ import { leavingAsTold, navigation } from '@/lib/oidc'
 import { makeQueryClient } from '@/lib/query'
 import { GROUPS } from './registry'
 import { INDEX_CARDS } from './settings-pages'
+import { UnsavedBar } from './shared'
 import type { SettingsGroup } from './types'
 
 afterEach(() => {
@@ -1236,5 +1238,36 @@ describe('closing the secret Sheet while its save waits or runs (C-S10-UI-10)', 
     await user.click(await screen.findByRole('button', { name: 'Continue to your provider' }))
     await waitFor(() => expect(told).toEqual([!edited]))
     goTo.mockRestore()
+  })
+})
+
+describe('the unsaved bar and what has the focus', () => {
+  // The bar starts at 400 px, the focused control at 500.
+  it.each([
+    ['moves the page for a control of the page', 'page', 1],
+    ['leaves the page where it is for a control in a sheet above it', 'sheet', 0],
+  ])('%s', (_what, where, moves) => {
+    const Page = ({ bar }: { bar: boolean }) => (
+      <>
+        <main>
+          <input aria-label="page" />
+          {bar && <UnsavedBar count={1} phase="editing" form="f" onDiscard={() => {}} />}
+        </main>
+        <div role="dialog">
+          <input aria-label="sheet" />
+        </div>
+      </>
+    )
+    const { rerender } = render(<Page bar={false} />)
+    const field = screen.getByLabelText(where)
+    const scroll = vi.fn()
+    field.scrollIntoView = scroll
+    field.focus()
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (this === field ? { top: 500, bottom: 540, height: 40 } : { top: 400, bottom: 460, height: 60 }) as DOMRect
+    })
+    rerender(<Page bar />)
+    expect(scroll).toHaveBeenCalledTimes(moves)
+    rect.mockRestore()
   })
 })
