@@ -3,6 +3,7 @@ import { QueryClient } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ALL_GRANTS, fail, installApi, ok, none, renderApp, signedIn, type Handler } from '@/test/fake-api'
+import { ruleKey } from './api'
 import { compilePosition, isSensitive, offsetOf } from './problems'
 import type { MatchingRule, MatchingRuleLastRun } from './types'
 import { runCounts } from './last-run'
@@ -416,6 +417,71 @@ describe('edit rule', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled())
     expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2)
+  })
+
+  it.each([
+    ['is stored', false],
+    ['is refused, as somebody else changed the rule', true],
+  ])('says nothing about a newer version while a save is out, and what is true once it %s', async (_what, theirs) => {
+    let current = rule()
+    let answer = () => {}
+    const held = new Promise<void>((r) => (answer = r))
+    const calls = installApi(
+      routes({
+        [URL1]: () => ok(current),
+        ['PATCH /api/v1/rules/' + ID1]: async (r) => {
+          current = theirs ? rule({ name: 'Renamed elsewhere', version: 2 }) : rule({ ...(r.body as object), version: 2 })
+          const mine = current
+          await held
+          return theirs ? fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 2 } }) : ok(mine)
+        },
+      }),
+    )
+    const client = new QueryClient()
+    renderApp('/admin/rules/' + ID1, client)
+    const user = userEvent.setup()
+    await user.clear(await screen.findByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'My edit')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1))
+    // As when the window gets the focus: the read overtakes the save's answer.
+    await client.refetchQueries({ queryKey: ruleKey(ID1) })
+    expect(client.getQueryData(ruleKey(ID1))).toMatchObject({ version: 2 })
+    // The read is on the page by now: its observers are told on a timer.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByTestId('conflict')).toBeNull()
+    expect(screen.getByRole('main')).not.toHaveTextContent('Nothing was saved')
+    answer()
+    if (theirs) expect(await screen.findByTestId('conflict')).toHaveTextContent('it is now at version 2, and your edits were made on version 1. Nothing was saved.')
+    else {
+      expect(await screen.findByTestId('rule-notice')).toHaveTextContent('Saved. The rule is at version 2.')
+      expect(screen.queryByTestId('conflict')).toBeNull()
+    }
+  })
+
+  it('does not say that nothing was saved while an earlier save has no answer', async () => {
+    let current = rule()
+    installApi(
+      routes({
+        [URL1]: () => ok(current),
+        // Lost on the way back, and what stands afterwards is somebody else's.
+        ['PATCH /api/v1/rules/' + ID1]: () => {
+          current = rule({ name: 'Renamed elsewhere', version: 3 })
+          throw new TypeError('Failed to fetch')
+        },
+      }),
+    )
+    const client = new QueryClient()
+    renderApp('/admin/rules/' + ID1, client)
+    const user = userEvent.setup()
+    await user.clear(await screen.findByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'My edit')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByText(/Not confirmed/)
+    await client.refetchQueries({ queryKey: ruleKey(ID1) })
+    const box = await screen.findByTestId('conflict')
+    expect(box).toHaveTextContent('it is now at version 3, and your edits were made on version 1. Your earlier save got no answer, so it may have been stored.')
+    expect(box).not.toHaveTextContent('Nothing was saved')
   })
 
   it('keeps the edits on a version conflict and loads the current version only on request', async () => {

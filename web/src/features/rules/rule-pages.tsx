@@ -181,8 +181,25 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     return Object.keys(e).length === 0
   }
 
+  /** The form moves on to the answer of its own save. */
+  const answered = (r: MatchingRule, said: string) => {
+    qc.setQueryData(ruleKey(r.id), r)
+    // Not waited for: the question over the page closes on the answer (ADR-0116, point 9).
+    void qc.invalidateQueries({ queryKey: rulesKey })
+    setBase(r)
+    setDraft(toDraft(r))
+    setNotice(said)
+  }
+  const saved = (r: MatchingRule) => answered(r, `Saved. The rule is at version ${r.version}.`)
+  const archivedOrNot = (r: MatchingRule, to: boolean) =>
+    answered(r, to ? 'The rule is archived: it is kept and no longer evaluated. Suggestions it made are dropped at the next matching run.' : 'The rule is active again.')
+
   const save = useSave<MatchingRule>({
     what: 'The rule',
+    // Left with the request out but still on the form (another entry of the same rule): it takes the answer all the same.
+    unheard: (r) => {
+      if (base && onPage.current) saved(r)
+    },
     mutationFn: async () => {
       const body = { name: draft.name.trim(), expression: draft.expression, confirming: draft.confirming, enabled: draft.enabled, priority: priorityNum }
       if (!base) return createRule(body)
@@ -203,18 +220,15 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
       setStored(false)
     },
     onSuccess: async (r) => {
-      qc.setQueryData(ruleKey(r.id), r)
-      // Not waited for: the question over the page closes on the answer (ADR-0116, point 9).
-      void qc.invalidateQueries({ queryKey: rulesKey })
       if (!base) {
+        qc.setQueryData(ruleKey(r.id), r)
+        void qc.invalidateQueries({ queryKey: rulesKey })
         announce(`Rule ${r.name} created.`)
         // Created after the person left: they are not taken back.
         if (onPage.current) await navigate({ to: '/admin/rules/$id', params: { id: r.id }, search: { created: true }, ignoreBlocker: true })
         return
       }
-      setBase(r)
-      setDraft(toDraft(r))
-      setNotice(`Saved. The rule is at version ${r.version}.`)
+      saved(r)
       announce(`Rule ${r.name} saved.`)
     },
     onError: (e) => {
@@ -259,12 +273,12 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     what: 'The rule',
     mutationFn: (to: boolean) => unanswered.send({ version: base!.version, values: { archived: to } }, () => archiveRule(base!, to)),
     onMutate: () => setRowError(undefined),
+    // Left with the request out but still on the form (another entry of the same rule): it takes the answer all the same.
+    unheard: (r, to) => {
+      if (onPage.current) archivedOrNot(r, to)
+    },
     onSuccess: async (r, to) => {
-      qc.setQueryData(ruleKey(r.id), r)
-      void qc.invalidateQueries({ queryKey: rulesKey })
-      setBase(r)
-      setDraft(toDraft(r))
-      setNotice(to ? 'The rule is archived: it is kept and no longer evaluated. Suggestions it made are dropped at the next matching run.' : 'The rule is active again.')
+      archivedOrNot(r, to)
       announce(to ? 'Rule archived.' : 'Rule unarchived.')
     },
     onError: (e) => {
@@ -272,6 +286,11 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
       if (isConflict(e) || lostAnswer(e)) void qc.invalidateQueries({ queryKey: ruleKey(base!.id) })
     },
   })
+
+  // A newer version read while a save of this form is out may be that save: nothing is said until its answer is here.
+  // One that got no answer may be in it too, so then nothing says that nothing was saved (ADR-0116, point 8).
+  const out = [save, archive].some((s) => s.tracked.now() === 'sent')
+  const perhapsSaved = !!base && unanswered.on(base.version)
 
   const rereadRule = () => qc.invalidateQueries({ queryKey: ruleKey(base!.id) })
   /** The page takes the rule over, as after a save of its own. */
@@ -349,10 +368,10 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         )}
         <FormError message={rowError} behind={unarchiving} />
         {stored && <StoredNote>{storedText(dirty)}</StoredNote>}
-        {conflicted && (
+        {conflicted && !out && (
           <div role="alert" data-testid="conflict" className="space-y-2 rounded-xl border border-status-error bg-status-error-bg p-3 text-sm text-status-error">
             <p>
-              {own ? 'Your earlier save was stored, and this rule has changed since too' : 'This rule has changed since you opened it'}: it is now at version {latest!.version}, and your edits were made on version {base!.version}. {!own && 'Nothing was saved. '}Your edits are kept below; load the current version to see what changed and
+              {own ? 'Your earlier save was stored, and this rule has changed since too' : 'This rule has changed since you opened it'}: it is now at version {latest!.version}, and your edits were made on version {base!.version}. {!own && (perhapsSaved ? 'Your earlier save got no answer, so it may have been stored. ' : 'Nothing was saved. ')}Your edits are kept below; load the current version to see what changed and
               decide again.
             </p>
             <Button

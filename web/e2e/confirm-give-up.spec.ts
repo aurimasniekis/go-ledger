@@ -429,6 +429,100 @@ for (const q of ruleQuestions)
     await expect(page.locator(NOTICES)).toHaveCount(0)
   })
 
+/** Has the request reach the server and keeps its answer until `release`. */
+async function holdAnswer(page: Page) {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let stored = 0
+  await page.route('**/api/v1/rules/**', async (r) => {
+    if (r.request().method() === 'GET') return r.fallback()
+    const response = await r.fetch()
+    stored++
+    await held
+    await r.fulfill({ response })
+  })
+  return { stored: () => stored, release: () => release() }
+}
+
+/** The page reads again, as it does when the window gets the focus. */
+async function focusRead(page: Page, id: string) {
+  const read = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === '/api/v1/rules/' + id)
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await read
+  await settle(page)
+}
+
+for (const q of ruleQuestions)
+  test(`${q.name}: a read that overtakes the answer says nothing about a newer version`, async ({ page }) => {
+    await signIn(page)
+    const rule = await q.rule(page)
+    await go(page, '/admin/rules/' + rule.id)
+    const confirm = await q.ask(page)
+    const answer = await holdAnswer(page)
+    await page.getByRole('alertdialog').getByRole('button', { name: confirm, exact: true }).click()
+    await expect.poll(answer.stored).toBe(1)
+    await focusRead(page, rule.id)
+    await expect(page.getByTestId('conflict')).toHaveCount(0)
+    await expect(page.getByText('Nothing was saved')).toHaveCount(0)
+    answer.release()
+    await expect(page.getByTestId('rule-notice')).toHaveText(q.saved)
+    await expect(page.getByText(`· version ${q.version}`)).toBeVisible()
+    await expect(page.getByTestId('conflict')).toHaveCount(0)
+  })
+
+// Two entries of one rule that differ only in the search: the form stays, while the question counts as left.
+for (const q of ruleQuestions)
+  test(`${q.name}: Back to the entry with ?created=true ends with the new version and no false line`, async ({ page }) => {
+    await signIn(page)
+    const rule = await q.rule(page)
+    await go(page, `/admin/rules/${rule.id}?created=true`)
+    await expect(page.getByTestId('rule-notice')).toBeVisible()
+    await page.evaluate((to) => history.pushState({ __TSR_index: history.state.__TSR_index + 1, key: 'e2e2', __TSR_key: 'e2e2' }, '', to), '/admin/rules/' + rule.id)
+    const confirm = await q.ask(page)
+    const answer = await holdAnswer(page)
+    await page.getByRole('alertdialog').getByRole('button', { name: confirm, exact: true }).click()
+    await expect.poll(answer.stored).toBe(1)
+    await page.goBack()
+    await expect(page).toHaveURL(/created=true$/)
+    answer.release()
+    await expect(page.locator(NOTICES)).toHaveText(/The rule was saved/)
+    await expect(page.getByTestId('rule-notice')).toHaveText(q.saved)
+    await expect(page.getByText(`· version ${q.version}`)).toBeVisible()
+    await settle(page)
+    await expect(page.getByTestId('conflict')).toHaveCount(0)
+    await expect(page.getByText('This rule is archived')).toHaveCount(0)
+  })
+
+test('somebody else changes the rule while a save is out: reported after the answer, and the save is refused', async ({ page }) => {
+  await signIn(page)
+  const rule = await newRule(page)
+  await go(page, '/admin/rules/' + rule.id)
+  await page.getByLabel('Name').fill('Mine ' + rule.id)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let pressed = 0
+  await page.route('**/api/v1/rules/' + rule.id, async (r) => {
+    if (r.request().method() !== 'PATCH') return r.fallback()
+    pressed++
+    await held
+    await r.fallback()
+  })
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect.poll(() => pressed).toBe(1)
+  // Around the page's routes, so it is not held: it reaches the server first.
+  const session = (await (await page.request.get(url + '/api/v1/auth/session')).json()) as { csrf_token: string }
+  const theirs = await page.request.patch(url + '/api/v1/rules/' + rule.id, {
+    data: JSON.stringify({ priority: 7 }),
+    headers: { 'X-CSRF-Token': session.csrf_token, 'Content-Type': 'application/merge-patch+json', 'If-Match': `"${rule.version}"`, Origin: url },
+  })
+  expect(theirs.ok()).toBe(true)
+  await focusRead(page, rule.id)
+  await expect(page.getByTestId('conflict')).toHaveCount(0)
+  release()
+  await expect(page.getByTestId('conflict')).toContainText('it is now at version 2, and your edits were made on version 1. Nothing was saved.')
+  expect(await getRule(page, rule.id)).toMatchObject({ version: 2, priority: 7 })
+})
+
 for (const q of ruleQuestions)
   test(`${q.name}: the question closes on the answer, not after the rule is read again`, async ({ page }) => {
     await signIn(page)
