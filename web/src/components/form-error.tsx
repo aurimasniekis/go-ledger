@@ -13,11 +13,11 @@ const breakable = (message: string) => message.split(/(?<=[a-z0-9][_.])(?=[a-z0-
  * A form-level error. It takes focus when it appears so keyboard and screen-reader users land on it;
  * field errors stay next to their fields.
  */
-export function FormError({ message, id, className }: { message?: string; id?: string; className?: string }) {
+export function FormError({ message, id, className, behind }: { message?: string; id?: string; className?: string; /** A question lies over it and says the same: the focus stays there. */ behind?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (message) ref.current?.focus()
-  }, [message])
+    if (message && !behind) ref.current?.focus()
+  }, [message, behind])
   // On a kept page the notice already says that the session ended; the server's words for it would read as a second,
   // different problem.
   const { over, refusal } = useSessionEnd()
