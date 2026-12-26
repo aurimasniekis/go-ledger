@@ -1,3 +1,4 @@
+import { boxesTogether } from './boxes'
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectFocusRing } from './focus-ring'
@@ -209,7 +210,7 @@ for (const theme of reflowThemes)
       // After a refusal the dialog is taller: it has moved down to the buttons by itself.
       if (wrong) for (const button of ['Confirm and delete', 'Cancel']) await expect(dialog.getByRole('button', { name: button })).toBeInViewport({ ratio: 0.99 })
       // Without scrolling, at least the edge of the first button shows that there is more.
-      const [box, cancel] = [await dialog.boundingBox(), await dialog.getByRole('button', { name: 'Cancel' }).boundingBox()]
+      const [box, cancel] = await boxesTogether(page, dialog, dialog.getByRole('button', { name: 'Cancel' }))
       expect(cancel!.y + 12, 'the first button is cut visibly').toBeLessThan(box!.y + box!.height)
       for (const button of ['Confirm and delete', 'Cancel']) {
         await dialog.getByRole('button', { name: button }).scrollIntoViewIfNeeded()

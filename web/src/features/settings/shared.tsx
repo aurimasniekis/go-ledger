@@ -1,4 +1,4 @@
-import { useId, type ComponentType, type ReactNode, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, type ComponentType, type ReactNode, type Ref } from 'react'
 import { CircleCheck, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Band } from '@/components/band'
@@ -244,8 +244,39 @@ export function SettingRow({
  */
 export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, className }: { count: number; invalid?: number; /** 'unconfirmed': no answer or a 5xx, so it may be saved. */ phase: 'editing' | 'pending' | 'failed' | 'unconfirmed'; form: string; onDiscard: () => void; className?: string }) {
   const pending = phase === 'pending'
+  const bar = useRef<HTMLDivElement>(null)
+  // The page's scroll padding (index.css) follows the bar's height, which changes with the width, the text size and what
+  // the bar says. A bar that appears or grows over a focused control of its own page scrolls it clear; a dialog or sheet
+  // above the page is not its business.
+  const setHeight = () => document.documentElement.style.setProperty('--unsaved-bar-h', bar.current!.offsetHeight + 'px')
+  // After every render, so that a scroll the page makes in the same commit (to a refused value and its message) already
+  // knows about a line the bar has gained. The observer below is for what no render says: the width and the text size.
+  useLayoutEffect(setHeight)
+  useLayoutEffect(() => {
+    const el = bar.current!
+    const measure = () => {
+      setHeight()
+      const at = document.activeElement
+      if (!at || el.contains(at) || !el.closest('main')?.contains(at)) return
+      const r = at.getBoundingClientRect()
+      const top = el.getBoundingClientRect().top
+      if (r.top >= window.innerHeight || r.bottom <= top) return
+      // Taller than the room above the bar, anything shows its start. A text area is left alone: the browser keeps the
+      // caret in view, and where the caret is cannot be asked without copying the text.
+      if (r.height <= top) at.scrollIntoView?.({ block: 'nearest' })
+      else if (!(at instanceof HTMLTextAreaElement)) at.scrollIntoView?.({ block: 'start' })
+    }
+    measure()
+    const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
+    sizes?.observe(el)
+    return () => {
+      sizes?.disconnect()
+      document.documentElement.style.removeProperty('--unsaved-bar-h')
+    }
+  }, [])
   return (
     <div
+      ref={bar}
       data-unsaved-bar
       className={cn(
         'pointer-events-none sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 bg-linear-to-t from-background from-50% to-transparent pt-4 pb-2 lg:bottom-0 lg:pb-4',

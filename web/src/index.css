@@ -349,12 +349,28 @@ html[data-keeps-place] body {
 
 /* Below lg the tab bar is fixed over the foot of the page: whatever is scrolled into view (the keyboard focus, an anchor, a
    notice focused by code) stops above it (WCAG 2.4.11), here for every page. The bar is 3.5rem and its border, plus the
-   safe area; the rest of the 4rem leaves room for a focus ring. A page adds a scroll margin only for what it sticks above
-   the bar itself (settings' unsaved bar). */
+   safe area; the rest of the 4rem leaves room for a focus ring. */
 @media (width < 64rem) {
   html:has([data-shell='tabs']) {
     scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom));
   }
+}
+
+/* Settings' unsaved bar sticks to the foot of the page, above the tab bar: the same padding, as high as the bar really is
+   (--unsaved-bar-h, set by the bar) plus what it sits above. It takes the place of the tab bar's padding, it does not add
+   to it. The bar's own buttons are inside the padded strip and must not scroll the page when they get the focus. */
+html:has([data-unsaved-bar]) {
+  --unsaved-pad: var(--unsaved-bar-h, 0px);
+  scroll-padding-bottom: var(--unsaved-pad);
+}
+@media (width < 64rem) {
+  html:has([data-shell='tabs']):has([data-unsaved-bar]) {
+    --unsaved-pad: calc(var(--unsaved-bar-h, 0px) + 3.5rem + env(safe-area-inset-bottom));
+    scroll-padding-bottom: var(--unsaved-pad);
+  }
+}
+[data-unsaved-bar] button {
+  scroll-margin-bottom: calc(-1 * var(--unsaved-pad, 0px));
 }
 
 /* A page title the shell focused after a navigation (S2b): it is not a control, so no focus ring is drawn on it. */

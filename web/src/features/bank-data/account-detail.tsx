@@ -226,7 +226,7 @@ function BankFacts({ a, connection }: { a: BankAccountEntry; connection?: BankCo
 export function AccountDetailPage({ id }: { id: string }) {
   return (
     <BankReadGate title="Account" hidden="This account and its balances are not shown.">
-      <AccountDetail id={id} />
+      <AccountDetail key={id} id={id} />
     </BankReadGate>
   )
 }
