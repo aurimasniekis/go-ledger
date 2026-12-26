@@ -206,7 +206,7 @@ function AccountRow({ a, connection, disconnected, why, counts }: { a: BankAccou
   const off = why === 'application_off'
   const fetch = why ? OFF_FETCH[why] : worstFetch([shownFreshness(a.freshness, a.freshness.last_error?.kind, connection)])
   return (
-    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-1 py-3 hover:bg-muted/50 sm:flex-nowrap" data-testid="account-row" data-account-id={a.id} data-freshness={a.freshness.state}>
+    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-1 py-3 hover:bg-muted/50 sm:@min-[22rem]:flex-nowrap" data-testid="account-row" data-account-id={a.id} data-freshness={a.freshness.state}>
       <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
         {initials(a.institution.name)}
       </span>
@@ -300,7 +300,7 @@ function GroupCard({ g, outlook, bank }: { g: AccountGroup; outlook: Outlook | u
           {gone}
         </p>
       )}
-      <ul className="divide-y divide-border" aria-label={`${PURPOSES[g.purpose].label} accounts`}>
+      <ul className="@container divide-y divide-border" aria-label={`${PURPOSES[g.purpose].label} accounts`}>
         {g.accounts.map((a) => (
           <AccountRow
             key={a.id}

@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { SheetContent } from '@/components/sheet'
 import { GuardedSheet } from '@/components/sheet-guard'
+import { SideScroll } from '@/components/side-scroll'
 import { EmptyState, LoadingState } from '@/components/state-panels'
 import { useSaysMeUnread } from '@/components/me-unread'
 import { holds, useMe } from '@/lib/auth'
@@ -444,63 +445,65 @@ function CommitmentTable({ rows, facts, show, sort, onSort, ...menu }: ListProps
   return (
     <div className="@container">
       <Card className="overflow-hidden">
-        <table className="w-full @min-[40rem]:table-fixed text-left text-small" data-testid="commitments-table">
-          <caption className="sr-only">
-            Commitments, {SHOWS.find((s) => s.key === show)!.label.toLowerCase()}, {SORT_WORDS[sort.key][sort.dir]}
-          </caption>
-          <thead className="border-b border-border">
-            <tr>
-              <SortHeader k="name" label="Name" sort={sort} onSort={onSort} className={cn(TH, 'pl-4')} />
-              <th scope="col" className={cn(TH, 'hidden w-36 @min-[60rem]:table-cell')}>
-                Kind
-              </th>
-              <th scope="col" className={cn(TH, 'hidden w-52 @min-[56rem]:table-cell')}>
-                Schedule
-              </th>
-              <SortHeader k="next" label="Next due" sort={sort} onSort={onSort} className={cn(TH, '@min-[40rem]:w-44')} />
-              <th scope="col" className={cn(TH, '@min-[40rem]:w-44')}>
-                This month
-              </th>
-              <th scope="col" className={cn(TH, '@min-[40rem]:w-36 text-right')}>
-                Amount
-              </th>
-              <th scope="col" className="@min-[40rem]:w-14 pr-4">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {rows.map((r) => (
-              <tr key={r.id} data-commitment={r.id} className="h-13 align-middle hover:bg-muted/40">
-                <td className="py-2 pr-3 pl-4 @max-[40rem]:min-w-[11.5rem]">
-                  <span className="flex min-w-0 items-center gap-3">
-                    <IconBox icon={kindIcon(r.kind)} className="bg-muted text-muted-foreground" />
-                    <span className="min-w-0">
-                      <NameLink r={r} className="@max-[40rem]:break-words @max-[40rem]:whitespace-normal" />
-                      <SubFacts r={r} />
-                    </span>
-                  </span>
-                </td>
-                <td className="hidden truncate px-3 py-2 text-muted-foreground @min-[60rem]:table-cell">{kindLabel(r.kind)}</td>
-                <td className="hidden px-3 py-2 text-muted-foreground @min-[56rem]:table-cell">{r.schedule ? describeSchedule(r.schedule) : '—'}</td>
-                <td className="px-3 py-2">
-                  <NextDue r={r} facts={facts} />
-                </td>
-                <td className="px-3 py-2">
-                  <span className="flex min-w-0">
-                    <MonthStatus r={r} facts={facts} />
-                  </span>
-                </td>
-                <td className="px-3 py-2 text-right">{r.amount ? <Money amount={r.amount.amount} currency={r.amount.currency} /> : '—'}</td>
-                <td className="py-2 pr-4 pl-1 text-right">
-                  <span className="flex justify-end">
-                    <RowMenu r={r} {...menu} />
-                  </span>
-                </td>
+        <SideScroll label="Commitments" cue="Scroll sideways for every column" className="focus-visible:-outline-offset-2" cueClassName="px-4 pb-2">
+          <table className="w-full @min-[40rem]:table-fixed text-left text-small" data-testid="commitments-table">
+            <caption className="sr-only">
+              Commitments, {SHOWS.find((s) => s.key === show)!.label.toLowerCase()}, {SORT_WORDS[sort.key][sort.dir]}
+            </caption>
+            <thead className="border-b border-border">
+              <tr>
+                <SortHeader k="name" label="Name" sort={sort} onSort={onSort} className={cn(TH, 'pl-4')} />
+                <th scope="col" className={cn(TH, 'hidden w-36 @min-[60rem]:table-cell')}>
+                  Kind
+                </th>
+                <th scope="col" className={cn(TH, 'hidden w-52 @min-[56rem]:table-cell')}>
+                  Schedule
+                </th>
+                <SortHeader k="next" label="Next due" sort={sort} onSort={onSort} className={cn(TH, '@min-[40rem]:w-44')} />
+                <th scope="col" className={cn(TH, '@min-[40rem]:w-44')}>
+                  This month
+                </th>
+                <th scope="col" className={cn(TH, '@min-[40rem]:w-36 text-right')}>
+                  Amount
+                </th>
+                <th scope="col" className="@min-[40rem]:w-14 pr-4">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {rows.map((r) => (
+                <tr key={r.id} data-commitment={r.id} className="h-13 align-middle hover:bg-muted/40">
+                  <td className="py-2 pr-3 pl-4 @max-[40rem]:min-w-[11.5rem]">
+                    <span className="flex min-w-0 items-center gap-3">
+                      <IconBox icon={kindIcon(r.kind)} className="bg-muted text-muted-foreground" />
+                      <span className="min-w-0">
+                        <NameLink r={r} className="@max-[40rem]:break-words @max-[40rem]:whitespace-normal" />
+                        <SubFacts r={r} />
+                      </span>
+                    </span>
+                  </td>
+                  <td className="hidden truncate px-3 py-2 text-muted-foreground @min-[60rem]:table-cell">{kindLabel(r.kind)}</td>
+                  <td className="hidden px-3 py-2 text-muted-foreground @min-[56rem]:table-cell">{r.schedule ? describeSchedule(r.schedule) : '—'}</td>
+                  <td className="px-3 py-2">
+                    <NextDue r={r} facts={facts} />
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className="flex min-w-0">
+                      <MonthStatus r={r} facts={facts} />
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-right">{r.amount ? <Money amount={r.amount.amount} currency={r.amount.currency} /> : '—'}</td>
+                  <td className="py-2 pr-4 pl-1 text-right">
+                    <span className="flex justify-end">
+                      <RowMenu r={r} {...menu} />
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </SideScroll>
       </Card>
     </div>
   )
