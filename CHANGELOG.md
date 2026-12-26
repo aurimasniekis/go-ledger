@@ -29,6 +29,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
+- **Accounts says "Access until", as Bank connections does** (web), instead of "Consent until", and does not offer **Refresh all** while no bank can be refreshed, for example when every bank needs reconnecting.
 - **A question keeps still while it works, and shows where the focus is** (web): its button says "Working…" without changing width, no button moves, and the focus stays on the pressed button. The focus ring on Cancel shows also after a mouse press. On a page that could not load offline, one box ("Not available offline", now with **Try again**) says so, instead of three.
 - **The unsaved-changes bar in Settings no longer covers what has the keyboard focus** (web): with large text on a narrow screen, "Changing the client credentials" and other links and disclosures could be partly behind the bar. The page's scroll space now follows the bar's real height, also when the bar appears over the focused control, and a value the page itself refuses is shown with its message above the bar. A text area taller than the room above the bar is not moved, so that the browser keeps the line you are typing in view.
 - **The phone's tab bar no longer hides what has the keyboard focus** (web): below 1024 px, tabbing down a page could leave the focused row, link or field partly or fully behind the bar. Pages now stop scrolling above it, also for links within a page and for messages the app brings into view, and a text field reached with Tab is brought up whole.

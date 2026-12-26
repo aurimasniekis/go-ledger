@@ -408,7 +408,7 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
                 </p>
                 {end && (
                   <p data-testid="bank-consent" data-soon={soon ? 'true' : 'false'} className={cn('text-label', soon ? 'font-semibold text-status-stale' : 'text-muted-foreground')}>
-                    {end === 'ran_out' ? 'Access ran out' : 'Consent until'} <ConsentDate c={c} />
+                    {end === 'ran_out' ? 'Access ran out' : 'Access until'} <ConsentDate c={c} />
                   </p>
                 )}
                 {accessEnded(c) && (
@@ -420,8 +420,9 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
             )
           })}
         </ul>
-        {canWrite && (
-          <Button className="mt-3 w-full" onClick={() => void refreshAll()} disabled={busy || !online || !items.some((c) => c.status === 'active')} title={!online ? 'Not available offline' : undefined}>
+        {/* Not while a refresh can help no bank: then the Reconnect links are what there is to do. */}
+        {canWrite && (busy || items.some((c) => c.status === 'active' && !accessEnded(c))) && (
+          <Button className="mt-3 w-full" onClick={() => void refreshAll()} disabled={busy || !online} title={!online ? 'Not available offline' : undefined}>
             <RefreshCw aria-hidden className={cn('size-4', busy && 'motion-safe:animate-spin')} />
             {busy ? 'Refreshing…' : 'Refresh all'}
           </Button>
