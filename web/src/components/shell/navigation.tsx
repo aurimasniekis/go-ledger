@@ -145,6 +145,31 @@ const TAB_HELD = 'bg-secondary text-secondary-foreground'
 const held = (shown: ViewerShown, key: string) => shown?.via === 'touch' && shown.key === key
 
 /**
+ * For a text field reached with Tab the browser only brings the caret into view, so the rest of the field can stay under
+ * the bar. This brings the whole field up, once the browser has done its part; the scroll padding in index.css says how
+ * far. A press or a tap is left alone, and so is everything from lg up, where there is no bar.
+ */
+function useWholeFieldOnTab() {
+  useEffect(() => {
+    let tabbed = false
+    const key = (e: KeyboardEvent) => (tabbed = e.key === 'Tab')
+    const press = () => (tabbed = false)
+    const focus = ({ target }: FocusEvent) => {
+      if (!tabbed || !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return
+      if (window.matchMedia?.('(width < 64rem)').matches) requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest' }))
+    }
+    document.addEventListener('keydown', key, true)
+    document.addEventListener('pointerdown', press, true)
+    document.addEventListener('focusin', focus)
+    return () => {
+      document.removeEventListener('keydown', key, true)
+      document.removeEventListener('pointerdown', press, true)
+      document.removeEventListener('focusin', focus)
+    }
+  }, [])
+}
+
+/**
  * The phone tab bar (spec v2 1.2): Home, Accounts, Transactions, Month and More, each at least 44 px tall (56 here),
  * a 20 px icon over an 11 px label. More opens the More sheet and carries the Review count. Above 100 % text, holding a
  * tab or keeping keyboard focus on it shows its label at the text size above the bar (tab-label-viewer.tsx).
@@ -157,6 +182,7 @@ export function TabBar() {
   const more = moreAreas(areas)
   const moreCurrent = (!!current && more.some((a) => a.key === current)) || ACCOUNT_PAGES.some((p) => pageCurrent(p.to, pathname))
   const viewer = useTabLabelViewer()
+  useWholeFieldOnTab()
   return (
     <nav
       aria-label="Main"
