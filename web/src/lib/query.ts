@@ -2,7 +2,7 @@ import { MutationCache, QueryCache, QueryClient, type Mutation } from '@tanstack
 import { ApiError } from '@/lib/api'
 import { attentionKey } from '@/lib/attention'
 import { mayBeSaved, nameOf } from '@/lib/saves'
-import { answerStillOut, noteNotSaved, sessionEnd } from '@/lib/session-end'
+import { answerStillOut, noteNotSaved, noteStillOut, sessionEnd } from '@/lib/session-end'
 
 // A response that says the session is confined to enrolment means the cached session is out of date: refetch it so the
 // gate in RequireSession reacts. (A session that is gone is noticed by apiFetch, for every request.)
@@ -35,7 +35,11 @@ export function makeQueryClient() {
         const ended = sessionEnd().refusal !== undefined || (err instanceof ApiError && err.status === 401 && err.code === 'unauthenticated')
         // Only what the error proves: after a lost answer it may be stored.
         const counted = answerStillOut(m, mayBeSaved(err) ? 'lost' : 'refused')
-        if (!counted && ended && waited.has(m) && !m.meta?.readOnly && !mayBeSaved(err)) noteNotSaved(nameOf(m))
+        // A lost answer that comes before the page takes in the end of the session is named as not known.
+        if (!counted && ended && waited.has(m) && !m.meta?.readOnly) {
+          if (mayBeSaved(err)) noteStillOut(m, nameOf(m))
+          else noteNotSaved(nameOf(m))
+        }
         react(err, m.options.mutationKey)
       },
       // The shell's attention counts (Review badge, AreaNav) are cached for 5 min; any successful write may change them
