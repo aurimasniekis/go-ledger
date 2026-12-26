@@ -291,6 +291,52 @@ describe('The shared line when /me fails', () => {
     expect(spoken()).not.toContain(ME_UNREAD)
   })
 
+  it('is spoken once also on a way back through Home', async () => {
+    open('/merchants', '403')
+    await waitFor(() => expect(spoken()).toContain(ME_UNREAD), { timeout: 3000 })
+    const said: string[] = []
+    const region = document.querySelector('[data-announcer="polite"]')!
+    const seen = new MutationObserver(() => said.push(region.textContent ?? ''))
+    seen.observe(region, { childList: true, subtree: true, characterData: true })
+    await userEvent.click(screen.getAllByRole('link', { name: 'Home' })[0]!)
+    await screen.findByText(/Home not loaded/)
+    expect(line()).not.toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('link', { name: 'Month' })[0]!)
+    await waitFor(() => expect(line()).toBeInTheDocument())
+    await act(() => new Promise<void>((r) => setTimeout(r, 900)))
+    seen.disconnect()
+    expect(said.filter((t) => t.includes(ME_UNREAD))).toEqual([])
+  })
+
+  it('says Trying again while a press is answered, keeps the focus, and speaks again when it fails too', async () => {
+    let held: Promise<void> = Promise.resolve()
+    installApi({ ...signedIn(undefined, GRANTS), ...ROUTES, 'GET /api/v1/me': () => held.then(() => fail(500, 'internal', 'boom')) })
+    const client = makeQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    renderApp('/merchants', client)
+    await waitFor(() => expect(spoken()).toContain(ME_UNREAD), { timeout: 3000 })
+    const said: string[] = []
+    const region = document.querySelector('[data-announcer="polite"]')!
+    const seen = new MutationObserver(() => said.push(region.textContent ?? ''))
+    seen.observe(region, { childList: true, subtree: true, characterData: true })
+    // A read of /me that nobody pressed for says nothing.
+    await act(() => client.refetchQueries({ queryKey: ['me'] }))
+    await act(() => new Promise<void>((r) => setTimeout(r, 900)))
+    expect(said.filter((t) => t.includes(ME_UNREAD))).toEqual([])
+    let answer = () => {}
+    held = new Promise<void>((r) => void (answer = r))
+    const button = within(line()!.closest<HTMLElement>('[data-me-unread]')!).getByRole('button', { name: 'Try again' })
+    await userEvent.click(button)
+    await waitFor(() => expect(button).toHaveAccessibleName('Trying again…'))
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveFocus()
+    answer()
+    await waitFor(() => expect(button).toHaveAccessibleName('Try again'))
+    expect(button).toHaveFocus()
+    await waitFor(() => expect(said.filter((t) => t.includes(ME_UNREAD))).toHaveLength(1))
+    seen.disconnect()
+  })
+
   it('is not there while /me is slow', async () => {
     installApi({ ...signedIn(undefined, GRANTS), ...ROUTES, 'GET /api/v1/me': () => new Promise<never>(() => {}) })
     renderApp('/merchants', makeQueryClient())

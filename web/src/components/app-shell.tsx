@@ -8,6 +8,7 @@ import { ToastProvider } from '@/components/toast'
 import { MeUnreadLine, MeUnreadProvider } from '@/components/me-unread'
 import { DisconnectedState } from '@/components/state-panels'
 import { isNetworkError, useOnline } from '@/lib/connection'
+import { cn } from '@/lib/utils'
 import { oidcErrorMessage } from '@/lib/oidc'
 import { useMe, useSession } from '@/lib/auth'
 import { ReportingZoneContext } from '@/lib/reporting-zone'
@@ -16,7 +17,7 @@ import { FormError } from '@/components/form-error'
 import { AreaNav, Rail, TabBar } from '@/components/shell/navigation'
 import { AccountMenu, SearchPlaceholder, ThemeToggle } from '@/components/shell/top-bar'
 import { FreshnessPill } from '@/components/shell/freshness-pill'
-import { ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
+import { SLOT_ON_DESKTOP, ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
 import { SignedOutHeader } from '@/components/signed-out'
 import { MoneyScope } from '@/components/money'
 import { documentTitle } from '@/components/shell/nav-model'
@@ -72,7 +73,7 @@ export function AppShell() {
                       {navigable && !slot && (
                         // At least 12rem wide (or the column): beside the floated avatar on a page without a title above it (a
                         // transaction at 200 % text), the slot moves under the avatar instead of squeezing the pill.
-                        <div data-shell-after-title className="mb-4 flex min-w-[min(12rem,100%)] flex-col items-start gap-3 empty:hidden lg:[&:not(:has(>nav,>[data-me-unread]))]:hidden">
+                        <div data-shell-after-title className={cn('mb-4 flex min-w-[min(12rem,100%)] flex-col items-start gap-3 empty:hidden', SLOT_ON_DESKTOP)}>
                           <UnderTitle />
                         </div>
                       )}
