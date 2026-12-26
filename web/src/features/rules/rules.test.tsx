@@ -484,6 +484,103 @@ describe('edit rule', () => {
     expect(box).not.toHaveTextContent('Nothing was saved')
   })
 
+  it('reports somebody else’s change that no save of this form met, without saying that nothing was saved', async () => {
+    let current = rule()
+    installApi(routes({ [URL1]: () => ok(current) }))
+    const client = new QueryClient()
+    renderApp('/admin/rules/' + ID1, client)
+    await screen.findByLabelText('Name')
+    current = rule({ name: 'Renamed elsewhere', version: 2 })
+    await client.refetchQueries({ queryKey: ruleKey(ID1) })
+    const box = await screen.findByTestId('conflict')
+    expect(box).toHaveTextContent('it is now at version 2, and your edits were made on version 1. Your edits are kept below')
+    expect(box).not.toHaveTextContent('Nothing was saved')
+  })
+
+  it('does not say beside "Saved" that nothing was saved, when somebody else changed the rule after it', async () => {
+    let current = rule()
+    let answer = () => {}
+    const held = new Promise<void>((r) => (answer = r))
+    const calls = installApi(
+      routes({
+        [URL1]: () => ok(current),
+        ['PATCH /api/v1/rules/' + ID1]: async (r) => {
+          const mine = rule({ ...(r.body as object), version: 2 })
+          // Stored, and changed by somebody else before the answer arrives.
+          current = rule({ ...mine, priority: 7, version: 3 })
+          await held
+          return ok(mine)
+        },
+      }),
+    )
+    const client = new QueryClient()
+    renderApp('/admin/rules/' + ID1, client)
+    const user = userEvent.setup()
+    await user.clear(await screen.findByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'My edit')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1))
+    await client.refetchQueries({ queryKey: ruleKey(ID1) })
+    answer()
+    expect(await screen.findByTestId('rule-notice')).toHaveTextContent('Saved. The rule is at version 2.')
+    await client.refetchQueries({ queryKey: ruleKey(ID1) })
+    const box = await screen.findByTestId('conflict')
+    expect(box).toHaveTextContent('it is now at version 3, and your edits were made on version 2.')
+    expect(box).not.toHaveTextContent('Nothing was saved')
+  })
+
+  it('never has the newer-version alert on the page during a plain save, not even for a moment', async () => {
+    let current = rule()
+    installApi(routes({ [URL1]: () => ok(current), ['PATCH /api/v1/rules/' + ID1]: (r) => ok((current = rule({ ...(r.body as object), version: 2 }))), 'GET /api/v1/rules': page([]) }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.clear(await screen.findByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'My edit')
+    let seen = 0
+    const watch = new MutationObserver(() => void (screen.queryByTestId('conflict') && seen++))
+    watch.observe(document.body, { subtree: true, childList: true })
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByTestId('rule-notice')
+    await new Promise((r) => setTimeout(r, 50))
+    watch.disconnect()
+    expect(seen).toBe(0)
+  })
+
+  it('keeps what was typed while a save was out, as a change on the new version', async () => {
+    let current = rule()
+    let answer = () => {}
+    const held = new Promise<void>((r) => (answer = r))
+    const calls = installApi(
+      routes({
+        [URL1]: () => ok(current),
+        ['PATCH /api/v1/rules/' + ID1]: async (r) => {
+          current = rule({ ...current, ...(r.body as object), version: current.version + 1 })
+          const mine = current
+          await held
+          return ok(mine)
+        },
+        'GET /api/v1/rules': page([]),
+      }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    const name = await screen.findByLabelText('Name')
+    await user.clear(name)
+    // The server trims the name: what it answers is taken, since nothing was typed there since.
+    await user.type(name, 'My edit ')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1))
+    await user.clear(screen.getByLabelText('Priority'))
+    await user.type(screen.getByLabelText('Priority'), '7')
+    answer()
+    expect(await screen.findByTestId('rule-notice')).toHaveTextContent('Saved. The rule is at version 2.')
+    expect(screen.getByLabelText('Priority')).toHaveValue('7')
+    expect(screen.getByLabelText('Name')).toHaveValue('My edit')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2))
+    expect(calls.filter((c) => c.method === 'PATCH')[1]).toMatchObject({ headers: { 'If-Match': '"2"' }, body: { priority: 7 } })
+  })
+
   it('keeps the edits on a version conflict and loads the current version only on request', async () => {
     let current = rule()
     const calls = installApi(

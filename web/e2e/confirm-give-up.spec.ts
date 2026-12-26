@@ -523,6 +523,75 @@ test('somebody else changes the rule while a save is out: reported after the ans
   expect(await getRule(page, rule.id)).toMatchObject({ version: 2, priority: 7 })
 })
 
+test('two rules opened one after the other: going back two entries at once shows the first, and saving writes it', async ({ page }) => {
+  await signIn(page)
+  const b = await newRule(page)
+  const a = await newRule(page)
+  const before = await getRule(page, a.id)
+  await go(page, '/admin/rules')
+  for (const rule of [b, a]) {
+    await page.locator(`a[href="/admin/rules/${rule.id}"]`).filter({ visible: true }).first().click()
+    await expect(page.getByText('Identifier ' + rule.id)).toBeVisible()
+    if (rule === b) await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Matching rules' }).click()
+  }
+  await page.evaluate(() => history.go(-2))
+  await expect(page).toHaveURL(new RegExp(b.id))
+  await expect(page.getByText('Identifier ' + b.id)).toBeVisible()
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Written to B ' + b.id)
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByTestId('rule-notice')).toHaveText('Saved. The rule is at version 2.')
+  expect(await getRule(page, b.id)).toMatchObject({ name: 'Written to B ' + b.id, version: 2 })
+  expect(await getRule(page, a.id)).toEqual(before)
+})
+
+test('a plain save never puts the newer-version alert on the page, and keeps what was typed while it was out', async ({ page }) => {
+  await signIn(page)
+  const rule = await newRule(page)
+  await go(page, '/admin/rules/' + rule.id)
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Plain ' + rule.id)
+  // Every change of the page is watched: the line was there for a few milliseconds only.
+  const watched = await page.evaluateHandle(() => {
+    const out = { seen: 0 }
+    new MutationObserver(() => void (document.querySelector('[data-testid="conflict"]') && out.seen++)).observe(document.body, { subtree: true, childList: true })
+    return out
+  })
+  const answer = await holdAnswer(page)
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect.poll(answer.stored).toBe(1)
+  await page.getByRole('textbox', { name: 'Priority' }).fill('7')
+  answer.release()
+  await expect(page.getByTestId('rule-notice')).toHaveText('Saved. The rule is at version 2.')
+  await expect(page.getByText('· version 2')).toBeVisible()
+  await settle(page)
+  expect(await watched.evaluate((o) => o.seen)).toBe(0)
+  await expect(page.getByRole('textbox', { name: 'Priority' })).toHaveValue('7')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByTestId('rule-notice')).toHaveText('Saved. The rule is at version 3.')
+  expect(await getRule(page, rule.id)).toMatchObject({ version: 3, priority: 7 })
+})
+
+test('somebody else changes the rule after a save of the form was stored: reported, and nothing says that nothing was saved', async ({ page }) => {
+  await signIn(page)
+  const rule = await newRule(page)
+  await go(page, '/admin/rules/' + rule.id)
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Stored ' + rule.id)
+  const answer = await holdAnswer(page)
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect.poll(answer.stored).toBe(1)
+  const session = (await (await page.request.get(url + '/api/v1/auth/session')).json()) as { csrf_token: string }
+  const theirs = await page.request.patch(url + '/api/v1/rules/' + rule.id, {
+    data: JSON.stringify({ priority: 7 }),
+    headers: { 'X-CSRF-Token': session.csrf_token, 'Content-Type': 'application/merge-patch+json', 'If-Match': '"2"', Origin: url },
+  })
+  expect(theirs.ok()).toBe(true)
+  await focusRead(page, rule.id)
+  answer.release()
+  await expect(page.getByTestId('rule-notice')).toHaveText('Saved. The rule is at version 2.')
+  await focusRead(page, rule.id)
+  await expect(page.getByTestId('conflict')).toContainText('it is now at version 3, and your edits were made on version 2.')
+  await expect(page.getByText('Nothing was saved')).toHaveCount(0)
+})
+
 for (const q of ruleQuestions)
   test(`${q.name}: the question closes on the answer, not after the rule is read again`, async ({ page }) => {
     await signIn(page)

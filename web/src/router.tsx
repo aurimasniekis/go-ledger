@@ -257,7 +257,7 @@ const commitmentEditRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): { created?: boolean } => (s.created === true || s.created === 'true' ? { created: true } : {}),
   component: function EditRoute() {
     const { id } = commitmentEditRoute.useParams()
-    return <EditCommitmentPage id={id} created={commitmentEditRoute.useSearch().created} />
+    return <EditCommitmentPage key={id} id={id} created={commitmentEditRoute.useSearch().created} />
   },
 })
 
