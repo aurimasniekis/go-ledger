@@ -68,13 +68,15 @@ export interface ReplaceManualProps {
   onStart?: () => void
   /** Called as soon as the server has answered, before the lists are loaded again. */
   onAnswered?: (saved: PaymentMatch) => void
+  /** Sends the request so that the review queue remembers it while it is out or unanswered (asked.tsx). */
+  send?: (request: () => Promise<PaymentMatch>) => Promise<PaymentMatch>
 }
 
 /**
  * "This is the payment I recorded" (D45): a button and its form, rendered inside the card's action row. The save is not
  * optimistic: until the server answers the card says "Not confirmed yet", and a refusal says nothing changed (a lost answer or a 5xx, that it may be saved).
  */
-export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered }: ReplaceManualProps) {
+export function ReplaceManual({ match: m, records, offline, offlineNoteId, primary, onSaved, onRefused, onStart, onAnswered, send }: ReplaceManualProps) {
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const first = useRef<HTMLInputElement>(null)
@@ -84,9 +86,12 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
     queryKey: matchesKey,
     mutationFn: async (v) => {
       try {
-        const saved = await confirmReplacing(m.id, { version: m.version, manualPaymentIds: v.ids, allowOverpayment: v.allowOverpayment })
-        onAnswered?.(saved)
-        return saved
+        const request = async () => {
+          const saved = await confirmReplacing(m.id, { version: m.version, manualPaymentIds: v.ids, allowOverpayment: v.allowOverpayment })
+          onAnswered?.(saved)
+          return saved
+        }
+        return await (send ? send(request) : request())
       } catch (e) {
         // A final refusal means the records changed under us: other cards offering the same record are stale too.
         if (e instanceof ApiError && FINAL_REPLACE_CODES.includes(e.code ?? '')) {

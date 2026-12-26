@@ -119,7 +119,7 @@ export interface CardProps {
  * and stay after it is decided. Nothing is saved until the server answers; a refusal says why and changes nothing.
  * What happened is said on the card itself, where the buttons were (ADR-0101, point 12).
  */
-export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswered, gone }: CardProps) {
+export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswered, gone: unlisted }: CardProps) {
   const qc = useQueryClient()
   const titleId = useId()
   const [correcting, setCorrecting] = useState(false)
@@ -180,6 +180,8 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswer
     },
   })
   const busy = run.isPending
+  // While a decision of this card is out, the list may show it made already: nothing is said about it until the answer.
+  const gone = unlisted && !busy
   const off = offline || busy
   const assign = canAssign(grants, s)
   const reject = holds(grants, 'decisions:write')

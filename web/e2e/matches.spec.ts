@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 import { expectChipOutlines } from './reflow'
@@ -1420,6 +1420,146 @@ for (const size of [{ width: 360, height: 780 }, { width: 375, height: 812 }, { 
         expect(await page.evaluate(() => document.body.dataset.pressed), 'the press reached the page').toBeUndefined()
         expect(posts).toEqual([decision.toLowerCase() + ':e'])
       })
+    }
+  })
+}
+
+// A decision that is out or unanswered (ADR-0116): the list is read again while the request is out (the window gets the
+// focus), and the answer is then lost, after the server stored the decision or not.
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test.describe('a lost answer to a decision, ' + size.width, () => {
+    test.use({ viewport: size, deviceScaleFactor: size.width < 500 ? 2 : 1 })
+
+    type State = Awaited<ReturnType<typeof stub>>['state']
+    const decide = (state: State, ids: string[], next: 'confirmed' | 'rejected') => {
+      state.matches = state.matches.map((m) => (ids.includes(m.id)
+        ? { ...m, state: next, version: m.version + 1, counts_as_evidence: next === 'confirmed', decided_by: me, decided_at: now, updated_at: now }
+        : m))
+    }
+    /** Holds the request until `lose`, which drops the connection without an answer. `store` is what the server did by then. */
+    async function hold(page: Page, url: RegExp, store?: () => void) {
+      let lose!: () => void
+      const gate = new Promise<void>((r) => (lose = r))
+      const sent: string[] = []
+      await page.route(url, async (r) => {
+        sent.push(r.request().url())
+        store?.()
+        await gate
+        await r.abort('connectionreset')
+      })
+      return { sent, lose: () => lose() }
+    }
+    /** The window gets the focus again: the lists are read, and the page has the answer before this returns. */
+    async function focusRead(page: Page) {
+      const read = page.waitForResponse((r) => r.url().includes('/payment-matches?') && r.url().includes('state=suggested'))
+      await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+      await (await read).finished()
+      await page.waitForTimeout(200)
+    }
+    const check = async (page: Page, at: Locator, name: string) => {
+      await expect(queue(page)).not.toContainText('Nothing was done')
+      await noOverflow(page)
+      await axe(page, name)
+      // What the state is about stands in the middle of the capture.
+      await at.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+      await shot(page, name)
+    }
+
+    for (const theme of ['light', 'dark'] as const) {
+      const tag = size.width + '-' + theme
+      const open = async (page: Page) => {
+        const stubbed = await stub(page)
+        await page.emulateMedia({ colorScheme: theme })
+        await page.goto('/matches')
+        await expect(card(page, /Server hosting/).getByRole('button', { name: 'Confirm selected' })).toBeVisible()
+        return stubbed
+      }
+
+      test('Confirm selected, stored: the card stays, names the lost confirmation and offers no second one, ' + theme, async ({ page }) => {
+        const { state } = await open(page)
+        const req = await hold(page, /payment-matches\/a\/confirm$/, () => decide(state, ['a'], 'confirmed'))
+        const hosting = card(page, /Server hosting/)
+        await hosting.getByRole('button', { name: 'Confirm selected' }).click()
+        await expect.poll(() => req.sent.length).toBe(1)
+        await focusRead(page)
+        await expect(hosting.getByRole('radio')).toHaveCount(2)
+        await expect(hosting.getByRole('radio').first()).toBeChecked()
+        await expect(hosting).toContainText('Not confirmed yet')
+        await expect(hosting).not.toContainText('No longer in this list')
+        await expect(hosting).not.toContainText('Already paid')
+        await check(page, hosting.getByText('Not confirmed yet', { exact: true }), 'lost-confirm-out-' + tag)
+        req.lose()
+        const alert = hosting.getByRole('alert')
+        await expect(alert).toContainText('The match is confirmed now, perhaps by your try.')
+        await expect(alert.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+        await expect(hosting.getByRole('button', { name: 'Confirm selected' })).toHaveCount(0)
+        await check(page, alert, 'lost-confirm-stored-' + tag)
+        // Choosing the other transaction keeps the lost confirmation on the card.
+        await hosting.getByRole('radio').nth(1).check()
+        const note = hosting.locator('[data-asked="a"]')
+        await expect(note).toContainText('Your confirmation of HOSTING INVOICE 11/2026')
+        await expect(note).toContainText('was not confirmed as saved. The match is confirmed now, perhaps by your try.')
+        await check(page, note, 'lost-confirm-competitor-' + tag)
+        expect(req.sent).toHaveLength(1)
+      })
+
+      test('Confirm selected, not stored: the card says that the server still shows a suggestion, ' + theme, async ({ page }) => {
+        await open(page)
+        const req = await hold(page, /payment-matches\/a\/confirm$/)
+        const hosting = card(page, /Server hosting/)
+        await hosting.getByRole('button', { name: 'Confirm selected' }).click()
+        await expect.poll(() => req.sent.length).toBe(1)
+        await focusRead(page)
+        req.lose()
+        const alert = hosting.getByRole('alert')
+        await expect(alert).toContainText('The server still shows it as a suggestion. It may be saved: check before you try again.')
+        await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
+        await check(page, alert, 'lost-confirm-not-stored-' + tag)
+        expect(req.sent).toHaveLength(1)
+      })
+
+      for (const stored of [true, false]) {
+        test('Reject both, ' + (stored ? 'stored' : 'not stored') + ': never said to have done nothing, ' + theme, async ({ page }) => {
+          const { state } = await open(page)
+          const req = await hold(page, /payment-matches\/reject-group$/, stored ? () => decide(state, ['a', 'b'], 'rejected') : undefined)
+          const hosting = card(page, /Server hosting/)
+          await hosting.getByRole('button', { name: 'Reject both…' }).click()
+          await hosting.getByRole('button', { name: 'Reject both now' }).click()
+          await expect.poll(() => req.sent.length).toBe(1)
+          await focusRead(page)
+          await expect(hosting.getByRole('form', { name: 'Reject both' })).toBeVisible()
+          await expect(hosting).not.toContainText('No longer in this list')
+          await check(page, hosting.getByRole('form', { name: 'Reject both' }), 'lost-reject-both-out-' + (stored ? 'stored-' : '') + tag)
+          req.lose()
+          if (stored) {
+            const gone = card(page, /^Not confirmed: Server hosting/)
+            await expect(gone.getByText(/was not confirmed as saved\. The match is rejected now, perhaps by your try\./)).toHaveCount(2)
+            await check(page, gone.getByRole('status').first(), 'lost-reject-both-stored-' + tag)
+          } else {
+            await expect(hosting.getByRole('alert')).toContainText('The server still shows these as suggestions. It may be saved: check before you try again.')
+            await check(page, hosting.getByRole('alert'), 'lost-reject-both-not-stored-' + tag)
+          }
+          expect(req.sent).toHaveLength(1)
+        })
+      }
+
+      for (const stored of [true, false]) {
+        test('Confirm of the only transaction, ' + (stored ? 'stored' : 'not stored') + ', ' + theme, async ({ page }) => {
+          const { state } = await open(page)
+          const req = await hold(page, /payment-matches\/e\/confirm$/, stored ? () => decide(state, ['e'], 'confirmed') : undefined)
+          const electricity = card(page, /Electricity/)
+          await electricity.getByRole('button', { name: 'Confirm', exact: true }).click()
+          await expect.poll(() => req.sent.length).toBe(1)
+          await focusRead(page)
+          await expect(electricity).toContainText('Not confirmed yet')
+          await expect(queue(page)).not.toContainText('Nothing was done')
+          req.lose()
+          await expect(electricity.getByRole('alert')).toContainText(stored ? 'The match is confirmed now, perhaps by your try.' : 'The server still shows it as a suggestion.')
+          await expect(electricity.getByRole('button', { name: 'Try again' })).toHaveCount(stored ? 0 : 1)
+          await expect(queue(page)).not.toContainText('Nothing was done')
+          expect(req.sent).toHaveLength(1)
+        })
+      }
     }
   })
 }
