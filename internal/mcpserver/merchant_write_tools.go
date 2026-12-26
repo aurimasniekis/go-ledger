@@ -64,8 +64,9 @@ func merchantWriteTools() []Tool {
 		{
 			Name: "merge_merchants", Title: "Merge a merchant record into another", Method: "POST", Path: "/merchants/{id}/merge",
 			Grant: grantMerchantsWrite, IfMatchArg: "version", Kind: KindDestructive,
-			Description: "Merge the merchant record named by merchant_id into the record id (the one that stays): its aliases, decisions and assignments move to id and it becomes a merged-away record that cannot be reused. Where both have a category, or both have a label of the same kind, the kept record's stays unless only the merged-away record's is the person's own; the assignments dropped are counted in the response (kept and replaced). version is the version of id, the record that stays. Merging cannot be undone: confirm with the person first, naming both records." + person,
-			Schema:      object(withProps(rec(true), map[string]any{"merchant_id": idArg("merchant record to merge into this one (it goes away)")}), "id", "version", "merchant_id"),
+			Description: "Merge the merchant record named by merchant_id into the record id (the one that stays): its aliases, decisions and assignments move to id and it becomes a merged-away record that cannot be reused. Where both have a category, or both have a label of the same kind, the kept record's stays unless only the merged-away record's is the person's own; the assignments dropped are counted in the response (kept and replaced). version is the version of id, the record that stays; merchant_version, the version of merchant_id as you read it, is optional but send it: a record renamed, archived or given another alias since is then refused (version_conflict with field merchant_version, showing that record as it is now) instead of merged. Merging cannot be undone: confirm with the person first, naming both records." + person,
+			Schema: object(withProps(rec(true), map[string]any{"merchant_id": idArg("merchant record to merge into this one (it goes away)"),
+				"merchant_version": map[string]any{"type": "integer", "minimum": 1, "description": "The version of the merchant_id record as returned by a read. When the record has another one, nothing is merged."}}), "id", "version", "merchant_id"),
 		},
 		{
 			Name: "set_transaction_merchant_decision", Title: "Decide the merchant of a bank transaction", Method: "PUT", Path: "/transactions/{id}/merchant/review",

@@ -389,14 +389,15 @@ func registerMerchantRecords(s *Server, st merchants.EntityStore, org organisati
 	}))
 
 	// POST .../merge merges the merchant named in the body into this one
-	// (If-Match: this merchant's version).
+	// (If-Match: this merchant's version; merchant_version, optional: the
+	// version of the one named).
 	s.HandleAPI("POST "+item+"/merge", Requires(grantMerchantsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		expected, err := ExpectedVersion(r, nil)
 		if err != nil {
 			WriteError(w, r, err)
 			return
 		}
-		doc, errs, err := decodeStrictObject(r, "merchant_id")
+		doc, errs, err := decodeStrictObject(r, "merchant_id", "merchant_version")
 		if err != nil {
 			WriteError(w, r, err)
 			return
@@ -405,12 +406,32 @@ func registerMerchantRecords(s *Server, st merchants.EntityStore, org organisati
 		if errs = append(errs, ferrs...); len(errs) == 0 && !resource.ValidID(from) {
 			errs = append(errs, commitments.FieldError{Field: "merchant_id", Message: "merchant_id must be an identifier"})
 		}
+		var fromVersion int64 // 0: the request names none
+		if raw, ok := doc["merchant_version"]; ok {
+			if isJSONNull(raw) || json.Unmarshal(raw, &fromVersion) != nil || fromVersion < 1 {
+				errs = append(errs, commitments.FieldError{Field: "merchant_version", Message: "merchant_version must be a positive integer"})
+			}
+		}
 		if len(errs) > 0 {
 			WriteError(w, r, fieldErrors(errs))
 			return
 		}
 		id := r.PathValue("id")
-		res, err := st.Merge(r.Context(), matchActor(r), id, expected, from)
+		res, err := st.Merge(r.Context(), matchActor(r), id, expected, from, fromVersion)
+		var vc *resource.VersionConflictError
+		if errors.Is(err, merchants.ErrSourceChanged) && errors.As(err, &vc) {
+			// The reconciliation is of the merchant the body names, which field says.
+			out := VersionConflict(vc.Current, nil)
+			if cur, gerr := st.GetEntity(r.Context(), from); gerr == nil {
+				out = VersionConflict(cur.Version, toMerchantRecordJSON(cur))
+			}
+			out.Field = "merchant_version"
+			// The ETag stays that of the merchant the URL names, which was at
+			// the expected version.
+			out.etagVersion = expected
+			WriteError(w, r, out)
+			return
+		}
 		if err != nil {
 			failed(w, r, id, err)
 			return

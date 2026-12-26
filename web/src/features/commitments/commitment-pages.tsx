@@ -113,12 +113,11 @@ export function occurrenceNote(c: Commitment, v: FormValues): string {
 }
 
 /** A notice card in the form column (B card styling: rounded, hairline border, the card shadow). */
-// scroll-mb keeps a notice brought into view clear of the phone's fixed tab bar.
-const NOTICE = 'scroll-mt-4 scroll-mb-24 rounded-card border border-border bg-surface p-3 text-small shadow-card sm:px-4 lg:scroll-mb-4'
+const NOTICE = 'scroll-my-4 rounded-card border border-border bg-surface p-3 text-small shadow-card sm:px-4'
 
 function SavedNote({ children, id }: { children: ReactNode; id?: string }) {
   return (
-    <p id={id} tabIndex={id ? -1 : undefined} role="status" className={cn('flex flex-wrap items-center gap-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-ring', NOTICE)}>
+    <p id={id} tabIndex={id ? -1 : undefined} role="status" className={cn('flex flex-wrap items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', NOTICE)}>
       <StatusBadge timing={null} status="paid" label="Saved" /> {children}
     </p>
   )
@@ -552,7 +551,7 @@ function EndedNotice({ ended, commitment, blocked, onUndo, ownOf, onUndone, onDi
   }, [h.changes])
   return (
     <>
-    <div id={ENDED_NOTICE_ID} tabIndex={-1} role="status" className={cn('space-y-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-ring', NOTICE)}>
+    <div id={ENDED_NOTICE_ID} tabIndex={-1} role="status" className={cn('space-y-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', NOTICE)}>
       <p>
         <StatusBadge timing={null} status="paid" label="Saved" /> {commitment.name} {h.held.end_date === ended.after.end_date ? 'now ends on' : 'was ended on'} <DateText value={ended.on} />. Unpaid occurrences due after it were removed, overdue ones included; occurrences with a payment or a status override you set stay. Undo restores the end date and regenerates occurrences only from today on, so an overdue one that was removed does not come back.
       </p>
@@ -605,7 +604,7 @@ function EndedNotice({ ended, commitment, blocked, onUndo, ownOf, onUndone, onDi
       )}
     </div>
     {/* Under the notice, not in it: one box fewer around the list leaves room for its words at 320 px with 200 % text. */}
-    <div ref={list} className="scroll-mt-4 scroll-mb-24 empty:hidden lg:scroll-mb-4">
+    <div ref={list} className="scroll-my-4 empty:hidden">
       <Changes changes={h.changes} using={() => mine} pending={pending} onChoose={(_, m) => setMine(m)} />
     </div>
     </>

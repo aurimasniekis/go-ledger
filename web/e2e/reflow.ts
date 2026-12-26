@@ -16,6 +16,51 @@ export async function reflowSetUp(page: Page, theme: 'light' | 'dark') {
   })
 }
 
+// The widths and text sizes at which the phone's tab bar is checked against the keyboard focus (WCAG 2.4.11).
+export const tabBarModes = [320, 390, 768].flatMap((width) => [100, 200].map((text) => ({ width, height: width === 768 ? 1024 : width === 320 ? 640 : 844, text })))
+
+/**
+ * Tabs through the whole page, forwards and then backwards, without ever scrolling for the browser: whatever gets the
+ * focus must be fully above the tab bar (or fill the room above it, when it is taller), and nothing may be over it.
+ * Returns how many elements had the focus, so that the caller can tell an empty page from a passing one.
+ */
+export async function expectFocusClearOfTabBar(page: Page, label: string): Promise<number> {
+  await expect(page.locator('[data-shell="tabs"]'), label + ': the tab bar').toBeVisible()
+  let reached = 0
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.evaluate(() => document.querySelectorAll('[data-tabbed]').forEach((el) => el.removeAttribute('data-tabbed')))
+    const hidden: string[] = []
+    // Ends when the focus leaves the page or comes round again; the bound only stops a page that traps it.
+    for (let i = 0; i < 600; i++) {
+      await page.keyboard.press(key)
+      const at = await page.evaluate(async () => {
+        const el = document.activeElement
+        if (!el || el === document.body || el.hasAttribute('data-tabbed')) return null
+        el.setAttribute('data-tabbed', '')
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        // The bar's own items are not behind it.
+        if (el.closest('[data-shell="tabs"]')) return { wrong: null }
+        const r = el.getBoundingClientRect()
+        const bar = document.querySelector('[data-shell="tabs"]')!.getBoundingClientRect().top
+        const seen = Math.min(r.bottom, bar) - Math.max(r.top, 0)
+        const whole = seen >= Math.min(r.height, bar) - 1
+        // What is painted over the middle of the part above the bar: anything stuck there would hide the focus too.
+        const x = Math.min(Math.max(r.left + r.width / 2, 0), window.innerWidth - 1)
+        const y = (Math.max(r.top, 0) + Math.min(r.bottom, bar)) / 2
+        const over = r.width > 4 && r.height > 4 ? document.elementFromPoint(x, y) : null
+        const covered = over && !el.contains(over) && !over.contains(el) && !(el as HTMLInputElement).labels?.[0]?.contains(over)
+        const name = el.tagName.toLowerCase() + ' "' + (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40) + '"'
+        return { wrong: whole && !covered ? null : name + ' at ' + Math.round(r.top) + '..' + Math.round(r.bottom) + ', bar at ' + Math.round(bar) + (covered ? ', under ' + over.tagName.toLowerCase() : '') }
+      })
+      if (!at) break
+      reached++
+      if (at.wrong) hidden.push(at.wrong)
+    }
+    expect.soft(hidden, label + ', ' + key + ': focused but not fully visible').toEqual([])
+  }
+  return reached
+}
+
 // A row's ⋯ menu at 1440x900, and at 390 and 320 px with 200% text: its panel stays on the screen, and every entry can be
 // reached by keyboard and by a finger. The button is put in the middle of the screen first, where the menu has the least
 // room. Call with 200% text already set (reflowSetUp); the size at 1440 is checked with that text too.

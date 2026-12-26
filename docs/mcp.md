@@ -3899,7 +3899,7 @@ Remove an alias from a merchant record: transactions are no longer matched to th
 
 ### `merge_merchants`
 
-Merge the merchant record named by merchant_id into the record id (the one that stays): its aliases, decisions and assignments move to id and it becomes a merged-away record that cannot be reused. Where both have a category, or both have a label of the same kind, the kept record's stays unless only the merged-away record's is the person's own; the assignments dropped are counted in the response (kept and replaced). version is the version of id, the record that stays. Merging cannot be undone: confirm with the person first, naming both records. Use it only on the person's instruction.
+Merge the merchant record named by merchant_id into the record id (the one that stays): its aliases, decisions and assignments move to id and it becomes a merged-away record that cannot be reused. Where both have a category, or both have a label of the same kind, the kept record's stays unless only the merged-away record's is the person's own; the assignments dropped are counted in the response (kept and replaced). version is the version of id, the record that stays; merchant_version, the version of merchant_id as you read it, is optional but send it: a record renamed, archived or given another alias since is then refused (version_conflict with field merchant_version, showing that record as it is now) instead of merged. Merging cannot be undone: confirm with the person first, naming both records. Use it only on the person's instruction.
 
 - Kind: destructive
 - Operation: `POST /api/v1/merchants/{id}/merge`
@@ -3920,6 +3920,11 @@ Merge the merchant record named by merchant_id into the record id (the one that 
       "description": "The merchant record to merge into this one (it goes away) identifier (26 upper-case characters).",
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
+    },
+    "merchant_version": {
+      "description": "The version of the merchant_id record as returned by a read. When the record has another one, nothing is merged.",
+      "minimum": 1,
+      "type": "integer"
     },
     "version": {
       "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",

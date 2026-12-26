@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectFocusClearOfTabBar, tabBarModes } from './reflow'
 import { A11Y_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates, journeyDates } from './journey-data.mjs'
 
 // Automated accessibility checks (U2): axe-core on the core journey's screens, in both themes, with reduced motion,
@@ -46,6 +47,10 @@ const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['deployment settings', '/admin/settings/deployment', (p) => p.getByText('database.path').filter({ visible: true }), 'Deployment'],
   ['rules', '/admin/rules', (p) => p.getByRole('heading', { name: 'No rules yet' })],
 ]
+
+// The screens tabbed through under the phone's tab bar. Transactions is left out: its long feed is tabbed through at all six
+// combinations in transactions.spec.ts. The new commitment form is tabbed through at 320 px and 100 % only.
+const tabbed = ['home', 'monthly view', 'commitments', 'new commitment', 'bank connections', 'settings']
 
 const modes: { name: string; theme: 'light' | 'dark'; reducedMotion?: boolean; viewport: { width: number; height: number } }[] = [
   { name: 'light', theme: 'light', viewport: { width: 1280, height: 800 } },
@@ -150,6 +155,40 @@ test.describe('setup', () => {
     expect(run.status()).toBe(200)
   })
 })
+
+// The phone's tab bar is fixed over the page: tabbing never leaves what has the focus behind it (WCAG 2.4.11).
+// Each width once and both text sizes; the long feed in transactions.spec.ts takes every combination.
+for (const { width, height, text } of tabBarModes.filter((m) => ['320/100', '390/200', '768/100'].includes(m.width + '/' + m.text))) {
+  test.describe('tab bar, ' + width + ' px, ' + text + ' % text', () => {
+    test.use({ viewport: { width, height } })
+
+    test('keyboard focus stays above the tab bar', async ({ page }) => {
+      test.setTimeout(240_000)
+      if (text !== 100) {
+        await page.addInitScript((size) => {
+          document.addEventListener('DOMContentLoaded', () => {
+            const s = document.createElement('style')
+            s.textContent = 'html { font-size: ' + size + '% }'
+            document.head.append(s)
+          })
+        }, text)
+      }
+      await page.goto('/month')
+      await page.getByLabel('Username').fill(JOURNEY_USER)
+      await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+      await page.getByRole('button', { name: 'Sign in' }).click()
+      await expect(page).toHaveURL(/\/month/)
+      // Some of the screens: long lists, cards with menus, and forms with text fields. All of them take too long.
+      for (const [name, path, data] of screens.filter(([name]) => tabbed.includes(name) && (name !== 'new commitment' || (width === 320 && text === 100)))) {
+        await test.step(name, async () => {
+          await page.goto(path)
+          await page.waitForLoadState('networkidle')
+          await expect(data(page), name + ': the screen holds its data').toBeVisible()
+          expect(await expectFocusClearOfTabBar(page, name), name + ': things to tab to').toBeGreaterThan(3)        })
+      }
+    })
+  })
+}
 
 for (const mode of modes) {
   test.describe(mode.name, () => {

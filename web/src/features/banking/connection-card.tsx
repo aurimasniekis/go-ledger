@@ -36,8 +36,8 @@ import type { BankAccount, BankConnection } from './types'
 
 /** The side padding of the cards: it stops growing with the text at 5 % of the screen. */
 export const LEAD = 'px-[min(1rem,5vw)] sm:px-5'
-/** Keeps a message brought into view by the focus above the phone's fixed tab bar. */
-const CLEAR_OF_TABS = 'scroll-mb-24 lg:scroll-mb-4'
+/** Room under a message brought into view by the focus. */
+const BELOW_MESSAGE = 'scroll-mb-4'
 /** Pills whose words may wrap: at 200 % text one is wider than a phone's column. */
 const WRAPS = '[&_[data-chip]]:h-auto [&_[data-chip]]:min-h-6 [&_[data-chip]]:whitespace-normal'
 
@@ -508,8 +508,8 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
             {initials(name)}
           </span>
           <div className="min-w-[min(9rem,100%)] flex-1">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 id={headingId} ref={heading} tabIndex={-1} className="text-heading font-semibold [overflow-wrap:anywhere] focus:outline-none">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+              <h2 id={headingId} ref={heading} tabIndex={-1} className="scroll-my-4 rounded-sm text-heading font-semibold [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 {name}
               </h2>
               <span className={WRAPS}>
@@ -537,7 +537,7 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
           {(message || (need !== 'running' && need !== 'none')) && (
             <div className="order-1 flex w-full flex-col gap-2">
               {need !== 'running' && need !== 'none' && <Problem b={b} action={action} canWrite={canWrite} />}
-              <FormError message={message} className={CLEAR_OF_TABS} />
+              <FormError message={message} className={BELOW_MESSAGE} />
             </div>
           )}
         </div>
@@ -648,7 +648,7 @@ function OffRow({ b, canWrite, onDisconnect, onDelete }: { b: Bank; canWrite: bo
             ]} />
         </div>
       </div>
-      <FormError message={reconnectError(doReconnect.error)} className={CLEAR_OF_TABS} />
+      <FormError message={reconnectError(doReconnect.error)} className={BELOW_MESSAGE} />
       {trigger !== undefined && <BankDetails b={b} focusInstead={backTo(trigger)} onClose={() => setTrigger(undefined)} />}
     </li>
   )
@@ -665,10 +665,10 @@ export function NotConnected({ banks, canWrite, onDisconnect, onDelete, notices 
       <div className={cn('flex flex-wrap items-center gap-2.5 py-4', LEAD)}>
         <IconBox icon={Unplug} />
         <div className="min-w-[min(10rem,100%)] flex-1">
-          <h2 id={NOT_CONNECTED} tabIndex={-1} className="rounded-sm text-heading font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <h2 id={NOT_CONNECTED} tabIndex={-1} className="rounded-sm text-heading font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             Not connected <span className="ml-1 font-medium text-muted-foreground">{banks.length}</span>
           </h2>
-          <p className="text-xs text-muted-foreground">Nothing new is fetched. What was stored stays, with its dates{canWrite && ', until you delete it'}.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Nothing new is fetched. What was stored stays, with its dates{canWrite && ', until you delete it'}.</p>
         </div>
       </div>
       {notices}

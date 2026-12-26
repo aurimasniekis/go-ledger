@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectFocusRing, expectRingAboveTabBar } from './focus-ring'
 import { expectChipOutlines, expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // The group separator of counts and amounts (U+202F narrow no-break space).
 const G = String.fromCharCode(0x202f)
@@ -64,6 +65,37 @@ async function stub(page: Page) {
     return r.fulfill(body({ items: q.get('merchant_id') === '01HZX3K8M2N4P6Q8R0S2T4V6W8' ? LIDL_TX.map(fullTx) : [], next_cursor: null }))
   })
 }
+
+test('archiving from the keyboard moves the focus to the notice, which shows the ring', async ({ page }) => {
+  await stub(page)
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/archive', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...LIDL, archived: true, archived_at: now, version: 2 }) }))
+  await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
+  await page.getByRole('button', { name: 'Actions for Lidl' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Archive' }).press('Enter')
+  const notice = page.getByRole('status').filter({ hasText: 'Lidl is archived.' })
+  await expectFocusRing(page, notice, 'merchant-notice')
+  // Undo takes its button away: the focus waits on the "Saving…" line, which shows the ring too.
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/unarchive', () => {})
+  await notice.getByRole('button', { name: 'Undo' }).press('Enter')
+  await expectFocusRing(page, page.getByRole('status').filter({ hasText: 'Saving…' }), 'merchant-saving')
+})
+
+test('at 390 px with 200 % text the notice and the "Saving…" line that take the focus are above the tab bar', async ({ page }) => {
+  await reflowSetUp(page, 'light')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page)
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/archive', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...LIDL, archived: true, archived_at: now, version: 2 }) }))
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8/unarchive', () => {})
+  await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
+  await page.getByRole('button', { name: 'Actions for Lidl' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Archive' }).press('Enter')
+  const notice = page.getByRole('status').filter({ hasText: 'Lidl is archived.' })
+  await expectRingAboveTabBar(page, notice, 'merchant-notice')
+  await notice.getByRole('button', { name: 'Undo' }).press('Enter')
+  await expectRingAboveTabBar(page, page.getByRole('status').filter({ hasText: 'Saving…' }), 'merchant-saving')
+})
 
 test('the merchant list links to a record with its aliases', async ({ page }) => {
   await stub(page)
@@ -624,6 +656,41 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
       await page.screenshot({ path: `${dir}/add-again-${width}-${scheme}.png` })
     }
   })
+}
+
+// Renamed between the form's read and the merge: the server refuses, and the form says what became of which merchant.
+for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`a merge refused because the absorbed merchant was renamed shows it as it is now, at ${width}px, ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+      await stubLidl(page)
+      let now = MAXIMA
+      const sent: unknown[] = []
+      await page.route('**/api/v1/merchants*', (r) => r.fulfill(reply({ items: [LIDL, now], next_cursor: null })))
+      await page.route('**/api/v1/merchants/' + MAXIMA.id, (r) => r.fulfill(reply(now)))
+      await page.route('**/api/v1/merchants/' + LIDL.id + '/merge', (r) => {
+        sent.push(r.request().postDataJSON())
+        now = { ...MAXIMA, display_name: 'Maxima LT', aliases: [...MAXIMA.aliases, alias('n1', 'Maxima LT')], version: 2 }
+        return r.fulfill(reply({ code: 'version_conflict', message: 'changed', field: 'merchant_version', request_id: 'req_e2e', reconciliation: { current_version: 2, current: now } }, 409))
+      })
+      await page.goto('/merchants/' + LIDL.id)
+      await page.getByRole('button', { name: /^Merge/ }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel('Merchant to merge into this one').selectOption(MAXIMA.id)
+      await dialog.getByRole('checkbox').check()
+      await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
+      await expect(dialog.getByRole('alert')).toHaveText('Maxima was renamed to Maxima LT. Nothing was merged. Check what the merge does and tick the box again.')
+      await expect(dialog.getByLabel('Merchant to merge into this one').locator('option:checked')).toHaveText('Maxima LT')
+      await expect(dialog.getByLabel('What the merge does')).toContainText('Maxima LT will be merged into Lidl')
+      await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+      await expect(dialog.getByRole('button', { name: 'Merge', exact: true })).toBeDisabled()
+      expect(sent).toEqual([{ merchant_id: MAXIMA.id, merchant_version: 1 }])
+      expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([])
+      const dir = process.env.ORGANISE_SHOTS_DIR
+      if (dir) await page.screenshot({ path: `${dir}/merge-refused-${width}-${scheme}.png` })
+    })
+  }
 }
 
 // The first merge was stored and its answer lost: the second try says so, and not that somebody else changed the merchant.

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useRouter } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
+import { samePlace } from '@/components/leave-guard'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
 import { FormError } from '@/components/form-error'
 import { useToast } from '@/components/toast'
@@ -50,7 +52,7 @@ export function ConfirmDialog({
   version?: number
   /**
    * The save (useSave) behind an action that waits while there is no network. Until its request has been handed to the
-   * browser, Cancel and Escape give it up and it is never sent.
+   * browser, Cancel, Escape and leaving the page give it up and it is never sent.
    */
   save?: { tracked: TrackedSave; isPaused: boolean }
   /** For a dialog that asks about more than one object with one save: whether an earlier try for this one got no answer. */
@@ -108,12 +110,17 @@ export function ConfirmDialog({
       onOpenChange(false)
     }
   }
+  /** A press of this dialog is under way. */
+  const pressed = useRef(false)
+  /** Which press is the dialog's own: one that was left with its request out says nothing here any more. */
+  const presses = useRef(0)
   /** Drops the try that waits, so that it is never sent. False when there is none, or it is already out. */
   const giveUp = () => {
     // Asked now, not as last rendered: the network may have returned since, and the request gone out.
     const now = save?.tracked.now()
     if (now !== 'waiting' && now !== 'retrying') return false
     save!.tracked.drop()
+    pressed.current = false
     setPending(false)
     // What the earlier try may have saved is shown behind.
     if (lost) void reread?.()
@@ -123,6 +130,38 @@ export function ConfirmDialog({
     if (!o && pending && !giveUp()) return
     onOpenChange(o)
   }
+  // Leaving inside the app (Back, say). A waiting try is given up as with Cancel, so that it is not sent later without a
+  // word. A request that is out goes on, and a notice says what became of it, as for a closed Sheet.
+  const router = useRouter({ warn: false })
+  const leave = useRef<() => boolean>(() => false)
+  const closeLeft = useRef(onOpenChange)
+  useEffect(() => {
+    leave.current = () => {
+      if (!pressed.current) return false
+      if (!save?.tracked.out()) return giveUp()
+      presses.current++
+      pressed.current = false
+      setPending(false)
+      save.tracked.letGo(toast)
+      return true
+    }
+    closeLeft.current = onOpenChange
+  })
+  useEffect(() => {
+    // At the change of the address, ahead of the new page: the dialog can stay mounted, or go only once that has loaded.
+    // Only the path and the search count: after "Skip to content" the address differs by its # alone.
+    let at = router?.history.location
+    const stop = router?.history.subscribe(() => {
+      const from = at!
+      at = router.history.location
+      if (!samePlace(from, at) && leave.current()) closeLeft.current(false)
+    })
+    return () => {
+      stop?.()
+      // Gone for another reason: nothing is left to say that the try waits.
+      leave.current()
+    }
+  }, [router])
   return (
     <AlertDialog open={open} onOpenChange={close}>
       <AlertDialogContent title={title} description={description} onCloseAutoFocus={onCloseAutoFocus}>
@@ -139,13 +178,17 @@ export function ConfirmDialog({
             variant={destructive ? 'destructive' : 'default'}
             disabled={pending}
             onClick={async () => {
+              const press = ++presses.current
+              const left = () => press !== presses.current
+              pressed.current = true
               setPending(true)
               setError(undefined)
               try {
                 if (standing && version !== asked) return await settle()
                 await onConfirm()
-                onOpenChange(false)
+                if (!left()) onOpenChange(false)
               } catch (e) {
+                if (left()) return
                 if (standing && movedOn(e)) return await settle()
                 setError(actionProblem(e, check))
                 if (lostAnswer(e)) {
@@ -153,7 +196,10 @@ export function ConfirmDialog({
                   void reread?.()
                 }
               } finally {
-                setPending(false)
+                if (!left()) {
+                  pressed.current = false
+                  setPending(false)
+                }
               }
             }}
           >

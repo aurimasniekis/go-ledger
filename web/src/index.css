@@ -347,6 +347,16 @@ html[data-keeps-place] body {
   }
 }
 
+/* Below lg the tab bar is fixed over the foot of the page: whatever is scrolled into view (the keyboard focus, an anchor, a
+   notice focused by code) stops above it (WCAG 2.4.11), here for every page. The bar is 3.5rem and its border, plus the
+   safe area; the rest of the 4rem leaves room for a focus ring. A page adds a scroll margin only for what it sticks above
+   the bar itself (settings' unsaved bar). */
+@media (width < 64rem) {
+  html:has([data-shell='tabs']) {
+    scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+}
+
 /* A page title the shell focused after a navigation (S2b): it is not a control, so no focus ring is drawn on it. */
 h1[data-route-focus]:focus {
   outline: none;

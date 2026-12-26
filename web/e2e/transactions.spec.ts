@@ -1,7 +1,7 @@
 import type { Locator, Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
-import { expectPageStays, expectPopoverInReach, inPopoverView, reflowSetUp } from './reflow'
+import { expectFocusClearOfTabBar, expectPageStays, expectPopoverInReach, inPopoverView, reflowSetUp, tabBarModes } from './reflow'
 
 // Accounts and Transactions (spec v2 6.3, slice S5) against the real embedded UI with the API stubbed in the browser,
 // using the invented data of the v2 renders (transactions-*): two banks, a day-to-day account in GBP, savings, a card, a
@@ -663,6 +663,34 @@ for (const text of [100, 200]) {
   }
 }
 
+// Forced colours (high contrast) drop the selected row's tint and shadow: a border in the system's highlight marks it.
+for (const size of [{ width: 1440, height: 900, text: 100, stacked: false }, { width: 1024, height: 768, text: 200, stacked: true }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    const at = size.width + (size.text > 100 ? '-t200-' : '-') + theme
+    test('with forced colours the selected row without the focus has a bar, ' + at, async ({ page }) => {
+      await page.setViewportSize(size)
+      await page.emulateMedia({ colorScheme: theme, forcedColors: 'active' })
+      await stub(page)
+      await page.goto('/transactions')
+      if (size.text > 100) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const [first, second] = [row(page, 't01'), row(page, 't02')]
+      await second.locator('td').first().click()
+      await expect(second).toHaveAttribute('aria-selected', 'true')
+      await second.evaluate((e: HTMLElement) => e.blur())
+      // The bar is on the row where it is stacked, else on its first cell.
+      const bar = (r: Locator) =>
+        r.evaluate((e, stacked) => {
+          const on = stacked ? e : e.querySelector('td')!
+          const s = getComputedStyle(on)
+          return { display: getComputedStyle(e).display === 'block', width: parseFloat(s.borderLeftWidth), style: s.borderLeftStyle, whole: Math.abs(on.getBoundingClientRect().height - e.getBoundingClientRect().height) <= 1.5 }
+        }, size.stacked)
+      expect(await bar(second), at + ': the selected row').toEqual({ display: size.stacked, width: 4, style: 'solid', whole: true })
+      expect((await bar(first)).width, at + ': another row').toBe(0)
+      await shot(page, 'row-selected-forced-' + at)
+    })
+  }
+}
+
 // Design review round 1 (PR #302): the payee keeps its room beside the open panel, the payment match is in view at
 // 1440x900 with the stale banner shown, and the Toast never covers the panel's change it confirms.
 for (const vp of [{ width: 1024, height: 768 }, { width: 1280, height: 800 }, { width: 1440, height: 900 }]) {
@@ -794,6 +822,43 @@ test.describe('the DetailPanel at 1440x900', () => {
     await expect(page.getByTestId('tx-summary')).not.toContainText('largest')
   })
 })
+
+// A long feed under the fixed tab bar (WCAG 2.4.11): every row that gets the focus is brought above the bar.
+for (const { width, height, text } of tabBarModes) {
+  test.describe('the feed under the tab bar, ' + width + ' px, ' + text + ' % text', () => {
+    test.use({ viewport: { width, height } })
+
+    test('tabbing through never leaves a row behind the bar', async ({ page }) => {
+      test.setTimeout(120_000)
+      if (text !== 100) {
+        await page.addInitScript((size) => {
+          document.addEventListener('DOMContentLoaded', () => {
+            const s = document.createElement('style')
+            s.textContent = 'html { font-size: ' + size + '% }'
+            document.head.append(s)
+          })
+        }, text)
+      }
+      await stub(page, { txs: fifty() })
+      await page.goto('/transactions')
+      await expect(page.getByTestId('tx-feed').getByRole('listitem').first()).toBeVisible()
+      expect(await expectFocusClearOfTabBar(page, 'transactions')).toBeGreaterThan(50)
+      // Focus moved by code, and what is scrolled to as an anchor link does, land above the bar too.
+      const bar = (await page.locator('[data-shell="tabs"]').boundingBox())!
+      const row = page.getByTestId('tx-feed').getByRole('listitem').nth(20).getByRole('link').first()
+      for (const move of ['focus', 'scroll to'] as const) {
+        const bottom = await row.evaluate((el: HTMLElement, how) => {
+          ;(document.activeElement as HTMLElement | null)?.blur()
+          window.scrollTo(0, 0)
+          if (how === 'focus') el.focus()
+          else el.scrollIntoView({ block: 'end' })
+          return el.getBoundingClientRect().bottom
+        }, move)
+        expect(bottom, move + ': above the tab bar').toBeLessThanOrEqual(bar.y + 0.5)
+      }
+    })
+  })
+}
 
 test.describe('phone round 1 fixes', () => {
   test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })

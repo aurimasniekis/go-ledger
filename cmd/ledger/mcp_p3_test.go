@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -95,7 +96,13 @@ func TestMCPMerchantWrites(t *testing.T) {
 	if r := call(t, c, "merge_merchants", map[string]any{"id": keep.ID, "version": cur.Version, "merchant_id": keep.ID}); !r.IsError || !strings.Contains(resultText(r), "validation_failed") || !strings.Contains(resultText(r), "into itself") {
 		t.Errorf("merging a merchant into itself must be refused as validation_failed: %q", resultText(r))
 	}
-	if r := call(t, c, "merge_merchants", map[string]any{"id": keep.ID, "version": cur.Version, "merchant_id": gone.ID}); r.IsError {
+	dup := decodeJSONText[rec](t, call(t, c, "get_merchant", map[string]any{"id": gone.ID}))
+	if r := call(t, c, "merge_merchants", map[string]any{"id": keep.ID, "version": cur.Version, "merchant_id": gone.ID, "merchant_version": dup.Version + 1}); !r.IsError || !strings.Contains(resultText(r), "version_conflict") {
+		t.Errorf("a changed merchant to absorb must be a version_conflict: %q", resultText(r))
+	} else if raw, _ := json.Marshal(r.StructuredContent); !strings.Contains(string(raw), `"field":"merchant_version"`) || !strings.Contains(string(raw), `"display_name":"Kiosk Duplicate"`) {
+		t.Errorf("the conflict must name merchant_version and show that record: %s", raw)
+	}
+	if r := call(t, c, "merge_merchants", map[string]any{"id": keep.ID, "version": cur.Version, "merchant_id": gone.ID, "merchant_version": dup.Version}); r.IsError {
 		t.Fatalf("merge_merchants: %s", resultText(r))
 	}
 	if g := decodeJSONText[rec](t, call(t, c, "get_merchant", map[string]any{"id": gone.ID})); g.MergedInto == nil || *g.MergedInto != keep.ID {

@@ -204,7 +204,8 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     },
     onSuccess: async (r) => {
       qc.setQueryData(ruleKey(r.id), r)
-      await qc.invalidateQueries({ queryKey: rulesKey })
+      // Not waited for: the question over the page closes on the answer (ADR-0116, point 9).
+      void qc.invalidateQueries({ queryKey: rulesKey })
       if (!base) {
         announce(`Rule ${r.name} created.`)
         // Created after the person left: they are not taken back.
@@ -260,7 +261,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
     onMutate: () => setRowError(undefined),
     onSuccess: async (r, to) => {
       qc.setQueryData(ruleKey(r.id), r)
-      await qc.invalidateQueries({ queryKey: rulesKey })
+      void qc.invalidateQueries({ queryKey: rulesKey })
       setBase(r)
       setDraft(toDraft(r))
       setNotice(to ? 'The rule is archived: it is kept and no longer evaluated. Suggestions it made are dropped at the next matching run.' : 'The rule is active again.')
@@ -346,7 +347,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
             {notice}
           </p>
         )}
-        <FormError message={rowError} />
+        <FormError message={rowError} behind={unarchiving} />
         {stored && <StoredNote>{storedText(dirty)}</StoredNote>}
         {conflicted && (
           <div role="alert" data-testid="conflict" className="space-y-2 rounded-xl border border-status-error bg-status-error-bg p-3 text-sm text-status-error">
@@ -384,7 +385,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         >
           {formError && (
             <div className="lg:col-span-2">
-              <FormError message={formError} />
+              <FormError message={formError} behind={confirmingOn} />
             </div>
           )}
           <Section title="Rule" icon={ListFilter}>

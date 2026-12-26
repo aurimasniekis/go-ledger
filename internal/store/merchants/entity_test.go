@@ -207,17 +207,24 @@ func TestMergeMovesEverythingAtomically(t *testing.T) {
 	}
 	// Refusals change nothing.
 	ea, _ := f.ms.GetEntity(f.ctx, ma)
-	if _, err := f.ms.Merge(f.ctx, alice, ma, ea.Version, ma); !errors.Is(err, merchants.ErrMergeSelf) {
+	if _, err := f.ms.Merge(f.ctx, alice, ma, ea.Version, ma, 0); !errors.Is(err, merchants.ErrMergeSelf) {
 		t.Fatalf("self merge: %v", err)
 	}
 	var vc *resource.VersionConflictError
-	if _, err := f.ms.Merge(f.ctx, alice, ma, ea.Version+5, mb); !errors.As(err, &vc) {
+	if _, err := f.ms.Merge(f.ctx, alice, ma, ea.Version+5, mb, 0); !errors.As(err, &vc) {
 		t.Fatalf("stale merge: %v", err)
 	}
 	if n := f.count("SELECT count(*) FROM merchant_aliases WHERE merchant_id = ?", mb); n != 1 {
 		t.Fatalf("a refused merge moved aliases: %d", n)
 	}
-	res, err := f.ms.Merge(f.ctx, alice, ma, ea.Version, mb)
+	eb, _ := f.ms.GetEntity(f.ctx, mb)
+	if _, err := f.ms.Merge(f.ctx, alice, ma, ea.Version, mb, eb.Version+1); !errors.Is(err, merchants.ErrSourceChanged) || !errors.As(err, &vc) || vc.Current != eb.Version {
+		t.Fatalf("merge of a changed merchant: %v", err)
+	}
+	if n := f.count("SELECT count(*) FROM merchant_aliases WHERE merchant_id = ?", mb); n != 1 {
+		t.Fatalf("a refused merge moved aliases: %d", n)
+	}
+	res, err := f.ms.Merge(f.ctx, alice, ma, ea.Version, mb, eb.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,14 +267,14 @@ func TestMergeMovesEverythingAtomically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.ms.Merge(f.ctx, alice, c.ID, c.Version, mb); !errors.Is(err, merchants.ErrMerged) {
+	if _, err := f.ms.Merge(f.ctx, alice, c.ID, c.Version, mb, 0); !errors.Is(err, merchants.ErrMerged) {
 		t.Fatalf("merging a merged merchant: %v", err)
 	}
 	if _, err := os.SetCategory(f.ctx, alice, objB, &food.ID); !errors.Is(err, org.ErrObjectArchived) {
 		t.Fatalf("assigning to a merged merchant: %v", err)
 	}
 	// Merging a into c: b, merged into a earlier, now points at c.
-	if _, err := f.ms.Merge(f.ctx, alice, c.ID, c.Version, ma); err != nil {
+	if _, err := f.ms.Merge(f.ctx, alice, c.ID, c.Version, ma, 0); err != nil {
 		t.Fatal(err)
 	}
 	if gone, _ := f.ms.GetEntity(f.ctx, mb); gone.MergedInto != c.ID {
@@ -299,7 +306,7 @@ func TestFailedMergeRollsBack(t *testing.T) {
 	mb := f.review(b.ID, merchants.Request{Decision: merchants.DecisionCorrected, Name: "Two"}).MerchantID
 	failing := merchantstore.New(f.db, failingAudit{}, func() time.Time { return f.now })
 	ea, _ := f.ms.GetEntity(f.ctx, ma)
-	if _, err := failing.Merge(f.ctx, alice, ma, ea.Version, mb); err == nil {
+	if _, err := failing.Merge(f.ctx, alice, ma, ea.Version, mb, 0); err == nil {
 		t.Fatal("the merge succeeded with a failing audit writer")
 	}
 	if n := f.count("SELECT count(*) FROM merchant_reviews WHERE merchant_id = ?", mb); n != 1 {
@@ -352,7 +359,7 @@ func TestDeleteRefusesMergedMerchants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.ms.Merge(f.ctx, alice, a.ID, a.Version, b.ID); err != nil {
+	if _, err := f.ms.Merge(f.ctx, alice, a.ID, a.Version, b.ID, 0); err != nil {
 		t.Fatal(err)
 	}
 	a, _ = f.ms.GetEntity(f.ctx, a.ID)
