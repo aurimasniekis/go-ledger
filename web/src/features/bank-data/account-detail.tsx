@@ -163,7 +163,7 @@ function LatestTransactions({ id }: { id: string }) {
                 {t.booking_status === 'pending' ? SEP + 'pending' : ''}
               </p>
             </div>
-            <Money amount={t.amount.amount} currency={t.amount.currency} signed direction />
+            <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode className="max-w-full" />
           </li>
         ))}
       </ul>

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectNothingCut, expectRowMenuInReach, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectAmountsWhole, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectNothingCut, expectRowMenuInReach, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { expectWholeWords } from './settings-screens'
 import { HOME_LEDGER_PORT, HOME_READER, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
@@ -584,6 +584,81 @@ test.describe('Bento type scale: text on every page doubles at 200%, and nothing
       await guardPage(page, path, name, collector(failures))
       expect(failures).toEqual([])
     })
+  }
+})
+
+// Amounts in lists, with the demo figures and with seven-digit ones (every amount of every API answer is lengthened).
+// Before the tests that add commitments, so that the figures are the demo's (Month, Outlook and Commitments still cut
+// figures from a million up at 320 and 390 px with 200% text). AMOUNT_SHOTS_DIR, when set, receives Transactions at 1024 and 1280 with 200% text, in both themes.
+for (const figures of ['demo', 'seven-digit'] as const)
+  test('every amount is whole from 320 to 1440 px and 100 to 200% text, ' + figures + ' figures', async ({ page }) => {
+    test.setTimeout(600_000)
+    if (figures === 'seven-digit')
+      await page.route('**/api/v1/**', async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback()
+        const res = await route.fetch()
+        const body = (await res.text()).replace(/("amount":\s*"-?)([1-9]\d*)/g, '$11234$2')
+        await route.fulfill({ response: res, body })
+      })
+    await signIn(page)
+    const paths: [string, string][] = [
+      ['/transactions', 'transactions'],
+      ['/transactions/' + (await transactionNamed(page, 'Example Rail')), 'transaction'],
+      ['/', 'home'],
+      ['/month', 'month'],
+      ['/accounts', 'accounts'],
+      ['/accounts/' + (await accountNamed(page, 'Emergency fund')), 'account'],
+      ['/suggestions', 'matches'],
+      ['/suggestions?tab=confirmed', 'matches-confirmed'],
+      ['/outlook', 'outlook'],
+      ['/commitments', 'commitments'],
+    ]
+    const only = process.env.AMOUNT_PAGES?.split(',')
+    for (const width of [320, 390, 768, 1024, 1280, 1440]) {
+      await page.setViewportSize({ width, height: width < 1024 ? 844 : 900 })
+      for (const [path, name] of paths) {
+        if (only && !only.includes(name)) continue
+        await settled(page, path)
+        for (const size of name === 'transactions' ? [100, 150, 200] : [100, 200]) {
+          await page.addStyleTag({ content: 'html { font-size: ' + size + '% }' })
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
+          const label = name + ' at ' + width + ' px, ' + size + '%'
+          const measured = await expectAmountsWhole(page, label)
+          if (name === 'transactions') {
+            expect(measured, label + ': amounts are measured').toBeGreaterThan(10)
+            // A payee has room for a word at least; shortened, its row opens the whole name.
+            const narrow = await page.evaluate(() => {
+              const names = [...document.querySelectorAll('[data-transaction-id] [data-payee]')] as HTMLElement[]
+              const em = parseFloat(getComputedStyle(document.documentElement).fontSize)
+              return names.filter((n) => n.clientWidth < 4 * em && n.scrollWidth > n.clientWidth).map((n) => n.textContent + ' ' + n.clientWidth + 'px')
+            })
+            expect.soft(narrow, label + ': payees with no room').toEqual([])
+          }
+        }
+      }
+    }
+  })
+
+test('captures of Transactions with 200% text at 1024 and 1280', async ({ page }) => {
+  const dir = process.env.AMOUNT_SHOTS_DIR
+  test.skip(!dir, 'AMOUNT_SHOTS_DIR is not set')
+  await signIn(page)
+  for (const theme of reflowThemes) {
+    await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+    for (const width of [1024, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const size of [100, 200]) {
+        await settled(page, '/transactions')
+        if (size === 200) await text200(page)
+        const table = page.getByRole('table', { name: /Bank transactions/ })
+        await table.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 16))
+        await page.screenshot({ path: dir + '/' + ['transactions', width, size, theme].join('-') + '.png' })
+        if (size === 100) await table.screenshot({ path: dir + '/' + ['table', width, size, theme].join('-') + '.png' })
+        // Stacked or not, it stays a table to assistive technology.
+        await expect(table.getByRole('row')).toHaveCount(15)
+        await expect(table.getByRole('columnheader', { name: /Amount/ })).toBeVisible()
+      }
+    }
   }
 })
 
