@@ -91,13 +91,15 @@ export function useKeepPlace(list: RefObject<HTMLElement | null>, scope: string)
         const above = bottom <= 0
         if (above ? besideInView : top < window.innerHeight) continue
         const height = at.offsetHeight
+        // Read before: near the end of the page the browser pulls the scroll back by itself as the page gets shorter.
+        const y = window.scrollY
         // The block holds its new height from here on (HeldHeight).
         at.style.minHeight = ''
         const less = height - at.offsetHeight
         if (less < 1) continue
         // Down to the height the page has without that room, never so short that it pulls the scroll back.
-        if (body.style.minHeight) body.style.minHeight = Math.max(parseFloat(body.style.minHeight) - less, window.scrollY - (above ? less : 0) + window.innerHeight) + 'px'
-        if (above) window.scrollBy({ top: -less, behavior: 'instant' })
+        if (body.style.minHeight) body.style.minHeight = Math.max(parseFloat(body.style.minHeight) - less, y - (above ? less : 0) + window.innerHeight) + 'px'
+        if (above) window.scrollTo({ top: y - less, behavior: 'instant' })
         if (card && at !== card && at.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) place -= less
       }
       if (!held) requestAnimationFrame(() => { if (!card) delete root.dataset.keepsPlace })

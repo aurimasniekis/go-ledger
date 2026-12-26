@@ -1253,6 +1253,33 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
   }
 }
 
+// Near the end of the page a shorter card makes the page shorter than the scroll: the browser pulls the scroll back by
+// itself, and that must not be made up for a second time.
+for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+  test('the room of decided cards closing at the end of the page moves nothing, ' + size.width, async ({ page }) => {
+    await page.setViewportSize(size)
+    const { posts } = await openRoom(page)
+    await page.addStyleTag({ content: '[data-toast] { display: none !important }' })
+    const held = await heights(page)
+    for (const i of [0, 1]) {
+      await item(page, i).getByRole('button', { name: 'Confirm', exact: true }).click()
+      await expect(item(page, i)).toContainText('Confirmed: Commitment ' + (i + 1))
+    }
+    await page.mouse.move(size.width / 3, 120)
+    const seen = await queue(page).locator(':scope > [role="listitem"]').evaluateAll((all) => {
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+      return all.map((e) => Math.round(e.getBoundingClientRect().top))
+    })
+    const confirm = (await item(page, 13).getByRole('button', { name: 'Confirm', exact: true }).boundingBox())!
+    await expect.poll(async () => (await heights(page)).slice(0, 2).every((h, i) => h < held[i]! - 20), { message: 'the room closed' }).toBe(true)
+    const now = await onScreen(page)
+    for (const i of [11, 12, 13]) expect(Math.abs(now[i]! - seen[i]!), 'card ' + (i + 1) + ' stays where it was').toBeLessThanOrEqual(1)
+    await page.mouse.click(confirm.x + confirm.width / 2, confirm.y + confirm.height / 2)
+    await expect(item(page, 13)).toContainText('Confirmed: Commitment 14')
+    expect(posts.at(-1)).toBe('confirm:roomn')
+  })
+}
+
 // Undo of a rejection (D-REJECT-UNDO), wherever the page offers it. The real server's side is in journey.spec.ts.
 const RULE = 'You can undo this until you decide another match or something else changes this occurrence.'
 const refuse = (page: Page) => page.route(/\/payment-matches\/e\/unreject$/, (r) =>
