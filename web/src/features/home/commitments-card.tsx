@@ -357,8 +357,8 @@ function Row({
     ) : null,
     partial ? (
       <span key="m" data-testid="row-paid">
-        <Money amount={paid.amount} currency={paid.currency} size="inline" wrapCode fit /> of{' '}
-        <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} wrapCode fit /> paid
+        <Money amount={paid.amount} currency={paid.currency} size="inline" fit /> of{' '}
+        <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} fit /> paid
       </span>
     ) : null,
     waiting ? <span key="w" className="@[8rem]:whitespace-nowrap">suggestion waiting</span> : null,

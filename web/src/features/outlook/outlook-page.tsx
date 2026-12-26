@@ -523,7 +523,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
                 Overdue (past original due date)
               </dt>
               <dd className={FIGURE}>
-                <Money amount={l.overdue.amount} currency={l.overdue.currency} size="inline" wrapCode fit className={overdue ? 'font-semibold text-status-overdue' : undefined} />
+                <Money amount={l.overdue.amount} currency={l.overdue.currency} size="inline" fit className={overdue ? 'font-semibold text-status-overdue' : undefined} />
               </dd>
               {l.overdue_months.length > 0 && (
                 <dd className="col-span-full text-xs text-muted-foreground">
@@ -536,7 +536,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
                           {monthLabel(m.month)}
                         </Link>{' '}
                         <span>
-                          ({m.count} {m.count === 1 ? 'item' : 'items'}, <Money amount={m.amount.amount} currency={m.amount.currency} size="inline" wrapCode fit />)
+                          ({m.count} {m.count === 1 ? 'item' : 'items'}, <Money amount={m.amount.amount} currency={m.amount.currency} size="inline" fit />)
                         </span>
                       </li>
                     ))}
@@ -547,7 +547,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
             <div className={cn(SUB_ROW, 'pb-3')}>
               <dt className="text-muted-foreground">Upcoming</dt>
               <dd className={FIGURE}>
-                <Money amount={l.upcoming.amount} currency={l.upcoming.currency} size="inline" wrapCode fit />
+                <Money amount={l.upcoming.amount} currency={l.upcoming.currency} size="inline" fit />
               </dd>
             </div>
             {l.balance_less_still_due && (
@@ -611,7 +611,7 @@ function PlannedOutflows({ p, through }: { p: NonNullable<OutlookCurrency['plann
   const missed = p.missed_count ?? 0
   const amount = (m: MoneyT, testId?: string) => (
     <dd data-testid={testId} className={FIGURE}>
-      <Money amount={m.amount} currency={m.currency} size="inline" wrapCode fit />
+      <Money amount={m.amount} currency={m.currency} size="inline" fit />
     </dd>
   )
   return (
@@ -675,7 +675,7 @@ function Approx({ m }: { m: MoneyT }) {
         ≈
       </span>
       <span className="sr-only">About </span>
-      <Money amount={m.amount} currency={m.currency} size="row" wrapCode fit />
+      <Money amount={m.amount} currency={m.currency} size="row" fit />
     </>
   )
 }
@@ -788,7 +788,7 @@ function AccountBalances({ a }: { a: OutlookAccount }) {
     <ul className="space-y-0.5">
       {a.balances.map((b) => (
         <li key={b.amount.currency + b.type}>
-          <Money amount={b.amount.amount} currency={b.amount.currency} size="row" wrapCode fit className="font-medium" />
+          <Money amount={b.amount.amount} currency={b.amount.currency} size="row" fit className="font-medium" />
           <span className="block text-xs text-muted-foreground">
             {b.type}
             {several && b.reference_date ? <>, <DateText value={b.reference_date} /></> : null}
@@ -907,7 +907,7 @@ function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceNa
       ) : (
         <ul className="divide-y divide-border border-t border-border">
           {data.accounts.map((a) => (
-            <li key={a.id} data-testid={'account-' + a.id} className="space-y-2 px-4 py-3 text-small">
+            <li key={a.id} data-testid={'account-' + a.id} className="@container space-y-2 px-4 py-3 text-small">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <span className="min-w-0">
                   <span className="block font-medium break-words">{a.name || 'Unnamed account'}</span>

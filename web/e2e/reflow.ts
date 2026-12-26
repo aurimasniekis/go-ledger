@@ -757,6 +757,13 @@ export async function expectTextInCards(root: Locator, label: string) {
 // runs out of it can be scrolled to. Nor does it run out of its card, and no box without text covers it (coveredAmounts).
 // Returns how many amounts were measured.
 export async function expectAmountsWhole(page: Page, label: string) {
+  const { measured, wrong } = await amountsNotWhole(page)
+  expect.soft(wrong, label + ': amounts that are not whole').toEqual([])
+  return measured
+}
+
+/** What expectAmountsWhole finds wrong, and how many amounts it measured (e2e/reflow-guard.spec.ts tests it). */
+export async function amountsNotWhole(page: Page) {
   const { measured, wrong } = await page.evaluate(() => {
     // Each text node's line boxes, cut down to what its clipping ancestors leave visible.
     const drawn: { node: Text; rects: DOMRect[]; seen: DOMRect[]; cut: number; cutUpDown: number; outOfCard: number; scrolled: boolean }[] = []
@@ -820,8 +827,7 @@ export async function expectAmountsWhole(page: Page, label: string) {
     }
     return { measured: amounts.size, wrong: [...out].slice(0, 12) }
   })
-  expect.soft([...wrong, ...(await coveredAmounts(page))], label + ': amounts that are not whole').toEqual([])
-  return measured
+  return { measured, wrong: [...wrong, ...(await coveredAmounts(page))] }
 }
 
 // The amounts a box covers, with text or without: each amount is brought to the middle of the window (the page only is
@@ -859,7 +865,10 @@ async function coveredAmounts(page: Page): Promise<string[]> {
       window.scrollTo(x0, window.scrollY + first.top + first.height / 2 - window.innerHeight / 2)
       for (const r of amount.getClientRects()) {
         if (r.width <= 1 || r.height <= 1) continue
-        for (const x of [r.left + 2, r.left + r.width / 4, r.left + r.width / 2, r.right - r.width / 4, r.right - 2]) {
+        // Every few px, so that a narrow box is not missed.
+        const across = Math.ceil(r.width / 8)
+        for (let i = 0; i <= across; i++) {
+          const x = r.left + 2 + (i * (r.width - 4)) / across
           for (const y of [r.top + r.height * 0.3, r.top + r.height / 2, r.top + r.height * 0.7]) {
             for (const hit of document.elementsFromPoint(x, y)) {
               if (amount.contains(hit) || hit.contains(amount)) break

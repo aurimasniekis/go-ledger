@@ -1,5 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { fitRowSize, FIT_TENTHS_EM_PER_CHARACTER, FIT_TENTHS_EM_SEPARATOR } from '@/lib/fit'
 import { formatAmount, GROUP_SEPARATOR, spokenAmount } from '@/lib/format'
 
 export type MoneySize = 'hero' | 'tile' | 'stat' | 'row' | 'inline'
@@ -39,8 +40,6 @@ const FIT: Partial<Record<MoneySize, { value: string }>> = {
   hero: { value: '[--money-size:var(--text-hero-sm)] [--money-base:40px] [--money-code:2.25rem] leading-[1.2] lg:[--money-size:var(--text-hero)] lg:[--money-base:44px] lg:[--money-code:2.5rem] lg:leading-[calc(48/44)]' },
   tile: { value: '[--money-size:min(var(--text-tile-sm),40px)] [--money-base:22px] [--money-code:1.75rem] leading-[calc(28/22)] lg:[--money-size:min(var(--text-tile),44px)] lg:[--money-base:30px] lg:[--money-code:2rem] lg:leading-[1.2]' },
 }
-const FIT_TENTHS_EM_PER_CHARACTER = 6
-const FIT_TENTHS_EM_SEPARATOR = 3
 
 // The figure length the fitted size is worked out for: a row of tiles (MoneyFitRow) gives its longest figure, so the
 // tiles of one row share one size.
@@ -135,14 +134,9 @@ function fitSize(n: number) {
   return 'max(min(var(--money-size), (100cqi - var(--money-code)) / ' + withCode + '), min(var(--money-size), 100cqi / ' + alone + ', max(var(--money-base), 1rem)))'
 }
 
-// A row or inline amount given `fit` uses the same rule against its nearest @container. It is set inside the amount's own
-// span, so 1em is the size that span would have had: the amount is unchanged where it fits, and shrinks, never below 13 px,
-// only where it does not.
-function fitRowSize(n: number, code: boolean) {
-  const withCode = (n * FIT_TENTHS_EM_PER_CHARACTER + (code ? FIT_TENTHS_EM_SEPARATOR : 0)) / 10
-  const alone = (n * FIT_TENTHS_EM_PER_CHARACTER) / 10
-  return 'max(min(13px, 1em), min(1em, (100cqi - ' + (code ? '1.75rem' : '0rem') + ') / ' + withCode + '), min(1em, 100cqi / ' + alone + ', max(13px, 1rem)))'
-}
+// Where a fitted amount without wrapCode may break before its code: only in a narrow @container. (A wbr breaks even in a
+// no-break run, so it is taken out of the layout.)
+const FIT_BREAK = 'hidden @max-[11rem]:inline'
 
 // A U+202F separator in its own span: normal tracking, and 0.07em of space before it, so the separator reads apart when
 // the figure is tracked tight (tile and hero sizes). Used between groups and before the currency code. The characters
@@ -180,8 +174,10 @@ function Grouped({ text, breakAt = false }: { text: string; breakAt?: boolean })
  *   is already beside it; the spoken text keeps it.
  * - `wrapCode`: let a row or inline amount's code move under (or after) its figure when the two do not fit (outside
  *   tables only): a long amount in a sentence on a phone at 200 % text.
- * - `fit`: with `wrapCode`, the amount also shrinks, never below 13 px, when its figure does not fit the nearest
- *   @container: one line stays one number. It never grows past the size around it, so it is unchanged where it fits.
+ * - `fit`: a row or inline amount shrinks, never below 13 px, when its figure does not fit the nearest @container: the
+ *   figure stays one number on one line. It never grows past the size around it, so it is unchanged where it fits. Its
+ *   code may move under the figure; without `wrapCode` only in a @container under 11rem (large text, or a very narrow column),
+ *   so that a flex row or a table does not squeeze the amount into two lines where there is room.
  * - `secondary`: a figure of a further-currency well inside a tile (not the lead figure); it does not lower the stat cap.
  * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
  *   coloured as an error: money direction is not good or bad.
@@ -206,7 +202,7 @@ export function Money({
   direction?: boolean
   code?: boolean
   wrapCode?: boolean
-  /** A row or inline amount with `wrapCode` that must stay inside a narrow box at large text sizes (see fitRowSize). */
+  /** A row or inline amount that must stay inside a narrow box at large text sizes (see lib/fit.ts). */
   fit?: boolean
   /** A figure of a secondary-currency well inside a tile: it is fitted and capped as a tile, but is left out of the
    *  stat cap (decision C-UI-TS-3). */
@@ -242,7 +238,7 @@ export function Money({
   // A stat amount (and a row amount given wrapCode) stays on one line, but its code may move under the figure when the
   // two do not fit (a phone at 200 % text); the figure itself never breaks. Other row amounts and inline amounts never
   // break: in an auto-layout table a break opportunity would let the column shrink and wrap the code at 100 % text.
-  const codeBreak = !!fit || size === 'stat' || ((size === 'row' || size === 'inline') && wrapCode)
+  const codeBreak = !!fit || size === 'stat' || ((size === 'row' || size === 'inline') && (wrapCode || fitRow))
   return (
     <span
       ref={ref}
@@ -261,7 +257,7 @@ export function Money({
           </span>
         ) : // A row amount given wrapCode keeps its figure whole (the groups and the separators between them): only its code
         // may move under it.
-        size === 'row' && wrapCode ? (
+        size === 'row' && (wrapCode || fitRow) ? (
           <span className="whitespace-nowrap">
             <Grouped text={shown} />
           </span>
@@ -271,7 +267,7 @@ export function Money({
         {code && (
           <>
             {/* A fitted row's separator goes down with its code, so that the wrapped code ends where the figure ends. */}
-            {fitRow && <wbr />}
+            {fitRow && <wbr className={wrapCode ? undefined : FIT_BREAK} />}
             <span className={SEPARATOR_CLASS}>
               {GROUP_SEPARATOR}
               {codeBreak && !fitRow && <wbr />}

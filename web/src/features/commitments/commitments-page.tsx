@@ -549,7 +549,7 @@ function CommitmentFeed({ rows, facts, ...menu }: ListProps) {
                       <NameLink r={r} wrap className="min-w-0 flex-[1_1_6rem] text-small" />
                       {r.amount && (
                         <span className="ml-auto max-w-full shrink-0 text-right" data-part="amount">
-                          <Money amount={r.amount.amount} currency={r.amount.currency} className="text-small" wrapCode fit />
+                          <Money amount={r.amount.amount} currency={r.amount.currency} className="text-small" fit />
                         </span>
                       )}
                     </div>

@@ -80,7 +80,7 @@ function WeeklyBars({ kind, line, labels, periodLabel, compareLabel, size, class
       offset: w.offset,
       readout: (
         <>
-          {w.label}: <Money amount={w.amount.amount} currency={w.amount.currency} size="inline" className="font-medium" wrapCode fit />
+          {w.label}: <Money amount={w.amount.amount} currency={w.amount.currency} size="inline" className="font-medium" fit />
         </>
       ),
     }))
@@ -116,7 +116,7 @@ function WeeklyBars({ kind, line, labels, periodLabel, compareLabel, size, class
                 <tr key={w.from}>
                   <th scope="row">{w.label}</th>
                   <td>
-                    <Money amount={w.amount.amount} currency={w.amount.currency} size="inline" wrapCode fit />
+                    <Money amount={w.amount.amount} currency={w.amount.currency} size="inline" fit />
                   </td>
                 </tr>
               ))}
@@ -148,8 +148,8 @@ export function FlowTileView({ kind, caption, compareLabel, compareWords, compar
       sub={
         lead ? (
           <>
-            <p data-testid={'flow-' + kind + '-compare'}>
-              {compareWords} <span className="whitespace-nowrap">({compareSpan}):</span> <Money amount={lead.previous.amount} currency={lead.previous.currency} size="inline" className="font-medium text-foreground" wrapCode fit />
+            <p data-testid={'flow-' + kind + '-compare'} className="@container">
+              {compareWords} <span className="whitespace-nowrap">({compareSpan}):</span> <Money amount={lead.previous.amount} currency={lead.previous.currency} size="inline" className="font-medium text-foreground" fit />
             </p>
             <Incomplete text={incompleteNote(lead, compareFrom)} testId={'flow-' + kind + '-incomplete'} />
           </>
@@ -160,11 +160,11 @@ export function FlowTileView({ kind, caption, compareLabel, compareWords, compar
           {others.length > 0 && (
             <ul className="space-y-2" data-testid={'flow-' + kind + '-others'}>
               {others.map((l) => (
-                <li key={l.currency} className="flex flex-wrap items-baseline justify-between gap-x-2">
-                  <Money amount={l.amount.amount} currency={l.amount.currency} size="row" className="text-foreground" wrapCode fit />
+                <li key={l.currency} className="@container flex flex-wrap items-baseline justify-between gap-x-2">
+                  <Money amount={l.amount.amount} currency={l.amount.currency} size="row" className="text-foreground" fit />
                   {/* The lead line already said what the span is: here the span alone ("1 Nov: 0.00 GBP"), on the same line when it fits. */}
                   <span className="ml-auto text-right">
-                    <span className="whitespace-nowrap">{compareSpan}:</span> <Money amount={l.previous.amount} currency={l.previous.currency} size="inline" wrapCode fit />
+                    <span className="whitespace-nowrap">{compareSpan}:</span> <Money amount={l.previous.amount} currency={l.previous.currency} size="inline" fit />
                   </span>
                   <Incomplete text={incompleteNote(l, compareFrom, incompleteNote(lead!, compareFrom) !== null)} testId={'flow-' + kind + '-incomplete-' + l.currency} className="mt-0 w-full" />
                   {weekly(l, 'mt-1', 'sm')}

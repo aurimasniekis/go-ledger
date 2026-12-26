@@ -606,11 +606,13 @@ function amountsAreWhole(figures: 'demo' | 'seven-digit') {
       ['/transactions', 'transactions'],
       ['/transactions/' + (await transactionNamed(page, 'Example Rail')), 'transaction'],
       ['/', 'home'],
-      ['/month', 'month'],
+      // The demo commitments start next month or ended with the last: this month has rows only once the overdue rows exist.
+      ['/month?month=' + d.nextMonth, 'month'],
+      ...(figures === 'seven-digit' ? [['/month', 'month'] as [string, string]] : []),
       ['/accounts', 'accounts'],
       ['/accounts/' + (await accountNamed(page, 'Emergency fund')), 'account'],
-      ['/suggestions', 'matches'],
-      ['/suggestions?tab=confirmed', 'matches-confirmed'],
+      ['/matches', 'matches'],
+      ['/matches?view=confirmed', 'matches-confirmed'],
       ['/outlook', 'outlook'],
       ['/commitments', 'commitments'],
     ]
@@ -625,9 +627,15 @@ function amountsAreWhole(figures: 'demo' | 'seven-digit') {
           await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))))
           const label = name + ' at ' + width + ' px, ' + size + '%'
           if (process.env.SHOTS && figures === process.env.SHOTS_FIGURES && process.env.SHOTS_AT!.split(',').includes(width + '-' + size)) await page.screenshot({ path: process.env.SHOTS + '/' + name + '-' + width + '-' + size + '.png', fullPage: true })
-          const measured = await expectAmountsWhole(page, label)
+          // A confirmed match's whole card too.
+          if (name === 'matches-confirmed') {
+            const details = page.getByRole('button', { name: 'Details' }).first()
+            if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click()
+            await page.waitForLoadState('networkidle')
+          }
           // Not an empty state: these pages are checked with their rows.
-          if (['month', 'outlook', 'commitments', 'matches'].includes(name)) expect(measured, label + ': amounts are measured').toBeGreaterThan(1)
+          if (['month', 'outlook', 'commitments', 'matches'].includes(name)) await expect(page.getByRole('main').locator('[data-amount="visual"]').nth(1), label + ': rows are loaded').toBeAttached({ timeout: 15_000 })
+          const measured = await expectAmountsWhole(page, label)
           if (name === 'transactions') {
             expect(measured, label + ': amounts are measured').toBeGreaterThan(10)
             // A payee has room for a word at least; shortened, its row opens the whole name.

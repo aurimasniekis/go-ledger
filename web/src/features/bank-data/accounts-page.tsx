@@ -94,7 +94,7 @@ function BalanceTileView({ line, caption, converted }: { line: BalanceLine; capt
               <>
                 <span aria-hidden>≈</span>
                 <span className="sr-only">About </span>
-                <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" className="font-semibold text-foreground" wrapCode fit />
+                <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" className="font-semibold text-foreground" fit />
               </>
             )}
             <span>{converted.text}</span>

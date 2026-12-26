@@ -192,7 +192,7 @@ function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | 
               {/* Carried-in rows are not in this month's overdue: name the month, so an Overdue group of carried-in rows below never contradicts it. */}
               {hasAmount(t.overdue) ? (
                 <>
-                  includes <Money amount={t.overdue.amount} currency={t.overdue.currency} size="inline" wrapCode fit code={false} /> overdue
+                  includes <Money amount={t.overdue.amount} currency={t.overdue.currency} size="inline" fit code={false} /> overdue
                 </>
               ) : (
                 'nothing overdue from ' + monthNameOf(data.month)
@@ -231,7 +231,7 @@ const GROUP = 'inline-block max-w-full'
 
 function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
   // Inline Money without the code: the line starts with its currency.
-  const money = (m: MoneyT) => <Money amount={m.amount} currency={m.currency} size="inline" wrapCode fit code={false} />
+  const money = (m: MoneyT) => <Money amount={m.amount} currency={m.currency} size="inline" fit code={false} />
   const nothingPaidOrOverdue = !hasAmount(t.paid) && !hasAmount(t.overdue)
   return (
     <div data-testid={'currency-' + t.currency} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 text-small">
@@ -241,7 +241,7 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
       ) : t.upcoming && nothingPaidOrOverdue ? (
         <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
           <span className={GROUP}>
-            <Money amount={t.upcoming.amount} currency={t.upcoming.currency} size="inline" wrapCode fit /> upcoming
+            <Money amount={t.upcoming.amount} currency={t.upcoming.currency} size="inline" fit /> upcoming
           </span>
           {' · '}
           <span className={GROUP}>nothing paid yet</span>
@@ -282,7 +282,7 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
           <span data-testid={'plan-figures-' + t.currency} className="min-w-0">
             Planned this month{' '}
             <strong data-testid={'planned-' + t.currency} className="font-semibold text-foreground">
-              <Money amount={t.planned.amount} currency={t.planned.currency} size="inline" wrapCode fit />
+              <Money amount={t.planned.amount} currency={t.planned.currency} size="inline" fit />
             </strong>
             {t.deferred_out && (
               <>
@@ -310,7 +310,7 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
         <p className="basis-full text-label text-muted-foreground">
           {hasAmount(t.overpaid) && (
             <>
-              Includes <Money amount={t.overpaid.amount} currency={t.overpaid.currency} size="inline" wrapCode fit /> paid above the amounts due.{' '}
+              Includes <Money amount={t.overpaid.amount} currency={t.overpaid.currency} size="inline" fit /> paid above the amounts due.{' '}
             </>
           )}
           {t.unconverted_evidence_count > 0 && (
@@ -496,7 +496,7 @@ const moneyFact = (before: string, m: MoneyT, after: string, more: Partial<Fact>
   node: (
     <>
       {before}
-      <Money amount={m.amount} currency={m.currency} size="inline" wrapCode fit />
+      <Money amount={m.amount} currency={m.currency} size="inline" fit />
       {after}
     </>
   ),
@@ -683,7 +683,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
                 <span className="flex flex-col items-end">
                   <Money amount={pay.paid_amount.amount} currency={pay.paid_amount.currency} size="row" fit wrapCode className="text-small leading-5 lg:text-base lg:leading-6" />{' '}
                   <span data-testid="row-amount-of" className="text-label leading-4 text-muted-foreground lg:text-small lg:leading-5 lg:whitespace-nowrap">
-                    of <Money amount={i.amount.amount} currency={i.amount.currency} size="inline" wrapCode fit code={false} />
+                    of <Money amount={i.amount.amount} currency={i.amount.currency} size="inline" fit code={false} />
                   </span>
                 </span>
               ) : (

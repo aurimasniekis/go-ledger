@@ -158,7 +158,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
           {converted.amount && (
             <>
               <span className="font-semibold text-foreground">
-                ≈ <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" wrapCode fit />
+                ≈ <Money amount={converted.amount.amount} currency={converted.amount.currency} size="inline" fit />
               </span>{' '}
             </>
           )}
