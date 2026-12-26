@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
 import { FormError } from '@/components/form-error'
 import { useToast } from '@/components/toast'
 import { WaitingNote } from '@/components/waiting-note'
-import { actionProblem, lostAnswer, movedOn, type Standing } from '@/lib/saves'
+import { actionProblem, lostAnswer, movedOn, type Standing, type TrackedSave } from '@/lib/saves'
+
+const noSave = () => () => {}
 
 /**
  * Confirms an action that cannot be undone. The dialog stays open, with the error shown, when the
@@ -22,7 +24,8 @@ export function ConfirmDialog({
   reread,
   standing,
   version,
-  waiting = false,
+  save,
+  earlierLost,
   onCloseAutoFocus,
   destructive = false,
   children,
@@ -45,8 +48,13 @@ export function ConfirmDialog({
   standing?: () => Promise<Standing>
   /** The version the action would name now, given with `standing`. */
   version?: number
-  /** The action's save has not left the browser. */
-  waiting?: boolean
+  /**
+   * The save (useSave) behind an action that waits while there is no network. Until its request has been handed to the
+   * browser, Cancel and Escape give it up and it is never sent.
+   */
+  save?: { tracked: TrackedSave; isPaused: boolean }
+  /** For a save that several questions share: whether an earlier try of this one got no answer. */
+  earlierLost?: boolean
   /** Runs as the dialog closes; preventDefault when the opener is gone and the action put focus somewhere better. */
   onCloseAutoFocus?: (e: Event) => void
   /** A Delete: the confirm button takes the destructive style (error ink on an outline), as the ⋯ menu's Delete does. */
@@ -66,6 +74,11 @@ export function ConfirmDialog({
   if (!open && asked !== undefined) setAsked(undefined)
   if (open && asked === undefined && version !== undefined) setAsked(version)
   const toast = useToast()
+  const state = useSyncExternalStore(save?.tracked.subscribe ?? noSave, () => save?.tracked.now() ?? 'idle')
+  /** This press is on its way and nothing of it has left the browser. */
+  const waiting = pending && !!save?.isPaused && (state === 'waiting' || state === 'retrying')
+  /** An earlier try may be saved, so giving this one up does not cancel the action. */
+  const lost = earlierLost ?? state === 'retrying'
   const settle = async () => {
     const now = await standing!().catch(() => undefined)
     // Nothing was said, so the version stays: the next press reads again.
@@ -78,19 +91,31 @@ export function ConfirmDialog({
       onOpenChange(false)
     }
   }
+  /** Drops the try that waits, so that it is never sent. False when there is none, or it is already out. */
+  const giveUp = () => {
+    // Asked now, not as last rendered: the network may have returned since, and the request gone out.
+    const now = save?.tracked.now()
+    if (now !== 'waiting' && now !== 'retrying') return false
+    save!.tracked.drop()
+    setPending(false)
+    // What the earlier try may have saved is shown behind.
+    if (lost) void reread?.()
+    return true
+  }
   const close = (o: boolean) => {
-    if (!pending) onOpenChange(o)
+    if (!o && pending && !giveUp()) return
+    onOpenChange(o)
   }
   return (
     <AlertDialog open={open} onOpenChange={close}>
       <AlertDialogContent title={title} description={description} onCloseAutoFocus={onCloseAutoFocus}>
-        <FormError message={error} />
+        <FormError message={waiting && lost ? `Not confirmed: an earlier try got no answer. ${check} Closing drops only the try that waits.` : error} />
         {children}
         <WaitingNote show={waiting} />
         <div className="flex flex-wrap justify-end gap-2">
           <AlertDialogCancel asChild>
-            <Button variant="outline" disabled={pending}>
-              Cancel
+            <Button variant="outline" disabled={pending && !waiting}>
+              {waiting && lost ? 'Close' : 'Cancel'}
             </Button>
           </AlertDialogCancel>
           <Button

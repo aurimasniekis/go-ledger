@@ -1,0 +1,313 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import AxeBuilder from '@axe-core/playwright'
+import type { Locator, Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import { JOURNEY_PASSWORD, JOURNEY_USER } from './journey-data.mjs'
+
+// A confirmation that waits for the network can be given up, and then nothing reaches the server (ADR-0116, point 9),
+// against the real binary. CONFIRM_SHOTS_DIR, when set, receives screenshots of the waiting dialog.
+// Ports of its own (management on +10, the simulated bank on +1): keep clear of the other specs' and playwright.config.ts.
+const port = 18181
+const url = `http://127.0.0.1:${port}`
+const WAITING = 'Waiting for the network: this try has not been sent yet.'
+let server: ChildProcess
+
+// One server on fixed ports: the tests of this file stay in one worker.
+test.describe.configure({ mode: 'default' })
+
+test.beforeAll(async () => {
+  server = spawn('node', ['e2e/journey-server.mjs', process.env.E2E_LEDGER_BIN ?? '../bin/ledger'], {
+    env: { ...process.env, JOURNEY_LEDGER_PORT: String(port), JOURNEY_BANK_PORT: String(port + 1), JOURNEY_SCENARIO: 'commitments' },
+    stdio: 'inherit',
+  })
+  await expect.poll(async () => (await fetch(url).catch(() => null))?.status, { timeout: 30_000 }).toBe(200)
+})
+test.afterAll(() => {
+  server.kill('SIGTERM')
+})
+
+async function signIn(page: Page) {
+  await page.goto(url + '/')
+  await page.getByLabel('Username').fill(JOURNEY_USER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByLabel('Password')).toHaveCount(0)
+}
+
+async function send<T>(page: Page, method: 'POST' | 'PATCH', path: string, data: unknown): Promise<T> {
+  const session = (await (await page.request.get(url + '/api/v1/auth/session')).json()) as { csrf_token: string }
+  const res = await page.request.fetch(url + path, {
+    method, data: JSON.stringify(data),
+    headers: { 'X-CSRF-Token': session.csrf_token, 'Content-Type': method === 'PATCH' ? 'application/merge-patch+json' : 'application/json', Origin: url },
+  })
+  expect(res.ok(), method + ' ' + path + ' ' + (await res.text())).toBe(true)
+  return (await res.json()) as T
+}
+const read = async <T>(page: Page, path: string) => (await (await page.request.get(url + path)).json()) as T
+
+/** Returns once the page has heard of it: a press can reach it ahead of the event. */
+async function network(page: Page, on: boolean) {
+  const heard = await page.evaluateHandle((type) => ({ event: new Promise<void>((r) => addEventListener(type, () => r(), { once: true })) }), on ? 'online' : 'offline')
+  await page.context().setOffline(!on)
+  await heard.evaluate((h) => h.event)
+  await heard.dispose()
+}
+
+/** Every request of the page that would change something, from here on. */
+function writes(page: Page) {
+  const out: string[] = []
+  page.on('request', (r) => {
+    if (r.method() !== 'GET') out.push(r.method() + ' ' + new URL(r.url()).pathname)
+  })
+  return out
+}
+
+interface Rule {
+  id: string
+  version: number
+  confirming: boolean
+  archived: boolean
+}
+let n = 0
+const newRule = (page: Page, over: object = {}) => send<Rule>(page, 'POST', '/api/v1/rules', { name: 'Give up ' + ++n, expression: "tx.description contains 'x'", ...over })
+const getRule = (page: Page, id: string) => read<Rule>(page, '/api/v1/rules/' + id)
+
+interface Question {
+  name: string
+  /** Makes the object, opens the question about it and says how to see on the server that nothing happened to it. */
+  open: (page: Page) => Promise<{ confirm: string; request: RegExp; state: () => Promise<unknown> }>
+}
+
+async function storedKey(page: Page) {
+  const now = () => read<{ version: number; api_key_set: boolean }>(page, '/api/v1/decision-providers/openai')
+  await send(page, 'PATCH', '/api/v1/decision-providers/openai', { api_key: 'e2e-only-not-a-key', version: (await now()).version })
+  await page.goto(url + '/settings/decisions')
+  return async () => {
+    const { version, api_key_set } = await now()
+    return { version, api_key_set }
+  }
+}
+const providerAction = async (page: Page, item: RegExp | string) => {
+  await page.getByRole('button', { name: 'Actions for OpenAI' }).click()
+  await page.getByRole('menuitem', { name: item }).click()
+}
+
+const questions: Question[] = [
+  {
+    name: 'make a rule confirming',
+    async open(page) {
+      const rule = await newRule(page)
+      await page.goto(url + '/admin/rules/' + rule.id)
+      await page.getByRole('switch', { name: 'Confirming' }).click()
+      await page.getByRole('button', { name: 'Save changes' }).click()
+      return { confirm: 'Make it confirming', request: /^PATCH \/api\/v1\/rules\//, state: () => getRule(page, rule.id) }
+    },
+  },
+  {
+    name: 'unarchive a confirming rule',
+    async open(page) {
+      const rule = await newRule(page, { confirming: true })
+      const session = (await (await page.request.get(url + '/api/v1/auth/session')).json()) as { csrf_token: string }
+      const archived = await page.request.post(url + '/api/v1/rules/' + rule.id + '/archive', { headers: { 'X-CSRF-Token': session.csrf_token, 'If-Match': `"${rule.version}"`, Origin: url } })
+      expect(archived.ok()).toBe(true)
+      await page.goto(url + '/admin/rules/' + rule.id)
+      await page.getByRole('button', { name: 'Unarchive' }).click()
+      return { confirm: 'Unarchive the rule', request: /\/unarchive$/, state: () => getRule(page, rule.id) }
+    },
+  },
+  {
+    name: 'clear a provider key',
+    async open(page) {
+      const state = await storedKey(page)
+      await providerAction(page, 'Clear stored key')
+      return { confirm: 'Clear key', request: /^PATCH \/api\/v1\/decision-providers\//, state }
+    },
+  },
+  {
+    name: 'reset a provider',
+    async open(page) {
+      const state = await storedKey(page)
+      await providerAction(page, /Reset/)
+      return { confirm: 'Reset', request: /^DELETE \/api\/v1\/decision-providers\//, state }
+    },
+  },
+]
+
+/** Presses confirm while there is no network. */
+async function confirmOffline(page: Page, confirm: string): Promise<Locator> {
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toBeVisible()
+  await network(page, false)
+  await dialog.getByRole('button', { name: confirm, exact: true }).click()
+  await expect(dialog.getByText(WAITING)).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  return dialog
+}
+
+/** Long enough for a save that was still held to have gone out with the network's return. */
+const settle = (page: Page) => page.waitForTimeout(1_000)
+
+for (const q of questions)
+  test(`${q.name}: Cancel gives the waiting try up, and nothing is sent when the network returns`, async ({ page }) => {
+    await signIn(page)
+    await giveUp(page, q, (dialog) => dialog.getByRole('button', { name: 'Cancel' }).click())
+  })
+
+test('make a rule confirming: Escape gives the waiting try up too', async ({ page }) => {
+  await signIn(page)
+  await giveUp(page, questions[0]!, () => page.keyboard.press('Escape'))
+})
+
+async function giveUp(page: Page, q: Question, press: (dialog: Locator) => Promise<void>) {
+  const { confirm, state } = await q.open(page)
+  const before = await state()
+  const sent = writes(page)
+  const dialog = await confirmOffline(page, confirm)
+  await press(dialog)
+  await expect(dialog).toHaveCount(0)
+  await network(page, true)
+  await settle(page)
+  expect(sent).toEqual([])
+  expect(await state()).toEqual(before)
+}
+
+// The network returns and Cancel is pressed at once: in the same turn of the page, before anything can have gone out, or
+// a few microtasks later, when the request is out. One is a save that was tracked before, one that was not.
+for (const q of [questions[0]!, questions[3]!])
+  for (const [when, ticks] of [['in the same turn as', 0], ['just after', 5]] as const)
+    test(`${q.name}: Cancel ${when} the network returns`, async ({ page }) => {
+      // Registered before the app's own listeners, so that it can keep the browser's report from them.
+      await page.addInitScript(() => addEventListener('online', (e) => e.isTrusted && sessionStorage.getItem('mute') && e.stopImmediatePropagation()))
+      await signIn(page)
+      const { confirm, request, state } = await q.open(page)
+      const before = await state()
+      const sent = writes(page)
+      const dialog = await confirmOffline(page, confirm)
+      // The answer is held, so that a request that is out can be seen with its question still open.
+      let answer = () => {}
+      const held = new Promise<void>((resolve) => (answer = resolve))
+      await page.route('**/api/v1/**', async (r) => {
+        if (r.request().method() !== 'GET') await held
+        await r.fallback()
+      })
+      const cancel = await dialog.getByRole('button', { name: 'Cancel' }).elementHandle()
+      // The requests can get through again before the page hears of it.
+      await page.evaluate(() => sessionStorage.setItem('mute', '1'))
+      await page.context().setOffline(false)
+      await settle(page)
+      expect(sent).toEqual([])
+      await cancel!.evaluate(async (button, ticks) => {
+        dispatchEvent(new Event('online'))
+        for (let i = 0; i < ticks; i++) await null
+        ;(button as HTMLButtonElement).click()
+      }, ticks)
+      await settle(page)
+      if (ticks === 0) {
+        await expect(dialog).toHaveCount(0)
+        expect(sent).toEqual([])
+        expect(await state()).toEqual(before)
+      } else {
+        expect(sent.filter((r) => request.test(r))).toHaveLength(1)
+        await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+        await page.keyboard.press('Escape')
+        await expect(dialog).toBeVisible()
+        answer()
+        await expect(dialog).toHaveCount(0)
+        expect(await state()).not.toEqual(before)
+      }
+    })
+
+test('a second try after a lost answer is closed, not cancelled: the first one is stored, the second never sent', async ({ page }) => {
+  await signIn(page)
+  const rule = await newRule(page)
+  await page.goto(url + '/admin/rules/' + rule.id)
+  await page.getByRole('switch', { name: 'Confirming' }).click()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  // The change reaches the server and its answer is lost; nor can the page read the rule to see that it was stored.
+  await page.route('**/api/v1/rules/' + rule.id, async (r) => {
+    if (r.request().method() === 'PATCH') await r.fetch()
+    await r.abort()
+  })
+  const dialog = page.getByRole('alertdialog')
+  await dialog.getByRole('button', { name: 'Make it confirming' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Not confirmed:')
+  const stored = await getRule(page, rule.id)
+  expect(stored.confirming).toBe(true)
+  await network(page, false)
+  await dialog.getByRole('button', { name: 'Make it confirming' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Not confirmed: an earlier try got no answer.')
+  await expect(dialog.getByText(WAITING)).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
+  const sent = writes(page)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+  await network(page, true)
+  await settle(page)
+  expect(sent).toEqual([])
+  expect(await getRule(page, rule.id)).toEqual(stored)
+})
+
+for (const [width, height] of [[1440, 900], [390, 844]] as const)
+  test(`the waiting question at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await signIn(page)
+    const capture = async (name: string) => {
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme })
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === 1).map((a) => a.finished.catch(() => {}))))
+        const { violations } = await new AxeBuilder({ page }).include('[role=alertdialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+        expect.soft(violations.map((v) => v.id), name + ' ' + colorScheme).toEqual([])
+        const dir = process.env.CONFIRM_SHOTS_DIR
+        if (dir) await page.screenshot({ path: dir + '/' + name + '-' + width + '-' + colorScheme + '.png' })
+      }
+    }
+    const state = await storedKey(page)
+    await providerAction(page, 'Clear stored key')
+    await confirmOffline(page, 'Clear key')
+    await capture('waiting')
+    await page.keyboard.press('Escape')
+    await network(page, true)
+
+    // An earlier try got no answer: the server never saw it here, which the page cannot know.
+    await page.route('**/api/v1/decision-providers/openai', (r) => (r.request().method() === 'PATCH' ? r.abort() : r.fallback()))
+    const before = await state()
+    await providerAction(page, 'Clear stored key')
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('button', { name: 'Clear key' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Not confirmed:')
+    await network(page, false)
+    await dialog.getByRole('button', { name: 'Clear key' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Not confirmed: an earlier try got no answer.')
+    await expect(dialog.getByText(WAITING)).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
+    await capture('waiting-after-lost-answer')
+    const sent = writes(page)
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await network(page, true)
+    await settle(page)
+    expect(sent).toEqual([])
+    expect(await state()).toEqual(before)
+  })
+
+test('the Merge merchants form asks before it drops a waiting merge, and nothing is sent', async ({ page }) => {
+  await signIn(page)
+  const into = await send<{ id: string; version: number }>(page, 'POST', '/api/v1/merchants', { display_name: 'Give up shop' })
+  const from = await send<{ id: string }>(page, 'POST', '/api/v1/merchants', { display_name: 'Give up shop two' })
+  await page.goto(url + '/merchants/' + into.id)
+  await page.getByRole('button', { name: 'Merge another merchant into this one' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Merchant to merge into this one').selectOption(from.id)
+  await dialog.getByRole('checkbox').check()
+  const sent = writes(page)
+  await network(page, false)
+  await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
+  await expect(dialog.getByText(WAITING)).toBeVisible()
+  await page.keyboard.press('Escape')
+  const question = page.getByRole('alertdialog', { name: 'Close without saving?' })
+  await question.getByRole('button', { name: 'Close without saving' }).click()
+  await expect(dialog).toHaveCount(0)
+  await network(page, true)
+  await settle(page)
+  expect(sent).toEqual([])
+  expect((await read<{ merged_into: string | null }>(page, '/api/v1/merchants/' + from.id)).merged_into).toBeNull()
+})
