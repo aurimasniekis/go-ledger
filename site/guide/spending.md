@@ -1,0 +1,46 @@
+# Spending, budgets and contracts
+
+**Spending** shows where the money went, from your imported transactions. Money moved between your own accounts is not spending and is left out; cash withdrawals are set apart, because what the cash bought is not known. Currencies are never added together.
+
+## The overview
+
+The month's money out, compared with the month before up to the same day, then the same money by category, over twelve months, by label and by merchant. A line says how it compares with **usual**: the average of up to six whole months before, once there are at least three.
+
+- **No category** is a line of its own, so the lines and what is set apart add up to the month's money out.
+- **Labels overlap.** A payment can carry several, so lines by label do not add up to a total and are never drawn as parts of a whole.
+- **A line opens its payments** and its twelve months.
+- Money back (a refund) is shown separately and is not taken off what you spent.
+- The page says when bank data is old or does not reach back far enough.
+
+In **Ghost mode** no amount is shown, on chart axes and in their text either.
+
+## Budgets
+
+A budget is what you want to spend in a month on a category or a label. It is a limit you set, not money set aside and not money that is safe to spend. Each shows how much is used and what is left, in words as well as colour:
+
+- **Over**: more than the amount is used.
+- **Close**: at least half is used, and more of the budget than of the month has passed.
+
+A change applies from the month you are looking at; earlier months keep their amount. **Stop** ends a budget from a month on, **Remove** deletes it with its past months. A budget counts only spending in its own currency. What is left is not carried into the next month.
+
+## Recurring costs
+
+What your recorded [commitments](/guide/commitments) come to in an average month and over the next twelve months, grouped by category, label, bucket or kind. It is a forecast from their schedules, not a record of payments.
+
+## Seen in your transactions
+
+At least three payments to one payee, of nearly the same amount and a month or more apart, are offered as a commitment. **Weekly series are not proposed.** Nothing is created until you save it:
+
+- **Add as recurring** fills in the commitment form, which you check and save.
+- **It has an end** does the same and then opens the contract.
+- **No** dismisses the series and keeps it away.
+
+## Contracts
+
+A commitment with an end date can carry a contract: a lease, a loan, instalments or a fixed term. Record what you know: the total, what was paid at the start, a closing payment, and what was paid before your transactions begin. Nothing is estimated.
+
+The contract page shows what has been paid and what is left, the time left, every payment by year and month, and the payments recorded as made. When the total in the contract does not match what the figures come to, the page says by how much. Ledger does not keep a contract number and does not remind you before a contract ends.
+
+## From the command line and MCP
+
+The CLI has `spending`, `budgets`, `recurring-costs`, `contracts` and `proposals`; the MCP server has the matching tools. See [the MCP reference](/reference/mcp).
