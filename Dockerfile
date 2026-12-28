@@ -1,8 +1,9 @@
 # Container image for Ledger (ADR-0018). GoReleaser builds the binaries (CGO_ENABLED=0, UI embedded) and copies
 # each platform's binary to $TARGETPLATFORM/ledger in the build context. This file runs no commands, so it needs no
 # emulation to build for another platform.
-# The base is pinned by its index digest. It provides CA certificates and runs as a non-root user.
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+# The base is pinned by its index digest. It provides CA certificates and runs as a non-root user. It has glibc, which
+# Ledger itself does not need but the assistant's program does (ADR-0122); there is still no shell.
+FROM gcr.io/distroless/base-nossl-debian12:nonroot@sha256:be40c00dfabd86576d92666e87e406714d5618342de1a0c213ad232de255172e
 
 ARG TARGETPLATFORM
 COPY ${TARGETPLATFORM}/ledger /usr/local/bin/ledger

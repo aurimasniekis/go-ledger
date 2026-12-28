@@ -35,8 +35,11 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
    `WithConfigDir` and an empty `WithDir`, both removed afterwards. The start message lists the tools: if anything but
    Ledger's own tools is there, Ledger ends the session and applies nothing.
 8. **Environment.** Claude Code inherits the parent's environment, and Ledger's holds secrets. Every inherited name is
-   unset; then only HOME, PATH, TMPDIR, the config directory, the credential, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`,
-   `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and the proxy variables are set. A test with a fake program compares the names.
+   unset; then only HOME (a new, empty directory), PATH, TMPDIR, the config directory, the credential,
+   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `DISABLE_AUTOUPDATER=1`,
+   `CLAUDE_CODE_SDK_READS_SESSION_STATE=1` (set by go-x itself) and the proxy variables are set. A test with a fake program
+   compares the names. A name that go-x cannot unset, such as an exported shell function, is removed from Ledger's own
+   environment first; no setting has such a name.
 9. The tools are an in-process MCP server (`WithSDKMCPServer` with `go-x/mcpbridge`), apart from the public MCP
    endpoint: no network, no API token. They are:
 
@@ -46,9 +49,12 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
    | `similar_transactions(ref)` | up to 5 earlier ones with the same shop or words, and who set what |
    | `open_commitments(ref)` | occurrences and contracts in the same currency near the date |
    | `save(answers[])` | the answers for the batch |
+   | `ask_person(ref, question, options[])` | a question only a person can answer |
    | `propose_commitment(refs[], name, looks_like)` | a series that looks like a commitment |
 
-   A tool sees only the batch's transactions, named `t1` to `t20`, never by their real ID.
+   A tool sees only the batch's transactions, named `t1` to `t20`, never by their real ID. Categories, labels, merchants
+   and commitments have short names too, so a name that was not given means nothing. The tools answer only after the start
+   message was checked, and at most 100 times in a session.
 10. **The batch is in the first message**: the transactions with their fixed values, the category tree, the labels, the
     known merchants whose words appear in the batch and up to 20 corrections. A normal batch takes one `save` and ends.
 11. **Ledger checks each answer** before saving: the reference is in the batch, IDs exist and are not archived, lengths,
@@ -56,6 +62,17 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
     title holds no reference number. A value the person turned down or undid is refused. A bad field is refused with a
     reason the assistant can correct once; the others are saved.
 12. A transaction left out is `unsure` or `failed`, asked again at most twice, and keeps its fallback title.
+
+### Questions and switches (C-MONEY-4)
+
+- **A question** has one sentence of at most 200 characters and 2 to 4 answers. An answer is a category, a label or a kind
+  that Ledger applies at one press, as the person's own choice, or a text of at most 40 characters that changes nothing
+  ("Private"). At least one answer must change something, none may change a fixed value or repeat one that was turned
+  down. At most 5 questions in a session. The question shows on the Assistant page and in the transaction's row.
+- **Five switches**, all on: write titles, choose categories and labels, create labels, add merchants and branches, link and
+  propose commitments. What is switched off is told to the assistant and also refused by the tools.
+- **The model** is the setting `assistant.model`, free text, by default `claude-opus-5-6`. The page shows it beside the use
+  of the month, so that a person can choose a cheaper one.
 
 ### Limits (settings, with defaults)
 
@@ -79,19 +96,20 @@ to whole millionths of a dollar at the boundary. With a subscription token it is
     platform is in Ledger's code, because `dist` checks the file against the manifest but not the manifest's signature.
     `assistant.program_path` names a program that is already there, for a machine without that access.
 14. **The image's base changes** from `distroless/static` to `distroless/base-nossl`: the program needs glibc. Tried on
-    2026-12-28 with version 2.1.317: on static it does not start; on base-nossl it starts as non-root, read-only, with
-    no shell, and with `--tools=` it reported an empty tool list. musl systems need the musl build, which `dist` picks.
+    2026-12-28 with version 2.1.346, without a network and with an invalid key: on static it does not start; on base-nossl
+    it starts as non-root, read-only, with no shell, and lists Ledger's own tools and no other. musl systems
+    need the musl build, which `dist` picks.
 
 ### The credential
 
-15. Settings, group `assistant`: `credential` (oauth_token or api_key) and two write-only secrets, sealed as integration
-    secrets (ADR-0066), added to the log redactor, never returned, passed only in the environment of the process. Both can
-    also come from the environment or a file. Only the chosen one is passed on.
+15. Settings, group `assistant`: `credential` (api_key or oauth_token) and the write-only API key, sealed as an integration
+    secret (ADR-0066). The key can also come from the environment or a file; the long-lived token comes **only** from
+    there, and the page then says "token set on the server" (C-MONEY-3). Both are added to the log redactor, never
+    returned, and passed only in the environment of the process. Only the chosen one is passed on.
 16. A long-lived token from `claude setup-token` lasts one year and needs a paid plan. Bare mode ignores it, so
     `WithBare` is not used; the price is point 18.
-17. **Open question for the operator.** Claude Code's legal page says developers may not "collect, store, or intermediate
-    Claude.ai credentials or session tokens". A token typed into Ledger's Settings may fall under that, and Ledger is
-    public. See question 1 of the [plan](../plans/understand-money/README.md). The code is the same for both credentials.
+17. Claude Code's legal page says developers may not "collect, store, or intermediate Claude.ai credentials or session
+    tokens". So Ledger has no field for that token and stores none. The code that runs the session is the same for both.
     The feature is called "Assistant"; the page may say in plain text that it runs Claude Code.
 
 ### What is sent, and consent
@@ -101,7 +119,8 @@ to whole millionths of a dollar at the boundary. With a subscription token it is
     corrections, bank text included. Claude Code itself adds the account's e-mail, the working directory's name and the
     date; no option but bare mode removes that.
 19. Never sent: balances, account names and numbers, notes, users, other secrets. Before sending, IBANs and runs of six or
-    more digits are cut out of the text. The separate counterparty field is sent only with `assistant.send_counterparty`
+    more digits are cut out of the text. Equal numbers of one session get the same name, such as "[number 2]", so that a fee can
+    be tied to its payment without the number. The separate counterparty field is sent only with `assistant.send_counterparty`
     (default off), but the bank's text of a transfer can hold a person's name; `assistant.skip_transfers` (default off)
     leaves transfers out.
 20. Nothing starts without a stored consent (`assistant_consents`) that lists exactly these fields. A longer list needs a
@@ -130,7 +149,8 @@ Assumed: about 8,000 tokens of instructions, lists and examples per session, rea
 | 70 new ones in a month | 30 to 60 | about 0.5 to 1 million | about 15,000 | under a minute after a refresh |
 
 Small batches cost the most, so the pass after a refresh takes everything that waits. Task B measures one run of each
-size with invented data and writes the numbers here. Memory of the process was not measured either.
+size with invented data and writes the numbers here. The process
+used about 130 MB at its peak before a first answer; a whole session was not measured.
 
 ## Why
 

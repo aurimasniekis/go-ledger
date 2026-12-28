@@ -4,6 +4,9 @@ go 1.27.5
 
 require (
 	github.com/aurimasniekis/go-pulse v0.1.7
+	github.com/aurimasniekis/go-x/claude/dist v0.1.2
+	github.com/aurimasniekis/go-x/claude/headless v0.5.2
+	github.com/aurimasniekis/go-x/mcpbridge v0.1.1
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/expr-lang/expr v1.18.1
 	github.com/go-jose/go-jose/v4 v4.1.9
@@ -18,6 +21,11 @@ require (
 )
 
 require (
+	github.com/aurimasniekis/go-x/backoff v0.2.0 // indirect
+	github.com/aurimasniekis/go-x/claude/hooks v0.3.1 // indirect
+	github.com/aurimasniekis/go-x/claude/settings v0.4.1 // indirect
+	github.com/aurimasniekis/go-x/clock v0.1.1 // indirect
+	github.com/aurimasniekis/go-x/hostexec v0.3.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
