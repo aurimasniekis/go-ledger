@@ -1,15 +1,18 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { CalendarCheck, Info, OctagonX } from 'lucide-react'
 import { Card } from '@/components/card'
-import { ThemeToggle } from '@/components/shell/top-bar'
+import { GhostToggle, ThemeToggle } from '@/components/shell/top-bar'
 import { cn } from '@/lib/utils'
 
-/** The signed-out top row: the theme toggle in the corner where the signed-in top bar has it; below lg the brand beside it. */
+/** The signed-out top row: the Ghost mode and theme toggles in the corner where the signed-in top bar has it; below lg the brand beside it. */
 export function SignedOutHeader() {
   return (
-    <header className="@container flex items-center justify-between gap-[min(0.75rem,3vw)]">
+    <header className="@container flex flex-wrap items-center justify-between gap-[min(0.75rem,3vw)]">
       <Brand className="lg:invisible" />
-      <ThemeToggle />
+      <div className="ml-auto flex gap-2">
+        <GhostToggle />
+        <ThemeToggle />
+      </div>
     </header>
   )
 }

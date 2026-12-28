@@ -2,6 +2,7 @@
 // rest of the app needs to know: whether the session is over, whether the page is being kept for what is typed on it,
 // and what counts as typed. Nothing here stores, copies or logs a value.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { heldValue } from '@/lib/ghost'
 
 export interface SessionEnd {
   /** The session is over: the page sends no more requests. */
@@ -150,7 +151,8 @@ const IGNORED = 'input[type="search"], [role="search"] *, input[type="button"], 
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
 const isField = (e: unknown): e is Field => e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement
-const read = (f: Field) => (f instanceof HTMLInputElement && (f.type === 'checkbox' || f.type === 'radio') ? String(f.checked) : f.value)
+// An amount field shows dots in Ghost mode: what it holds is asked for.
+const read = (f: Field) => (f instanceof HTMLInputElement && (f.type === 'checkbox' || f.type === 'radio') ? String(f.checked) : (heldValue(f) ?? f.value))
 
 /** What each form field held when it was first entered. */
 let entered = new Map<Field, string>()

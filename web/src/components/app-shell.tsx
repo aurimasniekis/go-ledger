@@ -17,10 +17,11 @@ import { FormError } from '@/components/form-error'
 import { SteadyLabel } from '@/components/steady-label'
 import { AreaNav, Rail, TabBar } from '@/components/shell/navigation'
 import { CommandHost, SearchTrigger } from '@/components/shell/palette'
-import { AccountMenu, ThemeToggle } from '@/components/shell/top-bar'
+import { AccountMenu, GhostNote, GhostToggle, ThemeToggle } from '@/components/shell/top-bar'
 import { FreshnessPill } from '@/components/shell/freshness-pill'
 import { SLOT_ON_DESKTOP, ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
 import { SignedOutHeader } from '@/components/signed-out'
+import { HiddenFieldNote } from '@/components/amount-input'
 import { MoneyScope } from '@/components/money'
 import { documentTitle } from '@/components/shell/nav-model'
 import { isSignInPath } from '@/lib/way-back'
@@ -29,7 +30,7 @@ import { isSignInPath } from '@/lib/way-back'
  * The app shell (spec v2 3, ADR-0091): the icon rail on desktop, the tab bar and More sheet on phones, and the top bar
  * (search, FreshnessPill, theme, avatar) beside the page title on every page (C-UI-S2B-2). Under the title, in the
  * page's AfterTitle slot, go the compact pill on a phone and the area's pages row. Nobody signed out sees navigation (the links
- * would only bounce back to sign-in): the sign-in page gets the brand and the theme toggle only. It also holds the
+ * would only bounce back to sign-in): the sign-in page gets the brand, the Ghost mode and theme toggles only. It also holds the
  * live-region announcer, the toasts, the reporting time zone, the document title, focus on the new page's h1, and the
  * offline states, which keep the last data on screen.
  */
@@ -67,6 +68,8 @@ export function AppShell() {
                 {navigable && <Rail />}
                 <div className={navigable ? 'lg:pr-3 lg:pl-[6.75rem]' : undefined}>
                   <div className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-[1320px] px-4 pt-4 pb-8 lg:pt-5'}>
+                    <GhostNote />
+                    <HiddenFieldNote />
                     {signedIn ? <TopBar navigable={navigable} /> : <SignedOutHeader />}
                     {/* Signed out, the sign-in card says these itself. */}
                     {signedIn && <OfflineBanner said={said} />}
@@ -104,7 +107,7 @@ export function AppShell() {
 /**
  * The top bar (spec v2 3.1, C-UI-S2B-2), the same on every page and never a row of its own: it floats at the top right
  * of the content column, so the page's h1 and description sit on its left. On desktop it holds the search field, the
- * FreshnessPill, the theme toggle and the avatar; on a phone only the avatar, to the right of the h1 (3.2). It is never
+ * FreshnessPill, the Ghost mode and theme toggles and the avatar; on a phone only the avatar, to the right of the h1 (3.2). It is never
  * wider than the column (long pill at 200 % text): the search field gives up its width first, then the pill wraps.
  */
 function TopBar({ navigable }: { navigable: boolean }) {
@@ -112,6 +115,7 @@ function TopBar({ navigable }: { navigable: boolean }) {
     <header data-shell-topbar className="float-right mb-2 ml-3 flex max-w-full items-center gap-2 lg:ml-6">
       {navigable && <SearchTrigger className="min-w-11 shrink-[100000] max-lg:hidden" />}
       {navigable && <FreshnessPill className="max-w-96 min-w-0 max-lg:hidden" />}
+      <GhostToggle className="max-lg:hidden" />
       <ThemeToggle className="max-lg:hidden" />
       <AccountMenu />
     </header>

@@ -10,6 +10,15 @@ Direction B, "Bento": a soft blue-grey page with white cards (16px radius, hairl
 
 Three choices: **System** (follows the OS), **Light**, **Dark**. The choice is client-only state in `localStorage` (`ledger.theme`) and a `data-theme` attribute on `<html>`; `public/theme-init.js` applies it before first paint. The control is a native `<select>`, so it is keyboard operable and announced by screen readers. Reduced motion is honoured globally (`prefers-reduced-motion: reduce` shortens animations and transitions to ~0).
 
+## Ghost mode
+
+`lib/ghost.ts` keeps one client-only choice, `localStorage` `ledger.ghost` (`on` or absent), shared by open tabs and held in memory when storage is blocked. The first render reads it, so no amount is drawn before it applies and `theme-init.js` has no part in it.
+
+- **One place masks:** `lib/format.ts`. `formatAmount` gives `••••`, `spokenAmount` "amount hidden, Euro", `namedAmount` the words for a name or an option, `hideAmounts` a sentence that Ledger or the server put an amount into, and `hintText` the last digits of an account. Counts go through `formatCount`, which is never masked. `Money` drops the sign and the tint.
+- **Amount fields** are `AmountInput`: dots unless focused, and dots never reach the form's value.
+- **Guard:** `lib/ghost-guard.test.ts` fails when a source file shows an amount or an account hint past that place; each exception is listed there with its reason. `e2e/ghost-mode.spec.ts` looks for the server's own amounts on every page, in the Sheets and in the palette.
+- **Said in words:** `GhostToggle` is filled and reads "Amounts hidden" from lg; below lg the strip `GhostNote` says it above the page.
+
 ## Tokens
 
 | Group | Tokens | Use |
@@ -240,8 +249,8 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 | `FreshnessPill` | `freshness-pill.tsx` | worst state first, two clocks, never the word Fresh; compact on phones (first clause visible, the rest visually hidden but in the name) |
 | `SearchTrigger`, `CommandHost` | `palette.tsx`, `commands.ts`, `press.ts` | "Find a page or action": the field in the top bar, the first entry of the More sheet, and Ctrl K (⌘ K on a Mac). The top bar shows the key hint when the field's content is at least 13rem wide and the label from 10rem, else the icon alone, never a cut label. The palette is a combobox with a list (40rem wide, full screen below sm); it lists pages from `nav-model.ts` and the actions the grants allow, nothing greyed for a missing grant. An entry whose button is off offline stays, says "Not available offline" and does nothing. A new action needs an entry in `commands.ts` and `data-command` on the page's own button, which the palette presses |
 | Letter shortcuts | `palette.tsx`, `lib/letter-keys.ts` | G then a letter, P, N and ?, read before the page sees them; never in a text field, under an open dialog, sheet or menu, with a modifier or held down. One switch in the list of shortcuts turns every letter off, J, K, C and X on Payment matches too: show a letter hint or `aria-keyshortcuts` only when `useLetterKeys()` is true |
-| `ThemeToggle`, `AccountMenu` | `top-bar.tsx` | the toggle cycles light, dark, system and names the current state; the avatar menu has the account pages, the theme and sign out |
-| Top bar, `AfterTitle` | `app-shell.tsx`, `header-slots.tsx` | the top bar (search, pill, theme, avatar; only the avatar on phones) floats at the top right of every page, beside the h1, never a row of its own, and never wider than the content column (with a long freshness pill at 200 % text the search field narrows first, then the pill wraps; dates do not break); each page renders `<AfterTitle />` under its title and description, where the shell puts the compact pill (phones) and the area's pages row |
+| `GhostToggle`, `ThemeToggle`, `AccountMenu` | `top-bar.tsx` | the first hides and shows amounts (see Ghost mode); the theme toggle cycles light, dark, system and names the current state; the avatar menu has the account pages, the theme, **Hide amounts** and sign out |
+| Top bar, `AfterTitle` | `app-shell.tsx`, `header-slots.tsx` | the top bar (search, pill, amounts, theme, avatar; only the avatar on phones) floats at the top right of every page, beside the h1, never a row of its own, and never wider than the content column (with a long freshness pill at 200 % text the search field narrows first, then the pill wraps; dates do not break); each page renders `<AfterTitle />` under its title and description, where the shell puts the compact pill (phones) and the area's pages row |
 
 A count badge sits beside its link, never inside it: the link's name starts with its visible label ("Review, 4 waiting", WCAG 2.5.3). Buttons and inputs are 44 px tall below lg (`max-lg:min-h-11`, which a caller's `min-h-8` does not remove). After a navigation the shell moves focus to the page's h1 and sets the document title; a page opened offline with nothing cached says "Not available offline".
 
@@ -269,7 +278,7 @@ A count badge sits beside its link, never inside it: the link's name starts with
 
 ## Sign-in and "Page not found" ([ADR-0114](decisions/0114-sign-in-and-unknown-addresses.md))
 
-- **Without a session** every page is a `SignedOutPage` (`components/signed-out.tsx`): the brand, not a link, and one 400 px card. From lg the brand stands over the card, below lg in the top row beside the theme toggle. The heading does not move when a message appears. Fields and buttons are 44 px high at every width, and text in fields is 16 px so phones do not zoom in.
+- **Without a session** every page is a `SignedOutPage` (`components/signed-out.tsx`): the brand, not a link, and one 400 px card. From lg the brand stands over the card, below lg in the top row beside the amounts and theme toggles. The heading does not move when a message appears. Fields and buttons are 44 px high at every width, and text in fields is 16 px so phones do not zoom in.
 - **`Message`** is the one message about the attempt: an error (alert, icon and words) or a quiet note (an ended session is no fault). The first answer on the page replaces the message the person arrived with.
 - **While waiting** a button is `aria-disabled`, says what it does and ignores a second press, so the focus stays.
 - **Page not found** is an `EmptyState` in the normal shell: Go to Home, and Go back when there is a page to go back to.

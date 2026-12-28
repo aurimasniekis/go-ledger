@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { LogOut, Monitor, Moon, Sun } from 'lucide-react'
+import { Eye, EyeOff, LogOut, Monitor, Moon, Sun } from 'lucide-react'
 import { SIGN_OUT_UNKNOWN, SignOutDialog } from '@/components/sign-out-dialog'
 import { lostAnswer, notConfirmedText } from '@/lib/saves'
 import { askBeforeLeaving } from '@/components/leave-guard'
@@ -10,7 +10,9 @@ import { keepLateSaves, useSignOutRequest, useWaitingSaves } from '@/lib/sign-ou
 import { useSessionEnd } from '@/lib/session-end'
 import { apiFetch, setCsrfToken } from '@/lib/api'
 import { api, useMe, useSession } from '@/lib/auth'
+import { setGhost, useGhost } from '@/lib/ghost'
 import { cn } from '@/lib/utils'
+import { Switch } from '@/components/switch'
 import { nextTheme, setThemePreference, useThemePreference, type ThemePreference } from '@/lib/theme'
 import { ACCOUNT_PAGES } from './nav-model'
 
@@ -36,6 +38,57 @@ export function ThemeToggle({ className }: { className?: string }) {
     >
       <Icon aria-hidden className="size-4" />
     </button>
+  )
+}
+
+/**
+ * Ghost mode's button (lib/ghost.ts). Its name says the state; on, it is filled and from lg says so in words, so nobody
+ * takes the dots for missing data. Below lg GhostNote says it, and on a phone the account menu has the switch.
+ */
+export function GhostToggle({ className }: { className?: string }) {
+  const on = useGhost()
+  const Icon = on ? EyeOff : Eye
+  return (
+    <button
+      type="button"
+      data-ghost-toggle
+      aria-label={on ? 'Amounts hidden' : 'Amounts shown'}
+      title={on ? 'Amounts hidden. Show amounts' : 'Amounts shown. Hide amounts'}
+      onClick={() => setGhost(!on)}
+      className={cn(
+        'flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl border shadow-card lg:h-auto lg:min-h-10 lg:min-w-10',
+        on ? 'border-primary bg-primary text-primary-foreground lg:px-3' : 'border-border bg-surface text-muted-foreground hover:bg-muted hover:text-foreground',
+        FOCUS,
+        className,
+      )}
+    >
+      <Icon aria-hidden className="size-4 shrink-0" />
+      {on && <span className="text-small font-semibold max-lg:hidden">Amounts hidden</span>}
+    </button>
+  )
+}
+
+/** Below lg: the words at the top of every page while Ghost mode is on. */
+export function GhostNote() {
+  if (!useGhost()) return null
+  return (
+    <aside aria-label="Ghost mode" data-ghost-note className="mb-3 flex items-center justify-center gap-2 rounded-lg bg-primary px-3 py-1 text-small font-semibold text-primary-foreground lg:hidden">
+      <EyeOff aria-hidden className="size-4 shrink-0" />
+      Amounts hidden
+    </aside>
+  )
+}
+
+function GhostChoice() {
+  const on = useGhost()
+  const id = useId()
+  return (
+    <div className="flex items-center justify-between gap-2 px-2">
+      <span id={id} className="text-sm">
+        Hide amounts
+      </span>
+      <Switch checked={on} onChange={setGhost} labelledBy={id} />
+    </div>
   )
 }
 
@@ -78,7 +131,7 @@ const initialsOf = (name: string) =>
 const MENU_LINK = cn('flex min-h-11 items-center rounded-lg px-2 text-sm hover:bg-muted lg:min-h-9', FOCUS)
 
 /**
- * The avatar menu (spec v2 1.1): the account pages, the theme and sign out. A disclosure of plain links rather than an
+ * The avatar menu (spec v2 1.1): the account pages, the theme, Ghost mode and sign out. A disclosure of plain links rather than an
  * ARIA menu: it works with Tab, closes with Escape (focus back on the avatar), on a click elsewhere, when focus leaves
  * it and when the page changes. The panel is anchored to the avatar's corner and fits at 320 px and 200 % zoom.
  */
@@ -186,6 +239,7 @@ export function AccountMenu({ className }: { className?: string }) {
           </nav>
         )}
         <ThemeChoice />
+        <GhostChoice />
         <div className="space-y-1 border-t border-border pt-2">
           <button type="button" data-command="sign-out" className={cn(MENU_LINK, 'w-full gap-2 font-medium')} disabled={out.isPending}
             onClick={() => {

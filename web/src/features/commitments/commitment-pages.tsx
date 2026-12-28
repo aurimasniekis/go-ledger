@@ -25,7 +25,7 @@ import { holdsSent } from '@/lib/same-value'
 import { StoredNote } from '@/components/stored-note'
 import { isIsoDate } from '@/lib/format'
 import { CommitmentForm } from './commitment-form'
-import { MEMBERS, same, useHeldCommitment, type Draft } from './conflict'
+import { MEMBERS, same, useHeldCommitment, type Draft, isMoney } from './conflict'
 import { commitmentKey, createCommitment, deleteCommitment, getCommitment, patchCommitment, useCommitment, useInvalidateCommitments } from './api'
 import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, type FormValues } from './form-model'
 import { kindLabel, type Commitment } from './types'
@@ -370,7 +370,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
 /** What became of the latest commitment under an open dialog or notice: what changed, with the person's own value where both changed one. */
 function Changes({ changes, using, pending, onChoose }: { changes: Change<Draft>[]; using: (c: Change<Draft>) => boolean; pending: boolean; onChoose: (c: Change<Draft>, mine: boolean) => void }) {
   if (changes.length === 0) return null
-  return <ChangedElsewhere since="you opened this" changes={changes} label={(k) => MEMBERS[k].label} using={using} pending={pending} onChoose={onChoose} />
+  return <ChangedElsewhere since="you opened this" changes={changes} label={(k) => MEMBERS[k].label} amounts={isMoney} using={using} pending={pending} onChoose={onChoose} />
 }
 
 const WAITING = 'This commitment changed since this page was read. The latest values have not loaded yet; try again.'

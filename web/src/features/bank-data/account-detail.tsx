@@ -5,7 +5,7 @@ import { ChevronRight } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Section, cardLinkClass } from '@/components/card'
 import { FreshnessChip } from '@/components/chips'
-import { DateText, InstantText } from '@/components/formatted'
+import { DateText, InstantText, AccountHint } from '@/components/formatted'
 import { Money, MoneyFitRow } from '@/components/money'
 import { Mono } from '@/components/mono'
 import { PageHeader } from '@/components/page-header'
@@ -195,10 +195,7 @@ function BankFacts({ a, connection }: { a: BankAccountEntry; connection?: BankCo
         {a.identifier_hint &&
           row(
             'Account',
-            <>
-              <span aria-hidden>••</span>
-              <span className="sr-only">ending</span> {a.identifier_hint}
-            </>,
+            <AccountHint hint={a.identifier_hint} />,
           )}
         {row('Bank', `${a.institution.name} (${a.institution.country})`)}
         {row('Provider', providerName(a.provider))}

@@ -1,3 +1,5 @@
+import { ghostOn } from '@/lib/ghost'
+
 // Instants arrive as UTC RFC 3339 text and are shown as ISO date and UTC time, whatever the locale or zone.
 // The reporting timezone (an open decision) governs dates in reports, not these timestamps.
 // No locale-dependent date formatting anywhere in web/src: instants.test.ts fails on a new one.
@@ -38,17 +40,56 @@ export function isIsoDate(v: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
 }
 
-/** An exact decimal string with fixed-separator digit grouping and its own decimals ("1124.19" -> "1 124.19", narrow no-break space); a negative gets U+2212. Not a decimal: returned as is. */
-export function formatAmount(amount: string): string {
-  const m = DECIMAL.exec(amount)
-  if (!m) return amount
-  const grouped = m[2]!.replace(/\B(?=(\d{3})+$)/g, GROUP_SEPARATOR)
-  return `${m[1] ? MINUS_SIGN : ''}${grouped}${m[3] ?? ''}`
+function grouped(decimal: string): string {
+  const m = DECIMAL.exec(decimal)
+  if (!m) return decimal
+  return `${m[1] ? MINUS_SIGN : ''}${m[2]!.replace(/\B(?=(\d{3})+$)/g, GROUP_SEPARATOR)}${m[3] ?? ''}`
 }
 
-/** A whole count grouped as amounts are ("1287" -> "1 287", narrow no-break space), whatever the locale. */
+// ---- Ghost mode: the one place that hides amounts ----
+// Every amount and account number reaches the screen through a function below (or Money, Amount, AmountInput, AccountHint
+// and TextWithAmounts, which use them), so a new screen is hidden with the rest. ghost-guard.test.ts fails on a way past it.
+
+/** What stands for any amount: the same for every size and sign. */
+export const HIDDEN = '••••'
+const HIDDEN_WORDS = 'amount hidden'
+
+/** An exact decimal string with fixed-separator digit grouping and its own decimals ("1124.19" -> "1 124.19", narrow no-break space); a negative gets U+2212. Not a decimal: returned as is. Dots in Ghost mode. For a count use formatCount. */
+export function formatAmount(amount: string): string {
+  return ghostOn() && amount !== '' ? HIDDEN : grouped(amount)
+}
+
+/** formatAmount for a name or an option, which can only be read out as it is written: words instead of dots in Ghost mode. */
+export function namedAmount(amount: string): string {
+  return ghostOn() && amount !== '' ? HIDDEN_WORDS : grouped(amount)
+}
+
+/** The visible part of an account number, after `before`; nothing in Ghost mode. For names and options (AccountHint elsewhere). */
+export function hintText(hint: string | null | undefined, before: string): string {
+  return hint && !ghostOn() ? before + hint : ''
+}
+
+// An amount in a sentence: "20.00 EUR", grouped or not, with its sign. "2 EUR accounts" is a count.
+const WITH_CODE = /(?<![\d.,-])[-+\u{2212}]?\d[\d\u{202f}\u{a0},.]*(?=[ \u{a0}\u{202f}][A-Z]{3}\b(?! accounts?\b))/gu
+// Any number, or a date.
+const ANY_NUMBER = /\d{4}-\d{2}(?:-\d{2})?|[-+\u{2212}]?\d+(?:[\u{202f}\u{a0},.]\d+)*/gu
+const ISO_START = /^\d{4}-\d{2}(-\d{2})?$/
+
+/**
+ * A finished sentence with its amounts hidden in Ghost mode: the server's own wording, or text kept from before the mode
+ * was switched on. `every`: hide every number but dates, for text whose amounts may stand without a currency.
+ */
+export function hideAmounts(text: string, every = false): string {
+  if (!ghostOn()) return text
+  return every ? text.replace(ANY_NUMBER, (n) => (ISO_START.test(n) ? n : HIDDEN)) : text.replace(WITH_CODE, HIDDEN)
+}
+
+/** A sentence as a screen reader should hear it: "amount hidden" for the dots. */
+export const spokenText = (text: string): string => text.replaceAll(HIDDEN, HIDDEN_WORDS)
+
+/** A whole count grouped as amounts are ("1287" -> "1 287", narrow no-break space), whatever the locale. Never hidden. */
 export function formatCount(n: number): string {
-  return formatAmount(String(Math.trunc(n)))
+  return grouped(String(Math.trunc(n)))
 }
 
 /**
@@ -56,6 +97,7 @@ export function formatCount(n: number): string {
  * never starts the text with a symbol it may skip. Accepts a raw decimal or an already formatted amount (a leading "+" is kept).
  */
 export function spokenAmount(amount: string, currency: string): string {
+  if (ghostOn()) return `${HIDDEN_WORDS}, ${currencyName(currency)}`
   const shown = formatAmount(amount)
   const text = shown.startsWith(MINUS_SIGN) ? `minus ${shown.slice(MINUS_SIGN.length)}` : shown
   return `${text} ${currencyName(currency)}`

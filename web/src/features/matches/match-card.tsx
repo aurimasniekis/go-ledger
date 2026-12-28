@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { MerchantDisclosure } from '@/features/merchants/transaction-merchant'
+import { AmountInput } from '@/components/amount-input'
 import { OrganiseDisclosure } from '@/features/organisation/organise-panel'
 import { useQueryClient } from '@tanstack/react-query'
 import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
-import { Amount, DateText } from '@/components/formatted'
+import { Amount, DateText, TextWithAmounts } from '@/components/formatted'
 import { ApiError } from '@/lib/api'
 import { spokenAmount } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
@@ -507,7 +508,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   )
   const reasons = (reasonLines.length > 0 || plain.hint || plain.verbatim || alreadyPaid) && (
     <>
-      {reasonLines.length > 0 && <ul className="list-disc space-y-0.5 pl-4">{reasonLines.map((l) => <li key={l.text}>{l.text}</li>)}</ul>}
+      {reasonLines.length > 0 && <ul className="list-disc space-y-0.5 pl-4">{reasonLines.map((l) => <li key={l.text}><TextWithAmounts text={l.text} /></li>)}</ul>}
       {plain.verbatim && <p>{plain.verbatim}</p>}
       {plain.hint && <p className="text-xs text-muted-foreground">{plain.hint}</p>}
       {alreadyPaid && <p className="text-xs text-muted-foreground">This reason was written when the suggestion was made and may be out of date.</p>}
@@ -527,7 +528,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
         <div data-testid="reason" className="flex min-w-0 gap-2 text-small text-muted-foreground">
           <ListFilter aria-hidden className="mt-0.5 size-4 shrink-0" />
           <div className="min-w-0 space-y-1 break-words">
-            <p>{compactReason}</p>
+            <p><TextWithAmounts text={compactReason} /></p>
             {decision && <p data-testid="decision">{decision}</p>}
             {alreadyPaid && <p className="text-xs">This reason was written when the suggestion was made and may be out of date.</p>}
           </div>
@@ -594,7 +595,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
             {form === 'correct' && (
               <label className="grid min-w-0 gap-1">
                 Allocated amount ({m.amount.currency})
-                <input ref={field} inputMode="decimal" autoComplete="off" readOnly={pending} value={amount}
+                <AmountInput ref={field} readOnly={pending} value={amount}
                   onChange={(e) => {
                     setAmount(e.target.value)
                     setLocalError(null)
@@ -837,7 +838,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           {form === 'correct' && (
             <label className="grid min-w-0 gap-1">
               Allocated amount ({m.amount.currency})
-              <input ref={field} inputMode="decimal" autoComplete="off" readOnly={pending} value={amount}
+              <AmountInput ref={field} readOnly={pending} value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value)
                   setLocalError(null)

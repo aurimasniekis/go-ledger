@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Toast as T } from 'radix-ui'
 import { CircleCheck, Info, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { TextWithAmounts } from '@/components/formatted'
 import { guardSpot } from '@/lib/press-guard'
 import { onSessionLeft } from '@/lib/session-end'
 import { onUndoEnded } from '@/lib/undo-window'
@@ -270,7 +271,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
         <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-2">
           <T.Title className="min-w-0 flex-1 basis-40 text-sm font-semibold break-words">
             {error && <span className="sr-only">Error: </span>}
-            {item.title}
+            {typeof item.title === 'string' ? <TextWithAmounts text={item.title} /> : item.title}
           </T.Title>
           {/* The margins centre the fixed targets on one line of text at any text size. The actions sit on the title's row (they wrap under it when the title needs the room), so the toast stays short on a phone. */}
           {(item.retry || item.undo) && <div className={cn('flex shrink-0 flex-wrap gap-1', item.retry && item.undo ? '-ml-2.5 basis-full' : 'my-[calc((1.25rem-32px)/2)] max-lg:my-[calc((1.25rem-44px)/2)]')}>
@@ -354,14 +355,14 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
       {/* Under the title's row, in the full width: beside the icon and Dismiss, large text would be one word to a line. */}
       {(item.description || (item.undo && item.undoNote)) && (
         <T.Description className="mt-0.5 pl-[calc(1rem+min(0.75rem,12px))] text-small break-words text-muted-foreground">
-          {item.description}
+          {typeof item.description === 'string' ? <TextWithAmounts text={item.description} /> : item.description}
           {item.undo && item.undoNote && <> {item.undoNote}</>}
         </T.Description>
       )}
       {item.failed && (
         // A new alert inside the toast is announced; the toast's own title stays, so it is clear what failed.
         <p role="alert" className="mt-1 pl-[calc(1rem+min(0.75rem,12px))] text-small break-words text-status-error">
-          <span className="font-semibold">{item.failed.title}</span> {item.failed.description}
+          <span className="font-semibold">{item.failed.title}</span> <TextWithAmounts text={item.failed.description} />
         </p>
       )}
     </T.Root>

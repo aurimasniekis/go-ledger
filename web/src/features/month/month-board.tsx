@@ -14,7 +14,7 @@ import { Money } from '@/components/money'
 import { Caveat, CAVEAT } from '@/components/caveat'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { Amount, DateText } from '@/components/formatted'
-import { formatAmount } from '@/lib/format'
+import { namedAmount } from '@/lib/format'
 import { isNetworkError } from '@/lib/connection'
 import { ProvenanceChips, PurgedEvidenceNote, isManual, provenanceOf } from './provenance'
 import { ageLabel, canPlanLater, isZeroAmount, monthLabel } from './month'
@@ -336,10 +336,10 @@ function SplitBar({ t, className }: { t: MonthTotals; className?: string }) {
   const name =
     t.currency +
     ': paid ' +
-    formatAmount(t.paid.amount) +
+    namedAmount(t.paid.amount) +
     (t.upcoming
-      ? (hasAmount(t.overdue) ? ', overdue ' + formatAmount(t.overdue.amount) : '') + ', upcoming ' + formatAmount(t.upcoming.amount)
-      : ', still due ' + formatAmount(t.outstanding.amount) + (hasAmount(t.overdue) ? ', of which ' + formatAmount(t.overdue.amount) + ' overdue' : ''))
+      ? (hasAmount(t.overdue) ? ', overdue ' + namedAmount(t.overdue.amount) : '') + ', upcoming ' + namedAmount(t.upcoming.amount)
+      : ', still due ' + namedAmount(t.outstanding.amount) + (hasAmount(t.overdue) ? ', of which ' + namedAmount(t.overdue.amount) + ' overdue' : ''))
   if (t.upcoming) {
     const upcoming = w(t.upcoming.amount)
     return (
@@ -492,7 +492,7 @@ const dated = (before: string, iso: string, more: Partial<Fact> = {}): Fact => (
   ...more,
 })
 const moneyFact = (before: string, m: MoneyT, after: string, more: Partial<Fact> = {}): Fact => ({
-  text: before + formatAmount(m.amount) + ' ' + m.currency + after,
+  text: before + namedAmount(m.amount) + ' ' + m.currency + after,
   node: (
     <>
       {before}

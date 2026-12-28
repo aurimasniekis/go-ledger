@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, Fragment } from 'react'
 import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { TextWithAmounts } from '@/components/formatted'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bell, BellOff, Bot, CalendarClock, CircleAlert, TrendingUp, type LucideIcon } from 'lucide-react'
 import { IconBox } from '@/components/card'
@@ -98,15 +99,20 @@ export function AlertCard({
           </span>
         )}
       </div>
-      <p>{a.message}</p>
+      <p><TextWithAmounts text={a.message} /></p>
       {facts.length > 0 && (
         <p className="text-small text-muted-foreground" data-testid="alert-facts">
-          {facts.map(([k, v]) => factText(k, String(v))).join(' · ')}
+          {facts.map(([k, v], i) => (
+            <Fragment key={k}>
+              {i > 0 && ' · '}
+              <TextWithAmounts text={factText(k, String(v))} every={!k.startsWith('days_')} />
+            </Fragment>
+          ))}
         </p>
       )}
       {a.model_text && (
         <blockquote className="space-y-1 border-l-2 border-border-control pl-3" data-testid="model-text">
-          <p>{a.model_text.text}</p>
+          <p><TextWithAmounts text={a.model_text.text} every /></p>
           <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
             <Bot aria-hidden className="size-3.5" />
             {a.model_text.provenance}. Extra wording from a model; the message above is Ledger's own.

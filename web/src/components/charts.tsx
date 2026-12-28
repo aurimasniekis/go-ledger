@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { useGhost } from '@/lib/ghost'
 
 /**
  * Small hand-drawn SVG charts (decision UI-4, spec v2 2.4). They take plain numbers for geometry only: callers convert
@@ -265,6 +266,8 @@ const DECIMAL = /^-?[0-9]+(?:[.][0-9]+)?$/
  * closed: never a bar, never "zero"). Never a remainder or difference bar: the bars only sit side by side.
  */
 export function SameScaleBars({ bars, label, className }: { bars: { key: string; label: string; amount: string; fill: 'chart-1' | 'chart-2' | 'neutral' }[]; label: string; className?: string }) {
+  // An empty lane says why, which would tell an amount from Ghost mode's dots.
+  const ghost = useGhost()
   if (!bars.every((b) => DECIMAL.test(b.amount))) {
     return (
       <p data-chart="same-scale-unavailable" className={cn('text-xs text-muted-foreground', className)}>
@@ -293,7 +296,7 @@ export function SameScaleBars({ bars, label, className }: { bars: { key: string;
                 <span data-bar={b.key} className={cn('block h-2.5 rounded-r-full', b.fill === 'chart-1' ? 'bg-chart-1' : b.fill === 'chart-2' ? 'bg-chart-2' : 'bg-muted-foreground')} style={{ width: `${(v / top) * 100}%`, minWidth: 2 }} />
               ) : (
                 <span data-empty={b.key} data-chip className="ml-1 block rounded-chip border border-dashed border-border-control px-[min(0.5rem,8px)] text-xs leading-4 text-muted-foreground">
-                  {v < 0 ? 'below zero' : 'zero'}
+                  {ghost ? 'no bar' : v < 0 ? 'below zero' : 'zero'}
                 </span>
               )}
             </span>

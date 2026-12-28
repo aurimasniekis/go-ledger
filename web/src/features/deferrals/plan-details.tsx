@@ -1,6 +1,7 @@
 import { CircleCheck, Clock, History as HistoryIcon, Trash2, Undo2 } from 'lucide-react'
 import { useId, useRef, useState, useEffect, type ComponentType, type ReactNode } from 'react'
 import { useAnnounce } from '@/components/announcer'
+import { AmountInput } from '@/components/amount-input'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
@@ -287,10 +288,8 @@ function FeeForm({ save, idPrefix, currency, busy, failures, onAdd, onCancel }: 
       </label>
       <label className="grid gap-1 text-sm">
         Amount ({currency})
-        <input
+        <AmountInput
           ref={amountInput}
-          inputMode="decimal"
-          autoComplete="off"
           className={CONTROL + ' font-mono'}
           value={amount}
           onChange={(e) => {

@@ -1,5 +1,7 @@
+import { Fragment } from 'react'
 import { fitRowSize } from '@/lib/fit'
-import { formatAmount, formatDate, formatInstantUtc, spokenAmount } from '@/lib/format'
+import { formatAmount, formatDate, formatInstantUtc, HIDDEN, hideAmounts, spokenAmount, spokenText } from '@/lib/format'
+import { useGhost } from '@/lib/ghost'
 
 /**
  * A money amount: the sighted text is "1 124.19 EUR" (fixed narrow no-break space grouping, D38-3a) and the spoken text
@@ -11,6 +13,7 @@ import { formatAmount, formatDate, formatInstantUtc, spokenAmount } from '@/lib/
  * `fit`: with `wrapCode`, the figure also shrinks, never below 13 px, when it does not fit the nearest @container.
  */
 export function Amount({ amount, currency, className, wrapCode = false, fit = false }: { amount: string; currency: string; className?: string; wrapCode?: boolean; fit?: boolean }) {
+  useGhost()
   const shown = formatAmount(amount)
   return (
     <span className={`${wrapCode ? '' : 'whitespace-nowrap '}${className ?? ''}`.trim()}>
@@ -29,6 +32,42 @@ export function Amount({ amount, currency, className, wrapCode = false, fit = fa
         {spokenAmount(amount, currency)}
       </span>
     </span>
+  )
+}
+
+/**
+ * A finished sentence that may hold amounts. As it is, or in Ghost mode with dots for each amount, which a screen reader
+ * hears as "amount hidden". `every` hides every number but dates (hideAmounts).
+ */
+export function TextWithAmounts({ text, every }: { text: string; every?: boolean }) {
+  if (!useGhost()) return text
+  return hideAmounts(text, every)
+    .split(HIDDEN)
+    .map((part, i) => (
+      <Fragment key={i}>
+        {i > 0 && (
+          <>
+            <span aria-hidden>{HIDDEN}</span>
+            <span className="sr-only">{spokenText(HIDDEN)}</span>
+          </>
+        )}
+        {part}
+      </Fragment>
+    ))
+}
+
+/** The last characters of an account number: "•• 4821", read as "ending 4821". Ghost mode hides them. */
+export function AccountHint({ hint }: { hint: string }) {
+  return useGhost() ? (
+    <>
+      <span aria-hidden>{HIDDEN}</span>
+      <span className="sr-only">account number hidden</span>
+    </>
+  ) : (
+    <>
+      <span aria-hidden>••</span>
+      <span className="sr-only">ending</span> {hint}
+    </>
   )
 }
 

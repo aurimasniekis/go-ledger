@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
 import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react'
 import { PopoverContent, PopoverRoot } from '@/components/menu-roots'
+import { hintText } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { DateInput } from '@/components/ui/date-input'
 import { Input, Select } from '@/components/ui/input'
@@ -197,7 +198,7 @@ function AccountOptions({ accounts, selected }: { accounts: BankAccountEntry[]; 
             {group.map((a) => (
               <option key={a.id} value={a.id}>
                 {accountTitle(a)}
-                {a.identifier_hint ? ' ·· ' + a.identifier_hint : ''}
+                {hintText(a.identifier_hint, ' ·· ')}
               </option>
             ))}
           </optgroup>

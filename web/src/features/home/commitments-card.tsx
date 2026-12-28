@@ -12,7 +12,7 @@ import { StatusPill } from '@/components/chips'
 import { ProgressSplit } from '@/components/progress-split'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
-import { DateText } from '@/components/formatted'
+import { DateText, TextWithAmounts } from '@/components/formatted'
 import { Button } from '@/components/ui/button'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthSummary, Money as MoneyT } from '@/features/month/types'
@@ -161,7 +161,7 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
       )}
       {others.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          Also {others.join('; ')}. Currencies are never added together.
+          Also <TextWithAmounts text={others.join('; ')} />. Currencies are never added together.
         </p>
       )}
       {/* Beside each other only where a row has room for its words: with large text the lists go under each other. */}
