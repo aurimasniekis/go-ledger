@@ -1,8 +1,6 @@
 import { useId } from 'react'
 import { Unread } from '@/components/query-state'
-import { Link } from '@tanstack/react-router'
 import { Loader2, WifiOff } from 'lucide-react'
-import { Breadcrumb } from '@/components/breadcrumb'
 import { IconBox, Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
 import { FailedState } from '@/components/state-panels'
@@ -173,10 +171,7 @@ export function PurposesSettingsPage() {
   }
   return (
     <div>
-      <Breadcrumb>
-        <Link to="/admin/settings">Settings</Link>
-      </Breadcrumb>
-      <PageHeader title="Purposes" description="Choose which accounts count in Balance and the outlook. You set an account’s purpose on its page under Accounts." />
+      <PageHeader title="Account purposes" description="Choose which accounts count in Balance and the outlook. You set an account’s purpose on its page under Accounts." />
       {body}
     </div>
   )

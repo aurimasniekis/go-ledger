@@ -38,7 +38,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'reporting',
     prefix: 'reporting.',
-    title: 'Reporting',
+    title: 'Currency and time zone',
     grant: 'settings',
     summary: 'The time zone that decides which day and month a due date belongs to, and the currency totals are converted to.',
     caution:
@@ -56,7 +56,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'banking',
     prefix: 'banking.',
-    title: 'Banking',
+    title: 'Bank refresh',
     grant: 'settings',
     summary: 'Consent, refresh and freshness settings shared by every bank connection. Bank applications and their keys are managed elsewhere.',
     members: [
@@ -106,7 +106,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'pulse',
     prefix: 'events.pulse.',
-    title: 'Pulse events',
+    title: 'Event publishing',
     grant: 'integrations',
     summary: 'Optional publishing of Ledger events to a Pulse server. Changing a connection setting reconnects at once.',
     members: [
@@ -121,7 +121,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'mcp',
     prefix: 'mcp.',
-    title: 'MCP server',
+    title: 'MCP access',
     grant: 'settings',
     summary: 'The MCP server and its request limits.',
     members: [
@@ -147,7 +147,7 @@ GROUPS.push(
   {
     name: 'auth',
     prefix: 'auth.',
-    title: 'Sign-in and sessions',
+    title: 'Sign-in',
     grant: 'settings',
     signIn: true,
     summary: 'Password rules, session lifetimes, sign-in limits and required two-factor authentication.',

@@ -2,6 +2,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  redirect,
   useParams,
   type AnyRoute,
 } from '@tanstack/react-router'
@@ -27,7 +28,8 @@ import { NotFoundPage } from '@/features/not-found'
 import { SecurityPage } from '@/features/account/security'
 import { SessionsPage } from '@/features/account/sessions'
 import { MyTokensPage } from '@/features/tokens/my-tokens'
-import { SETTINGS_BACK } from '@/components/page-state'
+import { SettingsLayout } from '@/features/settings/settings-layout'
+import { SETTINGS_PAGES } from '@/features/settings/nav'
 import { ConnectionsPage } from '@/features/banking/connections-page'
 import { ConsentCallbackPage } from '@/features/banking/callback-page'
 import { AccountsPage } from '@/features/bank-data/accounts-page'
@@ -83,16 +85,22 @@ const designRoute = createRoute({
 // The settings and administration screens, each loaded when it is opened or its link is pointed at (ADR-0108), so they
 // stay out of what Home needs. The router waits for the page before it shows the route.
 const RULES_BACK = { to: '/admin/rules', label: 'Matching rules' }
-const RatesPage = lazyPage(() => import('@/features/rates/rates-page').then((m) => m.RatesPage), { title: 'Exchange rates', back: SETTINGS_BACK })
-const DecisionSettingsPage = lazyPage(() => import('@/features/decision-settings/decision-settings-page').then((m) => m.DecisionSettingsPage), { title: 'Decision settings', back: SETTINGS_BACK })
-const UsersPage = lazyPage(() => import('@/features/admin/users').then((m) => m.UsersPage), { title: 'Users', back: SETTINGS_BACK })
-const RolesPage = lazyPage(() => import('@/features/admin/roles').then((m) => m.RolesPage), { title: 'Roles', back: SETTINGS_BACK })
-const AdminTokensPage = lazyPage(() => import('@/features/tokens/admin-tokens').then((m) => m.AdminTokensPage), { title: 'All API tokens', back: SETTINGS_BACK })
-const SettingsIndexPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.SettingsIndexPage), { title: 'Settings' })
-const DeploymentSettingsPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.DeploymentSettingsPage), { title: 'Deployment', back: SETTINGS_BACK })
-const PurposesSettingsPage = lazyPage(() => import('@/features/settings/purposes-page').then((m) => m.PurposesSettingsPage), { title: 'Purposes', back: SETTINGS_BACK })
-const SettingsGroupPage = lazyPage(() => import('@/features/settings/group-page').then((m) => m.SettingsGroupRoutePage), { title: 'Settings group', back: SETTINGS_BACK })
-const BankApplicationsPage = lazyPage(() => import('@/features/bank-applications/bank-applications-page').then((m) => m.BankApplicationsPage), { title: 'Bank applications', back: SETTINGS_BACK })
+const RatesPage = lazyPage(() => import('@/features/rates/rates-page').then((m) => m.RatesPage), { title: 'Exchange rates' })
+const DecisionSettingsPage = lazyPage(() => import('@/features/decision-settings/decision-settings-page').then((m) => m.DecisionSettingsPage), { title: 'Other model providers' })
+const UsersPage = lazyPage(() => import('@/features/admin/users').then((m) => m.UsersPage), { title: 'Users' })
+const RolesPage = lazyPage(() => import('@/features/admin/roles').then((m) => m.RolesPage), { title: 'Roles' })
+const AdminTokensPage = lazyPage(() => import('@/features/tokens/admin-tokens').then((m) => m.AdminTokensPage), { title: 'API tokens' })
+const SettingsIndexPage = lazyPage(() => import('@/features/settings/settings-index').then((m) => m.SettingsIndexPage), { title: 'Settings' })
+const DeploymentSettingsPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.DeploymentSettingsPage), { title: 'Deployment' })
+const PurposesSettingsPage = lazyPage(() => import('@/features/settings/purposes-page').then((m) => m.PurposesSettingsPage), { title: 'Account purposes' })
+const BankApplicationsPage = lazyPage(() => import('@/features/bank-applications/bank-applications-page').then((m) => m.BankApplicationsPage), { title: 'Bank applications' })
+const MerchantSettingsPage = lazyPage(() => import('@/features/settings/merchants-settings').then((m) => m.MerchantSettingsPage), { title: 'Merchants and logos' })
+/** A settings page that is one group's form. */
+const groupPage = (group: string, title: string) =>
+  lazyPage(
+    () => import('@/features/settings/group-page').then((m) => () => <m.SettingsGroupPage key={group} name={group} />),
+    { title },
+  )
 const RulesPage = lazyPage(() => import('@/features/rules/rules-page').then((m) => m.RulesPage), { title: 'Matching rules' })
 const NewRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.NewRulePage), { title: 'New matching rule', back: RULES_BACK })
 const EditRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.EditRuleRoutePage), { title: 'Matching rule', back: RULES_BACK })
@@ -138,14 +146,6 @@ const suggestionsRoute = createRoute({
     const { tab } = suggestionsRoute.useSearch()
     return <SuggestionsPage key={tab ?? ''} tab={tab} />
   },
-})
-
-// Decision settings: ?tab=tasks and ?tab=consents open those segments (ADR-0109).
-const decisionSettingsRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/settings/decisions',
-  validateSearch: (s: Record<string, unknown>): { tab?: 'tasks' | 'consents' } => (s.tab === 'tasks' || s.tab === 'consents' ? { tab: s.tab } : {}),
-  component: DecisionSettingsPage, // itself, not a wrapper: the router preloads its chunk from it
 })
 
 // Bank connections (B4). The callback is where a bank sends the user back after consent: its address carries a
@@ -263,8 +263,54 @@ const commitmentEditRoute = createRoute({
   },
 })
 
-// Runtime settings (S11): /admin/settings lists the groups, /admin/settings/deployment is the read-only configuration view ("deployment" is a static segment, so it wins over $group).
-const settingsGroupRoute = createRoute({ getParentRoute: () => appRoute, path: '/admin/settings/$group', component: SettingsGroupPage })
+// Settings (ADR-0125): /settings and its pages share one frame, the list beside the page. The addresses the pages had
+// before lead to the new ones, with their query kept.
+const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsLayout })
+const setting = <P extends string>(path: P, component: () => React.JSX.Element) => createRoute({ getParentRoute: () => settingsRoute, path, component })
+const settingsPages = [
+  setting('/', SettingsIndexPage),
+  setting('currency', groupPage('reporting', 'Currency and time zone')),
+  setting('account-purposes', PurposesSettingsPage),
+  setting('bank-refresh', groupPage('banking', 'Bank refresh')),
+  setting('bank-applications', BankApplicationsPage),
+  setting('exchange-rates', RatesPage),
+  setting('merchants', MerchantSettingsPage),
+  setting('model-providers', DecisionSettingsPage),
+  setting('alerts', groupPage('alerts', 'Alerts')),
+  setting('events', groupPage('pulse', 'Event publishing')),
+  setting('users', UsersPage),
+  setting('roles', RolesPage),
+  setting('sign-in', groupPage('auth', 'Sign-in')),
+  setting('sso', groupPage('oidc', 'Single sign-on')),
+  setting('api-tokens', AdminTokensPage),
+  setting('mcp', groupPage('mcp', 'MCP access')),
+  setting('logging', groupPage('logging', 'Logging')),
+  setting('deployment', DeploymentSettingsPage),
+]
+
+const moved = (from: string, to: string, hash?: (search: Record<string, unknown>) => string | undefined) =>
+  createRoute({
+    getParentRoute: () => appRoute,
+    path: from,
+    beforeLoad: ({ location }) => {
+      const search = { ...(location.search as Record<string, unknown>) }
+      const at = hash?.(search)
+      if (hash) delete search.tab
+      throw redirect({ to, search: search as never, hash: at ?? location.hash, replace: true })
+    },
+  })
+const oldAddresses = [
+  moved('/admin/settings', '/settings'),
+  ...SETTINGS_PAGES.flatMap((p) =>
+    (p.old ?? []).map((from) =>
+      moved(
+        from,
+        p.to,
+        from === '/settings/decisions' ? (s) => (s.tab === 'tasks' || s.tab === 'consents' ? s.tab : undefined) : from === '/admin/settings/rates' ? () => 'rate-provider' : undefined,
+      ),
+    ),
+  ),
+]
 
 // Matching rules (X2c): /admin/rules lists them, /admin/rules/new creates one, /admin/rules/$id edits, archives or deletes it ("new" is static, so it wins over $id).
 const ruleEditRoute = createRoute({
@@ -290,8 +336,6 @@ const routeTree = rootRoute.addChildren([
     outlookRoute,
     child('/merchants', MerchantsPage),
     merchantRoute,
-    child('/rates', RatesPage),
-    decisionSettingsRoute,
     organisationRoute,
     commitmentsRoute,
     commitmentNewRoute,
@@ -299,15 +343,8 @@ const routeTree = rootRoute.addChildren([
     child('/account/security', SecurityPage),
     child('/account/sessions', SessionsPage),
     child('/account/tokens', MyTokensPage),
-    child('/admin/users', UsersPage),
-    child('/admin/roles', RolesPage),
-    child('/admin/tokens', AdminTokensPage),
-    child('/admin/settings', SettingsIndexPage),
-    child('/admin/settings/deployment', DeploymentSettingsPage),
-    // Settings › Purposes (S4, spec v2 4.1): a static segment, so it wins over $group.
-    child('/admin/settings/purposes', PurposesSettingsPage),
-    child('/admin/bank-applications', BankApplicationsPage),
-    settingsGroupRoute,
+    settingsRoute.addChildren(settingsPages),
+    ...oldAddresses,
     child('/admin/rules', RulesPage),
     child('/admin/rules/new', NewRulePage),
     ruleEditRoute,

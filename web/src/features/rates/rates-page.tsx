@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { mayBeSaved } from '@/lib/saves'
-import { Link } from '@tanstack/react-router'
 import { Banknote, Building2, CircleCheck, CircleOff, Clock, History, Layers, RefreshCw } from 'lucide-react'
 import { ApiError } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
@@ -8,11 +7,10 @@ import { formatInstant } from '@/lib/format'
 import { relativeTime } from '@/lib/relative-time'
 import { cn } from '@/lib/utils'
 import { AboutThis } from '@/components/about-this'
-import { Breadcrumb } from '@/components/breadcrumb'
 import { Section } from '@/components/card'
 import { DateText, InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
-import { NoAccess, PageState, SETTINGS_BACK } from '@/components/page-state'
+import { NoAccess, PageState } from '@/components/page-state'
 import { QueryState, Unread } from '@/components/query-state'
 import { Records, Settled, Sub } from '@/components/records'
 import { RelativeTime, useNow } from '@/components/relative-time'
@@ -20,6 +18,7 @@ import { StatTile } from '@/components/stat-tile'
 import { EmptyState } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
 import { Band } from '@/components/band'
+import { SettingsGroupSection } from '@/features/settings/group-page'
 import { Flag } from '@/features/settings/shared'
 import { useRates, useRatesStatus, useRefreshRates } from './api'
 import type { CachedRate, RatesRun, RatesStatus } from './types'
@@ -161,9 +160,9 @@ function StatusBand({ s, canSettings, told }: { s: RatesStatus; canSettings: boo
         title="The rate provider is off"
         action={
           canSettings && (
-            <Link to="/admin/settings/$group" params={{ group: 'rates' }} className="text-sm font-medium text-link underline">
+            <a href="#rate-provider" className="text-sm font-medium text-link underline">
               Exchange-rate provider
-            </Link>
+            </a>
           )
         }
       >
@@ -250,26 +249,41 @@ const freshness = (r: CachedRate) =>
     <Settled>Current</Settled>
   )
 
-/** The /rates screen, for administrators: the cached exchange rates with provenance, rate date, retrieval time and freshness (ADR-0048, ADR-0109, D-FX-R). */
+/**
+ * Settings › Exchange rates (ADR-0125): the cached rates with provenance, rate date, retrieval time and freshness
+ * (ADR-0048, ADR-0109, D-FX-R), for administrators, and below them where they come from.
+ */
 export function RatesPage() {
   const me = useMe()
   if (!me.data)
     return (
-      <PageState back={SETTINGS_BACK} titleId="rates-title" title="Exchange rates" loading={me.isPending}>
+      <PageState titleId="rates-title" title="Exchange rates" loading={me.isPending}>
         <Unread query={me} label="your permissions" />
       </PageState>
     )
-  if (!holds(me.data.grants, 'rates:read')) {
-    // The settings index is for people who may read settings; anyone else goes back to Home.
+  const rates = holds(me.data.grants, 'rates:read')
+  const settings = holds(me.data.grants, 'settings:read')
+  const provider = settings && (
+    <div id="rate-provider" className="mt-6">
+      <SettingsGroupSection name="rates" />
+    </div>
+  )
+  if (!rates) {
     return (
-      <PageState back={holds(me.data?.grants, 'settings:read') ? SETTINGS_BACK : { to: '/', label: 'Home' }} titleId="rates-title" title="Exchange rates">
+      <PageState titleId="rates-title" title="Exchange rates">
         <NoAccess>
-          You are not permitted to see this page: the cached exchange rates are for administrators. Converted totals in the outlook and month views are not affected and still show the rate each one used.
+          You are not permitted to see the cached exchange rates: they are for administrators. Converted totals in the outlook and month views are not affected and still show the rate each one used.
         </NoAccess>
+        {provider}
       </PageState>
     )
   }
-  return <RatesContent canRefresh={holds(me.data?.grants, 'rates:write')} canSettings={holds(me.data?.grants, 'settings:read')} />
+  return (
+    <>
+      <RatesContent canRefresh={holds(me.data.grants, 'rates:write')} canSettings={settings} />
+      {provider}
+    </>
+  )
 }
 
 function RatesContent({ canRefresh, canSettings }: { canRefresh: boolean; canSettings: boolean }) {
@@ -278,11 +292,6 @@ function RatesContent({ canRefresh, canSettings }: { canRefresh: boolean; canSet
   const refresh = useRefreshControl(status.data)
   return (
     <section aria-labelledby="rates-title">
-      {canSettings && (
-        <Breadcrumb>
-          <Link to="/admin/settings">Settings</Link>
-        </Breadcrumb>
-      )}
       <PageHeader
         title="Exchange rates"
         titleId="rates-title"

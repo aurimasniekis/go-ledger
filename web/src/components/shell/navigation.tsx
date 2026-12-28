@@ -15,8 +15,6 @@ const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p)
 /** Whether a page of an area is the one shown: its own path or one under it. At most one page of an area is current. */
 export function pageCurrent(to: string, pathname: string): boolean {
   const p = clean(pathname)
-  // Settings › Purposes is its own page of the area, not a runtime settings group.
-  if (to === '/admin/settings' && p === '/admin/settings/purposes') return false
   return p === to || (to !== '/' && p.startsWith(to + '/'))
 }
 
@@ -278,8 +276,10 @@ export function MoreSheet({ areas, review, current, held = false }: { areas: Vis
     navigating.current = clean(to) !== clean(pathname)
     setOpenAt(null)
   }
-  const single = areas.filter((a) => a.visiblePages.length === 1 || a.key === 'review')
-  const grouped = areas.filter((a) => a.visiblePages.length > 1 && a.key !== 'review')
+  // Settings is one link: its own page is the list of its pages (ADR-0125).
+  const oneLink = (a: VisibleArea) => a.visiblePages.length === 1 || a.key === 'review' || a.key === 'settings'
+  const single = areas.filter(oneLink)
+  const grouped = areas.filter((a) => !oneLink(a))
   return (
     <Dialog.Root open={open} onOpenChange={(o) => setOpenAt(o ? pathname : null)}>
       <div className="relative grid">
@@ -381,7 +381,8 @@ export function AreaNav() {
   const area = areas.find((a) => a.key === key)
   const scroller = useRef<HTMLElement>(null)
   const [more, setMore] = useState(false)
-  const pages = area && area.visiblePages.length > 1 ? area.visiblePages : null
+  // Settings has its own list beside the page (ADR-0125).
+  const pages = area && area.key !== 'settings' && area.visiblePages.length > 1 ? area.visiblePages : null
   const pageKey = pages?.map((p) => p.to).join(' ')
   useEffect(() => {
     const el = scroller.current

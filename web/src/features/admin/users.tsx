@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { changedSince, lostAnswer, mayBeSaved, maybeSavedText } from '@/lib/saves'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, Plus } from 'lucide-react'
 import { apiFetch, setCsrfToken } from '@/lib/api'
@@ -10,7 +10,6 @@ import { usePagedList } from '@/lib/paged'
 import type { ListedUser, User } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
-import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
 import { SignOutDialog } from '@/components/sign-out-dialog'
 import { releasePerson } from '@/lib/page-person'
@@ -161,9 +160,6 @@ export function UsersPage() {
   const shown = open && 'id' in open ? list.data?.find((u) => u.id === open.id) : undefined
   return (
     <section aria-labelledby="users-title">
-      <Breadcrumb>
-        <Link to="/admin/settings">Settings</Link>
-      </Breadcrumb>
       <PageHeader
         title="Users"
         titleId="users-title"

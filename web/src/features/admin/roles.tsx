@@ -1,9 +1,7 @@
-import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { api, holds } from '@/lib/auth'
 import type { GrantVocabulary } from '@/lib/types'
-import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
@@ -34,9 +32,6 @@ export function RolesPage() {
   const q = useQuery({ queryKey: ['grants'], queryFn: () => apiFetch<GrantVocabulary>(api('/grants')) })
   return (
     <section>
-      <Breadcrumb>
-        <Link to="/admin/settings">Settings</Link>
-      </Breadcrumb>
       <PageHeader title="Roles" description="Roles are built in and can’t be edited. A user has one. An API token never holds more than its owner’s role." />
       <QueryState query={q} label="roles" stamp="none">
         {(v) => (

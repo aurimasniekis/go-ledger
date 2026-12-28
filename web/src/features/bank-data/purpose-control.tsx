@@ -38,7 +38,7 @@ import type { BankAccountEntry } from './types'
 export const PURPOSE_CONFLICT = "Someone changed this account's purpose; showing the latest."
 /** What a refused Undo says: Ledger knows only that the purpose changed since the notice, not who changed it. */
 const PURPOSE_UNDO_CHANGED = "This account's purpose has changed since this notice."
-export const SETTINGS_PURPOSES = '/admin/settings/purposes'
+export const SETTINGS_PURPOSES = '/settings/account-purposes'
 
 interface AuditEntry {
   id: string

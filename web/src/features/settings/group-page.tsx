@@ -1,6 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useParams } from '@tanstack/react-router'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { CircleCheck, Clock } from 'lucide-react'
 import { ApiError, splitErrors } from '@/lib/api'
@@ -13,7 +12,6 @@ import { sentFrom } from '@/lib/session-end'
 import { ChangedElsewhere, takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { cn } from '@/lib/utils'
 import { useAnnounce } from '@/components/announcer'
-import { Breadcrumb } from '@/components/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
@@ -173,28 +171,9 @@ const onlySecrets = (def: GroupDef, was: SettingsGroup, now: SettingsGroup, secr
   was.pinned.join() === now.pinned.join() &&
   def.members.every((m) => (isSecret(m) ? secrets.includes(m.name) || written(was, m) === written(now, m) : asText(was[m.name]) === asText(now[m.name]) && was.sources[m.name] === now.sources[m.name]))
 
-/** The route's component: one page per group, so moving to another group never carries an edit along. */
-export function SettingsGroupRoutePage() {
-  const { group = '' } = useParams({ strict: false }) as { group?: string }
-  return <SettingsGroupPage key={group} name={group} />
-}
-
-const Trail = () => (
-  <Breadcrumb>
-    <Link to="/admin/settings">Settings</Link>
-  </Breadcrumb>
-)
-
+/** A settings page that is one group's form. */
 export function SettingsGroupPage({ name }: { name: string }) {
-  const def = groupDef(name)
-  if (!def) {
-    return (
-      <div>
-        <Trail />
-        <PageHeader title="Settings group not found" description={<>Ledger has no settings group called <Mono>{name}</Mono> in this screen.</>} />
-      </div>
-    )
-  }
+  const def = groupDef(name)!
   return <GroupPage def={def} />
 }
 
@@ -203,10 +182,22 @@ function GroupPage({ def }: { def: GroupDef }) {
   const title = useRef<HTMLHeadingElement>(null)
   return (
     <div>
-      <Trail />
       <PageHeader title={wholeSignOn(def.title)} titleId="settings-title" titleRef={title} description={def.summary} />
       <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} latest={g} />}</QueryState>
     </div>
+  )
+}
+
+/** A group's form on a page that holds more than it, under a heading of its own. */
+export function SettingsGroupSection({ name }: { name: string }) {
+  const def = groupDef(name)!
+  const q = useSettingsGroup(def.name)
+  return (
+    <section aria-label={def.title} className="mt-6 first:mt-0">
+      <h2 className="text-heading font-semibold">{def.title}</h2>
+      <p className="mb-3 text-small text-muted-foreground">{def.summary}</p>
+      <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} latest={g} />}</QueryState>
+    </section>
   )
 }
 
