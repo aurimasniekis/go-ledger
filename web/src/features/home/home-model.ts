@@ -4,7 +4,7 @@ import type { FetchState } from '@/lib/freshness'
 import { OFF_FETCH, type BankOff } from '@/features/banking/application-off'
 import { diagnose, lastRefreshedAt, refreshRunning, shownFreshness } from '@/features/banking/diagnosis'
 import type { BankConnection } from '@/features/banking/types'
-import { formatAmount } from '@/lib/format'
+import { formatAmount, formatCount } from '@/lib/format'
 import type { MonthItem, MonthTotals, Money } from '@/features/month/types'
 import type { AccountPurpose, FreshnessState, Outlook, OutlookCurrency } from '@/features/outlook/types'
 import type { Attention } from '@/lib/attention'
@@ -53,7 +53,7 @@ export function daysBetween(from: string | null | undefined, to: string | null |
   return Math.round((b - a) / DAY)
 }
 
-export const plural = (n: number, one: string, many = one + 's') => `${formatAmount(String(n))} ${n === 1 ? one : many}`
+export const plural = (n: number, one: string, many = one + 's') => `${formatCount(n)} ${n === 1 ? one : many}`
 
 const money = (m: Money) => `${formatAmount(m.amount)} ${m.currency}`
 
@@ -344,7 +344,7 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
     out.push({ key: 'needs-review', kind: 'needs-review', tone: 'error', to: '/matches', text: `${plural(n, 'payment match', 'payment matches')} lost ${n === 1 ? 'its' : 'their'} bank transaction` })
   }
   for (const o of a.overdue ?? []) {
-    if (o.count > 0) out.push({ key: 'overdue-' + o.currency, kind: 'overdue', tone: 'overdue', to: '/month', text: `${formatAmount(String(o.count))} overdue`, amount: o.amount })
+    if (o.count > 0) out.push({ key: 'overdue-' + o.currency, kind: 'overdue', tone: 'overdue', to: '/month', text: `${formatCount(o.count)} overdue`, amount: o.amount })
   }
   if (a.matches && a.matches.suggested > 0) {
     out.push({ key: 'suggested', kind: 'suggested', tone: 'upcoming', to: '/matches', text: `${plural(a.matches.suggested, 'payment match', 'payment matches')} to review` })

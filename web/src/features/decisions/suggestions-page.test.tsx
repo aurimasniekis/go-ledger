@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
+import { setGhost } from '@/lib/ghost'
 import { makeQueryClient } from '@/lib/query'
 import { findRail, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
 import { alert, def, suggestion } from './fixtures'
@@ -255,6 +256,16 @@ describe('alerts', () => {
     expect(await screen.findByText(/Dismissed: "Overdue with no matched payment"/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Closed' }))
     expect(await screen.findByText('Dismissed', { selector: 'span' })).toBeInTheDocument()
+  })
+
+  it('hides the figures of an alert\'s details in Ghost mode, but not an identifier or a day count', async () => {
+    setGhost(true)
+    alerts = [alert('a', { facts: { old_amount: '120', occurrence_id: '01JD3Y4C8V9M2Q7W5R6T0XZA02', days_overdue: '4' } })]
+    start('/suggestions?tab=alerts')
+    const facts = within(await screen.findByRole('article', { name: /Overdue with no matched payment/ })).getByTestId('alert-facts')
+    expect(facts).toHaveTextContent('occurrence id: 01JD3Y4C8V9M2Q7W5R6T0XZA02 · 4 days overdue')
+    expect(facts).not.toHaveTextContent('120')
+    act(() => setGhost(false))
   })
 
   it('keeps a dismissed alert in its place, with its result, so a second press cannot dismiss the next one', async () => {

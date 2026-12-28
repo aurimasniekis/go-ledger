@@ -4,11 +4,11 @@ Ledger is a single binary with the web UI embedded. It needs no other service. P
 
 ## Release binaries
 
-Each release provides `.tar.gz` archives for linux (amd64 and arm64) and macOS (arm64), with `checksums.txt` (SHA-256) and SBOMs, on the [Releases page](https://github.com/aurimasniekis/go-ledger/releases); the current one is [v0.1.5](https://github.com/aurimasniekis/go-ledger/releases/tag/v0.1.5), and the commands below use it. Download the archive for your platform and `checksums.txt`, verify the checksum, unpack, and put `ledger` on your `PATH`:
+Each release provides `.tar.gz` archives for linux (amd64 and arm64) and macOS (arm64), with `checksums.txt` (SHA-256) and SBOMs, on the [Releases page](https://github.com/aurimasniekis/go-ledger/releases); the current published release is [v0.1.5](https://github.com/aurimasniekis/go-ledger/releases/tag/v0.1.5). v0.1.6 is being prepared; the commands below show its file names, so use the version you install in place of 0.1.6 until it is published. Download the archive for your platform and `checksums.txt`, verify the checksum, unpack, and put `ledger` on your `PATH`:
 
 ```sh
 sha256sum --check --ignore-missing checksums.txt
-tar -xzf ledger_0.1.5_linux_amd64.tar.gz
+tar -xzf ledger_0.1.6_linux_amd64.tar.gz
 ledger version
 ```
 
@@ -26,7 +26,7 @@ printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.5 \
+  docker.io/aurimasniekis/ledger:0.1.6 \
   auth set-password --create administrator alice
 unset PASSWORD
 ```
@@ -40,7 +40,7 @@ docker run -d --name ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.5
+  docker.io/aurimasniekis/ledger:0.1.6
 ```
 
 The image runs as uid 65532, so that user must be able to read the key file. On rootful Docker, run `chown 65532 ledger.kek && chmod 400 ledger.kek` before starting (the `chown` needs root, and afterwards your own account can no longer read the file; a key file owned by you with mode 0600 is unreadable inside the container).

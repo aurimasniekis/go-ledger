@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import { Money } from '@/components/money'
-import { formatAmount } from '@/lib/format'
+import { namedAmount } from '@/lib/format'
 
 /**
  * Paid / overdue / upcoming for one currency, as one horizontal bar (spec 2.10, decision UI-4: drawn by hand, no chart
@@ -31,7 +31,7 @@ export function ProgressSplit({
     { key: 'upcoming', label: 'Upcoming', amount: upcoming, bar: 'bg-chart-1', dot: 'bg-chart-1' },
   ]
   const weight = (a: string) => Math.max(0, Math.abs(Number(a)) || 0)
-  const name = parts.map((p) => `${p.label} ${formatAmount(p.amount)}`).join(', ') + ' ' + currency
+  const name = parts.map((p) => `${p.label} ${namedAmount(p.amount)}`).join(', ') + ' ' + currency
   return (
     <div className={cn('min-w-0', className)}>
       <div

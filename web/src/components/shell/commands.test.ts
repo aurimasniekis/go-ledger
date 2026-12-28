@@ -13,14 +13,14 @@ describe('what the palette offers', () => {
     expect(list.Actions).toEqual(['Record a payment', 'New commitment', 'Connect a bank', 'Refresh all banks', 'Keyboard shortcuts'])
     expect(list['More pages']).toEqual(expect.arrayContaining(['Bank connections', 'Suggestions', 'Alerts', 'Merchants', 'Users', 'Security']))
     expect(list['More actions']).toEqual([
-      'Add category', 'Add label', 'Add bucket', 'Add merchant', 'New matching rule', 'Add user', 'Create an API token', 'Use the light theme', 'Use the dark theme', 'Sign out',
+      'Add category', 'Add label', 'Add bucket', 'Add merchant', 'New matching rule', 'Add user', 'Create an API token', 'Use the light theme', 'Use the dark theme', 'Hide amounts', 'Sign out',
     ])
   })
 
   it('leaves out what a read-only session may not use', () => {
     expect(labels(READ_ONLY, '').flatMap(([, l]) => l)).toEqual([
       'Home', 'Month', 'Outlook', 'Commitments', 'Payment matches', 'Keyboard shortcuts', 'Categories & labels', 'Security', 'Sessions', 'Your API tokens',
-      'Create an API token', 'Use the light theme', 'Use the dark theme', 'Sign out',
+      'Create an API token', 'Use the light theme', 'Use the dark theme', 'Hide amounts', 'Sign out',
     ])
   })
 

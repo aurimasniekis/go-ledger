@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
 import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react'
 import { PopoverContent, PopoverRoot } from '@/components/menu-roots'
+import { hintText } from '@/lib/format'
+import { useGhost } from '@/lib/ghost'
 import { Button } from '@/components/ui/button'
 import { DateInput } from '@/components/ui/date-input'
 import { Input, Select } from '@/components/ui/input'
@@ -197,7 +199,7 @@ function AccountOptions({ accounts, selected }: { accounts: BankAccountEntry[]; 
             {group.map((a) => (
               <option key={a.id} value={a.id}>
                 {accountTitle(a)}
-                {a.identifier_hint ? ' ·· ' + a.identifier_hint : ''}
+                {hintText(a.identifier_hint, ' ·· ')}
               </option>
             ))}
           </optgroup>
@@ -569,7 +571,8 @@ interface ListProps {
 function TxTable({ items, accounts, selected, search, select, open, setOrder, tbody }: ListProps & { setOrder: (o: TxSearch['order']) => void; tbody: React.RefObject<HTMLTableSectionElement | null> }) {
   const hasCategory = items.some((t) => t.category !== undefined && !t.category_redacted)
   // The amount column holds the longest amount whole: it widens past w-28 only for a figure longer than "−2 318.45".
-  const longest = Math.max(...items.map((t) => signedLength(t.amount.amount)))
+  // Ghost mode: every amount is the same dots, so the column must not follow the figures behind them.
+  const longest = useGhost() ? 0 : Math.max(...items.map((t) => signedLength(t.amount.amount)))
   const amountWidth = longest > 9 ? { width: longest * 0.5 + 3.75 + 'rem' } : undefined
   const tabbable = selected && items.some((t) => t.id === selected) ? selected : items[0]?.id
   const dateDir = search.order === 'oldest' ? 'ascending' : !search.order ? 'descending' : 'none'

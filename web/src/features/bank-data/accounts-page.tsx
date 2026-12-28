@@ -5,7 +5,7 @@ import { ChevronRight, Landmark, RefreshCw, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconBox, Section, cardLinkClass } from '@/components/card'
 import { Chip, CorrectionChip, FreshnessChip, FreshnessLine } from '@/components/chips'
-import { DateText } from '@/components/formatted'
+import { DateText, AccountHint } from '@/components/formatted'
 import { Money, MoneyFitRow } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { EmptyState, FailedState } from '@/components/state-panels'
@@ -15,7 +15,7 @@ import { useNow } from '@/components/relative-time'
 import { useToast } from '@/components/toast'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
-import { SEP, formatAmount } from '@/lib/format'
+import { SEP, formatCount, hintText } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { calendarDateIn } from '@/lib/zone'
 import { useReportingZone } from '@/lib/reporting-zone'
@@ -48,7 +48,7 @@ export function accountTitle(a: Pick<BankAccountEntry, 'name' | 'product'>): str
 
 /** "Example Bank · Main account" for a filter option or a table cell. */
 export function accountLabel(a: BankAccountEntry): string {
-  return `${a.institution.name} · ${accountTitle(a)}${a.identifier_hint ? ` ending ${a.identifier_hint}` : ''} (${a.currency === 'XXX' ? 'several currencies' : a.currency})`
+  return `${a.institution.name} · ${accountTitle(a)}${hintText(a.identifier_hint, ' ending ')} (${a.currency === 'XXX' ? 'several currencies' : a.currency})`
 }
 
 /** "Everyday account •• 4821": the masked identifier is read as "ending 4821". */
@@ -61,8 +61,7 @@ export function AccountName({ a, className, suffixClassName }: { a: Pick<BankAcc
           {' '}
           {/* "•• 0388" never breaks apart (320 px); the space before it may. */}
           <span className={cn('font-normal whitespace-nowrap text-muted-foreground', suffixClassName)}>
-            <span aria-hidden>••</span>
-            <span className="sr-only">ending</span> {a.identifier_hint}
+            <AccountHint hint={a.identifier_hint} />
           </span>
         </>
       )}
@@ -82,7 +81,7 @@ function BalanceTileView({ line, caption, converted }: { line: BalanceLine; capt
       value={<Money amount={line.balance.amount} currency={line.balance.currency} size="tile" />}
       sub={
         <p data-testid={'balance-meta-' + line.currency} className="[&_span.whitespace-nowrap]:whitespace-normal">
-          {formatAmount(String(n))} {n === 1 ? caption.replace(/accounts$/, 'account') : caption}
+          {formatCount(n)} {n === 1 ? caption.replace(/accounts$/, 'account') : caption}
           {SEP}
           <FreshnessLine state={line.fetch} fetchedAt={line.fetchedAt} bankDate={line.bankDate} oldest={line.oldest} withState={false} stackBankDate />
         </p>

@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Building2, FileCog, FolderPlus, Keyboard, KeyRound, LogOut, Monitor, Moon, Plug, Plus, ReceiptText, RefreshCw, ShieldCheck, Store, Sun, Tag, UserPlus, WalletCards } from 'lucide-react'
+import { Building2, Eye, EyeOff, FileCog, FolderPlus, Keyboard, KeyRound, LogOut, Monitor, Moon, Plug, Plus, ReceiptText, RefreshCw, ShieldCheck, Store, Sun, Tag, UserPlus, WalletCards } from 'lucide-react'
 import { holds } from '@/lib/auth'
 import type { ThemePreference } from '@/lib/theme'
 import { ACCOUNT_PAGES, visibleAreas } from './nav-model'
@@ -50,7 +50,7 @@ const PAGE_WORDS: Record<string, string[]> = {
 /** G, then this letter. Settings is the first settings page the grants allow. */
 const GO: Record<string, string> = { '/': 'H', '/month': 'M', '/outlook': 'O', '/accounts': 'A', '/transactions': 'T', '/commitments': 'C', '/matches': 'R', '/organisation': 'L' }
 
-export function commandsFor(grants: readonly string[], theme: ThemePreference): Command[] {
+export function commandsFor(grants: readonly string[], theme: ThemePreference, ghost = false): Command[] {
   const pages = visibleAreas(grants).flatMap((a) =>
     a.visiblePages.flatMap((p, i): Command[] => {
       const letter = a.key === 'settings' ? (i === 0 ? 'S' : undefined) : p.search ? undefined : GO[p.to]
@@ -80,6 +80,7 @@ export function commandsFor(grants: readonly string[], theme: ThemePreference): 
     ...may('users:write', act('user', 'Add user', UserPlus, { to: '/admin/users', press: 'user', words: ['new user', 'person'] })),
     act('token', 'Create an API token', KeyRound, { to: '/account/tokens', press: 'token', words: ['new token', 'api key'] }),
     ...(['light', 'dark', 'system'] as const).filter((t) => t !== theme).map((t) => act('theme-' + t, t === 'system' ? 'Use the system theme' : 'Use the ' + t + ' theme', { light: Sun, dark: Moon, system: Monitor }[t], { words: ['appearance', 'mode'] })),
+    act('ghost', ghost ? 'Show amounts' : 'Hide amounts', ghost ? Eye : EyeOff, { words: ['ghost mode', 'privacy', 'figures', 'money'] }),
     act('sign-out', 'Sign out', LogOut, { press: 'sign-out', words: ['log out'] }),
   ]
   return [...pages, ...own, ...actions]

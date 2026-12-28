@@ -1,6 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useForm, useStore } from '@tanstack/react-form'
 import { Button } from '@/components/ui/button'
+import { AmountInput } from '@/components/amount-input'
+import { TextWithAmounts } from '@/components/formatted'
 import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
@@ -16,7 +18,7 @@ import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } fr
 import { sentFrom } from '@/lib/session-end'
 import { useLeaveGuard } from '@/components/leave-guard'
 import { maybeOwnText, mayBeSaved, maybeSavedText, storedText, Unanswered } from '@/lib/saves'
-import { carryOver, chosen, fromDraft, givenUp, holds, holdsEdit, loadedFor, MEMBERS, same, sentOf, toDraft, type Draft } from './conflict'
+import { carryOver, chosen, fromDraft, givenUp, holds, holdsEdit, loadedFor, MEMBERS, same, sentOf, toDraft, type Draft, isMoney } from './conflict'
 import { KINDS, PRIORITIES, type Commitment } from './types'
 
 const MONTHS = MONTH_NAMES
@@ -296,28 +298,28 @@ export function CommitmentForm(p: CommitmentFormProps) {
     if (serverErrors[name]) setServerErrors((s) => ({ ...s, [name]: undefined }))
   }
 
-  const text = (name: keyof FormValues, label: string, opts: { hint?: ReactNode; mode?: 'decimal' | 'numeric'; max?: number; className?: string; autoFocus?: boolean; placeholder?: string; typed?: (value: string) => void } = {}) => (
+  const text = (name: keyof FormValues, label: string, opts: { hint?: ReactNode; mode?: 'amount' | 'numeric'; max?: number; className?: string; autoFocus?: boolean; placeholder?: string; typed?: (value: string) => void } = {}) => (
     <form.Field name={name}>
       {(f) => (
         <Field label={label} name={name} hint={opts.hint} error={err(name, f.state.meta)} className={opts.className}>
-          {(c) => (
-            <Input
-              {...c}
-              value={f.state.value as string}
-              disabled={ro}
-              autoComplete="off"
-              inputMode={opts.mode}
-              maxLength={opts.max}
-              autoFocus={opts.autoFocus}
-              placeholder={opts.placeholder}
-              onBlur={f.handleBlur}
-              onChange={(e) => {
+          {(c) => {
+            const props = {
+              ...c,
+              value: f.state.value as string,
+              disabled: ro,
+              autoComplete: 'off',
+              maxLength: opts.max,
+              autoFocus: opts.autoFocus,
+              placeholder: opts.placeholder,
+              onBlur: f.handleBlur,
+              onChange: (e: ChangeEvent<HTMLInputElement>) => {
                 clear(name)
                 f.handleChange(e.target.value as never)
                 opts.typed?.(e.target.value)
-              }}
-            />
-          )}
+              },
+            }
+            return opts.mode === 'amount' ? <AmountInput as={Input} {...props} /> : <Input {...props} inputMode={opts.mode} />
+          }}
         </Field>
       )}
     </form.Field>
@@ -406,6 +408,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
               since="you started editing"
               changes={changes}
               label={(k) => MEMBERS[k].label}
+              amounts={isMoney}
               using={using}
               pending={submitting}
               canKeep={formHoldsNewer}
@@ -433,18 +436,18 @@ export function CommitmentForm(p: CommitmentFormProps) {
               {select('priority', 'Priority', [{ value: '', label: 'Not prioritised yet' }, ...PRIORITIES.map((x) => ({ value: x, label: x.charAt(0).toUpperCase() + x.slice(1) }))])}
             </div>
             <div className={pair}>
-              {text('amount', 'Amount per due date', { mode: 'decimal', hint: 'A plain decimal such as 12.50. It is kept exactly as you type it.' })}
+              {text('amount', 'Amount per due date', { mode: 'amount', hint: 'A plain decimal such as 12.50. It is kept exactly as you type it.' })}
               {text('currency', 'Currency', { max: 3, hint: 'Three capital letters, for example EUR. Amounts are never converted.', placeholder: 'EUR', typed: currencyTyped })}
             </div>
             {text('tolerance', 'Match tolerance (optional)', {
-              mode: 'decimal',
+              mode: 'amount',
               typed: toleranceTyped,
               hint: (
                 <>
                   How far short of the amount a bank payment may fall and still be confirmed automatically. Same currency. Empty means only the exact amount is confirmed automatically.
                   {removed && !values.tolerance.trim() && (
                     <span data-testid="tolerance-removed" className="mt-1 block text-small font-medium text-foreground">
-                      {removedText(removed)}
+                      <TextWithAmounts text={removedText(removed)} />
                     </span>
                   )}
                 </>

@@ -28,7 +28,7 @@ interface Had {
   typed?: string
 }
 const hadOf = (c: Change<Draft>) => (c.mine as Had).had!
-const isMoney = (k: keyof Draft) => k === 'money' || k === 'tolerance'
+export const isMoney = (k: keyof Draft) => k === 'money' || k === 'tolerance'
 type Schedules = Pick<FormValues, 'frequency' | 'interval' | 'day' | 'month'>
 type Grace = Pick<FormValues, 'leewayKind' | 'leewayDays' | 'leewayUntil' | 'conditions' | 'consequences' | 'source'>
 
