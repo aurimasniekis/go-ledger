@@ -10,11 +10,15 @@ import { useToast } from '@/components/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ApiError, splitErrors } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { kindOfUnsaved, useSave } from '@/lib/saves'
 import { bankDataKey } from '@/features/bank-data/api'
 import { merchantsKey, refreshMerchantLogo, removeMerchantLogo, setMerchantDomain } from './api'
 import { isConflict, merchantProblem } from './problems'
 import type { ListedMerchantRecord, MerchantLogo, MerchantRecord } from './types'
+
+/** A long button breaks its words onto two lines with large text. */
+const WRAPS = 'h-auto min-h-9 max-w-full whitespace-normal max-lg:min-h-11'
 
 /** Why no logo came, in words. */
 function logoProblem(e: unknown): string {
@@ -84,9 +88,10 @@ export function MerchantWebsite({ m, canWrite, onSaved }: { m: ListedMerchantRec
   const problem = save.error && !fields.domain ? merchantProblem(save.error) : look.error ? logoProblem(look.error) : remove.error ? logoProblem(remove.error) : undefined
   return (
     <Section title="Website and logo" icon={Globe}>
-      <div className="flex items-start gap-4">
+      <div className="@container">
+      <div className="flex items-start gap-4 @max-[18rem]:flex-col">
         <MerchantMark merchant={{ name: m.display_name, logo_url: m.logo_url }} size="lg" />
-        <div className="min-w-0 flex-1 space-y-3">
+        <div className="min-w-0 flex-1 space-y-3 @max-[18rem]:w-full">
           <p className="text-small text-muted-foreground">
             {m.domain_origin === 'model' ? 'The assistant found this website. ' : ''}
             {m.logo_url ? 'The logo is kept in Ledger.' : m.domain ? 'No logo is stored for it, so the first letter stands in.' : 'With its website Ledger can look up its logo once and keep it.'}
@@ -97,7 +102,7 @@ export function MerchantWebsite({ m, canWrite, onSaved }: { m: ListedMerchantRec
               <Field label="Website" name="domain" hint="Its name only, such as shop.example." className="min-w-[min(12rem,100%)] grow sm:max-w-sm" error={fields.domain}>
                 {(p) => <Input {...p} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={253} readOnly={save.isPending} value={domain} onChange={(e) => setTyped(e.target.value)} />}
               </Field>
-              <Button type="submit" variant="outline" disabled={busy || !changed} className="mt-6">
+              <Button type="submit" variant="outline" disabled={busy || !changed} className={cn(WRAPS, '@min-[24rem]:mt-6')}>
                 {save.isPending ? 'Saving…' : 'Save website'}
               </Button>
             </form>
@@ -106,17 +111,18 @@ export function MerchantWebsite({ m, canWrite, onSaved }: { m: ListedMerchantRec
           )}
           {canWrite && m.domain && !changed && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => look.mutate()}>
+              <Button variant="outline" size="sm" className={WRAPS} disabled={busy} onClick={() => look.mutate()}>
                 {look.isPending ? 'Looking…' : m.logo_url ? 'Get the logo again' : 'Look for a logo'}
               </Button>
               {m.logo_url && (
-                <Button variant="ghost" size="sm" disabled={busy} onClick={() => remove.mutate()}>
+                <Button variant="ghost" size="sm" className={WRAPS} disabled={busy} onClick={() => remove.mutate()}>
                   Take the logo away
                 </Button>
               )}
             </div>
           )}
         </div>
+      </div>
       </div>
       {leave}
     </Section>

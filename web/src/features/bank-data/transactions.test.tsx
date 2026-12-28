@@ -105,7 +105,7 @@ describe('desktop list', () => {
     // The bank's own words are in the transaction, not in the list.
     expect(r1).not.toHaveTextContent('RENT NOVEMBER')
     expect(within(r1!).getByRole('button', { name: 'Change category: Home of Rent, November' })).toBeInTheDocument()
-    expect(within(r1!).getByRole('button', { name: /^Change labels: flat, shared, yearly, work of/ })).toHaveTextContent(/flat.*shared.*\+2and yearly, work/)
+    expect(within(r1!).getByRole('button', { name: /^Change labels: flat shared and yearly, work of/ })).toHaveTextContent(/flat.*shared.*\+2and yearly, work/)
     expect(r1).toHaveTextContent('Your rule')
     expect(r1).toHaveTextContent(/−1\s250\.50\sEUR/)
     expect(r2).toHaveTextContent('Pending')

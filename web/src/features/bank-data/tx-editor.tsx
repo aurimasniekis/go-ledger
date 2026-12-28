@@ -63,6 +63,8 @@ export function TransactionEditor({ t, editing, edits, onEdit, onClose }: { t: B
           role="dialog"
           aria-label={name}
           align="start"
+          // A notification on top would take the key for itself: one Escape always leaves the editor.
+          onKeyDown={(e) => e.key === 'Escape' && onClose()}
           onOpenAutoFocus={(e) => {
             e.preventDefault()
             ;(e.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-autofocus]')?.focus()

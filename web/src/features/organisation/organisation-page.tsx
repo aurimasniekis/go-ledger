@@ -275,10 +275,12 @@ function DefinitionSection({
   const row = (d: ListedDefinition, o: { group?: boolean; where?: string } = {}) => {
     const Name = o.group ? 'h3' : 'p'
     const pending = pendingFor(d)
+    // A size container: with large text on a narrow phone the buttons take a line of their own.
     return (
-      <div data-definition={d.id} className="flex min-h-14 items-center gap-3 py-2 pr-2 pl-4 sm:pl-5">
+      <div data-definition={d.id} className="@container">
+      <div className="flex min-h-14 items-center gap-3 py-2 pr-2 pl-4 sm:pl-5 @max-[15rem]:flex-wrap">
         {kind === 'label' ? <LabelMark label={d} /> : kind === 'category' && <CategoryMark category={d} size={o.group ? 'sm' : 'md'} />}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 @max-[15rem]:basis-[calc(100%-3.5rem)]">
           <Name className="text-sm font-semibold [overflow-wrap:anywhere]">{d.name}</Name>
           <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
             {o.where && <span>{o.where} ·</span>}
@@ -287,7 +289,7 @@ function DefinitionSection({
           </p>
         </div>
         {kind !== 'bucket' && <SpendingSlot d={d} />}
-        <span className="flex shrink-0 items-center">
+        <span className="ml-auto flex shrink-0 items-center">
           {canWrite && kind !== 'bucket' && (
             <button
               type="button"
@@ -300,6 +302,7 @@ function DefinitionSection({
           )}
           <ActionsMenu id={`org-menu-${d.id}`} name={d.name} actions={actions(d)} />
         </span>
+      </div>
       </div>
     )
   }

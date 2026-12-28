@@ -327,7 +327,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <Aliases key={m.id} m={m} canWrite={canWrite && !merged} save={alias.tracked} pending={pending} onAdd={(name) => alias.mutateAsync({ add: name })} onRemove={(a) => alias.mutate({ remove: a.id, name: a.name })} />
           {!merged && (
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
             <Section title="Category and labels" icon={Tags}>
               <p className="mb-3 text-small text-muted-foreground">
                 Assigned to this merchant record, so they survive a rename or a new alias. A category or label you choose here is your own word; automatic assignment never changes it.

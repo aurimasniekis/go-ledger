@@ -418,7 +418,7 @@ export function TransactionPanel({
     )
   }
   const head = (
-    <div className="flex items-center gap-1 rounded-t-[calc(var(--radius-card)-1px)] border-b border-border bg-secondary py-1.5 pr-2 pl-4 text-secondary-foreground sm:pl-5">
+    <div className="flex flex-wrap items-center justify-end gap-1 rounded-t-[calc(var(--radius-card)-1px)] border-b border-border bg-secondary py-1.5 pr-2 pl-4 text-secondary-foreground sm:pl-5">
       <p className="mr-auto text-small font-semibold" data-testid="panel-place">
         {level === 1 ? 'Transaction' : 'Selected'}
         {place && (
@@ -522,7 +522,7 @@ export function TransactionPanel({
           <Money amount={t.amount.amount} currency={t.amount.currency} size="tile" signed direction className="block" />
         </header>
 
-        <dl className="space-y-1">
+        <dl className="@container space-y-1">
           <Line term="Category">
             {!me.data ? (
               me.isPending ? <Skeleton className="h-7 w-24" /> : <span className="text-status-error">Not loaded</span>
@@ -639,7 +639,7 @@ export function TransactionPanel({
           <SectionTitle level={section} id={headingId + '-more'} icon={ListPlus}>
             More about it
           </SectionTitle>
-          <dl className="mt-1">
+          <dl className="@container mt-1">
             <KindLine t={t} canWrite={canOrganise} edits={edits} />
             {!asked && transfer}
             {(t.matches === null || t.matches_redacted) && (
@@ -669,14 +669,12 @@ const SELECTOR =
 const QUIET_LINK =
   'inline-flex min-h-6 items-center rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:min-h-11'
 
-/** One value a person can change: the term on the left, the value beside it (under it where that is narrow). */
+/** One value a person can change: the term on the left, the value beside it (under it where the list is narrow). */
 function Line({ term, children }: { term: string; children: ReactNode }) {
   return (
-    <div className="@container">
-      <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-1 @max-[17rem]:grid-cols-1">
-        <dt className="text-small text-muted-foreground">{term}</dt>
-        <dd className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">{children}</dd>
-      </div>
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-1 @max-[17rem]:grid-cols-1">
+      <dt className="text-small text-muted-foreground">{term}</dt>
+      <dd className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">{children}</dd>
     </div>
   )
 }

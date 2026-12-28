@@ -119,7 +119,7 @@ function CategoryCell({ t, editing, edit, tabIndex }: { t: BankTransaction } & P
   )
   if (!edit) return chip
   return (
-    <EditButton t={t} field="category" editing={editing} edit={edit} tabIndex={tabIndex} name={(category ? `Change category: ${category.name}` : 'Choose a category') + ' of ' + payee(t)} className="inline-flex">
+    <EditButton t={t} field="category" editing={editing} edit={edit} tabIndex={tabIndex} name={(category ? `Change category: ${category.name}` : by === 'asked' ? (question?.text ?? 'Asks you') + ' Choose a category' : by === 'waiting' ? 'Waiting for the assistant. Choose a category' : 'Choose a category') + ' of ' + payee(t)} className="inline-flex">
       {chip}
     </EditButton>
   )
@@ -147,8 +147,11 @@ function Labels({ t, editing, edit, tabIndex }: { t: BankTransaction } & Pick<Li
     ) : null
   const chips = (
     <>
+      {/* The spaces take no room: they part the names in the button's text. */}
       {labels.slice(0, LABELS_SHOWN).map((l) => (
-        <LabelChip key={l.id} label={l} />
+        <Fragment key={l.id}>
+          <LabelChip label={l} />{' '}
+        </Fragment>
       ))}
       {rest && (
         <span title={rest} className="inline-flex min-h-6 items-center rounded-chip border border-border bg-surface px-2 text-xs font-medium">
@@ -160,7 +163,8 @@ function Labels({ t, editing, edit, tabIndex }: { t: BankTransaction } & Pick<Li
   )
   if (!edit) return chips
   return (
-    <EditButton t={t} field="labels" editing={editing} edit={edit} tabIndex={tabIndex} name={'Change labels: ' + labels.map((l) => l.name).join(', ') + ' of ' + payee(t)} className="flex flex-wrap items-center gap-1.5">
+    <EditButton t={t} field="labels" editing={editing} edit={edit} tabIndex={tabIndex} // As it reads on the screen, so that speech input finds it (WCAG 2.5.3).
+      name={'Change labels: ' + labels.slice(0, LABELS_SHOWN).map((l) => l.name).join(' ') + (rest && ' and ' + rest) + ' of ' + payee(t)} className="flex flex-wrap items-center gap-1.5">
       {chips}
     </EditButton>
   )
