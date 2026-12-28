@@ -109,7 +109,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// Everything that is logged or returned in an error from here on passes
 	// through the redactor, which knows the configured secrets.
 	eb := cfg.Banking.EnableBanking
-	redact.Default().Add(cfg.KEK.Value, eb.App.PrivateKey, eb.Developer.PrivateKey, eb.App.AppID, eb.Developer.AppID, cfg.Auth.OIDC.ClientSecret, cfg.Events.Pulse.Creds)
+	redact.Default().Add(cfg.KEK.Value, eb.App.PrivateKey, eb.Developer.PrivateKey, eb.App.AppID, eb.Developer.AppID, cfg.Auth.OIDC.ClientSecret, cfg.Events.Pulse.Creds, cfg.Assistant.APIKey, cfg.Assistant.OAuthToken)
 	for _, p := range decisionProviderNames {
 		redact.Default().Add(cfg.Decisions.APIKey(p))
 	}

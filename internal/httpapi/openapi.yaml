@@ -5296,7 +5296,7 @@ paths:
         member is pinned by a configuration layer, and their apply state. Needs
         settings:read or integrations:read; each caller sees only the groups
         whose own grant it holds: the groups of the `integrations` grant
-        (merchant_enrichment, pulse) with integrations:read, every other group
+        (merchant_enrichment, pulse, assistant) with integrations:read, every other group
         with settings:read. Always one page: the set is
         fixed. Keyed objects (decision providers and tasks), bank applications,
         consents and rules have routes of their own.
@@ -5375,7 +5375,7 @@ paths:
         `<name>_source` and `<name>_state` (`unreadable` when a stored value
         does not open with the configured key-encryption key). The group's own
         grant is required: integrations:read for the groups of the
-        `integrations` grant (merchant_enrichment, pulse), settings:read for
+        `integrations` grant (merchant_enrichment, pulse, assistant), settings:read for
         every other group; the other grant does not stand in for it. Unknown
         groups and keyed objects are 404.
       tags: [settings]
@@ -5409,6 +5409,7 @@ paths:
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
+        assistant: [enabled, credential, api_key, model, schedule, send_counterparty, skip_transfers, "allow.titles", "allow.categories", "allow.new_labels", "allow.merchants", "allow.commitments", "limits.batch", "limits.turns", "limits.session_time", "limits.session_cost", "limits.daily", "limits.monthly_cost"]
       summary: Change members of a settings group
       description: |
         A JSON Merge Patch (RFC 7396, ADR-0015) naming members exactly as the
@@ -5426,7 +5427,7 @@ paths:
         is pinned: 409 setting_pinned names the keys and layers, never a value.
         Read-only members (version aside) are 400. A patch that names a
         sensitive member (x-ledger-sensitive-members: every member of auth,
-        oidc, merchant_enrichment and pulse, every secret, every URL that
+        oidc, merchant_enrichment, pulse and assistant, every secret, every URL that
         sends data out, alert channels) is a sensitive write (ADR-0066 point
         19): from a session it needs recent authentication (403
         reauthentication_required), from an API token the root token of the
@@ -5474,7 +5475,7 @@ paths:
         request. After the commit the group's component is notified; a
         failure to apply does not roll the setting back and is reported in
         apply_state. The group's own grant is required:
-        integrations:write for merchant_enrichment and pulse, settings:write
+        integrations:write for merchant_enrichment, pulse and assistant, settings:write
         for every other group.
       tags: [settings]
       parameters:
@@ -5515,6 +5516,7 @@ paths:
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
+        assistant: [enabled, credential, api_key, model, schedule, send_counterparty, skip_transfers, "allow.titles", "allow.categories", "allow.new_labels", "allow.merchants", "allow.commitments", "limits.batch", "limits.turns", "limits.session_time", "limits.session_cost", "limits.daily", "limits.monthly_cost"]
       summary: Reset a settings group to its defaults
       description: |
         Removes every stored member that no configuration layer pins, so each
@@ -11007,7 +11009,7 @@ components:
             maxLength: 256
     SettingsGroupName:
       type: string
-      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts]
+      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, assistant, learning]
     SettingsApplyState:
       type: object
       required: [state]
@@ -11078,6 +11080,8 @@ components:
         - $ref: "#/components/schemas/SettingsMcp"
         - $ref: "#/components/schemas/SettingsLogging"
         - $ref: "#/components/schemas/SettingsAlerts"
+        - $ref: "#/components/schemas/SettingsAssistant"
+        - $ref: "#/components/schemas/SettingsLearning"
     SettingsPatch:
       type: object
       description: |
@@ -11548,6 +11552,100 @@ components:
               type: string
               enum: ["debug", "info", "warn", "error"]
               description: "Configuration key `log.level`."
+    SettingsAssistant:
+      description: |
+        Runtime settings group `assistant` (grant integrations, ADR-0122): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "enabled":
+              type: boolean
+              description: "Configuration key `assistant.enabled`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "credential":
+              type: string
+              enum: [api_key, oauth_token]
+              description: "Configuration key `assistant.credential`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). api_key or oauth_token (the token itself is set on the host only)."
+            api_key:
+              type: string
+              description: "Configuration key `assistant.api_key`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Write-only secret: a non-empty string (at most 64 KiB) sets it, sealed with the key-encryption key; null clears it; never returned. Passed only to the assistant's program."
+              writeOnly: true
+            api_key_set:
+              type: boolean
+              readOnly: true
+              description: Whether a value exists, from any source.
+            api_key_set_at:
+              type: [string, "null"]
+              format: date-time
+              readOnly: true
+              description: When the value stored through the API was written; null for a configured value or none.
+            api_key_source:
+              type: string
+              enum: [api, environment, dotenv, file]
+              readOnly: true
+              description: Where the value comes from; absent when none is set. A configured value (environment, dotenv, file) pins the secret.
+            api_key_state:
+              type: string
+              enum: [ok, unreadable]
+              readOnly: true
+              description: Absent when none is set; unreadable when the stored value does not open with the configured key-encryption key (write it again, or run ledger settings reseal on the host).
+            "model":
+              type: string
+              description: "Configuration key `assistant.model`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "schedule":
+              type: string
+              enum: [after_refresh, on_request]
+              description: "Configuration key `assistant.schedule`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "send_counterparty":
+              type: boolean
+              description: "Configuration key `assistant.send_counterparty`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "skip_transfers":
+              type: boolean
+              description: "Configuration key `assistant.skip_transfers`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "allow.titles":
+              type: boolean
+              description: "Configuration key `assistant.allow.titles`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "allow.categories":
+              type: boolean
+              description: "Configuration key `assistant.allow.categories`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "allow.new_labels":
+              type: boolean
+              description: "Configuration key `assistant.allow.new_labels`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "allow.merchants":
+              type: boolean
+              description: "Configuration key `assistant.allow.merchants`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "allow.commitments":
+              type: boolean
+              description: "Configuration key `assistant.allow.commitments`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "limits.batch":
+              type: integer
+              description: "Configuration key `assistant.limits.batch`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "limits.turns":
+              type: integer
+              description: "Configuration key `assistant.limits.turns`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "limits.session_time":
+              type: string
+              description: "Configuration key `assistant.limits.session_time`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
+            "limits.session_cost":
+              type: string
+              description: "Configuration key `assistant.limits.session_cost`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A decimal in US dollars, such as 0.50."
+            "limits.daily":
+              type: integer
+              description: "Configuration key `assistant.limits.daily`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "limits.monthly_cost":
+              type: string
+              description: "Configuration key `assistant.limits.monthly_cost`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A decimal in US dollars, such as 10.00."
+    SettingsLearning:
+      description: |
+        Runtime settings group `learning` (grant settings, ADR-0123): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "mode":
+              type: string
+              enum: [automatic, ask, "off"]
+              description: "Configuration key `learning.mode`."
     SettingsAlerts:
       description: |
         Runtime settings group `alerts` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.

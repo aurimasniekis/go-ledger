@@ -130,7 +130,7 @@ a Management API route, so grants, validation, pinning, audit and the sensitive-
 
 | Tool | Grant | What it reads |
 | --- | --- | --- |
-| `list_settings_groups`, `get_settings_group` | `settings:read` or `integrations:read` (as the route); the group's own grant decides: `integrations:read` for `merchant_enrichment` and `pulse`, `settings:read` for the rest, and a refusal names it | the ten singleton groups with effective values, sources, pinned members, version and apply state |
+| `list_settings_groups`, `get_settings_group` | `settings:read` or `integrations:read` (as the route); the group's own grant decides: `integrations:read` for `merchant_enrichment`, `pulse` and `assistant`, `settings:read` for the rest, and a refusal names it | the twelve singleton groups with effective values, sources, pinned members, version and apply state |
 | `get_deployment_settings` | `settings:read` | the read-only deployment settings (configuration only; paths and secrets as set/unset) |
 | `list_decision_providers`, `get_decision_provider`, `list_decision_tasks`, `get_decision_task` | `integrations:read` | the keyed decision objects |
 | `list_decision_consents`, `get_decision_consent` | `integrations:read` | recorded consents and their attestations |
@@ -152,7 +152,7 @@ a Management API route, so grants, validation, pinning, audit and the sensitive-
   `confirming` off, disabling and archiving are the safe direction and are allowed. `POST /rules/evaluate` (the dry run)
   is the dry run: it needs `rules:write` (as the route does), stores nothing and is audited as a tool call and its outcome only. There is no reset tool: setting a member to `null` in an update already falls back to configuration or the default.
 
-**No tool exists** for authentication, single sign-on, `merchant_enrichment`, `pulse`, `alerts` or the `mcp` group, for decision
+**No tool exists** for authentication, single sign-on, `merchant_enrichment`, `pulse`, `assistant`, `learning`, `alerts` or the `mcp` group, for decision
 providers (their keys), decision tasks, consents (grant and revoke) or bank applications (create, change, delete), nor for
 any secret. A model-driven client is exactly where a prompt-injected change to sign-in, data egress or automatic payment
 confirmation must not be one call away. Those writes need a signed-in session with a recent sign-in, or the root token of
@@ -5504,7 +5504,7 @@ Close an open alert as dismissed. A dismissal sticks: the same situation is not 
 
 ### `list_settings_groups`
 
-List the runtime settings groups the token may read (reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts), each with its version, whether any member is pinned by configuration, and when it was last changed. Needs settings:read or integrations:read: a token lists only the groups its grants allow (settings:read the groups of settings, integrations:read merchant_enrichment and pulse). Secrets never appear: a secret member is shown only as set or unset (with when and where it was set), never its value.
+List the runtime settings groups the token may read (reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, assistant, learning), each with its version, whether any member is pinned by configuration, and when it was last changed. Needs settings:read or integrations:read: a token lists only the groups its grants allow (settings:read the groups of settings, integrations:read merchant_enrichment, pulse and assistant). Secrets never appear: a secret member is shown only as set or unset (with when and where it was set), never its value.
 
 - Kind: read
 - Operation: `GET /api/v1/settings`
@@ -5524,14 +5524,16 @@ List the runtime settings groups the token may read (reporting, banking, rates, 
 
 ### `get_settings_group`
 
-Get one settings group: every member's effective value, where each value comes from (default, stored through the API, captured, or a configuration layer), which members are pinned by configuration (and so cannot be changed through the API), the version (needed to change it) and apply_state (whether the running process uses the values: applied, restart_required or failed with a code). The reporting zone's source captured is the zone taken at first start. The merchant_enrichment and pulse groups need integrations:read, the others settings:read; a refusal names the group's grant. Secrets never appear: a secret member is shown only as set or unset (with when and where it was set), never its value.
+Get one settings group: every member's effective value, where each value comes from (default, stored through the API, captured, or a configuration layer), which members are pinned by configuration (and so cannot be changed through the API), the version (needed to change it) and apply_state (whether the running process uses the values: applied, restart_required or failed with a code). The reporting zone's source captured is the zone taken at first start. The merchant_enrichment, pulse and assistant groups need integrations:read, the others settings:read; a refusal names the group's grant. Secrets never appear: a secret member is shown only as set or unset (with when and where it was set), never its value.
 
 - Kind: read
 - Operation: `GET /api/v1/settings/{group}`
 - Grant: `settings:read` or `integrations:read`
 - Needs `settings:read` when group is `alerts`
+- Needs `integrations:read` when group is `assistant`
 - Needs `settings:read` when group is `auth`
 - Needs `settings:read` when group is `banking`
+- Needs `settings:read` when group is `learning`
 - Needs `settings:read` when group is `logging`
 - Needs `settings:read` when group is `mcp`
 - Needs `integrations:read` when group is `merchant_enrichment`
@@ -5558,7 +5560,9 @@ Get one settings group: every member's effective value, where each value comes f
         "pulse",
         "mcp",
         "logging",
-        "alerts"
+        "alerts",
+        "assistant",
+        "learning"
       ],
       "type": "string"
     }
