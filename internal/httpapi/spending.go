@@ -226,8 +226,8 @@ func parseSpendingQuery(r *http.Request, today calendar.Date) (spending.Query, e
 	q := spending.Query{From: today.YearMonth(), To: today.YearMonth(), GroupBy: spending.ByCategory}
 	values := r.URL.Query()
 	for k, v := range values {
-		if !slices.Contains([]string{"from", "to", "group_by", "account_id", "currency"}, k) {
-			return q, Validation(k, "unknown parameter "+k+"; spending takes from, to, group_by, account_id and currency")
+		if !slices.Contains([]string{"from", "to", "group_by", "account_id", "currency", "category_id", "label_id", "merchant_id"}, k) {
+			return q, Validation(k, "unknown parameter "+k+"; spending takes from, to, group_by, account_id, currency, category_id, label_id and merchant_id")
 		}
 		if k != "account_id" && len(v) != 1 {
 			return q, Validation(k, k+" may be given once")
@@ -262,6 +262,15 @@ func parseSpendingQuery(r *http.Request, today calendar.Date) (spending.Query, e
 		}
 		q.AccountIDs = append(q.AccountIDs, banking.AccountID(id))
 	}
+	for name, dst := range map[string]*string{"category_id": &q.CategoryID, "label_id": &q.LabelID, "merchant_id": &q.MerchantID} {
+		if !values.Has(name) {
+			continue
+		}
+		if v := values.Get(name); v != spending.Without && !resource.ValidID(v) {
+			return q, Validation(name, name+" must be an identifier or none")
+		}
+		*dst = values.Get(name)
+	}
 	if values.Has("currency") {
 		c, err := money.ParseCurrency(values.Get("currency"))
 		if err != nil {
@@ -293,7 +302,7 @@ func registerSpendingQuery(s *Server, d SpendingDeps, banks *bankconnect.Service
 			WriteError(w, r, err)
 			return
 		}
-		if q.GroupBy == spending.ByMerchant && !requireAlso(w, r, grantMerchantsRead) {
+		if (q.GroupBy == spending.ByMerchant || q.MerchantID != "") && !requireAlso(w, r, grantMerchantsRead) {
 			return
 		}
 		out, err := spendingBody(r.Context(), d.Query, banks, ms, q, t)

@@ -14,7 +14,7 @@ import (
 
 func init() {
 	mgmtVerbs["spending"] = map[string]verb{
-		"show": {"show [--from YYYY-MM] [--to YYYY-MM] [--group-by category|label|merchant] [--account ID]... [--currency C]", spendingShow},
+		"show": {"show [--from YYYY-MM] [--to YYYY-MM] [--group-by category|label|merchant] [--account ID]... [--currency C] [--category ID|none] [--label ID|none] [--merchant ID|none]", spendingShow},
 	}
 	mgmtVerbs["recurring-costs"] = map[string]verb{
 		"show": {"show [--group-by kind|category|label|bucket]", recurringShow},
@@ -47,6 +47,9 @@ func spendingShow(m *mgmt, _ context.Context, args []string) int {
 	fs.StringVar(&f.GroupBy, "group-by", "", "")
 	fs.StringVar(&f.Currency, "currency", "", "")
 	fs.Var(&accounts, "account", "")
+	fs.StringVar(&f.CategoryID, "category", "", "")
+	fs.StringVar(&f.LabelID, "label", "", "")
+	fs.StringVar(&f.MerchantID, "merchant", "", "")
 	if _, rc := m.parse(fs, args, false); rc != 0 {
 		return max(rc, 0)
 	}

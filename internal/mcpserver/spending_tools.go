@@ -20,11 +20,13 @@ func spendingTools() []Tool {
 			Grant: grantConnectionsRead, ObjectGrantArg: "group_by", ObjectGrants: map[string]authz.Grant{"merchant": grantMerchants}, Kind: KindRead,
 			Description: "What was spent over whole months from the booked bank transactions, per currency, by category, label or merchant: exact amounts, never converted or added across currencies. It counts what get_cash_flow counts. Cash withdrawals and moves between own accounts are set_apart, not spent in a shop. A parent category includes its children. By label the lines overlap and add up to no total. Transfers that nobody recognised still count (possible_own_transfers). Read coverage before relying on a figure, and never present it as money that is safe to spend. Needs organisation:read as well.",
 			Schema: object(map[string]any{
-				"from":       monthArg("The first month, YYYY-MM; to when absent."),
-				"to":         monthArg("The last month, not after the current one; the current month when absent. At most 24 months."),
-				"group_by":   enumStrings("category (default), label or merchant.", []string{"category", "label", "merchant"}),
-				"account_id": map[string]any{"type": "array", "items": idArg("bank account"), "description": "Only these accounts."},
-				"currency":   map[string]any{"type": "string", "pattern": "^[A-Z]{3}$", "description": "Only this currency."},
+				"from":        monthArg("The first month, YYYY-MM; to when absent."),
+				"to":          monthArg("The last month, not after the current one; the current month when absent. At most 24 months."),
+				"group_by":    enumStrings("category (default), label or merchant.", []string{"category", "label", "merchant"}),
+				"account_id":  map[string]any{"type": "array", "items": idArg("bank account"), "description": "Only these accounts."},
+				"currency":    map[string]any{"type": "string", "pattern": "^[A-Z]{3}$", "description": "Only this currency."},
+				"category_id": str("Only this category (its children included), or none. To see where a category's money went, combine with group_by merchant."),
+				"label_id":    str("Only this label, or none."),
 			}),
 		},
 		{

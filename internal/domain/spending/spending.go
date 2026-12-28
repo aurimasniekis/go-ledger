@@ -75,6 +75,38 @@ type Query struct {
 	AccountIDs []banking.AccountID
 	// Currency keeps only this currency; zero keeps all.
 	Currency money.Currency
+	// CategoryID, LabelID and MerchantID keep only the transactions of one
+	// group (a category's children included), or with [Without] those that
+	// have none. Payments set apart are then left out, as they are from the
+	// group's line.
+	CategoryID, LabelID, MerchantID string
+}
+
+// Without selects the transactions that have no category, label or merchant.
+const Without = "none"
+
+// narrowed reports whether the query keeps one group only.
+func (q Query) narrowed() bool { return q.CategoryID != "" || q.LabelID != "" || q.MerchantID != "" }
+
+// keeps reports whether the group filters keep a transaction.
+func (q Query) keeps(info Info, parents map[string]string) bool {
+	if !q.narrowed() {
+		return true
+	}
+	if slices.Contains(SetApartKinds(), info.Kind) {
+		return false
+	}
+	match := func(want string, g GroupBy) bool {
+		if want == "" {
+			return true
+		}
+		keys := keysOf(g, info, parents)
+		if want == Without {
+			return len(keys) == 0
+		}
+		return slices.Contains(keys, want)
+	}
+	return match(q.CategoryID, ByCategory) && match(q.LabelID, ByLabel) && match(q.MerchantID, ByMerchant)
 }
 
 // Check reports whether the query is valid as of today.
@@ -396,7 +428,7 @@ func Compute(in Input) (Result, error) {
 			continue
 		}
 		rows = append(rows, r)
-		if !cashflow.Counts(r) {
+		if !cashflow.Counts(r) || !q.keeps(in.Info[r.ID], in.Parents) {
 			continue
 		}
 		inSpan := span.Contains(r.Date)

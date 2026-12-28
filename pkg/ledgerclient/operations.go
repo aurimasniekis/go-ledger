@@ -166,7 +166,7 @@ var (
 	opGetMonthSummary = operation{ID: "getOccurrencesSummary", Method: http.MethodGet, Path: "/occurrences/summary", Query: []string{"category_id", "label_id", "month"}}
 
 	// Cash flow and own-transfer marks (task B6a, ADR-0088).
-	opGetSpending       = operation{ID: "getSpending", Method: http.MethodGet, Path: "/spending", Query: []string{"from", "to", "group_by", "account_id", "currency"}}
+	opGetSpending       = operation{ID: "getSpending", Method: http.MethodGet, Path: "/spending", Query: []string{"from", "to", "group_by", "account_id", "currency", "category_id", "label_id", "merchant_id"}}
 	opListBudgets       = operation{ID: "listBudgets", Method: http.MethodGet, Path: "/budgets", Query: []string{"limit", "cursor", "month"}}
 	opCreateBudget      = operation{ID: "createBudget", Method: http.MethodPost, Path: "/budgets"}
 	opGetBudget         = operation{ID: "getBudget", Method: http.MethodGet, Path: "/budgets/{id}"}

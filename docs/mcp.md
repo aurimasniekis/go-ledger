@@ -6436,6 +6436,10 @@ What was spent over whole months from the booked bank transactions, per currency
       },
       "type": "array"
     },
+    "category_id": {
+      "description": "Only this category (its children included), or none. To see where a category's money went, combine with group_by merchant.",
+      "type": "string"
+    },
     "currency": {
       "description": "Only this currency.",
       "pattern": "^[A-Z]{3}$",
@@ -6453,6 +6457,10 @@ What was spent over whole months from the booked bank transactions, per currency
         "label",
         "merchant"
       ],
+      "type": "string"
+    },
+    "label_id": {
+      "description": "Only this label, or none.",
       "type": "string"
     },
     "to": {

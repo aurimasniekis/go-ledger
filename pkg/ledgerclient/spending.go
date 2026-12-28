@@ -106,6 +106,9 @@ type SpendingFilter struct {
 	GroupBy    string
 	AccountIDs []string
 	Currency   string
+	// CategoryID, LabelID and MerchantID keep one group only; "none" keeps
+	// what has none.
+	CategoryID, LabelID, MerchantID string
 }
 
 // GetSpending returns what was spent.
@@ -118,6 +121,9 @@ func (c *Client) GetSpending(ctx context.Context, f SpendingFilter) (*Spending, 
 		q.Add("account_id", id)
 	}
 	setIf(q, "currency", f.Currency)
+	setIf(q, "category_id", f.CategoryID)
+	setIf(q, "label_id", f.LabelID)
+	setIf(q, "merchant_id", f.MerchantID)
 	var out Spending
 	if err := c.do(ctx, request{op: opGetSpending, query: q}, &out); err != nil {
 		return nil, err

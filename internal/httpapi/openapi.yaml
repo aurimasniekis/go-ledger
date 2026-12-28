@@ -8265,6 +8265,24 @@ paths:
           description: "Only this currency."
           schema:
             $ref: "#/components/schemas/Currency"
+        - name: category_id
+          in: query
+          required: false
+          description: "Only what is in this category, its children included, or none for what has none. Payments set apart are then left out."
+          schema:
+            type: string
+        - name: label_id
+          in: query
+          required: false
+          description: "Only what carries this label, or none for what has none. Payments set apart are then left out."
+          schema:
+            type: string
+        - name: merchant_id
+          in: query
+          required: false
+          description: "Only what is of this merchant (needs merchants:read), or none for what has none. Payments set apart are then left out."
+          schema:
+            type: string
       responses:
         "200":
           description: The spending.
