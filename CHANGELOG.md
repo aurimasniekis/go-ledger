@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-28
+
+Ledger 0.1.5 lets the web UI be installed as an app with its own icon, and names Enable Banking's page after a renewal that could not end the earlier access; coming from 0.1.4 there is no migration, and the schema stays at 47. Details are in [the release notes](docs/release-notes/v0.1.5.md).
+
 ### Added
 
 - **An icon for the app, and it can be installed** (web): browser tabs and home screens show the Ledger mark, the sign-in page included, and a web app manifest lets a browser install Ledger in a window of its own. There is no service worker: installed or not, Ledger needs its server.
@@ -262,7 +266,8 @@ First release: the initial build. Design decisions are in [docs/decisions](docs/
 
 Not verified for this release: live Enable Banking, live decision providers, a real identity provider, a manual accessibility pass, real container-registry publication, and a deployment behind real proxies. Verification was offline, with fixtures, test doubles and an end-to-end suite against the real binary and a simulated bank. See [docs/verification-report.md](docs/verification-report.md) §3–4 for the full list of what was not verified (including load, soak and large-database behaviour, real devices beyond Chromium, backup and restore on network file systems, and release signing).
 
-[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.1...v0.1.2
