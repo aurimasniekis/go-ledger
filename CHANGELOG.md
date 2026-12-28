@@ -9,7 +9,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 ### Added
 
 - **An icon for the app, and it can be installed** (web): browser tabs and home screens show the Ledger mark, the sign-in page included, and a web app manifest lets a browser install Ledger in a window of its own. There is no service worker: installed or not, Ledger needs its server.
-- **Where to end a bank's access, in the guide too:** since 0.1.4 the web UI names Enable Banking's page when Ledger did not end the access at the bank; the [Enable Banking guide page](site/guide/enable-banking.md) now says the same.
+- **Where to end a bank's access, after a renewal too:** since 0.1.4 the web UI names Enable Banking's page after a disconnect that did not end the access at the bank. It now does so also after a renewal that could not end the earlier access, and the [Enable Banking guide page](site/guide/enable-banking.md) says it too.
 
 ## [0.1.4] - 2026-12-26
 

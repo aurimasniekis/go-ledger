@@ -29,7 +29,7 @@ function useAccess(c: BankConnection): 'open' | 'ended' | 'ran_out' {
 }
 
 /** Where a person ends the access, or looks that it is gone. */
-function Ways({ lead, provider }: { lead: string; provider: string }) {
+export function Ways({ lead, provider }: { lead: string; provider: string }) {
   return (
     <>
       {lead}, look in your online bank for the list of services that may read your accounts.

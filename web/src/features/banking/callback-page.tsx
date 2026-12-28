@@ -19,6 +19,7 @@ import { Sub } from '@/components/records'
 import { useNow } from '@/components/relative-time'
 import { Button } from '@/components/ui/button'
 import { accessLeft, plural } from './answer'
+import { Ways } from './access-not-ended'
 import { completeConsent, connectionsKey, refresh, useConnection } from './api'
 import { countryName } from './countries'
 import { lastRefreshedAt, reported } from './diagnosis'
@@ -191,7 +192,7 @@ export function ConsentCallbackPage({ redirect }: { redirect: Redirect }) {
           />
           {c?.previous_session_end_failed && (
             <Band tone="stale" icon={History} title="The earlier access may still be open at the bank" className="mb-0">
-              Ledger could not end it. Ledger no longer uses it. If your bank lists approved services, you can end it there.
+              Ledger could not end it. Ledger no longer uses it. <Ways lead="To end the earlier access, and keep the one you just approved" provider={c.provider} />
             </Band>
           )}
         </div>
