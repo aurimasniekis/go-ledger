@@ -19,8 +19,8 @@ const PURGE = `POST /api/v1/bank-connections/${ID}/purge`
 const FILE = 'ledger.db.pre-purge-20261221T181004.512345678Z.db'
 
 const counts = {
-  deleted: { accounts: 2, transactions: 1284, balances: 418, refresh_runs: 386, merchant_enrichments: 903, derived_assignments: 187, derived_matches: 6 },
-  removed_decisions: { merchant_decisions: 12, assignments: 38, transfer_marks: 4, bucket_members: 1, account_purposes: 0 },
+  deleted: { accounts: 2, transactions: 1284, balances: 418, refresh_runs: 386, merchant_enrichments: 903, derived_assignments: 187, derived_matches: 6, derived_details: 0 },
+  removed_decisions: { merchant_decisions: 12, assignments: 38, transfer_marks: 4, bucket_members: 1, account_purposes: 0, transaction_details: 0 },
   kept_matches: { paid_evidence: 14, within_tolerance: 0, replacing_manual_payments: 0, other_history: 3, closed_suggestions: 1, occurrences: 14 },
   changed: { suggestions_superseded: 2, alerts_resolved: 1 },
 }

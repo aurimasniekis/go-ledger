@@ -1,7 +1,11 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
+import { setIconsOn } from '@/lib/icons'
 import { PERSON_KEY, resetPagePerson, TAB_KEY } from '@/lib/page-person'
+
+// Tests run offline: no icon is asked of its host, and marks show their letters.
+setIconsOn(false)
 
 // jsdom does not implement scrolling; the router calls it on navigation.
 window.scrollTo = () => {}

@@ -779,15 +779,17 @@ type BankPurgeDeleted struct {
 	MerchantEnrichments int `json:"merchant_enrichments"`
 	DerivedAssignments  int `json:"derived_assignments"`
 	DerivedMatches      int `json:"derived_matches"`
+	DerivedDetails      int `json:"derived_details"`
 }
 
 // BankPurgeRemovedDecisions counts the person's decisions removed with them.
 type BankPurgeRemovedDecisions struct {
-	MerchantDecisions int `json:"merchant_decisions"`
-	Assignments       int `json:"assignments"`
-	BucketMembers     int `json:"bucket_members"`
-	TransferMarks     int `json:"transfer_marks"`
-	AccountPurposes   int `json:"account_purposes"`
+	MerchantDecisions  int `json:"merchant_decisions"`
+	Assignments        int `json:"assignments"`
+	BucketMembers      int `json:"bucket_members"`
+	TransferMarks      int `json:"transfer_marks"`
+	AccountPurposes    int `json:"account_purposes"`
+	TransactionDetails int `json:"transaction_details"`
 }
 
 // BankPurgeKeptMatches counts the payment matches kept with an evidence

@@ -12622,7 +12622,7 @@ components:
     BankPurgeDeleted:
       type: object
       description: Bank facts and derived rows deleted for good.
-      required: [accounts, balances, transactions, refresh_runs, merchant_enrichments, derived_assignments, derived_matches]
+      required: [accounts, balances, transactions, refresh_runs, merchant_enrichments, derived_assignments, derived_matches, derived_details]
       properties:
         accounts:
           type: integer
@@ -12652,10 +12652,14 @@ components:
           type: integer
           minimum: 0
           description: Payment-match suggestions only automation touched.
+        derived_details:
+          type: integer
+          minimum: 0
+          description: Titles, branches, kinds and fee links a rule or model set, and what sorting and commitment proposals kept about the transactions.
     BankPurgeRemovedDecisions:
       type: object
       description: The person's own decisions on the deleted data, removed with it.
-      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes]
+      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes, transaction_details]
       properties:
         merchant_decisions:
           type: integer
@@ -12677,6 +12681,10 @@ components:
           type: integer
           minimum: 0
           description: Account purposes a person chose.
+        transaction_details:
+          type: integer
+          minimum: 0
+          description: Titles, branches, kinds and fee links a person set.
     BankPurgeKeptMatches:
       type: object
       description: Payment matches kept as history with an evidence snapshot. They can no longer be changed.

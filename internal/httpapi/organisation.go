@@ -404,7 +404,7 @@ func registerDefinitions(s *Server, st organisation.Store, k organisation.Kind, 
 			return
 		}
 		doc := map[string]json.RawMessage(patch)
-		f, errs := decodeDefinition(k, doc, organisation.Fields{Name: cur.Name, ParentID: cur.ParentID}, false)
+		f, errs := decodeDefinition(k, doc, organisation.Fields{Name: cur.Name, ParentID: cur.ParentID, Color: cur.Color, Icon: cur.Icon}, false)
 		if len(errs) > 0 {
 			WriteError(w, r, fieldErrors(errs))
 			return
