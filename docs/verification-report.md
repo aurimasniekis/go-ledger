@@ -4,7 +4,7 @@ Final verification report for Ledger's initial build, with the decision log. It 
 
 - Report date: 2026-11-29.
 - Code verified: `aurimasniekis/go-ledger` at `597f35e` (tip of the `work` branch; this report is documentation-only on top of it) and `aurimasniekis/terraform-provider-ledger` at `9a0c2f0` (tip of its `work` branch). The provider pins go-ledger `92a9c06`; `597f35e` adds only UI (the accounts and transactions screens) on top of that.
-- This report was written for v0.1.0. There is no separate verification record for v0.1.1, v0.1.2, v0.1.3 or v0.1.4, all published. The additional limitations of each are in its release notes ([v0.1.1](release-notes/v0.1.1.md), [v0.1.2](release-notes/v0.1.2.md), [v0.1.3](release-notes/v0.1.3.md), [v0.1.4](release-notes/v0.1.4.md)).
+- This report was written for v0.1.0. There is no separate verification record for v0.1.1, v0.1.2, v0.1.3 or v0.1.4, all published, or for v0.1.5, which is being prepared. The additional limitations of each are in its release notes ([v0.1.1](release-notes/v0.1.1.md), [v0.1.2](release-notes/v0.1.2.md), [v0.1.3](release-notes/v0.1.3.md), [v0.1.4](release-notes/v0.1.4.md)).
 - Ledger is a record of commitments and balances. Its outlook is **never** a statement of money that is safe to spend, and nothing in this report says otherwise.
 
 ## Summary
@@ -167,7 +167,7 @@ From the ADRs and documentation; nothing here is hidden behind a claim of comple
 
 **Delivery**
 
-- Releases 0.1.0 to 0.1.4 are published on GitHub (archives, checksums and SBOMs) and as container images on Docker Hub; 0.1.4 is the current published release. Releases 0.1.0 to 0.1.4 are not signed or attested. The Terraform provider has a signed v0.1.2 GitHub release; its Terraform Registry listing is not done yet, so `terraform init` cannot fetch it from the Registry.
+- Releases 0.1.0 to 0.1.4 are published on GitHub (archives, checksums and SBOMs) and as container images on Docker Hub; 0.1.4 is the current published release, and 0.1.5 is being prepared. Releases 0.1.0 to 0.1.4 are not signed or attested. The Terraform provider has a signed v0.1.2 GitHub release; its Terraform Registry listing is not done yet, so `terraform init` cannot fetch it from the Registry.
 - Accessibility: automated results only; the manual results are pending a person.
 - The ADR index in [decisions/README.md](decisions/README.md) previously missed ADR-0068 and ADR-0070; both lines were added with this report.
 - [docs/plan.md](plan.md) is the early delivery plan and is **badly out of date**: it was last updated on 2026-11-20 and lists only the repository skeleton as done. It now carries a banner pointing here. This report, the decision log below and the ADRs are the current record.
