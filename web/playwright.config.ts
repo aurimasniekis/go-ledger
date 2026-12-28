@@ -13,7 +13,7 @@ const deferralPort = 18083 // journey-server.mjs, deferral scenario (its bank do
 const commitmentsPort = 18085 // journey-server.mjs, commitments scenario (CM-UI; its bank double is on the next port)
 const a11yPort = 18101 // journey-server.mjs, accessibility checks (U2; its bank double is on the next port, management on 18111)
 const homePort = 18105 // journey-server.mjs, Home (S1a, e2e/home.spec.ts; its bank double is on the next port, management on 18115)
-const askPort = 18121 // journey-server.mjs, "Ask for suggestions" (ask.spec.ts; bank +1, model proxy +2, management on 18131)
+const askPort = 18211 // journey-server.mjs, "Ask for suggestions" (ask.spec.ts; bank +1, model proxy +2, management on 18221)
 // home.spec.ts seeds the demo data as site/scripts/screenshots.mjs does, which backdates two commitments in the throwaway
 // database: the Home server keeps its temporary files in a directory the spec can name. Set once here, so the test
 // workers (which load this file again) inherit the same directory.
