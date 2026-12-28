@@ -32,6 +32,54 @@ export interface Suggestion {
   version: number
 }
 
+/** Why a task can or cannot be run now (ADR-0120). A run uses the same words, and more, for why it ended. */
+export type RunTaskState = 'ready' | 'task_off' | 'unavailable' | 'no_consent' | 'no_candidates' | 'too_many_candidates' | 'monthly_limit'
+export type RunStopReason = Exclude<RunTaskState, 'ready'> | 'completed' | 'stopped' | 'settings_changed' | 'provider_failing' | 'interrupted' | 'error'
+/** Transactions nothing is sent for, counted by reason. */
+export type RunSkipped = Partial<Record<string, number>>
+
+export interface RunTaskPreview {
+  task: SuggestionTask
+  state: RunTaskState
+  eligible: number
+  will_ask: number
+  skipped: RunSkipped
+  requests_used: number
+  requests_limit: number
+  requests_left: number
+  auto_apply: boolean
+  routes: (ModelRef & { fields: string[] })[]
+}
+export interface RunPreview {
+  from: string | null
+  transactions: number
+  tasks: RunTaskPreview[]
+}
+export interface RunTask {
+  task: SuggestionTask
+  planned: number
+  total: number
+  done: number
+  asked: number
+  suggested: number
+  applied: number
+  failed: number
+  skipped: RunSkipped
+  stopped: RunStopReason | null
+}
+export interface SuggestionRun {
+  id: string
+  state: 'running' | 'stopping' | 'finished'
+  from: string | null
+  started_at: string
+  finished_at: string | null
+  tasks: RunTask[]
+}
+export interface LatestRun {
+  ran: boolean
+  run: SuggestionRun | null
+}
+
 export type AlertKind = 'consent_expiring' | 'commitment_amount_changed' | 'unmatched_overdue'
 export type AlertState = 'open' | 'dismissed' | 'resolved'
 export interface Alert {

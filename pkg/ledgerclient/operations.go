@@ -57,6 +57,11 @@ var (
 	opRunMatching    = operation{ID: "runPaymentMatching", Method: http.MethodPost, Path: "/payment-matching/runs"}
 	opLatestMatching = operation{ID: "getLatestPaymentMatchingRun", Method: http.MethodGet, Path: "/payment-matching/runs/latest"}
 
+	opPreviewSuggestionRun = operation{ID: "previewSuggestionRun", Method: http.MethodGet, Path: "/suggestion-runs/preview", Query: []string{"task", "from"}}
+	opStartSuggestionRun   = operation{ID: "startSuggestionRun", Method: http.MethodPost, Path: "/suggestion-runs"}
+	opLatestSuggestionRun  = operation{ID: "getLatestSuggestionRun", Method: http.MethodGet, Path: "/suggestion-runs/latest"}
+	opStopSuggestionRun    = operation{ID: "stopSuggestionRun", Method: http.MethodPost, Path: "/suggestion-runs/{id}/stop"}
+
 	opListDeferrals        = operation{ID: "listDeferralPlans", Method: http.MethodGet, Path: "/deferral-plans", Query: []string{"limit", "cursor", "occurrence_id", "commitment_id", "state", "planned_month"}}
 	opCreateDeferral       = operation{ID: "createDeferralPlan", Method: http.MethodPost, Path: "/deferral-plans"}
 	opGetDeferral          = operation{ID: "getDeferralPlan", Method: http.MethodGet, Path: "/deferral-plans/{id}"}
@@ -214,6 +219,7 @@ var operations = []operation{
 	opListMatches, opMatchCounts, opCreateMatch, opGetMatch, opConfirmMatch, opRejectMatch, opUnmatchMatch, opCorrectMatch, opReverseMatch, opUnconfirmMatch, opUnrejectMatch, opRejectGroup, opUnrejectGroup, opReplaceMatch,
 	opRunMatching,
 	opLatestMatching,
+	opPreviewSuggestionRun, opStartSuggestionRun, opLatestSuggestionRun, opStopSuggestionRun,
 	opListDeferrals, opCreateDeferral, opGetDeferral, opReviseDeferral, opUndoDeferral, opDeferralHistory, opAddDeferralAdjust, opRemoveDeferralAdjust, opMarkAdjustmentPaid, opUnmarkAdjustmentPaid,
 	opPreviewBankConnPurge, opPurgeBankConn, opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opListBankAccounts, opGetBankAccount, opGetBankAccountPurpose, opSetBankAccountPurpose, opResetBankAccountPurpose, opListBankAccountPurposes, opSetBankAccountPurposeCounting, opResetBankAccountPurposeCounting, opListBankAccountBalances, opListTransactions, opCountTransactions, opGetTransaction, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
 	opListRates, opRatesStatus, opRefreshRates,

@@ -6,6 +6,14 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Ask for suggestions about transactions you already have** (web, API, CLI): the button on the Suggestions tab, and `ledger suggestions preview|run|run-status|run-stop`, ask the categorisation and label suggestion tasks about stored transactions from a date you choose. Before anything is sent you see how many transactions and requests that is, what goes to which provider and what is left of the month's limit. A run can be stopped, and does not continue after a restart. The empty Suggestions tab now says why it is empty. No migration.
+
+### Changed
+
+- **A transaction the model already answered is not asked about again** unless a category (label) was created since, also in the pass that follows a bank refresh. A booked transaction that replaces a pending one inherits a waiting or turned-down suggestion, and an answer only when its category or labels are on the booked one too ([ADR-0120](docs/decisions/0120-ask-for-suggestions.md)).
+
 ## [0.1.6] - 2026-12-28
 
 Ledger 0.1.6 adds Ghost mode, which hides every money amount on screen for when you show Ledger to someone else; it is not a security feature. Coming from 0.1.4 or 0.1.5 there is no migration, and the schema stays at 47. Details are in [the release notes](docs/release-notes/v0.1.6.md).

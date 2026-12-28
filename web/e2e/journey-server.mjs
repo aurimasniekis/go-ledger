@@ -12,6 +12,7 @@ import { mkdtempSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { startModelDouble } from './model-double.mjs'
 import { BANK_PORT as DEFAULT_BANK_PORT, JOURNEY_PASSWORD, JOURNEY_USER, LEDGER_PORT as DEFAULT_LEDGER_PORT, deferralDates, journeyDates } from './journey-data.mjs'
 
 
@@ -216,6 +217,8 @@ const env = {
   LEDGER_RATES_ENABLED: 'false',
   // Due dates and monthly views are classified in UTC, the zone journey-data.mjs computes the months in.
   LEDGER_REPORTING_TIMEZONE: 'UTC',
+  // The "Ask for suggestions" journey (ask.spec.ts): one task on, with a model double in the provider's place.
+  ...(scenario === 'ask' ? await startModelDouble(dir, BANK_PORT + 1) : {}),
 }
 const made = spawnSync(bin, ['auth', 'set-password', '--create', 'administrator', JOURNEY_USER], { env, input: JOURNEY_PASSWORD + '\n', encoding: 'utf8' })
 if (made.status !== 0) {

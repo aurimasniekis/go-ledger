@@ -6,6 +6,8 @@ export const COMMITMENTS_LEDGER_PORT: number
 export const COMMITMENTS_BANK_PORT: number
 export const A11Y_LEDGER_PORT: number
 export const HOME_LEDGER_PORT: number
+export const ASK_LEDGER_PORT: number
+export const ASK_BANK_PORT: number
 export const JOURNEY_USER: string
 export declare const HOME_READER: string
 export const JOURNEY_PASSWORD: string

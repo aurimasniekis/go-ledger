@@ -121,5 +121,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0117: Somebody else signs in from another tab](0117-another-person-in-another-tab.md)
 - [ADR-0118: Every form that is part of a page asks before it is left](0118-leaving-a-page-with-typed-text.md)
 - [ADR-0119: The server reads the bank data as a whole by the screens' rule](0119-one-reading-of-the-bank-data.md)
+- [ADR-0120: A person can ask for suggestions on stored transactions](0120-ask-for-suggestions.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.
