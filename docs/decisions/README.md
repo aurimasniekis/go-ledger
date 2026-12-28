@@ -122,5 +122,10 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0118: Every form that is part of a page asks before it is left](0118-leaving-a-page-with-typed-text.md)
 - [ADR-0119: The server reads the bank data as a whole by the screens' rule](0119-one-reading-of-the-bank-data.md)
 - [ADR-0120: A person can ask for suggestions on stored transactions](0120-ask-for-suggestions.md)
+- [ADR-0121: Transactions have a readable title, a kind and a look](0121-readable-transactions.md)
+- [ADR-0122: An assistant reads every transaction](0122-assistant.md)
+- [ADR-0123: Corrections become rules](0123-learning-from-corrections.md)
+- [ADR-0124: Spending, budgets, recurring costs and contracts](0124-spending-budgets-and-contracts.md)
+- [ADR-0125: Settings in one list, jobs with a history, alerts that explain themselves](0125-settings-jobs-and-alerts.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.
