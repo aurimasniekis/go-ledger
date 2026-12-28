@@ -37,7 +37,7 @@ function Ways({ lead, provider }: { lead: string; provider: string }) {
         <>
           {' '}
           If your bank has no such list, use Enable Banking’s page:{' '}
-          <a href={'https://' + CONSENTS} target="_blank" rel="noreferrer" className="rounded-sm text-link underline underline-offset-4">
+          <a href={'https://' + CONSENTS} target="_blank" rel="noopener noreferrer" className="rounded-sm text-link underline underline-offset-4">
             {CONSENTS}
           </a>
         </>

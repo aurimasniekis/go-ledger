@@ -55,6 +55,8 @@ The screen first says whether your bank data is current and whether a bank needs
 
 To remove a bank with everything stored from it, disconnect it, then choose **Delete bank and data…** in its ⋯ menu under **Not connected**. The panel first says what is deleted, what changes and what stays. **It cannot be undone in Ledger.** Paid commitments stay paid. Ledger writes a backup of the whole database first, and that file still holds the bank's data until someone deletes it on Ledger's host.
 
+When the bank application is turned off, removed or not working, Ledger cannot end the access at your bank. After you disconnect, the screen says so and until when the access can stay open. To end it, look in your online bank for the list of services that may read your accounts. If your bank has no such list, use Enable Banking’s page: [enablebanking.com/data-sharing-consents](https://enablebanking.com/data-sharing-consents)
+
 ## What to expect from banks
 
 - **Consent expires.** The bank sets the lifetime (often up to 180 days). Ledger reports a connection that needs reconnecting and keeps the last good data, labelled with its age.

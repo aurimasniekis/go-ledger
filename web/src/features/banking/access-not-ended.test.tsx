@@ -69,11 +69,15 @@ describe('a bank whose application is off', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(within(within(dialog).getByRole('list', { name: 'What ends' })).getAllByRole('listitem').map(text)).toEqual(['Counting its accounts in Balance, the outlook and the savings and owed totals, until you reconnect'])
     expect(within(dialog).getByRole('link', { name: 'enablebanking.com/data-sharing-consents' })).toHaveAttribute('href', 'https://enablebanking.com/data-sharing-consents')
+    expect(within(dialog).getByRole('link', { name: 'enablebanking.com/data-sharing-consents' })).toHaveAttribute('rel', 'noopener noreferrer')
     expect(screen.queryByText('Fake Bank is disconnected in Ledger.')).toBeNull()
     await confirm(user, dialog)
     const notice = (await screen.findByText('Fake Bank is disconnected in Ledger.')).closest<HTMLElement>('[role="note"]')!
     expect(text(notice)).toContain(NOTICE)
     expect(text(notice)).toContain(WHERE)
+    const link = within(notice).getByRole('link', { name: 'enablebanking.com/data-sharing-consents' })
+    expect(link).toHaveAttribute('href', 'https://enablebanking.com/data-sharing-consents')
+    expect(link).toHaveAttribute('target', '_blank')
     await vi.waitFor(() => expect(said()).toBe('Fake Bank is disconnected in Ledger. ' + NOTICE))
     expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/disconnect'))).toHaveLength(1)
   })
@@ -90,6 +94,7 @@ describe('a bank whose application is off', () => {
     const notice = (await screen.findByText('Fake Bank is disconnected in Ledger.')).closest<HTMLElement>('[role="note"]')!
     expect(text(notice)).toContain('If it is still open, end it there.')
     expect(text(notice)).not.toContain('Enable Banking')
+    expect(within(notice).queryByRole('link')).toBeNull()
     await vi.waitFor(() => expect(said()).toBe('Fake Bank is disconnected in Ledger. Ledger did not end the access at your bank. If it is still open, end it there.'))
   })
 
