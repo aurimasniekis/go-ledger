@@ -24,6 +24,7 @@ import { SignedOutHeader } from '@/components/signed-out'
 import { useBarRoom, type BarRoom } from '@/components/shell/bar-room'
 import { HiddenFieldNote } from '@/components/amount-input'
 import { MoneyScope } from '@/components/money'
+import { setIconsOn } from '@/lib/icons'
 import { documentTitle } from '@/components/shell/nav-model'
 import { isSignInPath } from '@/lib/way-back'
 
@@ -41,6 +42,9 @@ export function AppShell() {
   const signedIn = !!session.data
   const navigable = signedIn && !session.data?.two_factor.enrollment_required
   const zone = me.data?.reporting?.timezone || 'UTC'
+  // Nothing is asked of the icon service before /me says that icons are on (ADR-0121).
+  const icons = me.data?.appearance?.icons ?? false
+  useEffect(() => setIconsOn(icons), [icons])
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const slots = useMemo<ShellSlots>(
     () => ({
@@ -70,7 +74,7 @@ export function AppShell() {
                 </a>
                 {navigable && <Rail />}
                 <div className={navigable ? 'lg:pr-3 lg:pl-[6.75rem]' : undefined}>
-                  <div ref={setColumn} className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-[1320px] px-4 pt-4 pb-8 lg:pt-5'}>
+                  <div ref={setColumn} className={navigable ? 'mx-auto max-w-[1320px] has-[[data-page=wide]]:max-w-[1760px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-[1320px] px-4 pt-4 pb-8 lg:pt-5'}>
                     <GhostNote always={room !== 'words'} />
                     <HiddenFieldNote />
                     {signedIn ? <TopBar navigable={navigable} room={room} /> : <SignedOutHeader />}

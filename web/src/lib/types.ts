@@ -72,6 +72,8 @@ export interface Principal {
   /** When the password was last changed; null when the account has none. */
   password_changed_at: string | null
   reporting: { timezone: string; currency: string | null; today: string }
+  /** Whether icons may come from the icon service (ADR-0121). */
+  appearance: { icons: boolean }
 }
 export interface GrantVocabulary {
   resources: { name: string; description: string; actions: ('read' | 'write')[]; admin_only: boolean }[]

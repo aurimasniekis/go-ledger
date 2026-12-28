@@ -10,6 +10,9 @@ export function merchant(n: string, name: string, over: Partial<ListedMerchantRe
   return {
     id: mid(n),
     display_name: name,
+    domain: null,
+    domain_origin: null,
+    logo_url: null,
     aliases: [alias(n + '1', name)],
     archived: false,
     archived_at: null,

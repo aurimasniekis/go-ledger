@@ -1,4 +1,4 @@
-import type { BalanceSnapshot, BankAccountEntry, BankTransaction } from './types'
+import type { BalanceSnapshot, BankAccountEntry, BankTransaction, Presentation } from './types'
 import type { PurposeSetting } from './purposes'
 
 export const ACC1 = '01JD3Y4C8V9M2Q7W5R6T0XZA01'
@@ -18,6 +18,13 @@ export function account(id: string, over: Partial<BankAccountEntry> = {}): BankA
   }
 }
 
+/** How a transaction is shown: a title made from the bank's text and nothing else, unless over says so. */
+export function shown(over: Partial<Presentation> = {}): Presentation {
+  return { redacted: false, title: null, branch: null, kind: null, merchant: null, category: null, labels: [], fee_of: null, fees: [], reading: 'off', question: null, ...over }
+}
+/** A value a person set. */
+export const mine = { origin: 'user' as const, source: '', inherited: false }
+
 export function tx(id: string, over: Partial<BankTransaction> = {}): BankTransaction {
   return {
     source: 'bank', id, account_id: ACC1, connection_id: 'conn-1', booking_status: 'booked', provider_status: 'BOOK', amount: eur('-1250.50'), instructed_amount: null,
@@ -25,7 +32,7 @@ export function tx(id: string, over: Partial<BankTransaction> = {}): BankTransac
     countable: true, superseded_by: null,
     provenance: { provider: 'enable_banking', connection_id: 'conn-1', account_id: ACC1, key_kind: 'entry_reference', entry_reference: 'ref-' + id, provider_transaction_id: null, imported_at: at },
     freshness: { state: 'fresh', stale: false, account_last_success_at: at, last_seen_at: at, reported: true, no_longer_reported_at: null },
-    match_state: 'unmatched', matches: [], matches_redacted: false,
+    match_state: 'unmatched', matches: [], matches_redacted: false, presentation: shown(),
     links: { self: '/api/v1/transactions/' + id, payment_matches: '/api/v1/payment-matches?transaction_id=' + id, merchant: '/api/v1/transactions/' + id + '/merchant' },
     ...over,
   }

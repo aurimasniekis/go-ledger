@@ -206,4 +206,34 @@ GROUPS.push(
   },
 )
 
+GROUPS.push(
+  {
+    name: 'appearance',
+    prefix: 'appearance.',
+    title: 'Appearance',
+    grant: 'settings',
+    summary: 'How categories and labels look. Every category and label keeps its colour whatever is chosen here.',
+    members: [
+      {
+        name: 'icons',
+        label: 'Show icons from Iconify',
+        kind: 'bool',
+        hint: 'The browser fetches the drawings from api.iconify.design and sends only their names. Off, a letter stands on the colour. Applies from the next page load.',
+      },
+    ],
+  },
+  {
+    name: 'logos',
+    prefix: 'merchants.logos.',
+    title: 'Company logos',
+    grant: 'integrations',
+    summary: 'Logos of merchants that have a website, from logo.dev. Ledger asks for each once, keeps the picture and serves it itself.',
+    caution: 'Turning this on sends the website of each merchant (such as shop.example) to logo.dev, never a transaction or an amount. The browser never contacts it.',
+    members: [
+      { name: 'enabled', label: 'Get logos from logo.dev', kind: 'bool', sensitive: true },
+      { name: 'api_key', label: 'Secret key', kind: 'secret', sensitive: true, hint: 'From your logo.dev account; it starts with sk_.' },
+    ],
+  },
+)
+
 export const groupDef = (name: string) => GROUPS.find((g) => g.name === name)

@@ -74,8 +74,8 @@ const FORMS: Form[] = [
     path: '/organisation?kind=label',
     write: 'PATCH /api/v1/labels/' + TAX.id,
     open: async (user) => {
-      await choose(user, 'Tax', 'Rename')
-      const d = await dialog('Rename Tax')
+      await user.click(await screen.findByRole('button', { name: 'Edit Tax' }))
+      const d = await dialog('Tax')
       await replace(user, within(d).getByLabelText('Name'), 'Taxes')
       return [d, 'Save changes']
     },

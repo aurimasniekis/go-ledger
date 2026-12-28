@@ -1,13 +1,13 @@
-import { useDeferredValue, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useDeferredValue, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { Count } from '@/components/count'
 import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CornerDownRight, FolderTree, Plus, Tag, Tags } from 'lucide-react'
+import { FolderTree, PenLine, Plus, Shuffle, Tag, Tags } from 'lucide-react'
 import { ApiError, NetworkError, splitErrors } from '@/lib/api'
 import { WaitingNote } from '@/components/waiting-note'
 import { useSaysMeUnread } from '@/components/me-unread'
 import { holds, useMe } from '@/lib/auth'
-import { DESKTOP, useMediaQuery } from '@/lib/media'
+import { useIconsOn } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { goneToast, isGone, mayBeSaved, notConfirmedText, Unanswered, useSave } from '@/lib/saves'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
@@ -20,6 +20,8 @@ import { Card } from '@/components/card'
 import { Chip } from '@/components/chips'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
+import { LookPicker, LookPreview, surprise, type Look } from '@/components/icon-picker'
+import { CategoryMark, LabelMark } from '@/components/marks'
 import { Mono } from '@/components/mono'
 import { PageHeader } from '@/components/page-header'
 import { QueryState, UpdatedStamp } from '@/components/query-state'
@@ -40,6 +42,7 @@ import {
   useDefinitions,
   useLoadAll,
 } from './api'
+import { SpendingSlot } from './slots'
 import { KIND_NAME, KINDS, type BucketMember, type Definition, type Kind, type ListedDefinition } from './types'
 
 /** Why a change was not saved, or is not confirmed, in words: nothing is shown as saved until the server accepted it. */
@@ -57,7 +60,6 @@ export const usedBy = (n: number) => (n === 0 ? 'Not used' : <>Used by <Count va
 
 const TITLE: Record<Kind, string> = { category: 'Categories', label: 'Labels', bucket: 'Buckets' }
 const ICON = { category: FolderTree, label: Tag, bucket: Tags } as const
-const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase'
 
 /**
  * /organisation (spec v2 6.9, v1 4.12, ADR-0104): the categories (two levels), labels and buckets a person organises
@@ -174,7 +176,6 @@ function DefinitionSection({
   switcher: (saving: boolean) => ReactNode
 }) {
   const qc = useQueryClient()
-  const desktop = useMediaQuery(DESKTOP)
   const names = KIND_NAME[kind]
   const [showArchived, setShowArchived] = useState(false)
   const [prefix, setPrefix] = useState('')
@@ -249,35 +250,65 @@ function DefinitionSection({
   const items = list.data ?? []
   const tree = kind === 'category' && !deferred
   const nameOf = (id: string | null) => items.find((i) => i.id === id)?.name ?? everyCategory.items.find((i) => i.id === id)?.name
-  // Categories in tree order: each top-level one followed by its children (a child whose parent is not listed stands alone).
-  const rows: { d: ListedDefinition; depth: number }[] = []
-  if (tree) {
-    const roots = items.filter((i) => i.parent_id === null || !items.some((p) => p.id === i.parent_id))
-    for (const r of roots) {
-      rows.push({ d: r, depth: r.parent_id === null ? 0 : 1 })
-      if (r.parent_id === null) for (const c of items.filter((i) => i.parent_id === r.id)) rows.push({ d: c, depth: 1 })
-    }
-  } else rows.push(...items.map((d) => ({ d, depth: 0 })))
+  // The groups with what is under them, then the ones on their own (a child whose parent is not listed is one of them).
+  const under = (id: string) => items.filter((i) => i.parent_id === id)
+  const groups = tree ? items.filter((d) => d.parent_id === null && under(d.id).length > 0).map((d) => ({ d, under: under(d.id) })) : []
+  const alone = tree ? items.filter((d) => (d.parent_id === null ? under(d.id).length === 0 : !items.some((p) => p.id === d.parent_id))) : []
 
+  const edit = (d: Definition, from: HTMLElement | null) => {
+    opener.current = from
+    setEditing({ d, trigger: from })
+  }
   const actions = (d: Definition): MenuAction[] => {
     const a: MenuAction[] = []
     if (kind === 'bucket') a.push({ key: 'members', label: 'Members', onSelect: (t) => (opener.current = t, setMembers({ d, trigger: t })) })
     if (!canWrite) return a
     a.push(
-      { key: 'rename', label: kind === 'category' ? 'Rename or move' : 'Rename', onSelect: (t) => (opener.current = t, setEditing({ d, trigger: t })) },
+      ...(kind === 'bucket' ? [{ key: 'rename', label: 'Rename', onSelect: (t: HTMLElement | null) => edit(d, t) }] : []),
       { key: 'archive', label: d.archived ? 'Unarchive' : 'Archive', disabled: archive.isPending, onSelect: () => archive.mutate({ d, archive: !d.archived }) },
       { key: 'delete', label: 'Delete', destructive: true, onSelect: (t) => (opener.current = t, setDeleting({ d, trigger: t })) },
     )
     return a
   }
-  const where = (d: Definition, depth: number) => (kind !== 'category' ? undefined : d.parent_id ? `Under ${nameOf(d.parent_id) ?? 'another category'}` : depth === 0 ? 'Top level' : undefined)
+  const where = (d: Definition) => (kind !== 'category' ? undefined : d.parent_id ? `In ${nameOf(d.parent_id) ?? 'another category'}` : 'Top level')
   const pendingFor = (d: Definition) => archive.isPending && archive.variables?.d.id === d.id
+  const row = (d: ListedDefinition, o: { group?: boolean; where?: string } = {}) => {
+    const Name = o.group ? 'h3' : 'p'
+    const pending = pendingFor(d)
+    return (
+      <div data-definition={d.id} className="flex min-h-14 items-center gap-3 py-2 pr-2 pl-4 sm:pl-5">
+        {kind === 'label' ? <LabelMark label={d} /> : kind === 'category' && <CategoryMark category={d} size={o.group ? 'sm' : 'md'} />}
+        <div className="min-w-0 flex-1">
+          <Name className="text-sm font-semibold [overflow-wrap:anywhere]">{d.name}</Name>
+          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+            {o.where && <span>{o.where} ·</span>}
+            <span data-testid="used-by">{usedBy(d.used_by)}</span>
+            {(d.archived || pending) && <State d={d} pending={pending} />}
+          </p>
+        </div>
+        {kind !== 'bucket' && <SpendingSlot d={d} />}
+        <span className="flex shrink-0 items-center">
+          {canWrite && kind !== 'bucket' && (
+            <button
+              type="button"
+              aria-label={'Edit ' + d.name}
+              onClick={(e) => edit(d, e.currentTarget)}
+              className="grid size-11 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring lg:size-9"
+            >
+              <PenLine aria-hidden className="size-4" />
+            </button>
+          )}
+          <ActionsMenu id={`org-menu-${d.id}`} name={d.name} actions={actions(d)} />
+        </span>
+      </div>
+    )
+  }
   const empty = deferred ? `No ${names.one} starts with that text` : showArchived ? `No ${names.many} yet` : `No active ${names.many}`
 
   return (
-    <Card>
+    <div data-page="wide">
       <section aria-labelledby={`org-${kind}`}>
-        <div ref={header} className="space-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
+        <div ref={header} className="space-y-3">
           {/* The pressed segment names the card; the heading names it for screen readers. */}
           <h2 id={`org-${kind}`} ref={heading} tabIndex={-1} className="sr-only">
             {TITLE[kind]}
@@ -295,7 +326,7 @@ function DefinitionSection({
             <UpdatedStamp query={list} label={names.many} className="ml-auto flex min-h-11 items-center max-md:hidden lg:min-h-9" />
           </div>
         </div>
-        <div className="space-y-3 px-4 pt-3 sm:px-5">
+        <div className="space-y-3 pt-3">
           <FormError message={rowError} />
           {notice && (
             <div ref={noticeBox} tabIndex={-1} role="status" data-testid="org-notice" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted p-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
@@ -334,7 +365,7 @@ function DefinitionSection({
             </p>
           )}
         </div>
-        <div className="px-4 pt-3 pb-1 has-[[role=alert]]:pb-4 sm:px-5">
+        <div className="pt-3">
           <QueryState bare query={list} label={names.many} stamp="none">
             {() =>
               items.length === 0 ? (
@@ -364,83 +395,38 @@ function DefinitionSection({
                 </div>
               ) : (
                 <>
-<div className="-mx-4 sm:-mx-5">
-                    {desktop ? (
-                      <table className="w-full table-fixed border-t border-border text-left text-small" data-testid={`org-${kind}-table`}>
-                        <caption className="sr-only">
-                          {TITLE[kind]}
-                          {showArchived ? ', archived included' : ', active only'}
-                          {tree ? ', each top-level category followed by the ones under it' : ''}
-                        </caption>
-                        <thead className="border-b border-border">
-                          <tr>
-                            <th scope="col" className={cn(TH, 'pl-5')}>
-                              Name
-                            </th>
-                            {kind === 'category' && (
-                              <th scope="col" className={cn(TH, 'w-60')}>
-                                Level
-                              </th>
-                            )}
-                            <th scope="col" className={cn(TH, 'w-28 text-right')}>
-                              Used by
-                            </th>
-                            <th scope="col" className={cn(TH, 'w-36')}>
-                              State
-                            </th>
-                            <th scope="col" className="w-16 pr-5">
-                              <span className="sr-only">Actions</span>
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                          {rows.map(({ d, depth }) => (
-                            <tr key={d.id} data-definition={d.id} className="h-13 align-middle hover:bg-muted/40">
-                              <td className={cn('py-2 pr-3', depth ? 'pl-11' : 'pl-5')}>
-                                <span className="flex min-w-0 items-center gap-2">
-                                  {depth > 0 && <CornerDownRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-                                  <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{d.name}</span>
-                                </span>
-                              </td>
-                              {kind === 'category' && <td className="truncate px-3 py-2 text-muted-foreground">{where(d, depth) ?? '—'}</td>}
-                              <td className="px-3 py-2 text-right tabular-nums" data-testid="used-by">
-                                <Count value={d.used_by} />
-                              </td>
-                              <td className="px-3 py-2">
-                                <State d={d} pending={pendingFor(d)} />
-                              </td>
-                              <td className="py-2 pr-5 pl-1">
-                                <span className="flex justify-end">
-                                  <ActionsMenu id={`org-menu-${d.id}`} name={d.name} actions={actions(d)} />
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    ) : (
-                      <ul aria-label={names.many} className="divide-y divide-border border-t border-border" data-testid={`org-${kind}-feed`}>
-                        {rows.map(({ d, depth }) => {
-                          const w = where(d, depth)
-                          return (
-                            <li key={d.id} data-definition={d.id} className={cn('flex items-center gap-2 py-2.5 pr-2', depth ? 'pl-9' : 'pl-4')}>
-                              {depth > 0 && <CornerDownRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-                              <div className="min-w-0 flex-1">
-                                <p className="text-small font-semibold [overflow-wrap:anywhere]">{d.name}</p>
-                                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-label text-muted-foreground">
-                                  {w && <span>{w}</span>}
-                                  {w && <span aria-hidden>·</span>}
-                                  <span data-testid="used-by">{usedBy(d.used_by)}</span>
-                                  {(d.archived || pendingFor(d)) && <State d={d} pending={pendingFor(d)} />}
-                                </p>
-                              </div>
-                              <ActionsMenu id={`org-menu-${d.id}`} name={d.name} actions={actions(d)} />
-                            </li>
-                          )
-                        })}
+                  {tree ? (
+                    <div className="gap-4 space-y-3 lg:columns-2 lg:space-y-4 2xl:columns-3" data-testid="org-category-list">
+                      {groups.map((g) => (
+                        <Card key={g.d.id} className="break-inside-avoid">
+                          {row(g.d, { group: true })}
+                          <ul aria-label={'In ' + g.d.name} className="divide-y divide-border border-t border-border">
+                            {g.under.map((d) => (
+                              <li key={d.id}>{row(d)}</li>
+                            ))}
+                          </ul>
+                        </Card>
+                      ))}
+                      {alone.length > 0 && (
+                        <Card className="break-inside-avoid">
+                          {groups.length > 0 && <h3 className="px-4 py-3 text-sm font-semibold sm:px-5">Without a group</h3>}
+                          <ul aria-label="Without a group" className={cn('divide-y divide-border', groups.length > 0 && 'border-t border-border')}>
+                            {alone.map((d) => (
+                              <li key={d.id}>{row(d)}</li>
+                            ))}
+                          </ul>
+                        </Card>
+                      )}
+                    </div>
+                  ) : (
+                    <Card>
+                      <ul aria-label={names.many} className="divide-y divide-border" data-testid={`org-${kind}-list`}>
+                        {items.map((d) => (
+                          <li key={d.id}>{row(d, { where: where(d) })}</li>
+                        ))}
                       </ul>
-                    )}
-                  </div>
+                    </Card>
+                  )}
                   {list.hasNextPage && (
                     <p role="status" className="py-3 text-small text-muted-foreground">
                       {list.isFetchNextPageError ? `Could not load every ${names.one}.` : `Loading more ${names.many}…`}
@@ -462,29 +448,24 @@ function DefinitionSection({
       </section>
 
       <GuardedDialog open={editing !== null} onClose={() => setEditing(null)}>
-        <DialogContent
-          focusInstead={() => toNotice() || backTo(opener.current)()}
-          title={editing === null || editing.d === 'new' ? `Add a ${names.one}` : `Rename ${editing.d.name}`}
-          description={kind === 'category' ? 'Names are unique among sibling categories, ignoring case, archived ones included.' : `Names are unique among ${names.many}, ignoring case, archived ones included.`}
-        >
-          {editing !== null && (
-            <DefinitionForm
-              kind={kind}
-              definition={editing.d === 'new' ? undefined : editing.d}
-              hasChildren={editing.d !== 'new' && everyCategory.items.some((c) => c.parent_id === (editing.d as Definition).id)}
-              onDone={async (d, created, stillOpen) => {
-                await refresh()
-                // Closed over while the list reloaded: the toast says it, and a form opened since is left alone.
-                if (!stillOpen()) return
-                producedNotice.current = true
-                setNotice({ text: created ? `${d.name} was added.` : `${d.name} was saved.` })
-                setEditing(null)
-              }}
-              onCancel={() => setEditing(null)}
-              onConflict={refresh}
-            />
-          )}
-        </DialogContent>
+        {editing !== null && (
+          <DefinitionForm
+            kind={kind}
+            definition={editing.d === 'new' ? undefined : editing.d}
+            hasChildren={editing.d !== 'new' && everyCategory.items.some((c) => c.parent_id === (editing.d as Definition).id)}
+            focusInstead={() => toNotice() || backTo(opener.current)()}
+            onDone={async (d, created, stillOpen) => {
+              await refresh()
+              // Closed over while the list reloaded: the toast says it, and a form opened since is left alone.
+              if (!stillOpen()) return
+              producedNotice.current = true
+              setNotice({ text: created ? `${d.name} was added.` : `${d.name} was saved.` })
+              setEditing(null)
+            }}
+            onCancel={() => setEditing(null)}
+            onConflict={refresh}
+          />
+        )}
       </GuardedDialog>
       <GuardedDialog open={deleting !== null} onClose={() => setDeleting(null)}>
         <DialogContent
@@ -529,7 +510,7 @@ function DefinitionSection({
           </SheetContent>
         )}
       </Sheet>
-    </Card>
+    </div>
   )
 }
 
@@ -542,10 +523,12 @@ function State({ d, pending }: { d: Definition; pending: boolean }) {
   return d.archived ? <Chip className="h-5 px-1.5">Archived</Chip> : <span className="sr-only">Active</span>
 }
 
+/** Adds or changes one: its name, for a category its group, and for a category or label its colour and icon (mock 8). */
 function DefinitionForm({
   kind,
   definition: opened,
   hasChildren,
+  focusInstead,
   onDone,
   onCancel,
   onConflict,
@@ -553,6 +536,7 @@ function DefinitionForm({
   kind: Kind
   definition?: Definition
   hasChildren: boolean
+  focusInstead: () => boolean
   onDone: (d: Definition, created: boolean, stillOpen: () => boolean) => void | Promise<void>
   onCancel: () => void
   onConflict: () => void
@@ -566,26 +550,33 @@ function DefinitionForm({
   const [definition, setDefinition] = useState(opened)
   const [name, setName] = useState(definition?.name ?? '')
   const [parent, setParent] = useState(definition?.parent_id ?? '')
+  const icons = useIconsOn()
+  const looks = kind !== 'bucket'
+  // A new one starts with a colour of its own, as the server would give it.
+  const [first] = useState<Look>(() => (opened ? { color: opened.color, icon: opened.icon } : surprise({ color: '', icon: null }, false)))
+  const [look, setLook] = useState(first)
   const [local, setLocal] = useState<Record<string, string>>({})
   const parents = useAllDefinitions('category', 'false', kind === 'category')
-  const m = useSave<Definition, { definition: Definition | undefined; named: string; parent: string }>({
+  const m = useSave<Definition, { definition: Definition | undefined; named: string; parent: string; look: Look }>({
     what: `The ${names.one}`,
     // All read at the press: a save that waits for the network takes nothing changed after it.
-    mutationFn: ({ definition, named, parent }) => {
+    mutationFn: ({ definition, named, parent, look }) => {
       if (!definition) {
         const key = parent + '/' + named.toLowerCase()
-        return createDefinition(kind, { name: named, ...(kind === 'category' && parent ? { parent_id: parent } : {}) }).catch((e: unknown) => {
+        return createDefinition(kind, { name: named, ...(kind === 'category' && parent ? { parent_id: parent } : {}), ...(looks ? look : {}) }).catch((e: unknown) => {
           if (mayBeSaved(e)) tried.add(key)
           if (!(e instanceof ApiError && e.code === 'duplicate_name' && tried.has(key))) throw e
           throw new ApiError(e.status, { code: e.code, message: `A ${names.one} named ${named} already exists, perhaps from your earlier try: check the list.` })
         })
       }
       // Merge patch: only what changed.
-      const patch: { name?: string; parent_id?: string | null } = {}
+      const patch: { name?: string; parent_id?: string | null; color?: string; icon?: string | null } = {}
       if (named !== definition.name) patch.name = named
       if (kind === 'category' && parent !== (definition.parent_id ?? '')) patch.parent_id = parent || null
+      if (looks && look.color !== definition.color) patch.color = look.color
+      if (looks && look.icon !== definition.icon) patch.icon = look.icon
       // Compared by all the form says, not by the patch: a name put back to the opened one is in no patch and is still typed.
-      const says = { name: named, ...(kind === 'category' ? { parent_id: parent || null } : {}) }
+      const says = { name: named, ...(kind === 'category' ? { parent_id: parent || null } : {}), ...(looks ? look : {}) }
       return unanswered.save({ version: definition.version, values: says }, () => patchDefinition(kind, definition, patch), () => getDefinition(kind, definition.id), (now) => {
         setDefinition(now)
         onConflict()
@@ -597,7 +588,7 @@ function DefinitionForm({
       if (e instanceof ApiError && (e.code === 'version_conflict' || e.code === 'duplicate_name')) onConflict()
     },
   })
-  useSheetUnsaved(name.trim() !== (definition?.name ?? '') || parent !== (definition?.parent_id ?? ''), m.tracked)
+  useSheetUnsaved(name.trim() !== (definition?.name ?? '') || parent !== (definition?.parent_id ?? '') || look.color !== first.color || look.icon !== first.icon, m.tracked)
   const { fields, form } = splitErrors(m.error, ['name', 'parent_id'])
   const err = { ...fields, ...local }
   const conflict = m.error instanceof ApiError && m.error.code === 'version_conflict'
@@ -606,52 +597,97 @@ function DefinitionForm({
   useEffect(() => {
     if (duplicate) nameBox.current?.focus()
   }, [duplicate, m.error])
-  return (
-    <form
-      className="space-y-4"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault()
-        const l: Record<string, string> = {}
-        if (!name.trim()) l.name = `Enter a name for the ${names.one}.`
-        setLocal(l)
-        if (!l.name && !m.tracked.busy()) m.mutate({ definition, named: name.trim(), parent })
-      }}
-    >
-      <FormError message={conflict || (m.error && mayBeSaved(m.error)) ? problemText(m.error) : duplicate ? undefined : form} />
-      <Field label="Name" name="name" hint="Free text, at most 80 characters." error={err.name ?? (duplicate ? (m.error as Error).message : undefined)}>
-        {(p) => <Input {...p} ref={nameBox} autoFocus maxLength={80} readOnly={m.isPending} value={name} onChange={(e) => setName(e.target.value)} />}
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const l: Record<string, string> = {}
+    if (!name.trim()) l.name = `Enter a name for the ${names.one}.`
+    setLocal(l)
+    if (!l.name && !m.tracked.busy()) m.mutate({ definition, named: name.trim(), parent, look })
+  }
+  const problem = <FormError message={conflict || (m.error && mayBeSaved(m.error)) ? problemText(m.error) : duplicate ? undefined : form} />
+  const unique = kind === 'category' ? 'Its group has no other of this name, archived ones included.' : `No other of the ${names.many} has this name, archived ones included.`
+  const nameField = (
+      <Field label="Name" name="name" hint={looks ? `At most 80 characters. ${unique}` : 'Free text, at most 80 characters.'} error={err.name ?? (duplicate ? (m.error as Error).message : undefined)}>
+        {(p) => <Input {...p} ref={nameBox} data-autofocus maxLength={80} readOnly={m.isPending} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
-      {kind === 'category' && (
-        <Field
-          label="Parent category"
-          name="parent_id"
-          hint={hasChildren ? 'This category has children, so it stays top-level: categories have two levels.' : 'Leave empty for a top-level category. A parent must be an active top-level category.'}
-          error={err.parent_id}
-        >
-          {(p) => (
-            <Select {...p} value={parent} disabled={hasChildren || m.isPending} onChange={(e) => setParent(e.target.value)}>
-              <option value="">None (top level)</option>
-              {parents.items
-                .filter((c) => c.parent_id === null && c.id !== definition?.id)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </Select>
-          )}
-        </Field>
-      )}
-      <div className="flex flex-wrap justify-end gap-2">
-        <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>
-          Cancel
-        </SheetCancel>
-        <Button type="submit" disabled={m.isPending}>
-          {m.isPending ? 'Saving…' : definition ? 'Save changes' : `Add ${names.one}`}
+  )
+  const buttons = (
+    <>
+      <SheetCancel variant="outline" onCancel={onCancel} busy={m.isPending}>
+        Cancel
+      </SheetCancel>
+      <Button type="submit" disabled={m.isPending}>
+        {m.isPending ? 'Saving…' : definition ? 'Save changes' : `Add ${names.one}`}
+      </Button>
+    </>
+  )
+  const title = opened ? opened.name : `Add a ${names.one}`
+  if (!looks)
+    return (
+      <DialogContent
+        focusInstead={focusInstead}
+        title={opened ? `Rename ${opened.name}` : title}
+        description={unique}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          nameBox.current?.focus()
+        }}
+      >
+        <form className="space-y-4" noValidate onSubmit={onSubmit}>
+          {problem}
+          {nameField}
+          <div className="flex flex-wrap justify-end gap-2">{buttons}</div>
+        </form>
+      </DialogContent>
+    )
+  return (
+    <SheetContent
+      focusInstead={focusInstead}
+      title={title}
+      actions={
+        <Button type="button" variant="outline" size="sm" disabled={m.isPending} onClick={() => setLook(surprise(look, icons))} className="max-lg:min-h-11">
+          <Shuffle aria-hidden className="size-4" />
+          Surprise me
         </Button>
+      }
+      form={{ onSubmit }}
+      footer={buttons}
+      className="lg:inset-auto lg:top-1/2 lg:left-1/2 lg:max-h-[92dvh] lg:w-[min(56rem,calc(100vw-4rem))] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:overflow-hidden lg:rounded-card lg:border"
+    >
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_15.5rem] lg:gap-0">
+        <div className="space-y-5 lg:pr-5">
+          {problem}
+          <div className={cn('grid gap-4', kind === 'category' && 'sm:grid-cols-2')}>
+            {nameField}
+            {kind === 'category' && (
+              <Field
+                label="Parent category"
+                name="parent_id"
+                hint={hasChildren ? 'This category has children, so it stays top-level: categories have two levels.' : 'Leave empty for a top-level category. A parent must be an active top-level category.'}
+                error={err.parent_id}
+              >
+                {(p) => (
+                  <Select {...p} value={parent} disabled={hasChildren || m.isPending} onChange={(e) => setParent(e.target.value)}>
+                    <option value="">None (top level)</option>
+                    {parents.items
+                      .filter((c) => c.parent_id === null && c.id !== definition?.id)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </Select>
+                )}
+              </Field>
+            )}
+          </div>
+          <LookPicker look={look} onChange={setLook} disabled={m.isPending} />
+        </div>
+        <div className="max-lg:order-first max-lg:-mx-4 max-lg:-mt-4 max-lg:border-b max-lg:border-border max-lg:bg-muted max-lg:p-4 lg:border-l lg:border-border lg:pl-5">
+          <LookPreview name={name.trim()} look={look} kind={kind} />
+        </div>
       </div>
-    </form>
+    </SheetContent>
   )
 }
 

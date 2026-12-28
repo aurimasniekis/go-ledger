@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import { DropdownMenu, Popover } from 'radix-ui'
 import { useComposedRefs } from 'radix-ui/internal'
-import { useEndableOpen } from '@/lib/session-end'
+import { useEndableOpen, useSessionEnd } from '@/lib/session-end'
 import { cn } from '@/lib/utils'
 
 // Every menu and popover opens through these, so that none stays over a page whose session ended (ADR-0036).
@@ -12,6 +12,12 @@ export function MenuRoot(props: Omit<ComponentProps<typeof DropdownMenu.Root>, '
 
 export function PopoverRoot(props: Omit<ComponentProps<typeof Popover.Root>, 'open' | 'onOpenChange'>) {
   return <Popover.Root {...useEndableOpen()} {...props} />
+}
+
+/** A popover that is there only while it is open, as an editor opened from many places is. */
+export function OpenPopover({ onClose, ...props }: { onClose: () => void } & Omit<ComponentProps<typeof Popover.Root>, 'open' | 'onOpenChange'>) {
+  const { over } = useSessionEnd()
+  return over ? null : <Popover.Root open onOpenChange={(open) => !open && onClose()} {...props} />
 }
 
 // Radix focuses the first control without scrolling, and the panel gets its height limit only once it is placed: keep
