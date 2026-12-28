@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
@@ -22,13 +23,13 @@ var _ merchants.EntityStore = (*Store)(nil)
 // merchant by id; a name reaches a merchant through an alias key
 // (merchants.AliasKey).
 
-const entityColumns = "id, display_name, coalesce(merged_into_id, ''), archived_at, created_at, updated_at, version"
+const entityColumns = "id, display_name, coalesce(domain, ''), coalesce(domain_origin, ''), coalesce(merged_into_id, ''), archived_at, created_at, updated_at, version"
 
 func scanEntity(row interface{ Scan(...any) error }) (merchants.Entity, error) {
 	var e merchants.Entity
 	var archived sql.Null[store.Timestamp]
 	var created, updated store.Timestamp
-	if err := row.Scan(&e.ID, &e.DisplayName, &e.MergedInto, &archived, &created, &updated, &e.Version); err != nil {
+	if err := row.Scan(&e.ID, &e.DisplayName, &e.Domain, &e.DomainOrigin, &e.MergedInto, &archived, &created, &updated, &e.Version); err != nil {
 		return merchants.Entity{}, err
 	}
 	if archived.Valid {
@@ -260,13 +261,29 @@ func checkVersion(e merchants.Entity, expected int64) error {
 // (merchants.ErrAliasTaken: merge the two instead). The same name is no
 // change and keeps the version.
 func (s *Store) RenameEntity(ctx context.Context, actor audit.Actor, id string, expected int64, displayName string) (merchants.Entity, error) {
-	names, err := normalizeNames("display_name", displayName)
-	if err != nil {
-		return merchants.Entity{}, err
+	return s.UpdateEntity(ctx, actor, id, expected, merchants.EntityChange{DisplayName: &displayName})
+}
+
+// UpdateEntity implements [merchants.EntityStore]. A website a person sets is
+// theirs: the assistant only fills in one that is missing.
+func (s *Store) UpdateEntity(ctx context.Context, actor audit.Actor, id string, expected int64, change merchants.EntityChange) (merchants.Entity, error) {
+	if change.DisplayName != nil {
+		names, err := normalizeNames("display_name", *change.DisplayName)
+		if err != nil {
+			return merchants.Entity{}, err
+		}
+		change.DisplayName = &names[0]
+	}
+	if change.Domain != nil && *change.Domain != "" {
+		domain := merchants.NormalizeDomain(*change.Domain)
+		if err := commitments.Validation(merchants.CheckDomain(domain)); err != nil {
+			return merchants.Entity{}, err
+		}
+		change.Domain = &domain
 	}
 	at := s.now().UTC()
 	var out merchants.Entity
-	err = s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		e, err := writable(ctx, tx, id)
 		if err != nil {
 			return err
@@ -274,17 +291,30 @@ func (s *Store) RenameEntity(ctx context.Context, actor audit.Actor, id string, 
 		if err := checkVersion(e, expected); err != nil {
 			return err
 		}
-		if e.DisplayName == names[0] {
+		name, domain := e.DisplayName, e.Domain
+		var fields []string
+		if change.DisplayName != nil && *change.DisplayName != name {
+			name = *change.DisplayName
+			fields = append(fields, "display_name")
+			if _, err := addAlias(ctx, tx, id, name, merchants.AliasUser, at); err != nil {
+				return err
+			}
+		}
+		var origin any = sql.Null[string]{V: string(e.DomainOrigin), Valid: e.Domain != ""}
+		if change.Domain != nil && *change.Domain != domain {
+			domain = *change.Domain
+			fields = append(fields, "domain")
+			origin = sql.Null[string]{V: string(merchants.DomainUser), Valid: domain != ""}
+		}
+		if len(fields) == 0 {
 			out = e
 			return nil
 		}
-		if _, err := addAlias(ctx, tx, id, names[0], merchants.AliasUser, at); err != nil {
+		if _, err := store.UpdateVersioned(ctx, tx, "merchants", "display_name = ?, domain = ?, domain_origin = ?, updated_at = ?", id, expected,
+			name, sql.Null[string]{V: domain, Valid: domain != ""}, origin, store.Timestamp{Time: at}); err != nil {
 			return err
 		}
-		if _, err := store.UpdateVersioned(ctx, tx, "merchants", "display_name = ?, updated_at = ?", id, expected, names[0], store.Timestamp{Time: at}); err != nil {
-			return err
-		}
-		if err := s.entityEvent(ctx, tx, audit.MerchantUpdated, actor, id, at, map[string]string{"fields": "display_name"}); err != nil {
+		if err := s.entityEvent(ctx, tx, audit.MerchantUpdated, actor, id, at, map[string]string{"fields": strings.Join(fields, ",")}); err != nil {
 			return err
 		}
 		out, err = getEntity(ctx, tx, id)
@@ -550,7 +580,13 @@ func (s *Store) Merge(ctx context.Context, actor audit.Actor, into string, expec
 		if _, err = exec("UPDATE merchants SET merged_into_id = ?, archived_at = coalesce(archived_at, ?), updated_at = ?, version = version + 1 WHERE id = ?", into, ts, ts, from); err != nil {
 			return err
 		}
-		if _, err := store.UpdateVersioned(ctx, tx, "merchants", "updated_at = ?", into, expected, ts); err != nil {
+		// The website of the merged one, when the remaining one has none.
+		domain, origin := target.Domain, target.DomainOrigin
+		if domain == "" {
+			domain, origin = source.Domain, source.DomainOrigin
+		}
+		if _, err := store.UpdateVersioned(ctx, tx, "merchants", "domain = ?, domain_origin = ?, updated_at = ?", into, expected,
+			sql.Null[string]{V: domain, Valid: domain != ""}, sql.Null[string]{V: string(origin), Valid: domain != ""}, ts); err != nil {
 			return err
 		}
 		details := map[string]string{"merged_from": from}

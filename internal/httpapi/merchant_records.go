@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -39,11 +40,15 @@ type merchantAliasJSON struct {
 // merchantRecordJSON is a merchant record: a stable id, the name to show and
 // the alias names transactions are matched by.
 type merchantRecordJSON struct {
-	ID          string              `json:"id"`
-	DisplayName string              `json:"display_name"`
-	Aliases     []merchantAliasJSON `json:"aliases"`
-	Archived    bool                `json:"archived"`
-	ArchivedAt  *time.Time          `json:"archived_at"`
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	// Domain is the merchant's website, which its logo is looked up by, or
+	// null; DomainOrigin says who set it (user or model).
+	Domain       *string             `json:"domain"`
+	DomainOrigin *string             `json:"domain_origin"`
+	Aliases      []merchantAliasJSON `json:"aliases"`
+	Archived     bool                `json:"archived"`
+	ArchivedAt   *time.Time          `json:"archived_at"`
 	// MergedInto is the merchant this one was merged into, or null.
 	MergedInto *string   `json:"merged_into"`
 	Version    int64     `json:"version"`
@@ -52,7 +57,7 @@ type merchantRecordJSON struct {
 }
 
 func toMerchantRecordJSON(e merchants.Entity) merchantRecordJSON {
-	out := merchantRecordJSON{ID: e.ID, DisplayName: e.DisplayName, Aliases: []merchantAliasJSON{}, Archived: e.Archived(), ArchivedAt: e.ArchivedAt,
+	out := merchantRecordJSON{ID: e.ID, DisplayName: e.DisplayName, Domain: strPtr(e.Domain), DomainOrigin: strPtr(string(e.DomainOrigin)), Aliases: []merchantAliasJSON{}, Archived: e.Archived(), ArchivedAt: e.ArchivedAt,
 		MergedInto: strPtr(e.MergedInto), Version: e.Version, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt}
 	for _, a := range e.Aliases {
 		out.Aliases = append(out.Aliases, merchantAliasJSON{ID: a.ID, Name: a.Name, Key: a.Key, Origin: a.Origin, CreatedAt: a.CreatedAt})
@@ -77,15 +82,22 @@ type merchantUsageJSON struct {
 // organisation_redacted is true.
 type listedMerchantJSON struct {
 	merchantRecordJSON
+	// LogoURL is Ledger's own address of the stored logo, or null.
+	LogoURL              *string           `json:"logo_url"`
 	Usage                merchantUsageJSON `json:"usage"`
 	Category             *categoryRefJSON  `json:"category"`
 	Labels               []categoryRefJSON `json:"labels"`
 	OrganisationRedacted bool              `json:"organisation_redacted"`
 }
 
+// logoVersions is the part of the presentation store the merchant list needs.
+type logoVersions interface {
+	LogoVersions(ctx context.Context, merchantIDs []string) (map[string]string, error)
+}
+
 // listedMerchants adds usage and organisation to es, in a fixed number of
 // queries for the whole page.
-func listedMerchants(r *http.Request, st merchants.EntityStore, org organisation.Store, es []merchants.Entity) ([]listedMerchantJSON, error) {
+func listedMerchants(r *http.Request, st merchants.EntityStore, org organisation.Store, logos logoVersions, es []merchants.Entity) ([]listedMerchantJSON, error) {
 	ids := make([]string, len(es))
 	for i, e := range es {
 		ids[i] = e.ID
@@ -93,6 +105,12 @@ func listedMerchants(r *http.Request, st merchants.EntityStore, org organisation
 	usage, err := st.Usage(r.Context(), ids)
 	if err != nil {
 		return nil, err
+	}
+	var versions map[string]string
+	if logos != nil {
+		if versions, err = logos.LogoVersions(r.Context(), ids); err != nil {
+			return nil, err
+		}
 	}
 	p, _ := authz.FromContext(r.Context())
 	visible := p.Allows(grantOrganisationRead)
@@ -105,7 +123,7 @@ func listedMerchants(r *http.Request, st merchants.EntityStore, org organisation
 	out := make([]listedMerchantJSON, len(es))
 	for i, e := range es {
 		u := usage[e.ID]
-		item := listedMerchantJSON{merchantRecordJSON: toMerchantRecordJSON(e), Labels: []categoryRefJSON{}, OrganisationRedacted: !visible,
+		item := listedMerchantJSON{merchantRecordJSON: toMerchantRecordJSON(e), LogoURL: logoURL(e.ID, versions[e.ID]), Labels: []categoryRefJSON{}, OrganisationRedacted: !visible,
 			Usage: merchantUsageJSON{Transactions: u.Transactions, Decisions: u.Decisions, Assignments: u.Assignments, MergedMerchants: u.MergedMerchants}}
 		if sum, ok := sums[e.ID]; ok {
 			if c := sum.Category; c != nil {
@@ -184,7 +202,7 @@ func stringMember(doc map[string]json.RawMessage, key string) (string, []commitm
 // unarchive, delete, aliases and merge. Merchant names and aliases derive
 // from bank text, so the grants are the administrator-only merchants grants,
 // like the rest of the merchant routes (ADR-0051).
-func registerMerchantRecords(s *Server, st merchants.EntityStore, org organisation.Store) {
+func registerMerchantRecords(s *Server, st merchants.EntityStore, org organisation.Store, logos logoVersions) {
 	item := MerchantsPath + "/{id}"
 	failed := func(w http.ResponseWriter, r *http.Request, id string, err error) {
 		var vc *resource.VersionConflictError
@@ -225,7 +243,7 @@ func registerMerchantRecords(s *Server, st merchants.EntityStore, org organisati
 		if len(shown) > q.Limit {
 			shown = shown[:q.Limit]
 		}
-		out, err := listedMerchants(r, st, org, shown)
+		out, err := listedMerchants(r, st, org, logos, shown)
 		if err != nil {
 			WriteError(w, r, merchantRecordError(err))
 			return
@@ -271,7 +289,7 @@ func registerMerchantRecords(s *Server, st merchants.EntityStore, org organisati
 			WriteError(w, r, merchantRecordError(err))
 			return
 		}
-		out, err := listedMerchants(r, st, org, []merchants.Entity{e})
+		out, err := listedMerchants(r, st, org, logos, []merchants.Entity{e})
 		if err != nil {
 			WriteError(w, r, merchantRecordError(err))
 			return
@@ -280,9 +298,10 @@ func registerMerchantRecords(s *Server, st merchants.EntityStore, org organisati
 		WriteJSON(w, http.StatusOK, out[0])
 	}))
 
-	// PATCH is a JSON Merge Patch of display_name, the only writable member.
+	// PATCH is a JSON Merge Patch of display_name and domain (null or "" takes
+	// the website away).
 	s.HandleAPI("PATCH "+item, Requires(grantMerchantsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		patch, err := DecodeMergePatch(r, "version", "display_name")
+		patch, err := DecodeMergePatch(r, "version", "display_name", "domain")
 		if err != nil {
 			WriteError(w, r, err)
 			return
@@ -311,15 +330,24 @@ func registerMerchantRecords(s *Server, st merchants.EntityStore, org organisati
 			WriteError(w, r, VersionConflict(cur.Version, toMerchantRecordJSON(cur)))
 			return
 		}
-		name := cur.DisplayName
+		var change merchants.EntityChange
 		if patch.Has("display_name") {
-			var errs []commitments.FieldError
-			if name, errs = stringMember(map[string]json.RawMessage(patch), "display_name"); len(errs) > 0 {
+			name, errs := stringMember(map[string]json.RawMessage(patch), "display_name")
+			if len(errs) > 0 {
 				WriteError(w, r, fieldErrors(errs))
 				return
 			}
+			change.DisplayName = &name
 		}
-		e, err := st.RenameEntity(r.Context(), matchActor(r), id, expected, name)
+		if patch.Has("domain") {
+			domain := ""
+			if !patch.IsNull("domain") && patch.Decode("domain", &domain) != nil {
+				WriteError(w, r, Validation("domain", "domain must be a string or null"))
+				return
+			}
+			change.Domain = &domain
+		}
+		e, err := st.UpdateEntity(r.Context(), matchActor(r), id, expected, change)
 		if err != nil {
 			failed(w, r, id, err)
 			return

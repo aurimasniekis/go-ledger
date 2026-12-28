@@ -166,6 +166,10 @@ type MerchantSourceInfo struct {
 	StoresLogoRef bool `json:"stores_logo_ref"`
 	// RetentionHours is how long its answers are kept, or null for until replaced.
 	RetentionHours *int `json:"retention_hours"`
+	// Paused says why the source is not asked now (out_of_credits or
+	// key_refused), or null; PausedUntil is when that ends by itself, or null.
+	Paused      *string    `json:"paused"`
+	PausedUntil *time.Time `json:"paused_until"`
 }
 
 // registerMerchantSources registers GET /api/v1/merchants/sources.

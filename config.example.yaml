@@ -531,6 +531,33 @@ merchants:
       # the Management API unless a configuration layer sets it.
       retention: "720h"
 
+  logos:
+
+    # Get the logos of merchants that have a website from logo.dev. Off by
+    # default. Ledger's server asks for each website once (again after 90 days
+    # or on request), stores the picture and serves it itself, so the browser
+    # never contacts logo.dev. Only the website's name (shop.example) and your
+    # key are sent: never a transaction, an amount or a merchant's name. Needs
+    # api_key; without one nothing is asked.
+    # Environment: LEDGER_MERCHANTS_LOGOS_ENABLED  Flag: --merchants.logos.enabled
+    # Runtime setting (group logos): also changeable through the Management
+    # API unless a configuration layer sets it.
+    enabled: false
+
+    # Secret merchants.logos.api_key: Secret key of your logo.dev account (it
+    # starts with sk_; a publishable pk_ key does not work). Secret: environment
+    # only, never in the YAML file and never a flag; it can also be written
+    # (never read) through the settings API, where it is sealed with the
+    # key-encryption key. Set this or api_key_file. Sent only to api.logo.dev
+    # and never logged.
+
+    # Path of a file with the logo.dev secret key (trailing newlines ignored).
+    # Alternative to the api_key variable. The file is read at startup and the
+    # key is never logged.
+    # Environment: LEDGER_MERCHANTS_LOGOS_API_KEY_FILE  Flag: --merchants.logos.api_key_file
+    # Deployment setting: configuration only; the API shows it read-only.
+    api_key_file: ""
+
 auth:
 
   password:
@@ -1443,3 +1470,16 @@ alerts:
   # Runtime setting (group alerts): also changeable through the Management API
   # unless a configuration layer sets it.
   interval: "1h"
+
+appearance:
+
+  # Show icons for categories and labels. Their drawings come from the public
+  # Iconify service, asked by your browser: it learns the names of the icons
+  # shown and your address, nothing about your money. false keeps the browser
+  # from contacting it (the page's content policy forbids it too) and tiles
+  # show a letter. A runtime setting (the appearance group of the settings
+  # API): it applies to the next page load.
+  # Environment: LEDGER_APPEARANCE_ICONS  Flag: --appearance.icons
+  # Runtime setting (group appearance): also changeable through the Management
+  # API unless a configuration layer sets it.
+  icons: true

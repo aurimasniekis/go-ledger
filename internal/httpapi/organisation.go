@@ -48,12 +48,16 @@ type definitionJSON struct {
 	Name string            `json:"name"`
 	// ParentID is a category's parent; null for a top-level category and for
 	// labels and buckets.
-	ParentID   *string    `json:"parent_id"`
-	Archived   bool       `json:"archived"`
-	ArchivedAt *time.Time `json:"archived_at"`
-	Version    int64      `json:"version"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	ParentID *string `json:"parent_id"`
+	// Color is a token of the design system's palette and Icon an Iconify name
+	// (ADR-0121); both null for a bucket.
+	Color      *organisation.Color `json:"color"`
+	Icon       *string             `json:"icon"`
+	Archived   bool                `json:"archived"`
+	ArchivedAt *time.Time          `json:"archived_at"`
+	Version    int64               `json:"version"`
+	CreatedAt  time.Time           `json:"created_at"`
+	UpdatedAt  time.Time           `json:"updated_at"`
 }
 
 // listedDefinitionJSON is a definition as the list and the read give it: with
@@ -82,8 +86,12 @@ func listedDefinitions(r *http.Request, st organisation.Store, k organisation.Ki
 }
 
 func toDefinitionJSON(d organisation.Definition) definitionJSON {
-	return definitionJSON{ID: d.ID, Kind: d.Kind, Name: d.Name, ParentID: d.ParentID, Archived: d.Archived(), ArchivedAt: d.ArchivedAt,
+	out := definitionJSON{ID: d.ID, Kind: d.Kind, Name: d.Name, ParentID: d.ParentID, Icon: d.Icon, Archived: d.Archived(), ArchivedAt: d.ArchivedAt,
 		Version: d.Version, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt}
+	if d.Kind.HasLook() {
+		out.Color = &d.Color
+	}
+	return out
 }
 
 type categoryAssignmentJSON struct {
@@ -213,10 +221,13 @@ var definitionsListSpec = func(k organisation.Kind) ListSpec {
 }
 
 // definitionMembers are the writable members of a definition; parent_id is
-// for categories only.
+// for categories only, color and icon for categories and labels.
 func definitionMembers(k organisation.Kind) []string {
-	if k == organisation.KindCategory {
-		return []string{"name", "parent_id"}
+	switch k {
+	case organisation.KindCategory:
+		return []string{"name", "parent_id", "color", "icon"}
+	case organisation.KindLabel:
+		return []string{"name", "color", "icon"}
 	}
 	return []string{"name"}
 }
@@ -251,6 +262,18 @@ func decodeDefinition(k organisation.Kind, doc map[string]json.RawMessage, base 
 			} else {
 				f.ParentID = &p
 			}
+		}
+	}
+	// Without a color a new definition gets the least used one.
+	if raw, ok := doc["color"]; ok && k.HasLook() {
+		if (isJSONNull(raw) && !create) || json.Unmarshal(raw, &f.Color) != nil {
+			errs = append(errs, commitments.FieldError{Field: "color", Message: "color must be the name of a palette color"})
+		}
+	}
+	if raw, ok := doc["icon"]; ok && k.HasLook() {
+		f.Icon = nil
+		if json.Unmarshal(raw, &f.Icon) != nil {
+			errs = append(errs, commitments.FieldError{Field: "icon", Message: "icon must be an icon name or null"})
 		}
 	}
 	if len(errs) == 0 {

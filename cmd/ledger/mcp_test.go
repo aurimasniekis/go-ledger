@@ -852,6 +852,15 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"get_transaction_transfer_mark": func() (string, string, string) {
 			return "GET", "/transactions/" + fakeID + "/transfer-mark", ""
 		},
+		"set_transaction_detail": func() (string, string, string) {
+			return "PUT", "/transactions/" + fakeID + "/details/title", `{"value":"Parity"}`
+		},
+		"reset_transaction_detail": func() (string, string, string) {
+			return "DELETE", "/transactions/" + fakeID + "/details/title", ""
+		},
+		"set_transaction_fee_of": func() (string, string, string) {
+			return "PUT", "/transactions/" + fakeID + "/fee-of", `{"payment_id":null}`
+		},
 		"set_transaction_transfer_mark": func() (string, string, string) {
 			return "PUT", "/transactions/" + fakeID + "/transfer-mark", `{"mark":"own_transfer"}`
 		},
@@ -1049,6 +1058,9 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"get_cash_flow":                       nil,
 		"get_transaction_transfer_mark":       {"id": fakeID},
 		"set_transaction_transfer_mark":       {"id": fakeID, "mark": "own_transfer"},
+		"set_transaction_detail":              {"id": fakeID, "field": "title", "value": "Parity"},
+		"reset_transaction_detail":            {"id": fakeID, "field": "title"},
+		"set_transaction_fee_of":              {"id": fakeID, "payment_id": nil},
 		"clear_transaction_transfer_mark":     {"id": fakeID, "version": 1},
 		"refresh_bank_connection":             {"id": fakeID},
 

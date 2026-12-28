@@ -380,6 +380,16 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"CashFlowExcluded", reflect.TypeFor[CashFlowExcluded](), get(ref("CashFlowCurrency"), "properties", "excluded").(node), false},
 		{"CashFlowCoverage", reflect.TypeFor[CashFlowCoverage](), get(ref("CashFlowCurrency"), "properties", "coverage").(node), false},
 		{"TransferMark", reflect.TypeFor[TransferMark](), ref("TransferMark"), false},
+		{"TransactionPresentation", reflect.TypeFor[TransactionPresentation](), ref("TransactionPresentation"), false},
+		{"TransactionPresented", reflect.TypeFor[TransactionPresented](), ref("TransactionPresented"), false},
+		{"ShownText", reflect.TypeFor[ShownText](), ref("ShownText"), false},
+		{"ShownMerchant", reflect.TypeFor[ShownMerchant](), get(ref("TransactionPresentation"), "properties", "merchant", "oneOf").([]any)[0].(node), false},
+		{"ShownCategory", reflect.TypeFor[ShownCategory](), get(ref("TransactionPresentation"), "properties", "category", "oneOf").([]any)[0].(node), false},
+		{"ShownLabel", reflect.TypeFor[ShownLabel](), get(ref("TransactionPresentation"), "properties", "labels", "items").(node), false},
+		{"FeeLink", reflect.TypeFor[FeeLink](), get(ref("TransactionPresentation"), "properties", "fee_of", "oneOf").([]any)[0].(node), false},
+		{"AssistantQuestion", reflect.TypeFor[AssistantQuestion](), get(ref("TransactionPresentation"), "properties", "question", "oneOf").([]any)[0].(node), false},
+		{"MerchantLogo", reflect.TypeFor[MerchantLogo](), ref("MerchantLogo"), false},
+		{"Appearance", reflect.TypeFor[Appearance](), get(ref("Principal"), "properties", "appearance").(node), false},
 	}
 	// Match action bodies also allow "version"; the client sends it as If-Match.
 	for path, typ := range map[string]reflect.Type{
@@ -457,6 +467,7 @@ func TestEnumsMatchSchemas(t *testing.T) {
 	check("PaymentStatus", PaymentPaid, PaymentPartiallyPaid, PaymentUpcoming, PaymentDue, PaymentOverdue, PaymentNotRecorded, PaymentCancelled)
 	check("OverrideStatus", OverridePaid, OverrideUnpaid)
 	check("TransferMarkValue", TransferMarkOwn, TransferMarkNotOwn)
+	check("TransactionKind", TransactionPurchase, TransactionRefund, TransactionFee, TransactionCash, TransactionOwnTransfer, TransactionTransfer, TransactionIncome, TransactionInterest)
 	check("MatchState", MatchSuggested, MatchConfirmed, MatchRejected, MatchReversed)
 	check("MatchOrigin", OriginAutoRule, OriginModel, OriginUser)
 	check("MatchingRuleRunOutcome", RuleRunComplete, RuleRunIncomplete, RuleRunFailed)

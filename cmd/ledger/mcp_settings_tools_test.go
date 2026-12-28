@@ -166,7 +166,7 @@ func TestMCPAnyGrantsToolsDescribeTheirGrantPerGroup(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, x := range tools.Tools {
-			if x.Name == tl.Name && (!strings.Contains(x.Description, "; settings:read when group is alerts, auth, banking") || strings.Contains(x.Description, "Also needs")) {
+			if x.Name == tl.Name && (!strings.Contains(x.Description, "; settings:read when group is alerts, appearance, auth, banking") || strings.Contains(x.Description, "Also needs")) {
 				t.Errorf("%s description ends: %q", tl.Name, x.Description[max(0, len(x.Description)-300):])
 			}
 		}

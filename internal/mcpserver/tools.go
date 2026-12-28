@@ -198,7 +198,7 @@ func withProps(props, extra map[string]any) map[string]any {
 }
 
 func registry() []Tool {
-	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), bankDataTools(), bankDataWriteTools(), cashFlowTools(), rateTools(), merchantTools(), merchantWriteTools(), organisationTools(), decisionTools(), settingsTools())
+	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), bankDataTools(), bankDataWriteTools(), cashFlowTools(), transactionTools(), rateTools(), merchantTools(), merchantWriteTools(), organisationTools(), decisionTools(), settingsTools())
 }
 
 func commitmentProps() map[string]any {
@@ -841,6 +841,12 @@ func organisationTools() []Tool {
 		if isCat {
 			writable["parent_id"] = map[string]any{"type": []string{"string", "null"}, "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$", "description": "The parent category, which must be an active top-level category; null for a top-level category."}
 		}
+		look := ""
+		if d.kind != "bucket" {
+			writable["color"] = enum("The palette color it is shown in. Without one a new "+d.one+" gets the color the fewest others have.", organisation.Colors())
+			writable["icon"] = map[string]any{"type": []string{"string", "null"}, "maxLength": organisation.MaxIcon, "description": "An Iconify icon as set:name, such as mdi:basket; null for none."}
+			look = ", color or icon"
+		}
 		patch := map[string]any{"id": idArg(d.one), "version": versionArg(d.one)}
 		for k, v := range writable {
 			patch[k] = v
@@ -856,8 +862,8 @@ func organisationTools() []Tool {
 			Tool{Name: "create_" + d.one, Title: "Create a " + d.one, Method: "POST", Path: d.path, Grant: grantOrganisationWrite, Kind: KindWrite,
 				Description: "Create a " + d.one + ". " + d.gloss + " The same validation as the HTTP API applies. Not idempotent for a retry after an unclear answer: list " + d.many + " by name first (a duplicate name is refused as duplicate_name).",
 				Schema:      object(writable, "name")},
-			Tool{Name: "update_" + d.one, Title: "Rename a " + d.one, Method: "PATCH", Path: item, Grant: grantOrganisationWrite, Kind: KindWrite, IfMatchArg: "version",
-				Description: "Rename a " + d.one + (map[bool]string{true: " or move it under another top-level category (parent_id)", false: ""})[isCat] + ". Only the members given change. The identifier never changes, so a rename reaches every assignment. A stale version is refused with a conflict that names the current one.",
+			Tool{Name: "update_" + d.one, Title: "Change a " + d.one, Method: "PATCH", Path: item, Grant: grantOrganisationWrite, Kind: KindWrite, IfMatchArg: "version",
+				Description: "Change the name" + look + " of a " + d.one + (map[bool]string{true: " or move it under another top-level category (parent_id)", false: ""})[isCat] + ". Only the members given change. The identifier never changes, so a rename reaches every assignment. A stale version is refused with a conflict that names the current one.",
 				Schema:      object(patch, "id", "version")},
 			Tool{Name: "archive_" + d.one, Title: "Archive a " + d.one, Method: "POST", Path: item + "/archive", Grant: grantOrganisationWrite, Kind: KindWrite, IfMatchArg: "version",
 				Description: "Archive a " + d.one + ": it and every assignment to it are kept and shown as archived, and nothing new may use it. Reversible with unarchive_" + d.one + "." + (map[bool]string{true: " A category is archived after its children.", false: ""})[isCat],

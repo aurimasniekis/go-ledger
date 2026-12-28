@@ -25,19 +25,20 @@ const Prefix = "LEDGER_"
 // marks a value that may only come from the environment (or a *_file key),
 // enum lists the allowed values.
 type Config struct {
-	HTTP      HTTP      `cfg:"http"`
-	Database  Database  `cfg:"database"`
-	Log       Log       `cfg:"log"`
-	Reporting Reporting `cfg:"reporting"`
-	KEK       KEK       `cfg:"kek"`
-	Events    Events    `cfg:"events"`
-	Banking   Banking   `cfg:"banking"`
-	Rates     Rates     `cfg:"rates"`
-	Merchants Merchants `cfg:"merchants"`
-	Auth      Auth      `cfg:"auth"`
-	MCP       MCP       `cfg:"mcp"`
-	Decisions Decisions `cfg:"decisions"`
-	Alerts    Alerts    `cfg:"alerts"`
+	HTTP       HTTP       `cfg:"http"`
+	Database   Database   `cfg:"database"`
+	Log        Log        `cfg:"log"`
+	Reporting  Reporting  `cfg:"reporting"`
+	KEK        KEK        `cfg:"kek"`
+	Events     Events     `cfg:"events"`
+	Banking    Banking    `cfg:"banking"`
+	Rates      Rates      `cfg:"rates"`
+	Merchants  Merchants  `cfg:"merchants"`
+	Auth       Auth       `cfg:"auth"`
+	MCP        MCP        `cfg:"mcp"`
+	Decisions  Decisions  `cfg:"decisions"`
+	Alerts     Alerts     `cfg:"alerts"`
+	Appearance Appearance `cfg:"appearance"`
 }
 
 // Alerts configures the alert detectors and the channels that carry a newly
@@ -181,6 +182,19 @@ type Rates struct {
 // offline; the remote source is off and none is approved.
 type Merchants struct {
 	Enrichment MerchantEnrichment `cfg:"enrichment"`
+	Logos      MerchantLogos      `cfg:"logos"`
+}
+
+// MerchantLogos configures company logos from logo.dev (ADR-0121).
+type MerchantLogos struct {
+	Enabled    bool   `cfg:"enabled" default:"false" desc:"Get the logos of merchants that have a website from logo.dev. Off by default. Ledger's server asks for each website once (again after 90 days or on request), stores the picture and serves it itself, so the browser never contacts logo.dev. Only the website's name (shop.example) and your key are sent: never a transaction, an amount or a merchant's name. Needs api_key; without one nothing is asked."`
+	APIKey     string `cfg:"api_key" secret:"true" desc:"Secret key of your logo.dev account (it starts with sk_; a publishable pk_ key does not work). Secret: environment only, never in the YAML file and never a flag; it can also be written (never read) through the settings API, where it is sealed with the key-encryption key. Set this or api_key_file. Sent only to api.logo.dev and never logged."`
+	APIKeyFile string `cfg:"api_key_file" desc:"Path of a file with the logo.dev secret key (trailing newlines ignored). Alternative to the api_key variable. The file is read at startup and the key is never logged."`
+}
+
+// Appearance configures how the UI looks.
+type Appearance struct {
+	Icons bool `cfg:"icons" default:"true" desc:"Show icons for categories and labels. Their drawings come from the public Iconify service, asked by your browser: it learns the names of the icons shown and your address, nothing about your money. false keeps the browser from contacting it (the page's content policy forbids it too) and tiles show a letter. A runtime setting (the appearance group of the settings API): it applies to the next page load."`
 }
 
 // MerchantEnrichment configures the lookups that identify a merchant from bank text.
