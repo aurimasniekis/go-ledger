@@ -528,7 +528,7 @@ function FilterBar({ s, set, accounts, features, counts, clear, clears, today, c
   const more = moreOn(s, features)
   return (
     <div role="group" aria-label="Filter transactions" className="mb-3 flex flex-wrap items-center gap-1.5 2xl:gap-2">
-      {features.search && <SearchBox s={s} set={set} className="w-52" />}
+      {features.search && <SearchBox s={s} set={set} className="max-w-60 min-w-0 flex-[1_1_9rem]" />}
       <DatesPill s={s} set={set} clears={clears} today={today} />
       {features.category && <CategoryPill s={s} set={set} choices={choices} />}
       {features.category && <LabelPill s={s} set={set} choices={choices} />}
@@ -683,7 +683,7 @@ function PhoneFilters({ s, set, accounts, features, counts, clear, clears, choic
 /** The phone's row of filters: all of them behind the first button, the ones used most beside it. It scrolls sideways, never shrinking. */
 function PhoneBar(p: FilterProps & { choices: Choices; merchant?: MerchantFilter; onClearMerchant: () => void }) {
   return (
-    <div role="group" aria-label="Filter transactions" className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+    <div role="group" aria-label="Filter transactions" className="relative -mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
       <PhoneFilters {...p} />
       <DatesPill s={p.s} set={p.set} clears={p.clears} today={p.today} />
       {p.features.category && <CategoryPill s={p.s} set={p.set} choices={p.choices} />}
@@ -835,7 +835,23 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
   }
   // Selecting and closing change only the DetailPanel, so they keep the list's scroll position (resetScroll: false). The
   // router's default would scroll the page to the top on every selection.
-  const select = (to: string) => void navigate({ to: '/transactions/$id', params: { id: to }, search, replace: true, resetScroll: false })
+  // The panel takes width from the list, so rows wrap and move: the chosen one stays where it was on the screen.
+  const held = useRef<{ row: string; top: number } | null>(null)
+  const rowOf = (of: string) => table.current?.querySelector<HTMLElement>('tr[data-transaction-id="' + of + '"]')
+  const hold = (of: string) => {
+    const at = rowOf(of)
+    held.current = at ? { row: of, top: at.getBoundingClientRect().top } : null
+  }
+  useLayoutEffect(() => {
+    const was = held.current
+    held.current = null
+    const at = was && table.current?.querySelector<HTMLElement>('tr[data-transaction-id="' + was.row + '"]')
+    if (at) window.scrollBy(0, at.getBoundingClientRect().top - was.top)
+  }, [id])
+  const select = (to: string) => {
+    if (!id) hold(to)
+    void navigate({ to: '/transactions/$id', params: { id: to }, search, replace: true, resetScroll: false })
+  }
   const open = (to: string) => {
     select(to)
     // Focus moves into the panel without scrolling the list.
@@ -843,8 +859,9 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
   }
   const close = () => {
     const was = id
+    if (was) hold(was)
     void navigate({ to: '/transactions', search, replace: true, resetScroll: false })
-    requestAnimationFrame(() => table.current?.querySelector<HTMLElement>('tr[data-transaction-id="' + was + '"]')?.focus())
+    requestAnimationFrame(() => was && rowOf(was)?.focus({ preventScroll: true }))
   }
   // Load more keeps focus: the button stays focusable (aria-disabled) while loading, and focus moves to the first new row.
   const focusFrom = useRef<number | null>(null)
@@ -912,7 +929,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
           Could not load {accounts.data ? 'every one of the' : 'the'} accounts, so {accounts.data ? 'some' : ''} account names and freshness may be missing below.
         </p>
       )}
-      <div className={cn(desktop && id && 'lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_23.5rem] 2xl:grid-cols-[minmax(0,1fr)_27rem]')}>
+      <div className={cn(desktop && id && 'lg:grid lg:grid-cols-[minmax(0,1fr)_min(21rem,45%)] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_min(23.5rem,45%)] 2xl:grid-cols-[minmax(0,1fr)_min(27rem,45%)]')}>
         <div className="@container min-w-0 space-y-3">
           {/* Above the list it describes; the DetailPanel says its own account's freshness, so the panel starts level with the list. */}
           {accounts.data && <FreshnessSummary accounts={accounts.data} scope={search.account} complete={!accounts.hasNextPage} />}

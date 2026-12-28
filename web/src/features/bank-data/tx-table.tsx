@@ -44,13 +44,13 @@ function Meta({ t, items, account, date, className }: { t: BankTransaction; item
   const { branch, fee_of } = t.presentation
   const parts: ReactNode[] = []
   if (date) parts.push(<DateText value={t.date} />)
-  if (t.booking_status !== 'booked') parts.push(<span className="font-semibold text-status-stale">{bookingLabel(t)}</span>)
+  if (t.booking_status !== 'booked') parts.push(<span className="font-semibold text-status-stale group-aria-selected/row:text-secondary-foreground">{bookingLabel(t)}</span>)
   if (fee_of?.id) {
     const of = items.find((x) => x.id === fee_of.id)
     parts.push(of ? 'Fee of ' + payee(of) : 'Fee of another payment')
   }
   const link = t.matches?.find((m) => m.state === t.match_state)
-  if (t.match_state === 'suggested') parts.push(<span className="font-semibold text-status-upcoming">Review: {link?.commitment_name ?? 'payment match'}?</span>)
+  if (t.match_state === 'suggested') parts.push(<span className="font-semibold text-status-upcoming group-aria-selected/row:text-secondary-foreground">Review: {link?.commitment_name ?? 'payment match'}?</span>)
   if (t.match_state === 'confirmed') parts.push('Paid ' + (link?.commitment_name ?? 'a commitment'))
   if (t.transfer_mark?.mark === 'own_transfer') parts.push('Own transfer')
   else if (t.possible_own_transfer && t.transfer_mark?.mark !== 'not_own_transfer') parts.push('Possible own transfer?')
@@ -163,8 +163,11 @@ function Labels({ t, editing, edit, tabIndex }: { t: BankTransaction } & Pick<Li
   )
   if (!edit) return chips
   return (
-    <EditButton t={t} field="labels" editing={editing} edit={edit} tabIndex={tabIndex} // As it reads on the screen, so that speech input finds it (WCAG 2.5.3).
-      name={'Change labels: ' + labels.slice(0, LABELS_SHOWN).map((l) => l.name).join(' ') + (rest && ' and ' + rest) + ' of ' + payee(t)} className="flex flex-wrap items-center gap-1.5">
+    <EditButton t={t} field="labels" editing={editing} edit={edit} tabIndex={tabIndex}
+      // As it reads on the screen, so that speech input finds it (WCAG 2.5.3).
+      name={'Change labels: ' + labels.slice(0, LABELS_SHOWN).map((l) => l.name).join(' ') + (rest && ` +${labels.length - LABELS_SHOWN}, ` + rest) + ' of ' + payee(t)}
+      className="flex flex-wrap items-center gap-1.5"
+    >
       {chips}
     </EditButton>
   )
@@ -245,12 +248,15 @@ export function TxTable({ items, accounts, search, today, editing, edit, selecte
           // The day's heading belongs to its first row.
           (byAmount || i > 0) && 'border-t border-border',
           on ? SELECTED_ROW : 'hover:bg-muted/60',
+          // The last row lies in the card's rounded corners, which would cut its focus ring.
+          t.id === items.at(-1)?.id && 'rounded-b-[calc(var(--radius-card)-1px)]',
         )}
       >
-        <td className="relative py-2 pr-2 pl-5 @max-[50rem]:min-w-0 @max-[50rem]:basis-[calc(100%-9rem)] @max-[50rem]:p-0 @max-[50rem]:pr-3 @max-[22rem]:basis-full">
-          <span className="flex min-w-0 items-center gap-3">
+        <td className="py-2 pr-2 pl-5 @max-[50rem]:min-w-0 @max-[50rem]:basis-[calc(100%-9rem)] @max-[50rem]:p-0 @max-[50rem]:pr-3 @max-[22rem]:basis-full">
+          {/* The box the hidden button is placed in; not the cell, which would then be drawn over the row's focus ring. */}
+          <span className="relative flex min-w-0 items-center gap-3">
             <TxMark t={t} className="@max-[22rem]:hidden" />
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 flex-1 @max-[22rem]:pr-7">
               <span className="block leading-5">
                 <Link
                   to="/transactions/$id"
@@ -267,21 +273,21 @@ export function TxTable({ items, accounts, search, today, editing, edit, selecte
               </span>
               <Meta t={t} items={items} date={byAmount} account={account ? accountTitle(account) : 'Unknown account'} className={cn('@min-[50rem]:truncate', quiet)} />
             </span>
+            {/* Over the cell's end, so that a hidden button takes no room from the title. */}
+            {edit && !t.presentation.redacted && (
+              <EditButton
+                t={t}
+                field="title"
+                editing={editing}
+                edit={edit}
+                tabIndex={tab}
+                name={'Change the title and merchant of ' + payee(t)}
+                className={cn('absolute top-1/2 right-0 grid size-6 -translate-y-1/2 place-items-center rounded-md border border-border bg-surface text-muted-foreground hover:text-foreground', ON_ROW)}
+              >
+                <PenLine aria-hidden className="size-3.5" />
+              </EditButton>
+            )}
           </span>
-          {/* Over the cell's end, so that a hidden button takes no room from the title. */}
-          {edit && !t.presentation.redacted && (
-            <EditButton
-              t={t}
-              field="title"
-              editing={editing}
-              edit={edit}
-              tabIndex={tab}
-              name={'Change the title and merchant of ' + payee(t)}
-              className={cn('absolute top-1/2 right-2 grid size-6 -translate-y-1/2 place-items-center rounded-md border border-border bg-surface text-muted-foreground hover:text-foreground', ON_ROW)}
-            >
-              <PenLine aria-hidden className="size-3.5" />
-            </EditButton>
-          )}
         </td>
         <td className="py-2 pr-4 @max-[50rem]:order-3 @max-[50rem]:p-0 @max-[50rem]:pr-1.5 @max-[50rem]:pl-12 @max-[22rem]:pl-0">
           <CategoryCell t={t} editing={editing} edit={edit} tabIndex={tab} />
@@ -315,7 +321,7 @@ export function TxTable({ items, accounts, search, today, editing, edit, selecte
         <colgroup className="@max-[50rem]:hidden">
           <col />
           <col className="w-[11.75rem]" />
-          <col className="w-[17rem] @min-[68rem]:w-[24%]" />
+          <col className="w-[15.5rem] @min-[68rem]:w-[25%]" />
           <col className="hidden w-32 @min-[68rem]:table-column" />
           <col className="hidden w-32 @min-[68rem]:table-column" />
           <col style={{ width: amountWidth }} />
@@ -361,7 +367,7 @@ export function TxTable({ items, accounts, search, today, editing, edit, selecte
 
 const Day = ({ date, today }: { date: string; today?: string }) => (
   <>
-    <span className="mr-2 font-semibold">{dayName(date, today)}</span>
+    <span className="mr-1 font-semibold">{dayName(date, today)}</span>{' '}
     <DateText value={date} className="text-muted-foreground tabular-nums" />
   </>
 )
@@ -377,6 +383,9 @@ const SELECTED_ROW = cn(
   '@max-[50rem]:forced-colors:border-l-4 @max-[50rem]:forced-colors:border-l-[Highlight]',
 )
 
+// The last row's focus ring follows the card's rounded corners.
+const LAST_IN_FEED = '[&_[data-payee]]:after:rounded-b-[calc(var(--radius-card)-1px)]'
+
 /** The phone's list: the same rows under each day; a tap opens the transaction, a tap on the category changes it here. */
 export function TxFeed({ items, accounts, search, today, editing, edit, list, onOpen }: ListProps & { list: RefObject<HTMLDivElement | null>; onOpen: () => void }) {
   const byAmount = search.order === 'amount_asc' || search.order === 'amount_desc'
@@ -385,7 +394,7 @@ export function TxFeed({ items, accounts, search, today, editing, edit, list, on
     return (
       // A size container: narrower than 17rem (a phone at 200 % text) the tile goes and the amount moves under the title,
       // so that nothing is cut (WCAG 1.4.4, 1.4.10).
-      <li key={t.id} data-transaction-id={t.id} className="@container relative border-t border-border first:border-t-0">
+      <li key={t.id} data-transaction-id={t.id} className={cn('@container relative border-t border-border first:border-t-0', t.id === items.at(-1)?.id && LAST_IN_FEED)}>
         <div className="flex items-start gap-3 px-4 py-2.5">
           <TxMark t={t} className="size-10 @max-[17rem]:hidden" />
           <div className="min-w-0 flex-1">
