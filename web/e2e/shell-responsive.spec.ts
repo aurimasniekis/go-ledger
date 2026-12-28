@@ -240,7 +240,7 @@ test.describe('390 CSS px wide: the tab bar and More', () => {
     await page.goto('/month?month=2026-11')
     const tabs = main(page)
     await expect(tabs).toHaveCount(1) // the rail is hidden below lg
-    for (const name of ['Home', 'Accounts', 'Transactions', 'Month']) await atLeast44(tabs.getByRole('link', { name }), name)
+    for (const name of ['Home', 'Spending', 'Transactions', 'Month']) await atLeast44(tabs.getByRole('link', { name }), name)
     await atLeast44(tabs.getByRole('button', { name: 'More, 3 waiting' }), 'More')
     await expect(tabs.getByRole('link', { name: 'Month' })).toHaveAttribute('aria-current', 'page')
     await atLeast44(page.getByRole('button', { name: 'Account menu' }), 'Account menu')
@@ -360,7 +360,7 @@ for (const s of sizes) {
       const account = page.getByRole('button', { name: 'Account menu' })
       await insideViewport(page, account)
       await insideViewport(page, page.getByRole('button', { name: 'Record a payment' }))
-      for (const name of ['Home', 'Accounts', 'Transactions', 'Month']) await insideViewport(page, main(page).getByRole('link', { name }))
+      for (const name of ['Home', 'Spending', 'Transactions', 'Month']) await insideViewport(page, main(page).getByRole('link', { name }))
 
       // The avatar menu opens by keyboard, fits, and Escape returns to the button.
       await account.focus()

@@ -10,13 +10,13 @@ const READ_ONLY = ['commitments:read', 'organisation:read']
 describe('navigation per role', () => {
   it('administrator: every area in the rail, Settings at the foot, every page in its area', () => {
     const areas = visibleAreas(ADMIN)
-    expect(areas.map((a) => a.label)).toEqual(['Home', 'Month', 'Outlook', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings'])
+    expect(areas.map((a) => a.label)).toEqual(['Home', 'Month', 'Outlook', 'Spending', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings'])
     expect(areas.find((a) => a.key === 'settings')!.foot).toBe(true)
     expect(areas.find((a) => a.key === 'review')!.visiblePages.map((p) => p.label)).toEqual(['Payment matches', 'Suggestions', 'Alerts'])
     expect(areas.find((a) => a.key === 'organise')!.visiblePages.map((p) => p.label)).toEqual(['Categories & labels', 'Merchants', 'Matching rules'])
     expect(areas.find((a) => a.key === 'settings')!.visiblePages.map((p) => p.label)).toEqual(['Runtime settings', 'Purposes', 'Bank applications', 'Exchange rates', 'Decision settings', 'Users', 'Roles', 'All API tokens'])
-    expect(phoneTabs(areas).map((a) => a.label)).toEqual(['Home', 'Accounts', 'Transactions', 'Month'])
-    expect(moreAreas(areas).map((a) => a.label)).toEqual(['Outlook', 'Commitments', 'Review', 'Organise', 'Settings'])
+    expect(phoneTabs(areas).map((a) => a.label)).toEqual(['Home', 'Spending', 'Transactions', 'Month'])
+    expect(moreAreas(areas).map((a) => a.label)).toEqual(['Outlook', 'Accounts', 'Commitments', 'Review', 'Organise', 'Settings'])
   })
 
   it('read-only: no bank areas and no Settings at all; Organise leads to the one page it may read', () => {
@@ -40,6 +40,11 @@ describe('navigation per role', () => {
     ['/', 'home'],
     ['/month', 'month'],
     ['/outlook', 'outlook'],
+    ['/spending', 'spending'],
+    ['/spending/budgets', 'spending'],
+    ['/spending/recurring', 'spending'],
+    ['/spending/category/none', 'spending'],
+    ['/commitments/01JD3Y4C8V9M2Q7W5R6T0XZA01/contract', 'commitments'],
     ['/accounts', 'accounts'],
     ['/accounts/01JD3Y4C8V9M2Q7W5R6T0XZA01', 'accounts'],
     ['/connections', 'accounts'],
@@ -84,6 +89,7 @@ describe('document titles', () => {
     '/admin/rules', '/admin/rules/new', '/admin/rules/x', '/admin/settings', '/admin/settings/deployment', '/admin/settings/purposes', '/admin/settings/x',
     '/settings/decisions', '/admin/bank-applications', '/rates', '/admin/users', '/admin/roles', '/admin/tokens', '/account/security',
     '/account/sessions', '/account/tokens', '/design', '/sign-in',
+    '/spending', '/spending/budgets', '/spending/recurring', '/spending/by', '/spending/category/x', '/commitments/x/contract',
   ]
   it('every route has its own "<Page> - Ledger" title', () => {
     const titles = samples.map((p) => documentTitle(p))

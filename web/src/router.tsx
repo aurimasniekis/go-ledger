@@ -15,6 +15,12 @@ import { MatchesPage } from '@/features/matches/matches-page'
 import { SuggestionsPage } from '@/features/decisions/suggestions-page'
 import { isMonth, monthOf } from '@/features/month/month'
 import { OutlookPage } from '@/features/outlook/outlook-page'
+import { SpendingPage } from '@/features/spending/spending-page'
+import { BreakdownPage, type BreakdownSearch } from '@/features/spending/breakdown-page'
+import { GroupPage, type GroupSearch } from '@/features/spending/group-page'
+import { BudgetsPage, type BudgetsSearch } from '@/features/budgets/budgets-page'
+import { RecurringPage, type RecurringSearch } from '@/features/commitments/recurring-page'
+import { ContractPage } from '@/features/commitments/contract-page'
 import { CommitmentsPage } from '@/features/commitments/commitments-page'
 import { isShow, type Show } from '@/features/commitments/list-model'
 import { EditCommitmentPage, NewCommitmentPage } from '@/features/commitments/commitment-pages'
@@ -222,6 +228,73 @@ const outlookRoute = createRoute({
   },
 })
 
+// Spending (ADR-0124): every page keeps its month and choices in the address.
+const currencyOf = (v: unknown) => (typeof v === 'string' && /^[A-Z]{3}$/.test(v) ? { currency: v } : {})
+const monthParam = (v: unknown) => (isMonth(v) ? { month: v } : {})
+const spendingRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/spending',
+  validateSearch: (s: Record<string, unknown>): { month?: string; currency?: string } => ({ ...monthParam(s.month), ...currencyOf(s.currency) }),
+  component: function SpendingRoute() {
+    return <SpendingPage {...spendingRoute.useSearch()} />
+  },
+})
+const breakdownRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/spending/by',
+  validateSearch: (s: Record<string, unknown>): BreakdownSearch => ({
+    ...(s.group === 'label' || s.group === 'merchant' ? { group: s.group } : {}),
+    ...monthParam(s.month),
+    ...(Number(s.range) === 3 || Number(s.range) === 12 ? { range: Number(s.range) as 3 | 12 } : {}),
+    ...currencyOf(s.currency),
+  }),
+  component: function BreakdownRoute() {
+    return <BreakdownPage {...breakdownRoute.useSearch()} />
+  },
+})
+const spendingGroupRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/spending/$group/$id',
+  validateSearch: (s: Record<string, unknown>): GroupSearch => ({ ...monthParam(s.month), ...(isMonth(s.from) ? { from: s.from } : {}) }),
+  component: function SpendingGroupRoute() {
+    const { group, id } = spendingGroupRoute.useParams()
+    const search = spendingGroupRoute.useSearch()
+    if ((group !== 'category' && group !== 'label' && group !== 'merchant') || (id !== 'none' && !isULID(id))) return <NotFoundPage />
+    return <GroupPage key={group + id} group={group} id={id} {...search} />
+  },
+})
+const budgetsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/spending/budgets',
+  validateSearch: (s: Record<string, unknown>): BudgetsSearch => ({
+    ...monthParam(s.month),
+    ...(isULID(s.edit) ? { edit: s.edit } : {}),
+    ...(s.add === 'new' || isULID(s.add) ? { add: s.add } : {}),
+  }),
+  component: function BudgetsRoute() {
+    return <BudgetsPage {...budgetsRoute.useSearch()} />
+  },
+})
+const recurringRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/spending/recurring',
+  validateSearch: (s: Record<string, unknown>): RecurringSearch => ({
+    ...(s.group === 'label' || s.group === 'bucket' || s.group === 'kind' ? { group: s.group } : {}),
+    ...currencyOf(s.currency),
+  }),
+  component: function RecurringRoute() {
+    return <RecurringPage {...recurringRoute.useSearch()} />
+  },
+})
+const contractRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/commitments/$id/contract',
+  component: function ContractRoute() {
+    const { id } = contractRoute.useParams()
+    return <ContractPage key={id} id={id} />
+  },
+})
+
 // Categories, labels and buckets (S9, ADR-0104): ?kind=label or ?kind=bucket picks the card; categories have no parameter.
 const organisationRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -252,7 +325,19 @@ const commitmentsRoute = createRoute({
 })
 
 // Commitments (CM-UI): /commitments/new creates one, /commitments/$id edits, ends or deletes it. "new" is a static segment, so it wins over $id.
-const commitmentNewRoute = createRoute({ getParentRoute: () => appRoute, path: '/commitments/new', component: NewCommitmentPage })
+const commitmentNewRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/commitments/new',
+  // ?proposal fills the form from a proposed series (ADR-0124); ?contract then goes on to its contract.
+  validateSearch: (s: Record<string, unknown>): { proposal?: string; contract?: boolean } => ({
+    ...(isULID(s.proposal) ? { proposal: s.proposal } : {}),
+    ...(s.contract === true ? { contract: true } : {}),
+  }),
+  component: function NewCommitmentRoute() {
+    const search = commitmentNewRoute.useSearch()
+    return <NewCommitmentPage key={search.proposal ?? ''} {...search} />
+  },
+})
 const commitmentEditRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/commitments/$id',
@@ -288,6 +373,12 @@ const routeTree = rootRoute.addChildren([
     accountDetailRoute,
     transactionsRoute.addChildren([transactionsIndexRoute, transactionDetailRoute]),
     outlookRoute,
+    spendingRoute,
+    breakdownRoute,
+    budgetsRoute,
+    recurringRoute,
+    spendingGroupRoute,
+    contractRoute,
     child('/merchants', MerchantsPage),
     merchantRoute,
     child('/rates', RatesPage),
