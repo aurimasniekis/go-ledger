@@ -38,7 +38,7 @@ Ledger lists what it does not do and what is undecided, rather than hiding it. T
 
 ## Not verified
 
-The verification report covers 0.1.0; there is no separate verification record for 0.1.1, 0.1.2, 0.1.3 or 0.1.4. The 0.1.0 release was checked offline: with fixtures, test doubles, a simulated bank and the end-to-end suite against the real binary. These were **not** checked, and nothing here is inferred from the checks that were run ([verification report](https://github.com/aurimasniekis/go-ledger/blob/main/docs/verification-report.md) §3):
+The verification report covers 0.1.0; there is no separate verification record for 0.1.1, 0.1.2, 0.1.3, 0.1.4 or 0.1.5. The 0.1.0 release was checked offline: with fixtures, test doubles, a simulated bank and the end-to-end suite against the real binary. These were **not** checked, and nothing here is inferred from the checks that were run ([verification report](https://github.com/aurimasniekis/go-ledger/blob/main/docs/verification-report.md) §3):
 
 - **Live Enable Banking** in either mode, and the "Restriction of Use" section of its terms.
 - **Live decision providers** (OpenAI, OpenRouter, Anthropic, TypeSafe): answer quality, rate limits and retention.

@@ -8,7 +8,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [0.1.5] - 2026-12-28
 
-Ledger 0.1.5 lets the web UI be installed as an app with its own icon, and names Enable Banking's page after a renewal that could not end the earlier access; it has no migration, and the schema stays at 47. Details are in [the release notes](docs/release-notes/v0.1.5.md).
+Ledger 0.1.5 lets the web UI be installed as an app with its own icon, and names Enable Banking's page after a renewal that could not end the earlier access; coming from 0.1.4 there is no migration, and the schema stays at 47. Details are in [the release notes](docs/release-notes/v0.1.5.md).
 
 ### Added
 
