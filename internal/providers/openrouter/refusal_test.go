@@ -16,7 +16,7 @@ func TestRefusalReasons(t *testing.T) {
 		body   string
 		want   decisions.Refusal
 	}{
-		"unknown model": {404, fixture(t, "error_404_model.json"), decisions.RefusalModelNotFound},
+		"unknown model": {404, fixture(t, "error_404_model.json"), decisions.RefusalOther},
 		"another 404":   {404, "{}", decisions.RefusalOther},
 		"key":           {401, fixture(t, "error_401.json"), decisions.RefusalKey},
 		"credits":       {402, fixture(t, "error_402_credits.json"), decisions.RefusalSpendLimit},

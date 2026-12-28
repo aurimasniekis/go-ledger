@@ -37,7 +37,7 @@ A refused question makes no suggestion. The run's result, `ledger suggestions ru
 | Request refused (`request_refused`) | Check the model name and your limits with the provider: some providers answer this way for both. |
 | Refused (`refused`) | Nothing documented says why. The HTTP status is shown; check the model, the key and your account. |
 
-Not every provider documents a code for every case. TypeSafe, for one, documents none for an unknown model, so it shows as one of the last two. Ledger never shows or logs what the provider's answer said. Saving a model name does not check it.
+Not every provider documents a code for every case. TypeSafe, for one, documents none for an unknown model, so it shows as one of the last two. OpenRouter answers the same way for an unknown model and for one that none of the allowed upstream providers serves, so it shows as "refused", and the message names both. Ledger never shows or logs what the provider's answer said. Saving a model name does not check it.
 
 ## Suggestions
 

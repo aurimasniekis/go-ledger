@@ -28,6 +28,9 @@ func TestRefusedMessage(t *testing.T) {
 			t.Errorf("%s: %s", reason, got)
 		}
 	}
+	if got := (Refused{Reason: RefusalOther, Status: 404, Model: "m"}).Message("openrouter"); !strings.Contains(got, "no model of that name, or none of the allowed upstream providers serves it") {
+		t.Errorf("OpenRouter 404: %s", got)
+	}
 	if got := (Refused{Reason: RefusalOther, Model: "m"}).Message("openai"); strings.Contains(got, "HTTP") {
 		t.Errorf("no status: %s", got)
 	}

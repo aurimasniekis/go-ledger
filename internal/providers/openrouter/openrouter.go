@@ -314,9 +314,9 @@ func (c *Client) statusError(resp *http.Response, body []byte) error {
 
 // refusal names a rejection's reason from the documented status and fields:
 // 401 is the key; a 403 with a budget limit_source is a spend limit (another
-// 403 is a guardrail, moderation or region block and stays unnamed); a 404
-// typed not_found is the model, the one resource this request names; 400, 413
-// and 422 are the request.
+// 403 is a guardrail, moderation or region block and stays unnamed); a 404 stays
+// unnamed too, since it means an unknown model or that none of the allowed
+// upstream providers serves it; 400, 413 and 422 are the request.
 func refusal(status int, e *wireError) decisions.Refusal {
 	switch status {
 	case http.StatusUnauthorized:
@@ -327,10 +327,6 @@ func refusal(status int, e *wireError) decisions.Refusal {
 			case "openrouter_guardrail_budget", "openrouter_workspace_budget", "openrouter_key_limit":
 				return decisions.RefusalSpendLimit
 			}
-		}
-	case http.StatusNotFound:
-		if e != nil && e.Metadata.ErrorType == "not_found" {
-			return decisions.RefusalModelNotFound
 		}
 	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
 		return decisions.RefusalRequest

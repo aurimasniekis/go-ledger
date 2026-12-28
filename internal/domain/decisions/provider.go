@@ -184,6 +184,9 @@ func (r Refused) Message(provider string) string {
 	case RefusalRequest:
 		return who + status + ": it would not take or answer the request. " + sent + ", and your limits with the provider."
 	}
+	if provider == "openrouter" && r.Status == 404 {
+		return who + status + ": it has no model of that name, or none of the allowed upstream providers serves it. " + sent + ", and the allowed upstream providers in the provider's settings."
+	}
 	return who + status + " without a reason Ledger can name. " + sent + ", and the key and your account with the provider."
 }
 
