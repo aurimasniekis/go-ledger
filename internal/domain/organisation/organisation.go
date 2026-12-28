@@ -400,6 +400,8 @@ var (
 	ErrHasActiveChildren = errors.New("the category has active children: archive them first")
 	// ErrHasChildren means a category with children cannot be deleted.
 	ErrHasChildren = errors.New("the category has children: delete or move them first")
+	// ErrHasBudget means a category or label with a budget cannot be deleted.
+	ErrHasBudget = errors.New("it has a budget: remove the budget first")
 	// ErrParentArchived means a category cannot be unarchived under an
 	// archived parent.
 	ErrParentArchived = errors.New("the parent category is archived: unarchive it first")

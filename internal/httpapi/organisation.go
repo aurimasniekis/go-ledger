@@ -172,7 +172,7 @@ func organisationError(err error) error {
 		return orgConflict(CodeDuplicateName, err)
 	case errors.As(err, &inUse):
 		return orgConflict(CodeDefinitionInUse, err)
-	case errors.Is(err, organisation.ErrHasActiveChildren), errors.Is(err, organisation.ErrHasChildren), errors.Is(err, organisation.ErrParentArchived):
+	case errors.Is(err, organisation.ErrHasActiveChildren), errors.Is(err, organisation.ErrHasChildren), errors.Is(err, organisation.ErrHasBudget), errors.Is(err, organisation.ErrParentArchived):
 		return orgConflict(CodeConflict, err)
 	case errors.Is(err, organisation.ErrInheritedAssignment):
 		return &Error{Status: http.StatusConflict, Code: CodeReviewInherited, Message: err.Error(), Cause: err}

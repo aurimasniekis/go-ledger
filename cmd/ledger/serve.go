@@ -772,6 +772,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Banking:             parts.banking,
 		BankFacts:           banks,
 		CashFlow:            cashFlowDep(parts.cashFlow),
+		Spending:            spendingDeps(parts.db, al, parts.commitments, now),
 		Matching:            matching,
 		Audit:               al,
 		Auth:                parts.auth,

@@ -9,6 +9,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
+	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 )
 
 // historyMonths is how far back series are looked for: three payments of a
@@ -21,6 +22,10 @@ type Text struct {
 	Counterparty string
 	Description  string
 	Matched      bool
+	// The bank's facts a proposal lists beside the text.
+	AccountID banking.AccountID
+	Date      calendar.Date
+	Amount    money.Money
 }
 
 // The reads detection is composed of.

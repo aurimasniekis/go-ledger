@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"slices"
 
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 )
 
@@ -77,6 +78,51 @@ func (s *Store) AllTransactions(ctx context.Context) (map[string]organisation.Ef
 			e := mergeLineage(id, preds, categories, labels)
 			if e.CategoryID != "" || len(e.LabelIDs) > 0 {
 				out[id] = e
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// AllKinds returns the kind of payment of every transaction that has one,
+// inherited from the superseded pending row where it has none of its own.
+// Spending reads it to set cash and own transfers apart.
+func (s *Store) AllKinds(ctx context.Context) (map[banking.TransactionID]string, error) {
+	out := map[banking.TransactionID]string{}
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		next := map[string]string{}
+		err := each(ctx, tx, "SELECT id, superseded_by FROM bank_transactions WHERE superseded_by IS NOT NULL", func(r *sql.Rows) error {
+			var id, by string
+			if err := r.Scan(&id, &by); err != nil {
+				return err
+			}
+			next[id] = by
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		own := map[string]string{}
+		err = each(ctx, tx, "SELECT transaction_id, value FROM transaction_details WHERE field = 'kind' ORDER BY transaction_id", func(r *sql.Rows) error {
+			var id, kind string
+			if err := r.Scan(&id, &kind); err != nil {
+				return err
+			}
+			own[id] = kind
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for id, kind := range own {
+			out[banking.TransactionID(id)] = kind
+			for range 8 {
+				n, ok := next[id]
+				if _, has := own[n]; !ok || has {
+					break
+				}
+				out[banking.TransactionID(n)], id = kind, n
 			}
 		}
 		return nil

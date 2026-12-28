@@ -193,6 +193,28 @@ func seriesOf(ps []Payment, c []int, every int) Series {
 	return s
 }
 
+// seriesFrom makes a series of exactly these payments, when they are one that
+// is still running: at least two, of one currency, each a whole number of
+// months after the one before. The payee is that of the latest payment.
+func seriesFrom(payments []Payment, today calendar.Date) (Series, bool) {
+	if len(payments) < MinModelPayments {
+		return Series{}, false
+	}
+	ps := slices.Clone(payments)
+	slices.SortFunc(ps, func(a, b Payment) int {
+		if c := a.Date.Compare(b.Date); c != 0 {
+			return c
+		}
+		return strings.Compare(string(a.ID), string(b.ID))
+	})
+	for k := 1; k <= MaxEveryMonths; k++ {
+		if c := chain(ps, 0, k); len(c) == len(ps) && running(ps[len(ps)-1].Date, k, today) {
+			return seriesOf(ps, c, k), true
+		}
+	}
+	return Series{}, false
+}
+
 // Same reports whether a series is the one a stored proposal of the same key
 // and currency stands for, so that a dismissed one does not come back.
 func Same(stored, found money.Money) bool { return within(stored, found) }

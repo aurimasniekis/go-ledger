@@ -11,6 +11,7 @@ import (
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/proposals"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
@@ -51,16 +52,25 @@ func (s *Store) Texts(ctx context.Context) (map[banking.TransactionID]proposals.
 	out := map[banking.TransactionID]proposals.Text{}
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, "SELECT t.id, coalesce(t.counterparty_name, ''), coalesce(t.raw_description, ''),"+
-			" EXISTS (SELECT 1 FROM payment_matches m WHERE m.transaction_id = t.id AND m.state = 'confirmed') FROM bank_transactions t")
+			" EXISTS (SELECT 1 FROM payment_matches m WHERE m.transaction_id = t.id AND m.state = 'confirmed'),"+
+			" t.account_id, coalesce(t.booking_date, t.value_date, t.transaction_date), t.source_amount, t.source_currency FROM bank_transactions t")
 		if err != nil {
 			return err
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			var id string
+			var id, date, amount, currency string
 			var t proposals.Text
-			if err := rows.Scan(&id, &t.Counterparty, &t.Description, &t.Matched); err != nil {
+			if err := rows.Scan(&id, &t.Counterparty, &t.Description, &t.Matched, &t.AccountID, &date, &amount, &currency); err != nil {
 				return err
+			}
+			if date != "" {
+				if t.Date, err = calendar.ParseDate(date); err != nil {
+					return fmt.Errorf("proposals: date of %s: %w", id, err)
+				}
+			}
+			if t.Amount, err = money.Parse(amount, currency); err != nil {
+				return fmt.Errorf("proposals: amount of %s: %w", id, err)
 			}
 			out[banking.TransactionID(id)] = t
 		}
