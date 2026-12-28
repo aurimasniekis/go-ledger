@@ -423,6 +423,17 @@ describe('decision tasks', () => {
     expect(screen.getByRole('button', { name: 'Edit Categorisation' })).toHaveFocus()
   })
 
+  it('gives an example model name of the chosen provider', async () => {
+    installApi(routes())
+    at('tasks')
+    const user = userEvent.setup()
+    const cat = await editTask(user, 'Categorisation')
+    for (const [provider, example] of [['anthropic', 'claude-haiku-5-5'], ['openai', 'gpt-6-luna'], ['openrouter', 'anthropic/claude-sonnet-4.5'], ['typesafe', 'jev-1.14.0']] as const) {
+      await user.selectOptions(cat.getByLabelText('Provider'), provider)
+      expect(cat.getByLabelText('Model')).toHaveAccessibleDescription(new RegExp('for example ' + example))
+    }
+  })
+
   it('removes a cleared provider and model, but never sends a number that is not one', async () => {
     const calls = installApi(routes({ 'GET /api/v1/decision-tasks/alerts': ok(task({ provider: 'openai', model: 'm-2' })), 'PATCH /api/v1/decision-tasks/alerts': ok(task()) }))
     at('tasks')
