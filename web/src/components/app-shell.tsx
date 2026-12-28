@@ -171,7 +171,7 @@ function usePageTitleAndFocus(signedIn: boolean) {
       const active = document.activeElement
       // Focus the page put inside itself stays; focus on the shell's own links under the title (the area's pages row,
       // the pill) does not count: they persist across pages, so the new page's h1 takes it (S2b code review).
-      if (active && active !== main && main.contains(active) && !active.closest('[data-shell-after-title]')) return true
+      if (active && active !== main && main.contains(active) && !active.closest('[data-shell-after-title], [data-settings-list]')) return true
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return true
       if (active !== before && active !== document.body) return true
       if (!h1.hasAttribute('tabindex')) {

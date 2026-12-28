@@ -37,11 +37,11 @@ describe('what the palette offers', () => {
     for (const a of actions) expect(names(FULL.filter((g) => g !== grant))).not.toContain(a)
   })
 
-  it('gives every key to one command only, and G then S to the first settings page the grants allow', () => {
+  it('gives every key to one command only, and G then S to Settings', () => {
     const keys = commandsFor(FULL, 'system').flatMap((c) => (c.keys ? [c.keys.join(' ')] : []))
     expect(new Set(keys).size).toBe(keys.length)
     const settings = commandsFor(['rates:read'], 'system').find((c) => c.keys?.join('') === 'GS')
-    expect(settings?.to).toBe('/rates')
+    expect(settings?.to).toBe('/settings')
   })
 })
 
@@ -52,7 +52,7 @@ describe('typing', () => {
     expect(names('MATCH')).toEqual(expect.arrayContaining(['Payment matches', 'Matching rules', 'New matching rule']))
     expect(names('atch')).toEqual([])
     expect(names('sét rat')).toEqual(['Exchange rates'])
-    expect(find(all, 'currency')).toMatchObject([{ c: { label: 'Exchange rates' }, by: 'currency' }])
+    expect(find(all, 'conversion')).toMatchObject([{ c: { label: 'Exchange rates' }, by: 'conversion' }])
   })
   it('puts the group with the best match first, and pages on a tie', () => {
     expect(labels(FULL, 'record')[0]).toEqual(['Actions', ['Record a payment']])

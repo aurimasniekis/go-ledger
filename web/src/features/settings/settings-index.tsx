@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { useSettingsList } from './api'
+import { HINTS } from './hints'
 import { visibleSettings, SETTINGS_PAGES, type SettingsPage } from './nav'
 import { useSettingsProblems } from './settings-layout'
 
@@ -17,6 +18,7 @@ const LINK = 'flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-muted focus-vi
 
 function Row({ page, problems }: { page: SettingsPage; problems: { label: string; tone: 'error' | 'stale' }[] }) {
   const [first] = problems
+  const Hint = HINTS[page.to]
   return (
     <li>
       <Link to={page.to} className={LINK}>
@@ -24,7 +26,7 @@ function Row({ page, problems }: { page: SettingsPage; problems: { label: string
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="block text-sm font-medium">{page.label}</span>
           <span className={cn('block text-xs', first?.tone === 'error' ? 'font-medium text-status-error' : first ? 'font-medium text-status-stale' : 'text-muted-foreground')}>
-            {problems.length ? problems.map((p) => p.label).join(', ') : page.text}
+            {problems.length ? problems.map((p) => p.label).join(', ') : Hint ? <Hint text={page.text} /> : page.text}
           </span>
         </span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground @max-[10rem]:hidden" />

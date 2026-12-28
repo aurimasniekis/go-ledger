@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link, Outlet, useRouterState } from '@tanstack/react-router'
-import { ArrowLeft, CircleAlert, Clock } from 'lucide-react'
+import { CircleAlert, Clock } from 'lucide-react'
 import { holds, useMe } from '@/lib/auth'
 import { cn } from '@/lib/utils'
+import { Breadcrumb } from '@/components/breadcrumb'
 import { HeaderPlace } from '@/components/page-header'
 import { useRatesStatus } from '@/features/rates/api'
 import { useSettingsList } from './api'
@@ -81,10 +82,11 @@ export function SettingsLayout() {
   return (
     <div>
       {!index && (
-        <Link to="/settings" className="mb-1 inline-flex min-h-6 items-center gap-1 rounded-sm text-small text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden">
-          <ArrowLeft aria-hidden className="size-3.5" />
-          Settings
-        </Link>
+        <div className="lg:hidden">
+          <Breadcrumb>
+            <Link to="/settings">Settings</Link>
+          </Breadcrumb>
+        </div>
       )}
       <div ref={setPlace} />
       <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6">

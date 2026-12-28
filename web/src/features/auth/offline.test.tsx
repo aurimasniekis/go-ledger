@@ -289,7 +289,7 @@ const PLACES = [
   },
   {
     place: 'disabling your own account',
-    path: '/admin/users',
+    path: '/settings/users',
     title: 'Disable your account and discard what is not saved?',
     asks: `1 change is not saved yet, waiting for the network. Disabling your account discards it. ${DISABLE_TEXT}`,
     confirm: 'Disable and discard',
@@ -457,7 +457,7 @@ describe.each(PLACES)('signing out from $place while a change waits', (p) => {
 
 describe('disabling your own account with nothing waiting', () => {
   it('marks its button as destructive', async () => {
-    const { user } = open('/admin/users', { 'GET /api/v1/users': ok({ items: [ME, OTHER_ADMIN], next_cursor: null }) })
+    const { user } = open('/settings/users', { 'GET /api/v1/users': ok({ items: [ME, OTHER_ADMIN], next_cursor: null }) })
     await (await PLACES[2]!.ask(user))()
     const q = await screen.findByRole('alertdialog', { name: 'Disable your own account?' })
     expect(within(q).getByRole('button', { name: 'Disable my account' }).className).not.toContain('bg-primary')

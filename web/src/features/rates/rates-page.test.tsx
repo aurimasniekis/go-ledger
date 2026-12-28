@@ -1,10 +1,14 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { findRail, fail, installApi, ok, renderApp, signedIn, type Handler, type Reply } from '@/test/fake-api'
+import { findRail, fail, installApi, ok, renderApp, signedIn as session, type Handler, type Reply } from '@/test/fake-api'
 import type { CachedRate, RatesStatus } from './types'
 
 afterEach(() => vi.unstubAllGlobals())
+
+// The page holds the provider's settings below the cache (ADR-0125), which a person with settings:read reads.
+const providerGroup = { group: 'rates', version: 1, pinned: [], sources: {}, apply_state: { state: 'applied' }, enabled: true, base_url: 'https://rates.example.com', source: 'ECB', timeout: '10s', refresh_interval: '24h', stale_after: '120h' }
+const signedIn = (...args: Parameters<typeof session>) => ({ ...session(...args), 'GET /api/v1/settings': ok({ items: [] }), 'GET /api/v1/settings/rates': ok(providerGroup) })
 
 const rate = (over: Partial<CachedRate> = {}): CachedRate => ({
   provider: 'frankfurter', source: 'ECB', base: 'USD', quote: 'EUR', value: '0.90992', date: '2026-11-20',
@@ -99,7 +103,7 @@ describe('rates page', () => {
     renderApp('/rates')
     expect(await screen.findByText('The rate provider is off')).toBeInTheDocument()
     expect(tile('Provider')).toHaveTextContent('Off')
-    expect(screen.getByRole('link', { name: 'Exchange-rate provider' })).toHaveAttribute('href', '/admin/settings/rates')
+    expect(screen.getByRole('link', { name: 'Exchange-rate provider' })).toHaveAttribute('href', '#rate-provider')
     expect(screen.getByRole('heading', { name: 'No exchange rates cached yet' })).toBeInTheDocument()
     expect(screen.getByText(/The rate provider is off, so nothing has been fetched/)).toBeInTheDocument()
     expect(tile('Last refresh')).toHaveTextContent('No refresh has finished since Ledger started')
@@ -146,7 +150,10 @@ describe('rates page', () => {
     installApi({ ...signedIn(undefined, ['commitments:read', 'rates:read']), 'GET /api/v1/rates/status': ok(status()), 'GET /api/v1/rates': ok({ items: [rate()], next_cursor: null }) })
     renderApp('/month')
     await userEvent.click(await within(await findRail()).findByRole('link', { name: 'Settings' }))
-    expect(await screen.findByRole('heading', { name: 'Exchange rates' })).toBeInTheDocument()
+    // A narrow screen (the test's) lists the settings pages; a wide one opens the first of them.
+    const list = await screen.findByRole('region', { name: 'Money and banks' })
+    await userEvent.click(within(list).getByRole('link', { name: /Exchange rates/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Exchange rates' })).toBeInTheDocument()
   })
 
   it('says when the status could not be loaded instead of showing nothing, while the rates still show', async () => {

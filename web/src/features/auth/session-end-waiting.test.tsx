@@ -39,7 +39,7 @@ async function open(write: Handler = ok({ ...BOB, disabled: true, version: 2 }))
     [WRITE]: write,
   })
   const client = makeQueryClient()
-  const history = createMemoryHistory({ initialEntries: ['/admin/users'] })
+  const history = createMemoryHistory({ initialEntries: ['/settings/users'] })
   render(<App history={history} client={client} />)
   const user = userEvent.setup()
   await screen.findByRole('table', { name: 'Users' })
@@ -87,7 +87,7 @@ describe('a save waiting when the session ends', () => {
     await screen.findByRole('table', { name: 'Users' })
     await settle()
     expect(writes()).toEqual([])
-    expect(history.location.pathname).toBe('/admin/users')
+    expect(history.location.pathname).toBe('/settings/users')
   })
 
   it('is not sent as another person who signs in afterwards', async () => {

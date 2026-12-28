@@ -70,9 +70,8 @@ describe('shell while signed in', () => {
     await userEvent.click(within(tabs()).getByRole('button', { name: 'More' }))
     const sheet = await screen.findByRole('dialog', { name: 'More' })
     expect(within(sheet).getAllByRole('link').map((l) => l.textContent)).toEqual([
-      'Outlook', 'Commitments', 'Review',
+      'Outlook', 'Commitments', 'Review', 'Settings',
       'Categories & labels', 'Merchants', 'Matching rules',
-      'Runtime settings', 'Purposes', 'Bank applications', 'Exchange rates', 'Decision settings', 'Users', 'Roles', 'All API tokens',
       'Security', 'Sessions', 'Your API tokens',
     ])
   })
@@ -107,16 +106,16 @@ describe('shell while signed in', () => {
   })
 
   it('shows the pages of a multi-page area as a row of links with the current one marked', async () => {
-    await open(ADMIN, '/admin/roles')
+    await open(ADMIN, '/settings/roles')
     const area = await screen.findByRole('navigation', { name: 'Settings pages' })
     expect(within(area).getByRole('link', { name: 'Roles' })).toHaveAttribute('aria-current', 'page')
     expect(within(rail()).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('puts the area pages row and the phone pill under the h1, and the top bar beside it, never in a row of its own', async () => {
-    await open(ADMIN, '/admin/roles', { 'GET /api/v1/bank-connections': ok({ items: [] }) })
-    const h1 = await screen.findByRole('heading', { level: 1, name: 'Roles' })
-    const area = await screen.findByRole('navigation', { name: 'Settings pages' })
+    await open(ADMIN, '/merchants', { 'GET /api/v1/bank-connections': ok({ items: [] }) })
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Merchants' })
+    const area = await screen.findByRole('navigation', { name: 'Organise pages' })
     const after = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     expect(after(h1, area)).toBe(true)
     expect(area.closest('[data-shell-after-title]')).not.toBeNull()
@@ -148,10 +147,19 @@ describe('shell while signed in', () => {
   })
 
   it('moves focus to the new page\'s h1 after navigating with the area pages row (S2b code review)', async () => {
-    await open(ADMIN, '/admin/users')
+    await open(ADMIN, '/merchants')
+    await screen.findByRole('heading', { level: 1, name: 'Merchants' })
+    const area = await screen.findByRole('navigation', { name: 'Organise pages' })
+    await userEvent.click(within(area).getByRole('link', { name: 'Categories & labels' }))
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Categories, labels and buckets' })
+    await waitFor(() => expect(h1).toHaveFocus())
+  })
+
+  it('moves focus to the new settings page\'s h1 after choosing it in the list', async () => {
+    await open(ADMIN, '/settings/users')
     await screen.findByRole('heading', { level: 1, name: 'Users' })
-    const area = await screen.findByRole('navigation', { name: 'Settings pages' })
-    await userEvent.click(within(area).getByRole('link', { name: 'Roles' }))
+    const list = await screen.findByRole('navigation', { name: 'Settings pages' })
+    await userEvent.click(within(list).getByRole('link', { name: 'Roles' }))
     const h1 = await screen.findByRole('heading', { level: 1, name: 'Roles' })
     await waitFor(() => expect(h1).toHaveFocus())
   })
