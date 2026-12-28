@@ -1,6 +1,7 @@
 package spending
 
 import (
+	"math/big"
 	"slices"
 	"strings"
 
@@ -53,6 +54,22 @@ type RecurringGroup struct {
 	Year  money.Money
 	Month money.Money // Year / 12, rounded: an average
 	Costs []Cost
+	// SharePermille is Year's part of the currency's year; nil when groups
+	// overlap.
+	SharePermille *int
+}
+
+// permille is part's share of whole in thousandths, half up; 0 of nothing.
+func permille(part, whole money.Decimal) int {
+	scale := max(part.Scale(), whole.Scale())
+	p, errP := part.WithScale(scale)
+	w, errW := whole.WithScale(scale)
+	if errP != nil || errW != nil || w.Sign() == 0 {
+		return 0
+	}
+	n := new(big.Int).Mul(p.Coefficient(), big.NewInt(1000))
+	n.Add(n, new(big.Int).Rsh(w.Coefficient(), 1))
+	return int(n.Div(n, w.Coefficient()).Int64())
 }
 
 // RecurringCurrency is the recurring costs of one currency.
@@ -160,6 +177,10 @@ func ComputeRecurring(cs []Commitment, overlapping bool, today calendar.Date) (R
 		b.cur.Month = b.cur.Year.Average(RecurringMonths)
 		for _, g := range b.groups {
 			g.Month = g.Year.Average(RecurringMonths)
+			if !overlapping {
+				share := permille(g.Year.Amount(), b.cur.Year.Amount())
+				g.SharePermille = &share
+			}
 			slices.SortFunc(g.Costs, func(a, b Cost) int {
 				if n, _ := b.Year.Cmp(a.Year); n != 0 {
 					return n

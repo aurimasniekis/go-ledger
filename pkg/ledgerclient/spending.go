@@ -253,6 +253,8 @@ type RecurringGroup struct {
 	Year         Money           `json:"year"`
 	AverageMonth Money           `json:"average_month"`
 	Costs        []RecurringCost `json:"costs"`
+	// SharePermille is the group's part of the year; nil when groups overlap.
+	SharePermille *int `json:"share_permille"`
 }
 
 // RecurringMonth is what falls due in one month.

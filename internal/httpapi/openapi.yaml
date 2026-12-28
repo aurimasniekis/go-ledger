@@ -9003,8 +9003,9 @@ components:
     RecurringGroup:
       type: object
       additionalProperties: false
-      required: [key, group, year, average_month, costs]
+      required: [key, group, year, average_month, costs, share_permille]
       properties:
+        share_permille: { type: ["integer", "null"], description: Thousandths of the year's total; null when groups overlap. }
         key: { type: ["string", "null"] }
         group: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
         year: { $ref: "#/components/schemas/Money" }

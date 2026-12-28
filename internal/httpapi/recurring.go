@@ -27,11 +27,12 @@ type recurringCostJSON struct {
 type recurringGroupJSON struct {
 	// Key is a kind, or the ID of a category, label or bucket; null for the
 	// commitments without one.
-	Key   *string             `json:"key"`
-	Group *look               `json:"group"`
-	Year  money.Money         `json:"year"`
-	Month money.Money         `json:"average_month"`
-	Costs []recurringCostJSON `json:"costs"`
+	Key           *string             `json:"key"`
+	Group         *look               `json:"group"`
+	Year          money.Money         `json:"year"`
+	Month         money.Money         `json:"average_month"`
+	Costs         []recurringCostJSON `json:"costs"`
+	SharePermille *int                `json:"share_permille"`
 }
 
 type recurringMonthJSON struct {
@@ -170,7 +171,7 @@ func registerRecurringCosts(s *Server, d Deps, todayFn today) {
 				cj.Months = append(cj.Months, recurringMonthJSON{Month: m.Month, Monthly: m.Monthly, LessOften: m.LessOften, LessOftenCommitments: m.LessCounts})
 			}
 			for _, g := range c.Groups {
-				gj := recurringGroupJSON{Key: strPtr(g.Key), Group: looks[g.Key], Year: g.Year, Month: g.Month, Costs: []recurringCostJSON{}}
+				gj := recurringGroupJSON{Key: strPtr(g.Key), Group: looks[g.Key], Year: g.Year, Month: g.Month, SharePermille: g.SharePermille, Costs: []recurringCostJSON{}}
 				for _, cost := range g.Costs {
 					src := byID[cost.CommitmentID]
 					x := recurringCostJSON{CommitmentID: src.ID, Name: src.Name, Kind: src.Kind, Amount: src.Amount, Schedule: src.Schedule, EndDate: src.EndDate, Year: cost.Year}
