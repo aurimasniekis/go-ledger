@@ -47,4 +47,8 @@ export function applyThemePreference(pref: ThemePreference) {
   }
   if (pref === 'system') delete document.documentElement.dataset.theme
   else document.documentElement.dataset.theme = pref
+  // The browser's own bar follows the choice: index.html has one theme-color per theme, picked by its media query.
+  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
+    m.media = pref === 'system' ? `(prefers-color-scheme: ${m.dataset.scheme})` : m.dataset.scheme === pref ? 'all' : 'not all'
+  })
 }

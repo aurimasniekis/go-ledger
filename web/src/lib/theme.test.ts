@@ -19,4 +19,14 @@ describe('theme preference', () => {
     expect(document.documentElement.dataset.theme).toBeUndefined()
     expect(getThemePreference()).toBe('system')
   })
+
+  it('switches the theme-color metas with the choice', () => {
+    document.head.innerHTML = '<meta name="theme-color" data-scheme="light"><meta name="theme-color" data-scheme="dark">'
+    const media = () => [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')].map((m) => m.media)
+    applyThemePreference('dark')
+    expect(media()).toEqual(['not all', 'all'])
+    applyThemePreference('system')
+    expect(media()).toEqual(['(prefers-color-scheme: light)', '(prefers-color-scheme: dark)'])
+    document.head.innerHTML = ''
+  })
 })

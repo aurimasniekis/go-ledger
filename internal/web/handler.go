@@ -25,6 +25,15 @@ const (
 		"img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 
+// contentTypes names the icon and manifest types. Without them the type would depend on the host's MIME tables,
+// which a minimal image does not have.
+var contentTypes = map[string]string{
+	".ico":         "image/x-icon",
+	".png":         "image/png",
+	".svg":         "image/svg+xml",
+	".webmanifest": "application/manifest+json",
+}
+
 // hasDotSegment reports whether any segment of the cleaned path p starts with a dot.
 func hasDotSegment(p string) bool {
 	for _, seg := range strings.Split(p, "/") {
@@ -111,6 +120,9 @@ func Handler(assets fs.FS) http.Handler {
 			}
 		}
 		h := w.Header()
+		if t, ok := contentTypes[path.Ext(name)]; ok {
+			h.Set("Content-Type", t)
+		}
 		if strings.HasPrefix(name, "assets/") {
 			h.Set("Cache-Control", cacheImmutable)
 		} else {
