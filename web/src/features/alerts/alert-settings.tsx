@@ -130,9 +130,9 @@ function KindRow({ k, canWrite }: { k: AlertKindState; canWrite: boolean }) {
   const [before, after = ''] = k.template.split('{value}')
   const id = 'alert-kind-' + k.kind
   return (
-    <li className="flex flex-wrap items-start gap-x-4 gap-y-2 border-t border-border px-4 py-3 sm:px-5 xl:flex-nowrap xl:items-center">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 border-t border-border px-4 py-3 sm:px-5 xl:grid-cols-[auto_minmax(0,1fr)_15rem_8rem_auto] xl:items-center xl:gap-x-4">
       <IconBox icon={ICON[k.kind] ?? Bell} />
-      <div className="min-w-0 flex-1 basis-56">
+      <div className="min-w-0">
         <h3 id={id} className={k.enabled ? 'font-semibold' : 'font-semibold text-muted-foreground'}>
           {k.title}
         </h3>
@@ -148,12 +148,12 @@ function KindRow({ k, canWrite }: { k: AlertKindState; canWrite: boolean }) {
           </p>
         )}
       </div>
-      <div className="order-last flex w-full flex-col gap-0.5 pl-12 text-xs text-muted-foreground xl:order-none xl:w-56 xl:pl-0">
+      <div className="col-start-2 row-start-2 flex flex-col gap-0.5 text-xs text-muted-foreground xl:col-start-3 xl:row-start-1">
         <Standing k={k} />
       </div>
       <select
         aria-label={`${k.title}: where it is told`}
-        className={SELECT + ' order-last ml-11 xl:order-none xl:ml-0'}
+        className={SELECT + ' col-start-2 row-start-3 mx-0 justify-self-start xl:col-start-4 xl:row-start-1'}
         disabled={disabled}
         value={k.pulse ? 'on' : 'off'}
         onChange={(e) => save.mutate({ pulse: e.target.value })}
@@ -161,7 +161,9 @@ function KindRow({ k, canWrite }: { k: AlertKindState; canWrite: boolean }) {
         <option value="off">App</option>
         <option value="on">App, Pulse</option>
       </select>
-      <Switch checked={k.enabled} disabled={disabled} labelledBy={id} onChange={(enabled) => save.mutate({ enabled })} />
+      <div className="col-start-3 row-start-1 xl:col-start-5">
+        <Switch checked={k.enabled} disabled={disabled} labelledBy={id} onChange={(enabled) => save.mutate({ enabled })} />
+      </div>
     </li>
   )
 }
@@ -228,7 +230,7 @@ export function AlertSettingsPage() {
       {reads && (
         <>
           <OpenNow canWrite={holds(grants, 'decisions:write')} />
-          <QueryState query={q} label="alerts">
+          <QueryState query={q} label="alerts" stamp="none">
             {(kinds) => (
               <div className="space-y-4">
                 {GROUPS.map(([group, title]) => (

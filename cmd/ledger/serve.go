@@ -767,7 +767,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 	parts.payments = parts.payments.WithZoneFunc(zone)
 	parts.matches = parts.matches.WithZoneFunc(zone)
 	parts.deferrals = parts.deferrals.WithZoneFunc(zone)
-	var matching httpapi.MatchingRunner = parts.matchingRunner
+	matching := parts.matchingRunner
 	if parts.matchingRunner == nil {
 		engine := parts.matching
 		if engine == nil {

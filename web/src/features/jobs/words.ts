@@ -51,8 +51,8 @@ export const startedBy = (r: JobRun): string =>
 /** Why Run now is not offered; empty when it is. */
 export function whyNotRun(j: Job): string {
   if (j.running) return 'It is running now.'
-  if (!j.startable) return 'It runs by itself and is not started by hand.'
   if (j.on === false) return 'It is switched off.'
+  if (!j.startable) return 'It runs by itself and is not started by hand.'
   if (j.needs_count) return 'It is started from the page where you can say how many items it may take.'
   if (!j.can_start) return 'It cannot run now: what it needs is off or not set up.'
   return ''

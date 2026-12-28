@@ -70,9 +70,9 @@ func (failingStore) Pending(context.Context, int, time.Time, bool, time.Time) ([
 // that triggered it.
 func TestEnrichAfterRefreshNeverFailsTheImport(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	enrichAfterRefresh(context.Background(), nil, log)
-	enrichAfterRefresh(context.Background(), &enrichment.Service{Store: failingStore{}, Learned: enrichment.NewLearned()}, log)
-	enrichAfterRefresh(context.Background(), &enrichment.Service{Store: failingStore{}}, log)
+	_, _ = enrichAfterRefresh(context.Background(), nil, log)
+	_, _ = enrichAfterRefresh(context.Background(), &enrichment.Service{Store: failingStore{}, Learned: enrichment.NewLearned()}, log)
+	_, _ = enrichAfterRefresh(context.Background(), &enrichment.Service{Store: failingStore{}}, log)
 }
 
 type slowStore struct {

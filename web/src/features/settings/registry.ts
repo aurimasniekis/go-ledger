@@ -195,13 +195,14 @@ GROUPS.push(
     members: [
       {
         name: 'channels',
+        section: 'Delivery and checks',
         label: 'Also send new alerts to',
         kind: 'list',
         sensitive: true,
         hint: 'Empty keeps alerts in the app: nothing leaves this machine. The only channel is pulse, which needs Pulse publishing; it sends the kind and the object, never the message or an amount.',
       },
-      { name: 'consent_horizon_days', label: 'Warn about a consent ending within (days)', kind: 'int', hint: 'A whole number from 1 to 365.' },
-      { name: 'interval', label: 'Check for alerts every', kind: 'duration', hint: 'From 1m to 24h.' },
+      { name: 'consent_horizon_days', label: 'Warn about a consent ending within (days)', kind: 'int', section: 'Delivery and checks', hint: 'A whole number from 1 to 365.' },
+      { name: 'interval', label: 'Check for alerts every', kind: 'duration', section: 'Delivery and checks', hint: 'From 1m to 24h.' },
     ],
   },
   {
@@ -210,7 +211,7 @@ GROUPS.push(
     title: 'Job history',
     grant: 'settings',
     summary: 'How long Ledger keeps the runs of its background jobs. The newest runs of each job are always kept.',
-    members: [{ name: 'retention', label: 'Keep runs for', kind: 'duration', hint: 'From 24h to 8760h.' }],
+    members: [{ name: 'retention', label: 'Keep runs for', kind: 'duration', section: 'Retention', hint: 'From 24h to 8760h.' }],
   },
 )
 

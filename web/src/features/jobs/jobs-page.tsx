@@ -77,9 +77,9 @@ function RunNow({ job, primary }: { job: Job; primary?: boolean }) {
   const why = whyNotRun(job)
   return (
     <div className="flex flex-col items-end gap-1">
-      <Button variant={primary ? 'default' : 'outline'} size="sm" className="min-h-11 lg:min-h-9" aria-label={`Run ${job.title} now`} disabled={!!why || !online || start.isPending} title={why || undefined} onClick={() => start.mutate()}>
+      <Button variant={primary ? 'default' : 'outline'} size="sm" className="min-h-11 lg:min-h-9" disabled={!!why || !online || start.isPending} title={why || undefined} onClick={() => start.mutate()}>
         <Play aria-hidden className="size-4" />
-        Run now
+        Run now<span className="sr-only">: {job.title}</span>
       </Button>
       {primary && why && <p className="text-right text-xs text-muted-foreground">{why}</p>}
       {start.error && (
@@ -129,8 +129,10 @@ function Fact({ label, children }: { label: string; children: string }) {
   )
 }
 
+/** The line's values; identifiers are left out, as they say nothing to a reader. */
 const attrText = (attrs: Record<string, unknown>) =>
   Object.entries(attrs)
+    .filter(([k]) => k !== 'id' && !k.endsWith('_id'))
     .map(([k, v]) => `${k}=${String(v)}`)
     .join(' ')
 
@@ -158,7 +160,7 @@ function Log({ run }: { run: JobRun }) {
       <p role="status" className="sr-only">
         {copied}
       </p>
-      <QueryState query={q} label="log">
+      <QueryState query={q} label="log" stamp="none">
         {() =>
           lines.length === 0 ? (
             <p className="px-4 pb-3 text-small text-muted-foreground">{problems ? 'No warnings or errors in this run.' : 'This run wrote no lines.'}</p>
@@ -187,15 +189,15 @@ function RunPanel({ job, runId }: { job: Job; runId: string | undefined }) {
   const q = useJobRuns(job.name, job.running)
   const subject = useSubjectName()
   return (
-    <QueryState query={q} label="runs">
+    <QueryState query={q} label="runs" stamp="none">
       {(runs) => {
         const run = runs.find((r) => r.id === runId) ?? runs[0]
         const earlier = runs.filter((r) => r.id !== run?.id)
         return (
           <div className="space-y-4">
             <Card>
-              <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-                <div>
+              <div className="flex items-start justify-between gap-3 p-4">
+                <div className="min-w-0">
                   <h2 className="font-semibold">
                     {job.title}
                     {run?.subject && `: ${subject(run.subject)}`}
@@ -264,7 +266,7 @@ export function JobsPage() {
           All jobs
         </Link>
       )}
-      <QueryState query={q} label="background jobs">
+      <QueryState query={q} label="background jobs" stamp="none">
         {(jobs) => {
           const selected = jobs.find((j) => j.name === chosen) ?? jobs[0]
           return (
