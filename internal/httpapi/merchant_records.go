@@ -12,6 +12,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
+	"github.com/aurimasniekis/go-ledger/internal/domain/sorting"
 )
 
 // Error codes of the merchant record routes (task M1, ADR-0058). A stale
@@ -121,7 +122,11 @@ func listedMerchants(r *http.Request, st merchants.EntityStore, org organisation
 }
 
 func merchantRecordError(err error) error {
+	var rules *sorting.InUseError
+	var conflict *sorting.ConflictError
 	switch {
+	case errors.As(err, &rules), errors.As(err, &conflict):
+		return sortingError(err)
 	case errors.Is(err, merchants.ErrAliasTaken):
 		return &Error{Status: http.StatusConflict, Code: CodeMerchantAliasTaken, Message: err.Error(), Cause: err}
 	case errors.Is(err, merchants.ErrArchived), errors.Is(err, merchants.ErrMerged):

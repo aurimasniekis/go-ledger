@@ -405,6 +405,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// The same settings and service for a run over stored transactions
 	// (ADR-0120), which shares the pass's lock and wait.
 	var decisionNow atomic.Pointer[decisiontasks.Setup]
+	// The rules and the assistant sort what is new after each enrichment pass.
+	parts.sorting = parts.sorting.WithZoneFunc(zone.ZoneFunc())
+	sorting, stopAssistant := wireAssistant(enrichCtx, parts.sorting, settingsSvc, cfg.Database.Path, parts.matches.WithZoneFunc(zone.ZoneFunc()), facts, log)
+	defer stopAssistant()
+	parts.sorter = sorting
 	engine := bankimport.New(facts, bankimport.Options{Log: log, Meter: app, AfterRefresh: func(refreshCtx context.Context, res bankimport.Result) {
 		// Questions to a model take seconds each and are never part of the
 		// import: they run in the background, one pass at a time. The passes
@@ -440,11 +445,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		// import is stored; its failure never affects the import (E2).
 		// It runs in the background under the application's context, bounded
 		// by enrichmentBudget, and never delays the refresh.
-		enrichInBackground(enrichCtx, enrichLiveState.Service(), log, &enrichRunning, &enrichWG)
+		enrichInBackground(enrichCtx, enrichLiveState.Service(), log, &enrichRunning, &enrichWG, sorting.Sort)
 	}})
 	// One pass at startup also purges remote answers past their retention when
 	// the remote source has been turned off since.
-	enrichInBackground(enrichCtx, enrichLiveState.Service(), log, &enrichRunning, &enrichWG)
+	enrichInBackground(enrichCtx, enrichLiveState.Service(), log, &enrichRunning, &enrichWG, sorting.Sort)
 	// The scheduler always exists: banking.refresh.enabled is a runtime
 	// setting, so a switch through the API starts or stops its passes live.
 	bankLive := newBankingLive(cfg.Banking, providerMap(bankProviders))
@@ -511,7 +516,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		}
 		decisionSvc.Store(svc)
 		decisionNow.Store(decisionSetup(svc, snap.Config().Decisions))
-		decisionTrigger.Store(buildDecisionTrigger(svc, snap.Config().Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app))
+		tr := buildDecisionTrigger(svc, snap.Config().Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app)
+		if tr != nil {
+			tr.Paused = sorting.On
+		}
+		decisionTrigger.Store(tr)
 		return nil
 	}
 	if err := applyDecisions(settingsSvc.Snapshot()); err != nil {
@@ -553,10 +562,12 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	parts.settings = settingsSvc
 	parts.suggestionRuns = newSuggestionRuns(parts, auditLog, facts, decisiontasks.BackfillDeps{
 		Setup: func() decisiontasks.Setup {
-			if s := decisionNow.Load(); s != nil {
-				return *s
+			var s decisiontasks.Setup
+			if now := decisionNow.Load(); now != nil {
+				s = *now
 			}
-			return decisiontasks.Setup{}
+			s.Paused = sorting.On(enrichCtx)
+			return s
 		},
 		Lock: &decisionMu, Wait: &decisionWG, Context: enrichCtx, Meter: app, Log: log,
 	})
@@ -681,6 +692,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// it ended. enrichStop already ran, so none starts now; a running one needs
 	// the database, so it is waited for before the database closes.
 	enrichWG.Wait()
+	sorting.Wait()
 	decisionWG.Wait()
 	parts.matching.WaitAssist()
 	ratesLiveState.Wait()
@@ -739,6 +751,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 	parts.payments = parts.payments.WithZoneFunc(zone)
 	parts.matches = parts.matches.WithZoneFunc(zone)
 	parts.deferrals = parts.deferrals.WithZoneFunc(zone)
+	parts.sorting = parts.sorting.WithZoneFunc(zone)
 	matching := parts.matching
 	if matching == nil {
 		matching = newMatcher(parts.db, al, parts.matches, parts.rules, zone, now, nil, nil, nil)
@@ -763,6 +776,8 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		MerchantSources:     parts.merchantSources,
 		MerchantSourcesFunc: parts.merchantSourcesFunc,
 		Organisation:        parts.organisation,
+		Sorting:             parts.sorting,
+		Sorter:              parts.sorter,
 		Rules:               parts.rules,
 		Suggestions:         parts.suggestions,
 		SuggestionActions:   parts.suggestionTasks,

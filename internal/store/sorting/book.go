@@ -15,6 +15,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/presentation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/sorting"
+	"github.com/aurimasniekis/go-ledger/internal/store/sortingrules"
 )
 
 func fieldErr(field, message string) error {
@@ -239,7 +240,7 @@ func (b *Book) fill(ctx context.Context, tx *sql.Tx, ids []string, out *assistan
 	if err != nil {
 		return err
 	}
-	rules, err := rulesTx(ctx, tx)
+	rules, err := sortingrules.All(ctx, tx)
 	if err != nil {
 		return err
 	}

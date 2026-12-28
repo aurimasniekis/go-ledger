@@ -22,6 +22,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	"github.com/aurimasniekis/go-ledger/internal/store/sortingrules"
 )
 
 var _ organisation.Store = (*Store)(nil)
@@ -518,6 +519,9 @@ func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organ
 			if res.Reassigned, err = s.reassign(ctx, tx, actor, k, id, reassignTo, now); err != nil {
 				return err
 			}
+		}
+		if err := sortingrules.Unused(ctx, tx, id); err != nil {
+			return err
 		}
 		if k == organisation.KindLabel {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM label_assignments WHERE label_id = ?", id); err != nil {

@@ -165,6 +165,29 @@ var (
 	// Monthly view (task C4, ADR-0034, ADR-0096).
 	opGetMonthSummary = operation{ID: "getOccurrencesSummary", Method: http.MethodGet, Path: "/occurrences/summary", Query: []string{"category_id", "label_id", "month"}}
 
+	// Sorting and the assistant (ADR-0122, ADR-0123).
+	opListSortingRules         = operation{ID: "listSortingRules", Method: http.MethodGet, Path: "/sorting-rules", Query: []string{"limit", "cursor", "merchant_id", "category_id"}}
+	opCreateSortingRule        = operation{ID: "createSortingRule", Method: http.MethodPost, Path: "/sorting-rules"}
+	opPreviewSortingRules      = operation{ID: "previewSortingRules", Method: http.MethodPost, Path: "/sorting-rules/preview"}
+	opListSortingRuleProposals = operation{ID: "listSortingRuleProposals", Method: http.MethodGet, Path: "/sorting-rules/proposals"}
+	opGetSortingRule           = operation{ID: "getSortingRule", Method: http.MethodGet, Path: "/sorting-rules/{id}"}
+	opUpdateSortingRule        = operation{ID: "updateSortingRule", Method: http.MethodPatch, Path: "/sorting-rules/{id}"}
+	opDeleteSortingRule        = operation{ID: "deleteSortingRule", Method: http.MethodDelete, Path: "/sorting-rules/{id}"}
+	opPreviewSortingRun        = operation{ID: "previewSortingRun", Method: http.MethodPost, Path: "/sorting-runs/preview"}
+	opStartSortingRun          = operation{ID: "startSortingRun", Method: http.MethodPost, Path: "/sorting-runs"}
+	opListSortingRuns          = operation{ID: "listSortingRuns", Method: http.MethodGet, Path: "/sorting-runs", Query: []string{"limit", "cursor", "kind"}}
+	opGetSortingRun            = operation{ID: "getSortingRun", Method: http.MethodGet, Path: "/sorting-runs/{id}"}
+	opListSortingRunChanges    = operation{ID: "listSortingRunChanges", Method: http.MethodGet, Path: "/sorting-runs/{id}/changes", Query: []string{"limit", "cursor"}}
+	opStopSortingRun           = operation{ID: "stopSortingRun", Method: http.MethodPost, Path: "/sorting-runs/{id}/stop"}
+	opUndoSortingRun           = operation{ID: "undoSortingRun", Method: http.MethodPost, Path: "/sorting-runs/{id}/undo"}
+	opListSortingResults       = operation{ID: "listSortingResults", Method: http.MethodGet, Path: "/sorting-results", Query: []string{"limit", "cursor", "month", "by"}}
+	opGetAssistant             = operation{ID: "getAssistant", Method: http.MethodGet, Path: "/assistant"}
+	opGetAssistantConsent      = operation{ID: "getAssistantConsent", Method: http.MethodGet, Path: "/assistant/consent"}
+	opGrantAssistantConsent    = operation{ID: "grantAssistantConsent", Method: http.MethodPost, Path: "/assistant/consent"}
+	opRevokeAssistantConsent   = operation{ID: "revokeAssistantConsent", Method: http.MethodPost, Path: "/assistant/consent/revoke"}
+	opListAssistantQuestions   = operation{ID: "listAssistantQuestions", Method: http.MethodGet, Path: "/assistant/questions", Query: []string{"limit", "cursor", "transaction_id"}}
+	opAnswerAssistantQuestion  = operation{ID: "answerAssistantQuestion", Method: http.MethodPost, Path: "/transactions/{id}/question/answer"}
+
 	// Cash flow and own-transfer marks (task B6a, ADR-0088).
 	opGetCashFlow       = operation{ID: "getCashFlow", Method: http.MethodGet, Path: "/cash-flow", Query: []string{"month"}}
 	opGetTransferMark   = operation{ID: "getTransactionTransferMark", Method: http.MethodGet, Path: "/transactions/{id}/transfer-mark"}
@@ -235,4 +258,5 @@ var operations = []operation{
 	opGetCashFlow, opGetTransferMark, opSetTransferMark, opClearTransferMark,
 	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlerts, opGetAlert, opDismissAlert,
 	opListDecisionConsents, opGetDecisionConsent, opGrantDecisionConsent, opRevokeDecisionConsent,
+	opListSortingRules, opCreateSortingRule, opPreviewSortingRules, opListSortingRuleProposals, opGetSortingRule, opUpdateSortingRule, opDeleteSortingRule, opPreviewSortingRun, opStartSortingRun, opListSortingRuns, opGetSortingRun, opListSortingRunChanges, opStopSortingRun, opUndoSortingRun, opListSortingResults, opGetAssistant, opGetAssistantConsent, opGrantAssistantConsent, opRevokeAssistantConsent, opListAssistantQuestions, opAnswerAssistantQuestion,
 }

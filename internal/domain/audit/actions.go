@@ -122,7 +122,7 @@ const (
 
 	// Merchant records (task M1, ADR-0058, D-MER 1a). The target is the
 	// merchant (target type "merchant", its id: an identifier, never a name).
-	// Details: via; origin (user or decision) when created; fields when
+	// Details: via; origin (user, decision or assistant) when created; fields when
 	// updated; for a merge, merged_from (the merchant merged away) and the
 	// counts of aliases, decisions, enrichments, categories and labels moved,
 	// of assignments kept and of automatic assignments replaced. Never a name
@@ -432,7 +432,7 @@ var Definitions = map[Action][]Field{
 	MerchantDeleted:                  {f("via", matchVias...), f("label_removals")},
 	MerchantAliasAdded:               {f("via", matchVias...)},
 	MerchantAliasRemoved:             {f("via", matchVias...)},
-	MerchantMerged:                   {f("via", matchVias...), f("merged_from"), f("aliases"), f("decisions"), f("categories"), f("labels"), f("kept"), f("enrichments"), f("replaced")},
+	MerchantMerged:                   {f("via", matchVias...), f("merged_from"), f("aliases"), f("decisions"), f("categories"), f("labels"), f("kept"), f("enrichments"), f("replaced"), f("sorting_rules")},
 	OrganisationDefinitionCreated:    definitionFields(),
 	OrganisationDefinitionUpdated:    definitionFields(f("fields")),
 	OrganisationDefinitionArchived:   definitionFields(),

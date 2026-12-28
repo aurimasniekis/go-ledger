@@ -182,38 +182,38 @@ func titles(ctx context.Context, b assistant.Book, o assistant.Options, l assist
 
 func TestWhyItWaits(t *testing.T) {
 	f := open(t)
-	check := func(want Reason) {
+	check := func(want sorting.Reason) {
 		t.Helper()
 		st, err := f.State(t.Context())
 		if err != nil || st.Reason != want {
 			t.Errorf("%q %v, want %q", st.Reason, err, want)
 		}
 	}
-	check(ReasonNoConsent)
+	check(sorting.ReasonNoConsent)
 	f.Sort()
 	f.idle()
 	if f.prog.acquired != 0 {
 		t.Error("the program was fetched before a consent")
 	}
 	f.agree()
-	check(ReasonReady)
+	check(sorting.ReasonReady)
 	if f.prog.acquired != 1 || !f.On(t.Context()) {
 		t.Errorf("the program was fetched %d times", f.prog.acquired)
 	}
 	f.set.Assistant.SendCounterparty = true
-	check(ReasonConsentChanged)
+	check(sorting.ReasonConsentChanged)
 	f.set.Assistant.SendCounterparty = false
 	f.set.Assistant.APIKey = ""
-	check(ReasonNoCredential)
+	check(sorting.ReasonNoCredential)
 	f.set.Assistant.Credential, f.set.Assistant.OAuthToken = "oauth_token", "not-a-real-token"
-	check(ReasonReady)
+	check(sorting.ReasonReady)
 	f.set.KeyUnreadable = true
-	check(ReasonReady)
+	check(sorting.ReasonReady)
 	f.set.Assistant.Credential = "api_key"
-	check(ReasonKeyUnreadable)
+	check(sorting.ReasonKeyUnreadable)
 	f.set.Assistant.Enabled = false
-	check(ReasonOff)
-	if _, err := f.Grant(t.Context(), alice, []string{"bank_text"}, assistant.ConsentText); !errors.Is(err, ErrListChanged) {
+	check(sorting.ReasonOff)
+	if _, err := f.Grant(t.Context(), alice, []string{"bank_text"}, assistant.ConsentText); !errors.Is(err, sorting.ErrListChanged) {
 		t.Errorf("agreed to another list: %v", err)
 	}
 }
@@ -253,7 +253,7 @@ func TestNewTransactionsAreRead(t *testing.T) {
 	if r := f.lastRun(); r.Planned != 1 || r.Done != 1 || r.StartedBy.UserID != alice.UserID {
 		t.Errorf("%+v", r)
 	}
-	if _, err := f.Start(t.Context(), alice, sorting.RunAssistant, sorting.Scope{}, 0); !errors.Is(err, ErrNothing) {
+	if _, err := f.Start(t.Context(), alice, sorting.RunAssistant, sorting.Scope{}, 0); !errors.Is(err, sorting.ErrNothing) {
 		t.Errorf("started without a count: %v", err)
 	}
 }
@@ -303,8 +303,8 @@ func TestStops(t *testing.T) {
 	if r := f.lastRun(); r.State != sorting.RunStopped || r.Reason != stopConsent {
 		t.Errorf("%+v", r)
 	}
-	var not *NotReadyError
-	if _, err := f.Start(t.Context(), alice, sorting.RunAssistant, sorting.Scope{}, 5); !errors.As(err, &not) || not.Reason != ReasonNoConsent {
+	var not *sorting.NotReadyError
+	if _, err := f.Start(t.Context(), alice, sorting.RunAssistant, sorting.Scope{}, 5); !errors.As(err, &not) || not.Reason != sorting.ReasonNoConsent {
 		t.Errorf("started without a consent: %v", err)
 	}
 }
@@ -326,7 +326,7 @@ func TestWhatStopsTheAssistant(t *testing.T) {
 	}
 	ends(assistant.CodeRateLimited, time.Now().Add(time.Hour))
 	f.ok(start())
-	if st, err := f.State(t.Context()); err != nil || st.Reason != Reason(assistant.CodeRateLimited) || st.Until == nil {
+	if st, err := f.State(t.Context()); err != nil || st.Reason != sorting.Reason(assistant.CodeRateLimited) || st.Until == nil {
 		t.Errorf("%+v %v", st, err)
 	}
 	// A person may try whether it is over; a refused credential must change.
@@ -335,8 +335,8 @@ func TestWhatStopsTheAssistant(t *testing.T) {
 	if r := f.lastRun(); r.State != sorting.RunStopped || r.Reason != string(assistant.CodeCredentialRefused) {
 		t.Errorf("%+v", r)
 	}
-	var not *NotReadyError
-	if err := start(); !errors.As(err, &not) || not.Reason != Reason(assistant.CodeCredentialRefused) {
+	var not *sorting.NotReadyError
+	if err := start(); !errors.As(err, &not) || not.Reason != sorting.Reason(assistant.CodeCredentialRefused) {
 		t.Errorf("tried a refused credential again: %v", err)
 	}
 	f.SettingsChanged(t.Context())
@@ -344,7 +344,7 @@ func TestWhatStopsTheAssistant(t *testing.T) {
 	f.read = titles
 	f.ok(start())
 	f.set.Assistant.Limits.Daily = 1
-	if st, _ := f.State(t.Context()); st.Reason != Reason(assistant.CodeLimitDaily) {
+	if st, _ := f.State(t.Context()); st.Reason != sorting.Reason(assistant.CodeLimitDaily) {
 		t.Errorf("%q at the daily limit", st.Reason)
 	}
 }
@@ -353,7 +353,7 @@ func TestAMissingProgramStopsNothingElse(t *testing.T) {
 	f := open(t)
 	f.prog.err = assistant.ErrProgramAltered
 	f.agree()
-	if st, err := f.State(t.Context()); err != nil || st.Reason != Reason(assistant.CodeProgramMissing) || st.Until == nil {
+	if st, err := f.State(t.Context()); err != nil || st.Reason != sorting.Reason(assistant.CodeProgramMissing) || st.Until == nil {
 		t.Errorf("%+v %v", st, err)
 	}
 	c, err := f.org.CreateDefinition(t.Context(), alice, organisation.KindCategory, organisation.Fields{Name: "Fuel"})

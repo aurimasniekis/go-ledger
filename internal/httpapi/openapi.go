@@ -88,6 +88,10 @@ type Deps struct {
 	// Organisation stores categories, labels, buckets and their assignments
 	// (ADR-0053).
 	Organisation organisation.Store
+	// Sorting keeps the sorting rules and what the runs did, Sorter runs the
+	// rules and the assistant (ADR-0122, ADR-0123).
+	Sorting SortingStore
+	Sorter  Sorter
 	// Suggestions, SuggestionActions and Alerts serve the decision-task routes
 	// (L6c, ADR-0065): model suggestions to review and in-app alerts.
 	Suggestions       SuggestionReader
@@ -214,7 +218,7 @@ func RegisterAPI(s *Server, d Deps) {
 	}
 	registerOccurrences(s, d.Organisation, d.Occurrences, d.Payments, d.Commitments, plans, todayFn, d.Grace, d.Now, monthBanks)
 	registerPayments(s, d.Occurrences, d.Payments, todayFn, d.Grace)
-	registerMatches(s, d.Matches, d.Organisation)
+	registerMatches(s, sortAfterMatch(d.Matches, d.Sorter), d.Organisation)
 	registerMerchants(s, d.Merchants)
 	registerMerchantRecords(s, d.Merchants, d.Organisation)
 	sources := d.MerchantSourcesFunc
@@ -223,7 +227,9 @@ func RegisterAPI(s *Server, d Deps) {
 		sources = func() []MerchantSourceInfo { return static }
 	}
 	registerMerchantSources(s, sources)
-	registerOrganisation(s, d.Organisation)
+	registerOrganisation(s, d.Organisation, d.Sorting, d.Sorter)
+	registerSorting(s, d.Sorting, d.Sorter, todayFn)
+	registerAssistant(s, d.Sorting, d.Sorter)
 	registerRules(s, d.Rules)
 	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts, d.BankFacts)
 	registerDecisionConsents(s, d.Consents)

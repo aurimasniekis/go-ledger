@@ -15,38 +15,14 @@ import (
 	sortingstore "github.com/aurimasniekis/go-ledger/internal/store/sorting"
 )
 
-// Reason says why the assistant reads or why it does not. The values are
-// public.
-type Reason string
-
-// Reasons. A limit, a refusal and an outage have the code of the assistant.
-const (
-	ReasonReady          Reason = "ready"
-	ReasonOff            Reason = "off"
-	ReasonNoCredential   Reason = "no_credential"
-	ReasonKeyUnreadable  Reason = "key_unreadable"
-	ReasonNoConsent      Reason = "no_consent"
-	ReasonConsentChanged Reason = "consent_changed"
-	ReasonUnknown        Reason = "unknown"
-)
-
 // Reasons why Ledger stopped a run.
 const (
 	stopConsent  = "consent_revoked"
 	stopSettings = "settings_changed"
 )
 
-// NotReadyError says why the assistant cannot start.
-type NotReadyError struct{ Reason Reason }
-
-func (e *NotReadyError) Error() string { return "the assistant cannot start: " + string(e.Reason) }
-
-// ErrListChanged means that a person agreed to a list that is not the one in
-// force.
-var ErrListChanged = errors.New("what is sent has changed: read the list again")
-
 // Sends is what the assistant sends with the settings in force.
-func (s *Service) Sends() []assistant.Sent {
+func (s *Service) Sends() []sorting.Sent {
 	set := s.o.Settings().Assistant
 	return assistant.Sends(set.SendCounterparty, set.Allow.Commitments)
 }
@@ -67,48 +43,48 @@ func credential(set config.Assistant) assistant.Credential {
 }
 
 // setUp says what a person still has to do before the assistant can start.
-func (s *Service) setUp(ctx context.Context) (Reason, *sorting.Consent) {
+func (s *Service) setUp(ctx context.Context) (sorting.Reason, *sorting.Consent) {
 	set := s.o.Settings()
 	c, err := s.o.Store.Consent(ctx)
 	t := terms(set.Assistant)
 	switch {
 	case err != nil:
-		return ReasonUnknown, nil
+		return sorting.ReasonUnknown, nil
 	case !set.Assistant.Enabled:
-		return ReasonOff, c
+		return sorting.ReasonOff, c
 	case set.KeyUnreadable && set.Assistant.Credential != "oauth_token":
-		return ReasonKeyUnreadable, c
+		return sorting.ReasonKeyUnreadable, c
 	case credential(set.Assistant).Secret == "":
-		return ReasonNoCredential, c
+		return sorting.ReasonNoCredential, c
 	case c == nil:
-		return ReasonNoConsent, nil
+		return sorting.ReasonNoConsent, nil
 	case !c.Covers(t.Fields, t.TextVersion):
-		return ReasonConsentChanged, c
+		return sorting.ReasonConsentChanged, c
 	}
-	return ReasonReady, c
+	return sorting.ReasonReady, c
 }
 
 // reason is [Service.setUp], then what stopped the assistant, then its limits.
-func (s *Service) reason(ctx context.Context) Reason {
+func (s *Service) reason(ctx context.Context) sorting.Reason {
 	r, _ := s.setUp(ctx)
-	if r != ReasonReady {
+	if r != sorting.ReasonReady {
 		return r
 	}
 	if h := s.halted(); h.code != assistant.CodeOK {
-		return Reason(h.code)
+		return sorting.Reason(h.code)
 	}
 	u, err := s.o.Store.Usage(ctx)
 	if err != nil {
-		return ReasonUnknown
+		return sorting.ReasonUnknown
 	}
 	l := s.o.Settings().Assistant.Limits
 	switch {
 	case u.Today >= l.Daily:
-		return Reason(assistant.CodeLimitDaily)
+		return sorting.Reason(assistant.CodeLimitDaily)
 	case u.MonthlyMicro >= l.MonthlyCostMicroUSD():
-		return Reason(assistant.CodeLimitMonthly)
+		return sorting.Reason(assistant.CodeLimitMonthly)
 	}
-	return ReasonReady
+	return sorting.ReasonReady
 }
 
 // halted returns what stopped the assistant, until its time is over.
@@ -127,24 +103,14 @@ func (s *Service) setHalt(h halt) {
 	s.halt = h
 }
 
-// State is what the Assistant page shows.
-type State struct {
-	Reason Reason
-	// Until is when a rate limit or an outage is over.
-	Until *time.Time
-	// ProgramVersion is the version on the disk, empty before it was fetched.
-	ProgramVersion string
-	Fetching       bool
-	Consent        *sorting.Consent
-	Waiting        sorting.Waiting
-	Usage          sorting.Usage
-	Settings       config.Assistant
-}
-
-// State returns the state of the assistant. The settings in it hold secrets:
-// only whether they are set may be shown.
-func (s *Service) State(ctx context.Context) (State, error) {
-	st := State{Settings: s.o.Settings().Assistant, ProgramVersion: s.o.Program.Installed()}
+// State returns the state of the assistant.
+func (s *Service) State(ctx context.Context) (sorting.AssistantState, error) {
+	set := s.o.Settings()
+	a := set.Assistant
+	t := terms(a)
+	st := sorting.AssistantState{Enabled: a.Enabled, Model: a.Model, Credential: a.Credential, KeySet: a.APIKey != "" || set.KeyUnreadable, TokenSet: a.OAuthToken != "",
+		AfterRefresh: a.Schedule == "after_refresh", SkipTransfers: a.SkipTransfers, OwnProgram: a.ProgramPath != "", ProgramVersion: s.o.Program.Installed(),
+		Sends: s.Sends(), TextVersion: t.TextVersion, DailyLimit: a.Limits.Daily, MonthlyLimitMicro: a.Limits.MonthlyCostMicroUSD()}
 	st.Reason = s.reason(ctx)
 	if h := s.halted(); !h.until.IsZero() {
 		st.Until = &h.until
@@ -160,7 +126,7 @@ func (s *Service) State(ctx context.Context) (State, error) {
 	if st.Consent != nil {
 		since = &st.Consent.GrantedAt
 	}
-	if st.Waiting, err = s.o.Store.Waiting(ctx, since, nil, st.Settings.SkipTransfers); err != nil {
+	if st.Waiting, err = s.o.Store.Waiting(ctx, since, nil, a.SkipTransfers); err != nil {
 		return st, err
 	}
 	st.Usage, err = s.o.Store.Usage(ctx)
@@ -171,7 +137,7 @@ func (s *Service) State(ctx context.Context) (State, error) {
 // tasks for categories and labels pause then (ADR-0122 point 6).
 func (s *Service) On(ctx context.Context) bool {
 	r, _ := s.setUp(ctx)
-	return r == ReasonReady
+	return r == sorting.ReasonReady
 }
 
 // Grant records that a person agreed to what is sent. fields and textVersion
@@ -179,7 +145,7 @@ func (s *Service) On(ctx context.Context) bool {
 func (s *Service) Grant(ctx context.Context, actor audit.Actor, fields []string, textVersion int) (*sorting.Consent, error) {
 	t := terms(s.o.Settings().Assistant)
 	if textVersion != t.TextVersion || !slices.Equal(fields, t.Fields) {
-		return nil, ErrListChanged
+		return nil, sorting.ErrListChanged
 	}
 	c, err := s.o.Store.Grant(ctx, actor, t.Fields, t.TextVersion)
 	if err == nil {
@@ -258,13 +224,13 @@ func (s *Service) readNew(ctx context.Context) error {
 
 func (s *Service) startAssistant(ctx context.Context, actor audit.Actor, scope sorting.Scope, confirmed int) (sorting.Run, error) {
 	switch r := s.reason(ctx); r {
-	case ReasonReady:
-	case Reason(assistant.CodeRateLimited), Reason(assistant.CodeUnavailable), Reason(assistant.CodeBilling), Reason(assistant.CodeProgramMissing), Reason(assistant.CodeProgramFailed):
+	case sorting.ReasonReady:
+	case sorting.Reason(assistant.CodeRateLimited), sorting.Reason(assistant.CodeUnavailable), sorting.Reason(assistant.CodeBilling), sorting.Reason(assistant.CodeProgramMissing), sorting.Reason(assistant.CodeProgramFailed):
 		// A person may try again: it can be over by now.
 		s.setHalt(halt{})
 		s.o.Program.Retry()
 	default:
-		return sorting.Run{}, &NotReadyError{r}
+		return sorting.Run{}, &sorting.NotReadyError{Reason: r}
 	}
 	n, err := s.Count(ctx, sorting.RunAssistant, scope)
 	if err != nil {
@@ -272,7 +238,7 @@ func (s *Service) startAssistant(ctx context.Context, actor audit.Actor, scope s
 	}
 	planned := min(n.Transactions, confirmed)
 	if planned <= 0 {
-		return sorting.Run{}, ErrNothing
+		return sorting.Run{}, sorting.ErrNothing
 	}
 	run, runCtx, err := s.begin(ctx, actor, sorting.RunAssistant, sorting.TriggerPerson, planned)
 	if err != nil {

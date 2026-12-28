@@ -16,6 +16,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/domain/sorting"
 	merchantstore "github.com/aurimasniekis/go-ledger/internal/store/merchants"
+	"github.com/aurimasniekis/go-ledger/internal/store/sortingrules"
 	"github.com/aurimasniekis/go-ledger/internal/store/sqlvalue"
 )
 
@@ -211,7 +212,7 @@ func (d *desk) Save(ctx context.Context, answers []assistant.Answer) ([]assistan
 		if err != nil {
 			return err
 		}
-		rules, err := rulesTx(ctx, tx)
+		rules, err := sortingrules.All(ctx, tx)
 		if err != nil {
 			return err
 		}

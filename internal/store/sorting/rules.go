@@ -13,67 +13,14 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/domain/sorting"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	"github.com/aurimasniekis/go-ledger/internal/store/sortingrules"
 	"github.com/aurimasniekis/go-ledger/internal/store/sqlvalue"
 )
 
 const ruleTarget = "sorting_rule"
 
-// rulesTx returns every rule, oldest first.
-func rulesTx(ctx context.Context, tx *sql.Tx) ([]sorting.Rule, error) {
-	out := []sorting.Rule{}
-	err := each(ctx, tx, func(scan func(...any) error) error {
-		var r sorting.Rule
-		var direction, currency sql.Null[string]
-		var from, below sql.Null[sqlvalue.Amount]
-		var created, updated store.Timestamp
-		if err := scan(&r.ID, &r.Match.MerchantID, &r.Match.Words, &direction, &currency, &from, &below, &r.Set.CategoryID, &r.Set.MerchantID, &r.Set.Title,
-			&r.MadeBy, &r.Enabled, &r.Version, &created, &updated, &r.MerchantName, &r.SetMerchantName); err != nil {
-			return err
-		}
-		r.Match.Direction = sorting.Direction(direction.V)
-		for _, limit := range []struct {
-			v  sql.Null[sqlvalue.Amount]
-			to **money.Money
-		}{{from, &r.Match.AmountFrom}, {below, &r.Match.AmountBelow}} {
-			if !limit.v.Valid {
-				continue
-			}
-			c, err := money.ParseCurrency(currency.V)
-			if err != nil {
-				return err
-			}
-			m, err := money.New(limit.v.V.Decimal, c)
-			if err != nil {
-				return err
-			}
-			*limit.to = &m
-		}
-		r.CreatedAt, r.UpdatedAt = created.Time, updated.Time
-		out = append(out, r)
-		return nil
-	}, "SELECT r.id, coalesce(r.merchant_id, ''), coalesce(r.text_key, ''), r.direction, r.currency, r.amount_from, r.amount_below, coalesce(r.set_category_id, ''), coalesce(r.set_merchant_id, ''),"+
-		" coalesce(r.set_title, ''), r.made_by, r.enabled, r.version, r.created_at, r.updated_at, coalesce(m.display_name, ''), coalesce(s.display_name, '')"+
-		" FROM sorting_rules r LEFT JOIN merchants m ON m.id = r.merchant_id LEFT JOIN merchants s ON s.id = r.set_merchant_id ORDER BY r.id")
-	if err != nil {
-		return nil, err
-	}
-	labels := map[string][]string{}
-	err = each(ctx, tx, func(scan func(...any) error) error {
-		var rule, label string
-		if err := scan(&rule, &label); err != nil {
-			return err
-		}
-		labels[rule] = append(labels[rule], label)
-		return nil
-	}, "SELECT rule_id, label_id FROM sorting_rule_labels ORDER BY rule_id, label_id")
-	for i := range out {
-		out[i].Set.LabelIDs = labels[out[i].ID]
-	}
-	return out, err
-}
-
 func ruleTx(ctx context.Context, tx *sql.Tx, id string) (rule sorting.Rule, all []sorting.Rule, err error) {
-	if all, err = rulesTx(ctx, tx); err != nil {
+	if all, err = sortingrules.All(ctx, tx); err != nil {
 		return rule, nil, err
 	}
 	i := slices.IndexFunc(all, func(r sorting.Rule) bool { return r.ID == id })
@@ -88,7 +35,7 @@ func ruleTx(ctx context.Context, tx *sql.Tx, id string) (rule sorting.Rule, all 
 func (s *Store) Rules(ctx context.Context) ([]sorting.Rule, error) {
 	var out []sorting.Rule
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
-		out, err = rulesTx(ctx, tx)
+		out, err = sortingrules.All(ctx, tx)
 		return err
 	})
 	return out, err
@@ -203,7 +150,7 @@ func (s *Store) SaveRules(ctx context.Context, actor audit.Actor, fields []sorti
 			}
 		}
 		for _, f := range fields {
-			all, err := rulesTx(ctx, tx)
+			all, err := sortingrules.All(ctx, tx)
 			if err != nil {
 				return err
 			}
@@ -316,7 +263,7 @@ func (s *Store) Try(ctx context.Context, tried []sorting.Rule, replaced []string
 				return err
 			}
 		}
-		rules, err := rulesTx(ctx, tx)
+		rules, err := sortingrules.All(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -430,11 +377,29 @@ func (s *Store) Learn(ctx context.Context, transactionID string) (sorting.Lesson
 		if i < 0 {
 			return nil
 		}
-		rules, err := rulesTx(ctx, tx)
+		rules, err := sortingrules.All(ctx, tx)
 		if err != nil {
 			return err
 		}
 		out = sorting.Learn(st.MerchantID, mine[i], mine, rules)
+		return nil
+	})
+	return out, err
+}
+
+// Limit suggests the amount that tells a merchant's categories apart, by the
+// person's choices there; nil when there is none.
+func (s *Store) Limit(ctx context.Context, merchantID string) (*sorting.Limit, error) {
+	var out *sorting.Limit
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		out = nil
+		all, err := s.choices(ctx, tx, merchantID)
+		if err != nil {
+			return err
+		}
+		if l, ok := sorting.SuggestLimit(all[merchantID]); ok {
+			out = &l
+		}
 		return nil
 	})
 	return out, err
@@ -449,7 +414,7 @@ func (s *Store) Proposals(ctx context.Context) ([]sorting.Proposal, error) {
 		if err != nil {
 			return err
 		}
-		rules, err := rulesTx(ctx, tx)
+		rules, err := sortingrules.All(ctx, tx)
 		if err != nil {
 			return err
 		}

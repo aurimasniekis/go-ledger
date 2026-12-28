@@ -7590,7 +7590,18 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObjectAssignments"
+                allOf:
+                  - $ref: "#/components/schemas/ObjectAssignments"
+                  - type: object
+                    required: [remembered]
+                    properties:
+                      remembered:
+                        description: |
+                          For a transaction whose merchant is known: the sorting rule Ledger made of this choice, or the rules it
+                          proposes (ADR-0123). Null when there is nothing to remember, or for a caller without sorting:write.
+                        oneOf:
+                          - $ref: "#/components/schemas/Remembered"
+                          - type: "null"
         "409":
           description: definition_archived.
           content:
@@ -8215,6 +8226,646 @@ paths:
                 $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
+  /sorting-rules:
+    get:
+      operationId: listSortingRules
+      x-ledger-access: sorting:read
+      summary: List sorting rules
+      description: |
+        The rules that give payments a category, labels, a title or a merchant (ADR-0123), oldest first. used counts the
+        transactions that hold a value of the rule now. Administrators only: words are parts of bank text.
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: merchant_id
+          in: query
+          description: Only rules for this merchant (repeat for any of several).
+          schema: {$ref: "#/components/schemas/ID"}
+        - name: category_id
+          in: query
+          description: Only rules that give this category (repeat for any of several).
+          schema: {$ref: "#/components/schemas/ID"}
+      responses:
+        "200":
+          description: One page of rules.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/SortingRule"}
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSortingRule
+      x-ledger-access: sorting:write
+      summary: Create sorting rules
+      description: |
+        Creates one rule from match and set, or with rules several at once: all or none. replaces names rules that go in the
+        same step, as when a merchant's one rule becomes two with an amount limit. A rule changes nothing by itself: it
+        applies to payments that come later, and to stored ones in a run (POST /sorting-runs).
+        A rule that is as specific as another one, can match the same payment and sets something else is refused with 409
+        sorting_rule_conflict; sorting_rules names the other. One rule answers with the rule, several with items.
+        Audited (sorting_rule.created).
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SortingRulesCreate"}
+      responses:
+        "201":
+          description: The rule, or items with the rules.
+          headers:
+            Location:
+              schema:
+                type: string
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema: {oneOf: [{$ref: "#/components/schemas/SortingRule"}, {$ref: "#/components/schemas/SortingRuleItems"}]}
+        "409":
+          description: sorting_rule_conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-rules/preview:
+    post:
+      operationId: previewSortingRules
+      x-ledger-access: sorting:write
+      summary: Try sorting rules
+      description: |
+        Tries rules, saved or not, against the stored transactions and changes nothing. It also needs banking:read (403
+        otherwise). changes counts the transactions whose values would change, fits those that hold them already, kept those
+        that stay because a person set them, other_rule those where another rule decides. When all rules are for one merchant,
+        limit is the amount that tells the categories a person chose there apart.
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              required: [rules]
+              properties:
+                rules: {type: array, minItems: 1, maxItems: 100, items: {$ref: "#/components/schemas/SortingRuleFields"}}
+                replaces: {type: array, items: {$ref: "#/components/schemas/ID"}, description: "Saved rules to leave out while trying."}
+      responses:
+        "200":
+          description: What the rules would do.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingPreview"}
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-rules/proposals:
+    get:
+      operationId: listSortingRuleProposals
+      x-ledger-access: sorting:read
+      summary: Rules from earlier choices
+      description: |
+        Ready rules for merchants where a person chose the same category at least twice and never another one, and that have no
+        rule yet. Create them with POST /sorting-rules and rules.
+      tags: [sorting]
+      responses:
+        "200":
+          description: The proposed rules.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/SortingRuleProposal"}
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-rules/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getSortingRule
+      x-ledger-access: sorting:read
+      summary: Get a sorting rule
+      description: |
+        One rule with its ETag.
+      tags: [sorting]
+      responses:
+        "200":
+          description: The rule.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingRule"}
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateSortingRule
+      x-ledger-access: sorting:write
+      summary: Change a sorting rule
+      description: |
+        A JSON merge patch whose match and set replace the stored ones as a whole. What the rule gave before stays until a run
+        changes it. A learned rule becomes the person's (made_by person). Needs the version in If-Match or the body.
+        Audited (sorting_rule.updated).
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: "#/components/schemas/SortingRulePatch"}
+          application/json:
+            schema: {$ref: "#/components/schemas/SortingRulePatch"}
+      responses:
+        "200":
+          description: The rule.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingRule"}
+        "409":
+          description: version_conflict or sorting_rule_conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSortingRule
+      x-ledger-access: sorting:write
+      summary: Delete a sorting rule
+      description: |
+        The values it gave to transactions stay. Needs If-Match. Audited (sorting_rule.deleted).
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Deleted.
+        "409":
+          description: version_conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs/preview:
+    post:
+      operationId: previewSortingRun
+      x-ledger-access: sorting:write
+      summary: Count what a run would handle
+      description: |
+        Counts the stored transactions a run would handle; nothing is changed or sent. today is how many of them the daily
+        limit of the assistant leaves room for today. For the assistant this also needs integrations:write.
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind: {$ref: "#/components/schemas/SortingRunKind"}
+                rule_ids: {type: array, items: {$ref: "#/components/schemas/ID"}, description: "Only these rules; a run of rules only. Without it, every enabled rule."}
+                from: {type: [string, "null"], format: date, description: "Only transactions placed on this date or later; absent or null for all."}
+      responses:
+        "200":
+          description: The count.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [transactions, today]
+                properties:
+                  transactions: {type: integer, minimum: 0}
+                  today: {type: integer, minimum: 0}
+        "409":
+          description: assistant_not_ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs:
+    post:
+      operationId: startSortingRun
+      x-ledger-access: sorting:write
+      summary: Sort stored transactions
+      description: |
+        Starts a run in the background. confirmed is the number that the person saw in the preview; the run never handles more.
+        kind rules applies the rules. kind assistant lets the assistant read the transactions: **this sends their details to
+        Anthropic, which may charge for it** (ADR-0122), and also needs integrations:write. What a person set is never
+        changed, nor what a rule set by the assistant, and a value that was undone is not written again. One run of a kind goes at a
+        time. Audited (sorting_run.started).
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              required: [kind, confirmed]
+              properties:
+                kind: {$ref: "#/components/schemas/SortingRunKind"}
+                rule_ids: {type: array, items: {$ref: "#/components/schemas/ID"}, description: "Only these rules; a run of rules only. Without it, every enabled rule."}
+                from: {type: [string, "null"], format: date, description: "Only transactions placed on this date or later; absent or null for all."}
+                confirmed: {type: integer, minimum: 1}
+      responses:
+        "202":
+          description: The run.
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingRun"}
+        "409":
+          description: sorting_run_active, nothing_to_sort or assistant_not_ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listSortingRuns
+      x-ledger-access: sorting:read
+      summary: List sorting runs
+      description: |
+        Runs of the rules and of the assistant, newest first, those after a bank refresh included when they changed something.
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: kind
+          in: query
+          description: Only runs of this kind.
+          schema: {$ref: "#/components/schemas/SortingRunKind"}
+      responses:
+        "200":
+          description: One page of runs.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/SortingRun"}
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getSortingRun
+      x-ledger-access: sorting:read
+      summary: Get a sorting run
+      description: |
+        Its progress or its end.
+      tags: [sorting]
+      responses:
+        "200":
+          description: The run.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingRun"}
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs/{id}/changes:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: listSortingRunChanges
+      x-ledger-access: sorting:read
+      summary: What a run changed
+      description: |
+        Every value that the run wrote with the one it replaced, by transaction and field.
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of changes.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/SortingChange"}
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs/{id}/stop:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: stopSortingRun
+      x-ledger-access: sorting:write
+      summary: Stop a sorting run
+      description: |
+        Ends the run at once. What it changed so far stays and can be undone. The body is an empty object. Audited
+        (sorting_run.stopped).
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        "200":
+          description: The run.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingRun"}
+        "409":
+          description: sorting_run_ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs/{id}/undo:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: undoSortingRun
+      x-ledger-access: sorting:write
+      summary: Undo a sorting run
+      description: |
+        Writes the earlier values back where a field still holds what the run wrote; what was changed since stays and is
+        counted in left. Undoing the whole run also removes the labels, merchants and spellings it made, unless something uses
+        them. With transaction_id only that transaction is undone, with field as well only that value. An undone value is never
+        written again by a run. Audited (sorting_run.undone).
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              properties:
+                transaction_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+                field: {oneOf: [{$ref: "#/components/schemas/SortingField"}, {type: "null"}]}
+      responses:
+        "200":
+          description: What was undone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingUndo"}
+        "409":
+          description: sorting_run_active (it has not ended), already_undone or changed_since.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-results:
+    get:
+      operationId: listSortingResults
+      x-ledger-access: sorting:read
+      summary: How a month was sorted
+      description: |
+        The transactions of a month that a rule, the assistant or a person sorted, newest first, and the counts of the whole
+        month. It also needs banking:read (403 otherwise).
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: month
+          in: query
+          description: The month, YYYY-MM; this month in the reporting time zone without it.
+          schema: {type: string, pattern: "^[0-9]{4}-[0-9]{2}$"}
+        - name: by
+          in: query
+          description: Only what was sorted by this.
+          schema: {$ref: "#/components/schemas/SortingBy"}
+      responses:
+        "200":
+          description: One page of transactions.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingResults"}
+        default:
+          $ref: "#/components/responses/Error"
+  /assistant:
+    get:
+      operationId: getAssistant
+      x-ledger-access: integrations:read
+      summary: The state of the assistant
+      description: |
+        Whether the assistant reads transactions and why not, what waits, what was used and the latest run. It never holds a
+        credential: key_set and token_set only say which exist.
+      tags: [assistant]
+      responses:
+        "200":
+          description: The state.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Assistant"}
+        default:
+          $ref: "#/components/responses/Error"
+  /assistant/consent:
+    get:
+      operationId: getAssistantConsent
+      x-ledger-access: integrations:read
+      summary: What the assistant sends
+      description: |
+        The list of what is sent with the settings in force, and the consent if a person gave one.
+      tags: [assistant]
+      responses:
+        "200":
+          description: The list and the consent.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AssistantTerms"}
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: grantAssistantConsent
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Agree to what the assistant sends
+      description: |
+        Records that the person agrees to exactly this list and text. When either is not the one in force, it is refused with
+        409 assistant_consent_changed. When the list grows later, the assistant stops until someone agrees again. Audited
+        (assistant_consent.granted).
+      tags: [assistant]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              required: [fields, text_version]
+              properties:
+                fields: {type: array, minItems: 1, items: {type: string}, description: "The ids of sends that the person saw, in order."}
+                text_version: {type: integer, minimum: 1}
+      responses:
+        "200":
+          description: The list and the consent.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AssistantTerms"}
+        "409":
+          description: assistant_consent_changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /assistant/consent/revoke:
+    post:
+      operationId: revokeAssistantConsent
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Take the consent back
+      description: |
+        Stops the assistant at once; a run that goes on ends. What it sorted stays. Audited (assistant_consent.revoked).
+      tags: [assistant]
+      responses:
+        "200":
+          description: The list, without a consent.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AssistantTerms"}
+        default:
+          $ref: "#/components/responses/Error"
+  /assistant/questions:
+    get:
+      operationId: listAssistantQuestions
+      x-ledger-access: sorting:read
+      summary: Open questions of the assistant
+      description: |
+        Questions about single transactions that wait for a person, with their answers. It also needs banking:read (403 otherwise).
+      tags: [assistant]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: transaction_id
+          in: query
+          description: Only the question about this transaction (repeat for any of several).
+          schema: {$ref: "#/components/schemas/ID"}
+      responses:
+        "200":
+          description: One page of questions.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/AssistantQuestion"}
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions/{id}/question/answer:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: answerAssistantQuestion
+      x-ledger-access: organisation:write
+      summary: Answer a question of the assistant
+      description: |
+        option is the place of the answer in the question's list, counted from 0. A category, label or kind becomes the
+        person's own value; a text answer only closes the question. The transaction is not sent again. It also needs
+        banking:read (403 otherwise).
+      tags: [assistant]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              required: [option]
+              properties:
+                option: {type: integer, minimum: 0, maximum: 3}
+      responses:
+        "200":
+          description: The chosen answer.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [option, remembered]
+                properties:
+                  option: {$ref: "#/components/schemas/AssistantOption"}
+                  remembered: {oneOf: [{$ref: "#/components/schemas/Remembered"}, {type: "null"}]}
+        "409":
+          description: question_answered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
 tags:
   - name: mcp
     description: Model Context Protocol server.
@@ -8248,6 +8899,10 @@ tags:
     description: Categories (two levels, single-valued), labels (flat, many-valued) and buckets (groupings of commitments and accounts), and assigning them to transactions, commitments, accounts and merchants, with the origin of every assignment.
   - name: rules
     description: Optional user-defined expr-lang matching rules that create suggestions (administrators), with a dry run.
+  - name: sorting
+    description: Rules that give payments a category, labels, a title or a merchant, the runs over stored transactions, and what each changed (administrators).
+  - name: assistant
+    description: The optional assistant that reads transactions, its state, its questions, and the consent to what it is sent.
   - name: attention
     description: Counts of what needs the person's attention, each only for the grants the caller holds.
   - name: outlook
@@ -8830,7 +9485,7 @@ components:
                 $ref: "#/components/schemas/SuggestionRunTaskName"
               state:
                 type: string
-                enum: [ready, task_off, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit]
+                enum: [ready, task_off, paused, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit]
                 description: ready, or why the task cannot run now.
               eligible:
                 type: integer
@@ -8923,7 +9578,7 @@ components:
                 $ref: "#/components/schemas/SuggestionRunSkipped"
               stopped:
                 type: [string, "null"]
-                enum: [completed, stopped, task_off, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit, settings_changed, provider_failing, interrupted, error, null]
+                enum: [completed, stopped, task_off, paused, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit, settings_changed, provider_failing, interrupted, error, null]
                 description: Why the task ended; null while it runs.
     PaymentMatchingLatestRun:
       type: object
@@ -12271,6 +12926,332 @@ components:
                 How many assignments the definition has, counted as a delete counts them before answering definition_in_use: for a
                 category, the objects assigned it (not its children's); for a label, the objects carrying it (a person's stored removal
                 is not one); for a bucket, its members. Counted for the whole page in one query.
+    SortingRunKind:
+      type: string
+      description: "What sorts: the rules, or the assistant."
+      enum: [rules, assistant]
+    SortingField:
+      type: string
+      description: "A value that a run can write."
+      enum: [title, branch, kind, merchant, category, labels, fee_of]
+    SortingBy:
+      type: string
+      description: "Who sorted a transaction."
+      enum: [rule, assistant, person]
+    SortingMatch:
+      type: object
+      description: "When a rule applies."
+      additionalProperties: false
+      properties:
+        merchant_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        words: {type: [string, "null"], description: "Words of the bank text, 3 to 200 characters; compared as whole words, ignoring case. Exactly one of merchant_id and words."}
+        direction: {type: [string, "null"], enum: [in, out, null], description: "Only money in or only money out."}
+        amount_from: {description: "From this amount, included; compared without its sign.", oneOf: [{$ref: "#/components/schemas/Money"}, {type: "null"}]}
+        amount_below: {description: "Below this amount, not included.", oneOf: [{$ref: "#/components/schemas/Money"}, {type: "null"}]}
+    SortingSet:
+      type: object
+      description: "What a rule gives. At least one member."
+      additionalProperties: false
+      properties:
+        category_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        label_ids: {type: array, items: {$ref: "#/components/schemas/ID"}}
+        title: {type: [string, "null"], maxLength: 120}
+        merchant_id: {description: "Only for a rule with words.", oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+    SortingRuleFields:
+      type: object
+      description: "When and what (ADR-0123)."
+      additionalProperties: false
+      required: [match, set]
+      properties:
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+    SortingRulesCreate:
+      type: object
+      description: "match and set for one rule, or rules for several."
+      additionalProperties: false
+      properties:
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+        enabled: {type: boolean, default: true}
+        rules: {type: array, minItems: 1, maxItems: 100, items: {$ref: "#/components/schemas/SortingRuleFields"}}
+        replaces: {type: array, items: {$ref: "#/components/schemas/ID"}, description: "Rules that these take the place of; they are deleted in the same step."}
+    SortingRulePatch:
+      type: object
+      description: "match and set replace the stored ones as a whole."
+      additionalProperties: false
+      properties:
+        version: {$ref: "#/components/schemas/Version"}
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+        enabled: {type: boolean}
+    SortingRule:
+      type: object
+      description: "A rule that sorts payments (ADR-0123). It holds words of bank text, so it is for administrators."
+      required: [id, match, set, enabled, merchant_name, set_merchant_name, made_by, used, created_at, updated_at, version]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+        enabled: {type: boolean}
+        merchant_name: {type: [string, "null"], description: "The name of match.merchant_id."}
+        set_merchant_name: {type: [string, "null"], description: "The name of set.merchant_id."}
+        made_by: {type: string, enum: [person, learned], description: "learned: Ledger made it from a choice of the person."}
+        used: {type: integer, minimum: 0, description: "Transactions that hold a value of the rule now."}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        version: {$ref: "#/components/schemas/Version"}
+    SortingRuleItems:
+      type: object
+      description: "Rules that were created together."
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/SortingRule"}}
+    SortingRuleRef:
+      type: object
+      description: "A rule that stands in the way. match and set are there when it contradicts."
+      required: [id]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        merchant_name: {type: string}
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+    SortingRuleProposal:
+      type: object
+      description: "A rule that earlier choices add up to."
+      required: [match, set, merchant_name, choices]
+      properties:
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+        merchant_name: {type: string}
+        choices: {type: integer, minimum: 2}
+    SortingLimit:
+      type: object
+      description: "An amount that tells two categories of a merchant apart."
+      required: [at, below_category_id, from_category_id, rounder]
+      properties:
+        at: {$ref: "#/components/schemas/Money"}
+        below_category_id: {$ref: "#/components/schemas/ID"}
+        from_category_id: {$ref: "#/components/schemas/ID"}
+        rounder: {oneOf: [{$ref: "#/components/schemas/SortingRounderLimit"}, {type: "null"}]}
+    SortingRounderLimit:
+      type: object
+      description: "A rounder limit that puts some payments on the wrong side."
+      required: [at, wrong, example_amount]
+      properties:
+        at: {$ref: "#/components/schemas/Money"}
+        wrong: {type: integer, minimum: 0}
+        example_amount: {$ref: "#/components/schemas/SignedMoney"}
+    Remembered:
+      type: object
+      description: "What Ledger made of a category that a person set: a rule, or rules it proposes in place of the ones in replaces (ADR-0123)."
+      required: [rule, proposed, limit, replaces]
+      properties:
+        rule: {oneOf: [{$ref: "#/components/schemas/SortingRule"}, {type: "null"}]}
+        proposed: {type: array, items: {$ref: "#/components/schemas/SortingRuleFields"}}
+        limit: {oneOf: [{$ref: "#/components/schemas/SortingLimit"}, {type: "null"}]}
+        replaces: {type: array, items: {$ref: "#/components/schemas/ID"}}
+    SortedTransaction:
+      type: object
+      description: "A transaction with what it holds now."
+      required: [id, date, text, amount, title, branch, kind, merchant_id, merchant_name, category_id, category_origin, label_ids]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        date: {type: string, format: date}
+        text: {type: string, description: "The text of the bank."}
+        amount: {$ref: "#/components/schemas/SignedMoney"}
+        title: {type: [string, "null"]}
+        branch: {type: [string, "null"]}
+        kind: {type: [string, "null"]}
+        merchant_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        merchant_name: {type: [string, "null"]}
+        category_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        category_origin: {type: [string, "null"], enum: [user, rule, model, null]}
+        label_ids: {type: array, items: {$ref: "#/components/schemas/ID"}}
+    SortingTried:
+      type: object
+      description: "A transaction that a tried rule matches."
+      required: [transaction, verdict, rule, category_id, differs]
+      properties:
+        transaction: {$ref: "#/components/schemas/SortedTransaction"}
+        verdict: {type: string, enum: [changes, fits, kept, other_rule]}
+        rule: {type: integer, minimum: 0, description: "The place of the rule in the request."}
+        category_id: {description: "The category that all rules together give.", oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        differs: {type: boolean, description: "A person chose another category than the rule gives."}
+    SortingPreview:
+      type: object
+      description: "What tried rules would do."
+      required: [changes, fits, kept, other_rule, limit, items, truncated]
+      properties:
+        changes: {type: integer, minimum: 0}
+        fits: {type: integer, minimum: 0}
+        kept: {type: integer, minimum: 0}
+        other_rule: {type: integer, minimum: 0}
+        limit: {oneOf: [{$ref: "#/components/schemas/SortingLimit"}, {type: "null"}]}
+        items: {type: array, maxItems: 500, items: {$ref: "#/components/schemas/SortingTried"}}
+        truncated: {type: boolean, description: "There are more transactions than items; the counts are complete."}
+    SortingRun:
+      type: object
+      description: "One pass over transactions."
+      required: [id, kind, trigger, state, reason, planned, done, changed, started_by, started_at, ended_at, undone_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        kind: {$ref: "#/components/schemas/SortingRunKind"}
+        trigger: {type: string, enum: [refresh, person]}
+        state: {type: string, enum: [running, finished, stopped, failed, interrupted]}
+        reason: {type: [string, "null"], description: "Why it stopped or failed: person, consent_revoked, settings_changed, a limit (limit_daily, limit_monthly_cost, limit_session_cost, limit_turns, limit_time), or what the assistant ran into. More can be added."}
+        planned: {type: integer, minimum: 0}
+        done: {type: integer, minimum: 0}
+        changed: {type: integer, minimum: 0}
+        started_by: {$ref: "#/components/schemas/MatchActor"}
+        started_at: {type: string, format: date-time}
+        ended_at: {type: [string, "null"], format: date-time}
+        undone_at: {type: [string, "null"], format: date-time}
+    SortingChangeValue:
+      type: object
+      description: "A value and its name, when it is an identifier."
+      required: [value, name]
+      properties:
+        value: {type: string}
+        name: {type: [string, "null"]}
+    SortingChange:
+      type: object
+      description: "A value that a run wrote."
+      required: [transaction_id, field, before, after, source, undone, stands]
+      properties:
+        transaction_id: {$ref: "#/components/schemas/ID"}
+        field: {$ref: "#/components/schemas/SortingField"}
+        before: {type: array, items: {$ref: "#/components/schemas/SortingChangeValue"}}
+        after: {type: array, items: {$ref: "#/components/schemas/SortingChangeValue"}}
+        source: {type: string, description: "The rule (rule:<id>), the commitment (commitment:<id>) or the model."}
+        undone: {type: boolean}
+        stands: {type: boolean, description: "The transaction still holds the value."}
+    SortingUndo:
+      type: object
+      description: "What an undo did."
+      required: [restored, left, removed, kept]
+      properties:
+        restored: {type: integer, minimum: 0, description: "Values written back."}
+        left: {type: integer, minimum: 0, description: "Values changed since, which stay."}
+        removed: {type: integer, minimum: 0, description: "Labels, merchants and spellings of the run that were removed."}
+        kept: {type: integer, minimum: 0, description: "Those that stay because something uses them."}
+    SortingResult:
+      type: object
+      description: "A sorted transaction."
+      required: [id, date, text, amount, title, branch, kind, merchant_id, merchant_name, category_id, category_origin, label_ids, by, rule_id, run_id, said_category_id, new_merchant, new_label_ids]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        date: {type: string, format: date}
+        text: {type: string, description: "The text of the bank."}
+        amount: {$ref: "#/components/schemas/SignedMoney"}
+        title: {type: [string, "null"]}
+        branch: {type: [string, "null"]}
+        kind: {type: [string, "null"]}
+        merchant_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        merchant_name: {type: [string, "null"]}
+        category_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        category_origin: {type: [string, "null"], enum: [user, rule, model, null]}
+        label_ids: {type: array, items: {$ref: "#/components/schemas/ID"}}
+        by: {$ref: "#/components/schemas/SortingBy"}
+        rule_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        run_id: {description: "The last run that changed it.", oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        said_category_id: {description: "The automatic category that the person replaced.", oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        new_merchant: {type: boolean, description: "The run made the merchant."}
+        new_label_ids: {type: array, items: {$ref: "#/components/schemas/ID"}}
+    SortingResults:
+      type: object
+      description: "A month of sorted transactions."
+      required: [month, counts, items, next_cursor]
+      properties:
+        month: {type: string}
+        counts: 
+          type: object
+          required: [transactions, rules, assistant, person, asked]
+          properties:
+            transactions: {type: integer, minimum: 0}
+            rules: {type: integer, minimum: 0}
+            assistant: {type: integer, minimum: 0}
+            person: {type: integer, minimum: 0}
+            asked: {type: integer, minimum: 0}
+        items: {type: array, items: {$ref: "#/components/schemas/SortingResult"}}
+        next_cursor: {type: [string, "null"]}
+    Assistant:
+      type: object
+      description: "The assistant that reads transactions (ADR-0122)."
+      required: [enabled, reason, until, model, credential, key_set, token_set, after_refresh, program, waiting, usage, run]
+      properties:
+        enabled: {type: boolean}
+        reason: {type: string, description: "ready, or why it does not read: off, no_credential, key_unreadable, no_consent, consent_changed, credential_refused, billing, rate_limited, service_unavailable, program_missing, program_failed, unexpected_tools, limit_daily, limit_monthly_cost, unknown. More can be added."}
+        until: {type: [string, "null"], format: date-time}
+        model: {type: string}
+        credential: {type: string, enum: [api_key, oauth_token]}
+        key_set: {type: boolean}
+        token_set: {type: boolean, description: "A token of a Claude account is set on the server."}
+        after_refresh: {type: boolean}
+        program: 
+          type: object
+          required: [version, state]
+          properties:
+            version: {type: [string, "null"]}
+            state: {type: string, enum: [missing, fetching, ready, own]}
+        waiting: 
+          type: object
+          required: [new, old]
+          properties:
+            new: {type: integer, minimum: 0}
+            old: {type: integer, minimum: 0}
+        usage: 
+          type: object
+          description: Transactions read today and this month, and the month's cost in US dollars as Claude Code reports it.
+          required: [today, daily_limit, month, monthly_cost, monthly_cost_limit]
+          properties:
+            today: {type: integer, minimum: 0}
+            daily_limit: {type: integer, minimum: 0}
+            month: {type: integer, minimum: 0}
+            monthly_cost: {type: string}
+            monthly_cost_limit: {type: string}
+        run: {oneOf: [{$ref: "#/components/schemas/SortingRun"}, {type: "null"}]}
+    AssistantTerms:
+      type: object
+      description: "What the assistant sends and whether a person agreed."
+      required: [sends, text_version, consent, covers]
+      properties:
+        sends: 
+          type: array
+          items:
+            type: object
+            required: [id, by_program]
+            properties:
+              id: {type: string}
+              by_program: {type: boolean, description: Claude Code adds it by itself.}
+        text_version: {type: integer, minimum: 1}
+        consent: 
+          oneOf:
+            - type: object
+              required: [fields, text_version, granted_by, granted_at]
+              properties:
+                fields: {type: array, items: {type: string}}
+                text_version: {type: integer}
+                granted_by: {$ref: "#/components/schemas/MatchActor"}
+                granted_at: {type: string, format: date-time}
+            - type: "null"
+        covers: {type: boolean, description: "The consent holds for what is sent now."}
+    AssistantOption:
+      type: object
+      description: "An answer to a question."
+      required: [type, id, name]
+      properties:
+        type: {type: string, enum: [category, label, kind, text]}
+        id: {type: [string, "null"]}
+        name: {type: string}
+    AssistantQuestion:
+      type: object
+      description: "A question of the assistant about a transaction."
+      required: [transaction, question, options, asked_at]
+      properties:
+        transaction: {$ref: "#/components/schemas/SortedTransaction"}
+        question: {type: string}
+        options: {type: array, minItems: 2, maxItems: 4, items: {$ref: "#/components/schemas/AssistantOption"}}
+        asked_at: {type: string, format: date-time}
     MatchingRule:
       type: object
       description: |
@@ -12967,6 +13948,16 @@ components:
             - bank_application_name_in_use
             - definition_archived
             - definition_in_use
+            - sorting_rule_conflict
+            - sorting_rule_in_use
+            - sorting_run_active
+            - sorting_run_ended
+            - nothing_to_sort
+            - already_undone
+            - changed_since
+            - assistant_not_ready
+            - assistant_consent_changed
+            - question_answered
             - duplicate_name
             - merchant_alias_taken
             - merchant_archived
@@ -13002,6 +13993,11 @@ components:
           $ref: "#/components/schemas/Reconciliation"
         reclassification:
           $ref: "#/components/schemas/Reclassification"
+        sorting_rules:
+          type: array
+          description: With sorting_rule_conflict the rule that sets something else for the same payments; with sorting_rule_in_use the rules that use the category, label or merchant.
+          items:
+            $ref: "#/components/schemas/SortingRuleRef"
     ModelRef:
       type: object
       description: The provider and model that said something.

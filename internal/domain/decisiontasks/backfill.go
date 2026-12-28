@@ -38,6 +38,9 @@ const MaxConsecutiveFailures = 3
 type Setup struct {
 	Config decisions.Config
 	Runner Runner
+	// Paused means that the assistant sorts the transactions, so a run asks
+	// nothing (ADR-0122).
+	Paused bool
 }
 
 // BackfillOrganisation is [Organisation] with the bulk read a preview needs
@@ -138,6 +141,7 @@ type TaskState string
 const (
 	TaskReady        TaskState = "ready"
 	TaskOff          TaskState = "task_off"
+	TaskPaused       TaskState = "paused"      // the assistant sorts transactions instead
 	TaskUnavailable  TaskState = "unavailable" // on, but the provider cannot be used (its key, say)
 	TaskNoConsent    TaskState = "no_consent"
 	TaskNoCandidates TaskState = "no_candidates" // no active category or label
@@ -217,10 +221,12 @@ func (b *Backfill) selectFor(ctx context.Context, req Request) (selection, error
 		switch {
 		case !tc.Enabled:
 			p.State = TaskOff
+		case setup.Paused:
+			p.State = TaskPaused
 		case setup.Runner == nil:
 			p.State = TaskUnavailable
 		}
-		if !tc.Enabled {
+		if !tc.Enabled || setup.Paused {
 			sel.preview.Tasks = append(sel.preview.Tasks, p)
 			continue
 		}
@@ -580,6 +586,9 @@ func (b *Backfill) question(started decisions.Config, i int, name decisions.Task
 	switch {
 	case !tc.Enabled:
 		stopTask(TaskOff)
+		return ""
+	case setup.Paused:
+		stopTask(TaskPaused)
 		return ""
 	case setup.Runner == nil:
 		stopTask(TaskUnavailable)

@@ -152,7 +152,7 @@ func (s *Service) pass(ctx context.Context) {
 		s.o.Log.Warn("sorting new transactions with the rules failed", "error", err.Error())
 	}
 	set := s.o.Settings().Assistant
-	if ctx.Err() != nil || s.reason(ctx) != ReasonReady {
+	if ctx.Err() != nil || s.reason(ctx) != sorting.ReasonReady {
 		return
 	}
 	if err := s.fetch(ctx, set); err != nil {
@@ -258,7 +258,7 @@ func (s *Service) Start(ctx context.Context, actor audit.Actor, kind sorting.Run
 		return sorting.Run{}, err
 	}
 	if ids = ids[:min(len(ids), confirmed)]; len(ids) == 0 {
-		return sorting.Run{}, ErrNothing
+		return sorting.Run{}, sorting.ErrNothing
 	}
 	run, runCtx, err := s.begin(ctx, actor, kind, sorting.TriggerPerson, len(ids))
 	if err != nil {
@@ -285,31 +285,21 @@ func (s *Service) background(job jobs.Name, actor audit.Actor, runCtx context.Co
 	})
 }
 
-// ErrNothing means that a run would have nothing to do.
-var ErrNothing = errors.New("there is nothing to sort")
-
-// Preview counts what a run would handle.
-type Preview struct {
-	Transactions int
-	// Today is how many of them the assistant's daily limit leaves for today.
-	Today int
-}
-
 // Count returns what [Service.Start] would handle now.
-func (s *Service) Count(ctx context.Context, kind sorting.RunKind, scope sorting.Scope) (Preview, error) {
+func (s *Service) Count(ctx context.Context, kind sorting.RunKind, scope sorting.Scope) (sorting.Count, error) {
 	if kind == sorting.RunRules {
 		scope.New = false
 		ids, err := s.o.Store.Plan(ctx, scope)
-		return Preview{Transactions: len(ids), Today: len(ids)}, err
+		return sorting.Count{Transactions: len(ids), Today: len(ids)}, err
 	}
 	set := s.o.Settings().Assistant
 	w, err := s.o.Store.Waiting(ctx, nil, scope.From, set.SkipTransfers)
 	if err != nil {
-		return Preview{}, err
+		return sorting.Count{}, err
 	}
 	u, err := s.o.Store.Usage(ctx)
 	n := w.New + w.Old
-	return Preview{Transactions: n, Today: min(n, max(0, set.Limits.Daily-u.Today))}, err
+	return sorting.Count{Transactions: n, Today: min(n, max(0, set.Limits.Daily-u.Today))}, err
 }
 
 // Stop stops a run at once: nothing it does is saved from here on.
@@ -346,17 +336,9 @@ func (s *Service) stopAssistant(ctx context.Context, actor audit.Actor, reason s
 	return err
 }
 
-// Remembered is what Ledger made of a person's choice.
-type Remembered struct {
-	// Rule was made just now.
-	Rule *sorting.Rule
-	// Lesson are the rules it offers instead.
-	Lesson *sorting.Lesson
-}
-
 // Remember learns from a category that a person has just set. It returns nil
 // when there is nothing to say.
-func (s *Service) Remember(ctx context.Context, actor audit.Actor, transactionID string) (*Remembered, error) {
+func (s *Service) Remember(ctx context.Context, actor audit.Actor, transactionID string) (*sorting.Remembered, error) {
 	mode := s.o.Settings().Learning
 	if mode == "off" {
 		return nil, nil
@@ -375,12 +357,12 @@ func (s *Service) Remember(ctx context.Context, actor audit.Actor, transactionID
 		if err != nil {
 			return nil, fmt.Errorf("sorter: making a rule of a choice: %w", err)
 		}
-		return &Remembered{Rule: &rs[0]}, nil
+		return &sorting.Remembered{Rule: &rs[0]}, nil
 	case l.Make != nil:
 		l.Propose, l.Make = []sorting.Fields{*l.Make}, nil
-		return &Remembered{Lesson: &l}, nil
+		return &sorting.Remembered{Lesson: &l}, nil
 	case len(l.Propose) > 0:
-		return &Remembered{Lesson: &l}, nil
+		return &sorting.Remembered{Lesson: &l}, nil
 	}
 	return nil, nil
 }

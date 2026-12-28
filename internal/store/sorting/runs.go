@@ -15,6 +15,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/sorting"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	orgstore "github.com/aurimasniekis/go-ledger/internal/store/organisation"
+	"github.com/aurimasniekis/go-ledger/internal/store/sortingrules"
 )
 
 const runTarget = "sorting_run"
@@ -186,7 +187,7 @@ func importTimes(ctx context.Context, tx *sql.Tx, ids []string) (map[string]time
 func (s *Store) Plan(ctx context.Context, scope sorting.Scope) ([]string, error) {
 	out := []string{}
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rules, err := rulesTx(ctx, tx)
+		rules, err := sortingrules.All(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -233,7 +234,7 @@ func (s *Store) Plan(ctx context.Context, scope sorting.Scope) ([]string, error)
 func (s *Store) ApplyRules(ctx context.Context, run sorting.Run, scope sorting.Scope, ids []string) error {
 	for part := range slices.Chunk(ids, chunk/4) {
 		err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-			rules, err := rulesTx(ctx, tx)
+			rules, err := sortingrules.All(ctx, tx)
 			if err != nil {
 				return err
 			}

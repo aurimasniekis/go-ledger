@@ -41,6 +41,7 @@ import (
 	organisationstore "github.com/aurimasniekis/go-ledger/internal/store/organisation"
 	paymentstore "github.com/aurimasniekis/go-ledger/internal/store/payments"
 	rulestore "github.com/aurimasniekis/go-ledger/internal/store/rules"
+	sortingstore "github.com/aurimasniekis/go-ledger/internal/store/sorting"
 	tokenstore "github.com/aurimasniekis/go-ledger/internal/store/tokens"
 	userstore "github.com/aurimasniekis/go-ledger/internal/store/users"
 )
@@ -77,6 +78,10 @@ type apiParts struct {
 	// cashFlow keeps transfer marks and reads the cash flow's facts (B6a).
 	cashFlow     *cashflowstore.Store
 	organisation *organisationstore.Store
+	// sorting keeps the sorting rules and runs; sorter runs them and the
+	// assistant, set by ledger serve (nil answers those routes with 503).
+	sorting *sortingstore.Store
+	sorter  httpapi.Sorter
 	// rules are the optional matching rules (X2b, ADR-0072).
 	rules *rulestore.Store
 	// suggestions, suggestionTasks and alerts serve the decision-task routes
@@ -160,7 +165,7 @@ func buildAPI(db *store.DB, al auditLog, c config.Auth, kek string, hasher auth.
 	sugg.UseCategoryResetter(org)
 	sugg.UseAssigner(org)
 	return apiParts{consents: decisions.NewConsentService(sugg), suggestions: sugg, suggestionTasks: decisiontasks.New(nil, sugg, org), alerts: alertstore.New(db, al, now, nil), users: us, commitments: commitmentstore.New(db, al, now, nil), payments: paymentstore.New(db, al, now, nil),
-		matches: matchstore.New(db, al, now, nil), merchants: merchantstore.New(db, al, now), cashFlow: cashflowstore.New(db, al, now), organisation: org, rules: rulestore.New(db, al, now, nil), deferrals: deferralstore.New(db, al, now, nil), auth: svc, db: db,
+		matches: matchstore.New(db, al, now, nil), merchants: merchantstore.New(db, al, now), cashFlow: cashflowstore.New(db, al, now), organisation: org, sorting: sortingstore.New(db, al, now, nil), rules: rulestore.New(db, al, now, nil), deferrals: deferralstore.New(db, al, now, nil), auth: svc, db: db,
 		tokens: tokens.NewService(tokenstore.New(db, al), us, tokens.Options{Now: now})}, nil
 }
 

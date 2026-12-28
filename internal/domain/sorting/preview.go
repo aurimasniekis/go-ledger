@@ -30,8 +30,8 @@ type Stored struct {
 	// Commitment is the category of the commitment this payment was confirmed
 	// for, nil without one.
 	Commitment *Held
-	ID   string
-	Date calendar.Date
+	ID         string
+	Date       calendar.Date
 	Transaction
 	MerchantName string
 	Category     Held

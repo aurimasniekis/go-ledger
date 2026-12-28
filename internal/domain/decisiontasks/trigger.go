@@ -65,6 +65,9 @@ type Trigger struct {
 	// Enabled says whether a task is on; a task that is off costs nothing
 	// (no lookup, no request).
 	Enabled func(decisions.TaskName) bool
+	// Paused says that the assistant sorts the transactions, so nothing is
+	// asked here (ADR-0122); it may be nil.
+	Paused func(context.Context) bool
 	// Meter counts every question; it may be nil.
 	Meter Meter
 	// OnError is called once per failed question with its error, so the
@@ -83,7 +86,7 @@ type RefreshStats struct {
 func (t *Trigger) AfterRefresh(ctx context.Context, accounts map[banking.AccountID][]banking.TransactionID) RefreshStats {
 	var st RefreshStats
 	cat, lab := t.on(decisions.TaskCategorisation), t.on(decisions.TaskLabelSuggestion)
-	if !cat && !lab {
+	if !cat && !lab || t.Paused != nil && t.Paused(ctx) {
 		return st
 	}
 	for acct, ids := range accounts {
