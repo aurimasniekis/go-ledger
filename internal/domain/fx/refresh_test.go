@@ -1,8 +1,11 @@
 package fx_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -109,7 +112,7 @@ func TestBackoffNeverExceedsTheIntervalAndHonoursRetryAfter(t *testing.T) {
 }
 
 func TestPermanentFailureSkipsOnlyThatCurrency(t *testing.T) {
-	e := newJobEnv(t, "XXX", "USD")
+	e := newJobEnv(t, "QQQ", "USD")
 	e.prov.FailNext(&fx.ProviderError{Kind: fx.KindPermanent, Provider: "p", Op: "latest", Code: "http_422"})
 	out := e.job.Cycle(t.Context(), 0)
 	// A permanent failure is not an outage: the job waits the full interval
@@ -126,12 +129,22 @@ func TestPermanentFailureSkipsOnlyThatCurrency(t *testing.T) {
 }
 
 func TestTransientFailureAfterAPermanentOneStillBacksOff(t *testing.T) {
-	e := newJobEnv(t, "XXX", "USD")
+	e := newJobEnv(t, "QQQ", "USD")
 	e.prov.FailNext(&fx.ProviderError{Kind: fx.KindPermanent, Provider: "p", Op: "latest", Code: "http_422"})
 	e.prov.FailNext(&fx.ProviderError{Kind: fx.KindUnavailable, Provider: "p", Op: "latest"})
 	out := e.job.Cycle(t.Context(), 0)
 	if !out.Backoff || out.Wait != fx.FirstBackoff {
 		t.Errorf("outcome %+v", out)
+	}
+}
+
+func TestNoCurrencyCodesAreNeverAsked(t *testing.T) {
+	e := newJobEnv(t, "XXX", "XTS", "USD")
+	var log bytes.Buffer
+	e.job.Log = slog.New(slog.NewTextHandler(&log, nil))
+	out := e.job.Cycle(t.Context(), 0)
+	if out.Err != nil || out.Refreshed != 1 || len(e.prov.Calls()) != 1 || strings.Contains(log.String(), "level=WARN") {
+		t.Fatalf("outcome %+v, %d calls, log %s", out, len(e.prov.Calls()), log.String())
 	}
 }
 

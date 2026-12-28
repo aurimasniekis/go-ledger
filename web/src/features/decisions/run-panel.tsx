@@ -5,7 +5,7 @@ import { useOptimisticSave } from '@/lib/optimistic-save'
 import { holds } from '@/lib/auth'
 import { runKey, stopRun } from './api'
 import { FixLink } from './fix-link'
-import { fewerWords, outcomeWords, reason, TASK_WORD } from './run-words'
+import { fewerWords, outcomeWords, reason, refusalFix, TASK_WORD } from './run-words'
 import type { SuggestionRun } from './types'
 
 const DISMISSED = 'ledger.suggestion-run.dismissed'
@@ -55,10 +55,16 @@ export function RunPanel({ run, grants, offline }: { run: SuggestionRun; grants:
                 {why && (
                   <>
                     {' '}
-                    {why.text} <FixLink fix={why.fix} grants={grants} />
+                    {why.text} {/* A refusal below links to where it is put right. */}
+                    {!(t.stopped === 'provider_failing' && t.refusal) && <FixLink fix={why.fix} grants={grants} />}
                   </>
                 )}
                 {fewer && ' ' + fewer}
+                {t.refusal && (
+                  <span className="mt-1 block">
+                    {t.refusal.message} <FixLink fix={refusalFix(t.refusal)} grants={grants} />
+                  </span>
+                )}
               </li>
             )
           })}
@@ -93,7 +99,7 @@ export function RunPanel({ run, grants, offline }: { run: SuggestionRun; grants:
       </div>
       {/* Said once when it changes, not at every step. */}
       <p role="status" className="sr-only">
-        {going ? '' : 'Asking for suggestions ended. ' + run.tasks.map(outcomeWords).join(' ')}
+        {going ? '' : 'Asking for suggestions ended. ' + run.tasks.map((t) => outcomeWords(t) + (t.refusal ? ' ' + t.refusal.message : '')).join(' ')}
       </p>
     </Section>
   )

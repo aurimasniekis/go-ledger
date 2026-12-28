@@ -2,6 +2,7 @@ package decisiontasks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
@@ -153,11 +154,34 @@ func (t *Trigger) run(ctx context.Context, task decisions.TaskName, ask func(con
 	case out.Result.Reason != "":
 		// A provider or policy failure (outage, no consent, budget): the
 		// decision layer reports it as a reason, not an error. Say so.
-		t.fail(ctx, task, fmt.Errorf("no suggestion: %s", out.Result.Reason), st)
+		t.fail(ctx, task, noSuggestion(out.Result), st)
 	default:
 		st.Asked++
 		t.count(task, QuestionAsked)
 	}
+}
+
+// reasonAttrs is what a log line says of a run without a suggestion: the
+// reason, and for a refusal why, with the HTTP status.
+func reasonAttrs(r decisions.Result) []any {
+	out := []any{"reason", string(r.Reason)}
+	if f := r.Refused; f != nil {
+		out = append(out, "provider", r.Provider, "model", f.Model, "refusal", string(f.Reason))
+		if f.Status != 0 {
+			out = append(out, "http_status", f.Status)
+		}
+	}
+	return out
+}
+
+// noSuggestion is the same as an error.
+func noSuggestion(r decisions.Result) error {
+	msg := "no suggestion:"
+	a := reasonAttrs(r)
+	for i := 0; i < len(a); i += 2 {
+		msg += fmt.Sprintf(" %s=%v", a[i], a[i+1])
+	}
+	return errors.New(msg)
 }
 
 // fail counts a question that was not answered. The error it reports may carry

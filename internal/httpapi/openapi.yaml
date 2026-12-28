@@ -8890,7 +8890,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [task, planned, confirmed, total, done, asked, suggested, applied, failed, skipped, stopped]
+            required: [task, planned, confirmed, total, done, asked, suggested, applied, failed, skipped, stopped, refusal]
             properties:
               task:
                 $ref: "#/components/schemas/SuggestionRunTaskName"
@@ -8923,6 +8923,29 @@ components:
                 type: [string, "null"]
                 enum: [completed, stopped, task_off, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit, settings_changed, provider_failing, interrupted, error, null]
                 description: Why the task ended; null while it runs.
+              refusal:
+                description: The latest question of this task that a provider refused; null when none was. It never holds the provider's response text.
+                oneOf:
+                  - type: "null"
+                  - type: object
+                    additionalProperties: false
+                    required: [reason, http_status, provider, model, message]
+                    properties:
+                      reason:
+                        type: string
+                        enum: [model_not_found, key_refused, spend_limit, request_refused, refused]
+                        description: Named only where the provider's documented status or error code supports it; refused otherwise.
+                      http_status:
+                        type: [integer, "null"]
+                        description: The provider's HTTP status; null when the refusal had none.
+                      provider:
+                        type: string
+                      model:
+                        type: string
+                        description: The model name that was sent.
+                      message:
+                        type: string
+                        description: The reason in plain words with what to do.
     PaymentMatchingLatestRun:
       type: object
       description: The latest finished payment-matching run since the server started (X2d).

@@ -69,6 +69,15 @@ type suggestionTaskRunJSON struct {
 	Failed    int                        `json:"failed"`
 	Skipped   map[decisiontasks.Skip]int `json:"skipped"`
 	Stopped   *string                    `json:"stopped"`
+	Refusal   *suggestionRefusalJSON     `json:"refusal"`
+}
+
+type suggestionRefusalJSON struct {
+	Reason     decisions.Refusal `json:"reason"`
+	HTTPStatus *int              `json:"http_status"`
+	Provider   string            `json:"provider"`
+	Model      string            `json:"model"`
+	Message    string            `json:"message"`
 }
 
 type suggestionRunJSON struct {
@@ -103,6 +112,13 @@ func toSuggestionRunJSON(r decisiontasks.Run) suggestionRunJSON {
 	for _, t := range r.Tasks {
 		j := suggestionTaskRunJSON{Task: t.Task, Planned: t.Planned, Confirmed: t.Confirmed, Total: t.Total, Done: t.Done, Asked: t.Asked, Suggested: t.Suggested,
 			Applied: t.Applied, Failed: t.Failed, Skipped: t.Skipped, Stopped: optString(string(t.Stopped))}
+		if f := t.Refused; f != nil {
+			j.Refusal = &suggestionRefusalJSON{Reason: f.Reason, Provider: f.Provider, Model: f.Model, Message: f.Message(f.Provider)}
+			if f.Status != 0 {
+				status := f.Status
+				j.Refusal.HTTPStatus = &status
+			}
+		}
 		out.Tasks = append(out.Tasks, j)
 	}
 	return out

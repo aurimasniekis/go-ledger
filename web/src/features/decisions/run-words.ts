@@ -1,5 +1,5 @@
 // The words of a run over stored transactions (ADR-0120): why a task cannot run, what was left out and what came of it.
-import type { RunSkipped, RunStopReason, RunTask, SuggestionTask } from './types'
+import type { RunRefusal, RunSkipped, RunStopReason, RunTask, SuggestionTask } from './types'
 
 export const TASK_WORD: Record<SuggestionTask, string> = { categorisation: 'Categories', label_suggestion: 'Labels' }
 
@@ -56,6 +56,11 @@ const SKIPPED: [string, string][] = [
   ['no_candidates', 'with nothing to choose from'],
   ['too_many', 'with too many choices'],
 ]
+
+/** Where a refusal is put right; its words come from the server. */
+export function refusalFix(f: RunRefusal): Fix {
+  return f.reason === 'key_refused' || f.reason === 'spend_limit' ? settings('Provider settings') : settings('Task settings', 'tasks')
+}
 
 /** "3 already categorised by you or a rule, 1 waiting for your review"; empty when nothing was left out. */
 export function skippedWords(s: RunSkipped): string {
