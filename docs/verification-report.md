@@ -167,7 +167,7 @@ From the ADRs and documentation; nothing here is hidden behind a claim of comple
 
 **Delivery**
 
-- Releases 0.1.0 to 0.1.4 are published on GitHub (archives, checksums and SBOMs) and as container images on Docker Hub; 0.1.4 is the current published release. Releases 0.1.0 to 0.1.4 are not signed or attested. The Terraform provider has a signed v0.1.1 GitHub release; its Terraform Registry listing is not done yet, so `terraform init` cannot fetch it from the Registry.
+- Releases 0.1.0 to 0.1.4 are published on GitHub (archives, checksums and SBOMs) and as container images on Docker Hub; 0.1.4 is the current published release. Releases 0.1.0 to 0.1.4 are not signed or attested. The Terraform provider has a signed v0.1.2 GitHub release; its Terraform Registry listing is not done yet, so `terraform init` cannot fetch it from the Registry.
 - Accessibility: automated results only; the manual results are pending a person.
 - The ADR index in [decisions/README.md](decisions/README.md) previously missed ADR-0068 and ADR-0070; both lines were added with this report.
 - [docs/plan.md](plan.md) is the early delivery plan and is **badly out of date**: it was last updated on 2026-11-20 and lists only the repository skeleton as done. It now carries a banner pointing here. This report, the decision log below and the ADRs are the current record.
