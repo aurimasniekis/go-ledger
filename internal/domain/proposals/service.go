@@ -96,7 +96,7 @@ func (s Service) payments(ctx context.Context, today calendar.Date) ([]Payment, 
 			if name == "" {
 				name = strings.TrimSpace(t.Description)
 			}
-			p.Key, p.Name = merchants.AliasKey(name), name
+			p.Key, p.Name = aliasKey(name), name
 		}
 		if p.Key != "" {
 			out = append(out, p)
@@ -105,14 +105,23 @@ func (s Service) payments(ctx context.Context, today calendar.Date) ([]Payment, 
 	return out, nil
 }
 
+// aliasKey is [merchants.AliasKey], empty for a name that makes none.
+func aliasKey(name string) string {
+	k, ok := merchants.AliasKey(name)
+	if !ok {
+		return ""
+	}
+	return k
+}
+
 // covered reports whether a recorded commitment already stands for the series.
 func covered(s Series, cs []commitments.Commitment, today calendar.Date) bool {
-	name := merchants.AliasKey(s.Name)
+	name := aliasKey(s.Name)
 	for _, c := range cs {
 		if c.EndDate != nil && c.EndDate.Before(today) || !Same(c.Amount, s.Amount) {
 			continue
 		}
-		other := merchants.AliasKey(c.Name)
+		other := aliasKey(c.Name)
 		if name != "" && other != "" && (strings.Contains(name, other) || strings.Contains(other, name)) {
 			return true
 		}
