@@ -380,6 +380,26 @@ test('on a phone it is switched in the account menu, and signed out in the top r
 const violations = async (page: Page) =>
   (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()).violations.flatMap((v) => v.nodes.map((n) => v.id + ': ' + n.target.join(' ')))
 const SCREENS = () => ['/', '/month?month=' + d.nextMonth, '/outlook?through=' + d.nextMonth, '/accounts', '/transactions', '/commitments?show=all', '/matches']
+test('where large text leaves the top bar no room for the button, the words are above the page', async ({ page }) => {
+  await ghostOnFromStart(page)
+  await signIn(page)
+  const toggle = page.locator('header [data-ghost-toggle]')
+  const note = page.locator('[data-ghost-note]')
+  // 100 % text: the button says it, and nothing is above the page.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/month?month=' + d.nextMonth)
+  await expect(toggle).toContainText('Amounts hidden')
+  await expect(note).toBeHidden()
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await expect(note).toBeInViewport()
+  await expect(toggle).toBeHidden()
+  // A little more room: the icon alone, still under the words.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(toggle).toBeVisible()
+  await expect(toggle).not.toContainText('Amounts hidden')
+  await expect(note).toBeInViewport()
+})
+
 for (const theme of reflowThemes)
   test('nothing scrolls sideways or overlaps at 320 px with 200% text, ' + theme, async ({ page }) => {
     test.setTimeout(120_000)

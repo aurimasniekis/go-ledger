@@ -105,7 +105,7 @@ export function AlertCard({
           {facts.map(([k, v], i) => (
             <Fragment key={k}>
               {i > 0 && ' · '}
-              <TextWithAmounts text={factText(k, String(v))} every={!k.startsWith('days_')} />
+              <TextWithAmounts text={factText(k, String(v))} every={!k.startsWith('days_') && !k.endsWith('_id')} />
             </Fragment>
           ))}
         </p>

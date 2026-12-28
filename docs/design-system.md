@@ -17,7 +17,7 @@ Three choices: **System** (follows the OS), **Light**, **Dark**. The choice is c
 - **One place masks:** `lib/format.ts`. `formatAmount` gives `••••`, `spokenAmount` "amount hidden, Euro", `namedAmount` the words for a name or an option, `hideAmounts` a sentence that Ledger or the server put an amount into, and `hintText` the last digits of an account. Counts go through `formatCount`, which is never masked. `Money` drops the sign and the tint.
 - **Amount fields** are `AmountInput`: dots unless focused, and dots never reach the form's value.
 - **Guard:** `lib/ghost-guard.test.ts` fails when a source file shows an amount or an account hint past that place; each exception is listed there with its reason. `e2e/ghost-mode.spec.ts` looks for the server's own amounts on every page, in the Sheets and in the palette.
-- **Said in words:** `GhostToggle` is filled and reads "Amounts hidden" from lg; below lg the strip `GhostNote` says it above the page.
+- **Said in words:** `GhostToggle` is filled and reads "Amounts hidden" from lg; below lg the strip `GhostNote` says it above the page. Above lg large text can leave the bar no room (`shell/bar-room.ts`): the button then shows its icon alone, or leaves the switch to the account menu, and the strip says it.
 
 ## Tokens
 

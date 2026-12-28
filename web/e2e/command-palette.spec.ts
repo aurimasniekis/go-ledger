@@ -166,7 +166,7 @@ test('a read-only session is offered only what it may use', async ({ page }) => 
   await page.keyboard.press('Control+k')
   await expect(page.getByRole('option').locator('xpath=./span[1]/span[1]')).toHaveText([
     'Home', 'Month', 'Outlook', 'Commitments', 'Payment matches', 'Keyboard shortcuts', 'Categories & labels', 'Security', 'Sessions', 'Your API tokens',
-    'Create an API token', 'Use the light theme', 'Use the dark theme', 'Sign out',
+    'Create an API token', 'Use the light theme', 'Use the dark theme', 'Hide amounts', 'Sign out',
   ])
 })
 

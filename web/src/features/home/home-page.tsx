@@ -5,7 +5,8 @@ import { PageHeader } from '@/components/page-header'
 import { AttentionStrip } from '@/components/attention-strip'
 import { MoneyFitRow } from '@/components/money'
 import { FailedState } from '@/components/state-panels'
-import { DateText, Amount } from '@/components/formatted'
+import { DateText, TextWithAmounts } from '@/components/formatted'
+import { formatAmount } from '@/lib/format'
 import { SheetContent } from '@/components/sheet'
 import { GuardedSheet } from '@/components/sheet-guard'
 import { Button } from '@/components/ui/button'
@@ -134,7 +135,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
       description: (
         <>
           <span className="whitespace-nowrap">
-            <Amount amount={payment.amount.amount} currency={payment.amount.currency} />
+            <TextWithAmounts text={`${formatAmount(payment.amount.amount)} ${payment.amount.currency}`} />
           </span>{' '}
           paid on <DateText value={payment.paid_on} />. Home shows it now.
         </>

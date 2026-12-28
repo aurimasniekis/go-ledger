@@ -43,9 +43,9 @@ export function ThemeToggle({ className }: { className?: string }) {
 
 /**
  * Ghost mode's button (lib/ghost.ts). Its name says the state; on, it is filled and from lg says so in words, so nobody
- * takes the dots for missing data. Below lg GhostNote says it, and on a phone the account menu has the switch.
+ * takes the dots for missing data. Where it says no words GhostNote does, and on a phone the account menu has the switch.
  */
-export function GhostToggle({ className }: { className?: string }) {
+export function GhostToggle({ className, words = true }: { className?: string; words?: boolean }) {
   const on = useGhost()
   const Icon = on ? EyeOff : Eye
   return (
@@ -57,22 +57,22 @@ export function GhostToggle({ className }: { className?: string }) {
       onClick={() => setGhost(!on)}
       className={cn(
         'flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl border shadow-card lg:h-auto lg:min-h-10 lg:min-w-10',
-        on ? 'border-primary bg-primary text-primary-foreground lg:px-3' : 'border-border bg-surface text-muted-foreground hover:bg-muted hover:text-foreground',
+        on ? cn('border-primary bg-primary text-primary-foreground', words && 'lg:px-3') : 'border-border bg-surface text-muted-foreground hover:bg-muted hover:text-foreground',
         FOCUS,
         className,
       )}
     >
       <Icon aria-hidden className="size-4 shrink-0" />
-      {on && <span className="text-small font-semibold max-lg:hidden">Amounts hidden</span>}
+      {on && words && <span className="text-small font-semibold max-lg:hidden">Amounts hidden</span>}
     </button>
   )
 }
 
-/** Below lg: the words at the top of every page while Ghost mode is on. */
-export function GhostNote() {
+/** The words at the top of every page while Ghost mode is on: below lg, and above it where the button has no room for them. */
+export function GhostNote({ always = false }: { always?: boolean }) {
   if (!useGhost()) return null
   return (
-    <aside aria-label="Ghost mode" data-ghost-note className="mb-3 flex items-center justify-center gap-2 rounded-lg bg-primary px-3 py-1 text-small font-semibold text-primary-foreground lg:hidden">
+    <aside aria-label="Ghost mode" data-ghost-note className={cn('mb-3 flex items-center justify-center gap-2 rounded-lg bg-primary px-3 py-1 text-small font-semibold text-primary-foreground', !always && 'lg:hidden')}>
       <EyeOff aria-hidden className="size-4 shrink-0" />
       Amounts hidden
     </aside>

@@ -3,6 +3,7 @@ import { asksAndKeeps, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
+import { setGhost } from '@/lib/ghost'
 import { makeQueryClient } from '@/lib/query'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
@@ -106,6 +107,18 @@ describe('desktop list', () => {
     expect(date).toHaveAttribute('aria-sort', 'descending')
     expect(amount).toHaveAttribute('aria-sort', 'none')
     expect(screen.getByTestId('panel-empty')).toHaveTextContent('No transaction selected')
+  })
+
+  it('gives the amount column one width in Ghost mode, whatever the longest amount is', async () => {
+    start('/transactions', { 'GET /api/v1/transactions': txRoute([tx('t1', { amount: { amount: '-12345678.90', currency: 'EUR' } })]) })
+    const amount = () => within(screen.getByRole('table', { name: /Bank transactions/ })).getAllByRole('columnheader').at(-1)!
+    await table()
+    const wide = amount().style.width
+    expect(wide).not.toBe('')
+    act(() => setGhost(true))
+    expect(amount().style.width).toBe('')
+    act(() => setGhost(false))
+    expect(amount().style.width).toBe(wide)
   })
 
   it('selects a row on click: aria-selected, the address names it, and the panel shows the bank facts above your changes', async () => {

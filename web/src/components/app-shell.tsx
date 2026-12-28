@@ -21,6 +21,7 @@ import { AccountMenu, GhostNote, GhostToggle, ThemeToggle } from '@/components/s
 import { FreshnessPill } from '@/components/shell/freshness-pill'
 import { SLOT_ON_DESKTOP, ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
 import { SignedOutHeader } from '@/components/signed-out'
+import { useBarRoom, type BarRoom } from '@/components/shell/bar-room'
 import { HiddenFieldNote } from '@/components/amount-input'
 import { MoneyScope } from '@/components/money'
 import { documentTitle } from '@/components/shell/nav-model'
@@ -50,6 +51,8 @@ export function AppShell() {
     }),
     [],
   )
+  const [column, setColumn] = useState<HTMLElement | null>(null)
+  const room = useBarRoom(column)
   usePageTitleAndFocus(signedIn)
   const { said, trying, retry } = useOfflineMissing(navigable)
   return (
@@ -67,10 +70,10 @@ export function AppShell() {
                 </a>
                 {navigable && <Rail />}
                 <div className={navigable ? 'lg:pr-3 lg:pl-[6.75rem]' : undefined}>
-                  <div className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-[1320px] px-4 pt-4 pb-8 lg:pt-5'}>
-                    <GhostNote />
+                  <div ref={setColumn} className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-[1320px] px-4 pt-4 pb-8 lg:pt-5'}>
+                    <GhostNote always={room !== 'words'} />
                     <HiddenFieldNote />
-                    {signedIn ? <TopBar navigable={navigable} /> : <SignedOutHeader />}
+                    {signedIn ? <TopBar navigable={navigable} room={room} /> : <SignedOutHeader />}
                     {/* Signed out, the sign-in card says these itself. */}
                     {signedIn && <OfflineBanner said={said} />}
                     {signedIn && <OidcOutcome />}
@@ -109,13 +112,14 @@ export function AppShell() {
  * of the content column, so the page's h1 and description sit on its left. On desktop it holds the search field, the
  * FreshnessPill, the Ghost mode and theme toggles and the avatar; on a phone only the avatar, to the right of the h1 (3.2). It is never
  * wider than the column (long pill at 200 % text): the search field gives up its width first, then the pill wraps.
+ * Ghost mode's button gives way before the pill has to (shell/bar-room.ts).
  */
-function TopBar({ navigable }: { navigable: boolean }) {
+function TopBar({ navigable, room }: { navigable: boolean; room: BarRoom }) {
   return (
     <header data-shell-topbar className="float-right mb-2 ml-3 flex max-w-full items-center gap-2 lg:ml-6">
       {navigable && <SearchTrigger className="min-w-11 shrink-[100000] max-lg:hidden" />}
       {navigable && <FreshnessPill className="max-w-96 min-w-0 max-lg:hidden" />}
-      <GhostToggle className="max-lg:hidden" />
+      <GhostToggle words={room === 'words'} className={cn('max-lg:hidden', room === 'none' && 'hidden')} />
       <ThemeToggle className="max-lg:hidden" />
       <AccountMenu />
     </header>
