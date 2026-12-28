@@ -386,6 +386,14 @@ var Definitions = map[Action][]Field{
 	CommitmentUpdated: {f("fields")},
 	CommitmentDeleted: {f("kind"), f("unpaid_occurrences_removed"), f("cancelled_referenced"), f("archived")},
 
+	BudgetCreated:     {f("currency")},
+	BudgetUpdated:     {f("from_month"), f("ended", "true", "false")},
+	BudgetDeleted:     {f("currency")},
+	ContractSet:       {f("kind", "lease", "loan", "installments", "fixed_term")},
+	ContractRemoved:   {f("kind", "lease", "loan", "installments", "fixed_term")},
+	ProposalAccepted:  {f("commitment_id")},
+	ProposalDismissed: {},
+
 	OccurrencesRegenerated: {f("effective_from"), f("created"), f("updated"), f("removed"), f("kept_paid"), f("kept_history"), f("removed_out_of_range"), f("kept_override"), f("cancelled_referenced")},
 
 	ManualPaymentRecorded:          {f("payment_id"), f("currency")},
