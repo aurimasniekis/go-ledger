@@ -822,6 +822,25 @@ describe('consent callback', () => {
     expect(screen.getByText('The earlier access may still be open at the bank')).toBeInTheDocument()
   })
 
+  it.each([
+    ['enablebanking', true, true],
+    ['fake', true, false],
+    ['enablebanking', false, false],
+  ])('after a renewal by %s with the earlier access not ended: %s, links to Enable Banking: %s', async (provider, failed, linked) => {
+    installApi({ ...signedIn(), ...list(), 'POST /api/v1/bank-connections/complete': ok(connection({ provider, previous_session_end_failed: failed || undefined })) })
+    renderApp('/connections/callback?state=s1&code=c1')
+    expect(await screen.findByRole('heading', { name: 'Access to Fake Bank is renewed' })).toBeInTheDocument()
+    const link = screen.queryByRole('link', { name: 'enablebanking.com/data-sharing-consents' })
+    if (linked) {
+      expect(link).toHaveAttribute('href', 'https://enablebanking.com/data-sharing-consents')
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    } else expect(link).not.toBeInTheDocument()
+    const way = screen.queryByText(/To end the earlier access, and keep the one you just approved, look in your online bank/)
+    if (failed) expect(way).toBeInTheDocument()
+    else expect(way).not.toBeInTheDocument()
+  })
+
   it('follows a first fetch that outlives its request until it ends', async () => {
     const user = userEvent.setup()
     let polls = 0

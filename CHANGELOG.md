@@ -6,6 +6,11 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **An icon for the app, and it can be installed** (web): browser tabs and home screens show the Ledger mark, the sign-in page included, and a web app manifest lets a browser install Ledger in a window of its own. There is no service worker: installed or not, Ledger needs its server.
+- **Where to end a bank's access, after a renewal too:** since 0.1.4 the web UI names Enable Banking's page after a disconnect that did not end the access at the bank. It now does so also after a renewal that could not end the earlier access, and the [Enable Banking guide page](site/guide/enable-banking.md) says it too.
+
 ## [0.1.4] - 2026-12-26
 
 Bank connections and sign-in move to the new design, a disconnected bank can be deleted and no longer counts in totals, a rejected match can be undone in the web UI, and there is a command palette. Many fixes make the screens say only what is known after a lost answer. A fault of 0.1.0 to 0.1.3, where **Dismiss** could confirm a payment, is fixed. Migrations 0045, 0046 and 0047 run on the first start; back up with `ledger backup` before upgrading. Details are in [the release notes](docs/release-notes/v0.1.4.md).

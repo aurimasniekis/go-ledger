@@ -3,7 +3,12 @@
 // 'unsafe-inline' for scripts.
 try {
   var t = localStorage.getItem('ledger.theme')
-  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
+  if (t === 'light' || t === 'dark') {
+    document.documentElement.dataset.theme = t
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+      m.media = m.dataset.scheme === t ? 'all' : 'not all'
+    })
+  }
 } catch (e) {
   // Storage is unavailable: follow the system preference.
 }
