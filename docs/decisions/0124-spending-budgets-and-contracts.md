@@ -29,7 +29,7 @@ how much of it is paid or left. The commitments page starts empty although the t
    sum due in the next 12 months from the schedule, and a twelfth of it, called an average and rounded only when shown.
 8. **Contract:** `commitment_contracts` adds to a commitment its type (lease, loan, instalments, fixed term), the
    signing date, and optional amounts: total, deposit, final payment, paid before Ledger. The end is the commitment's
-   end date.
+   end date. A contract number has no field: a commitment has none, and a person can write it in the notes.
    - paid = paid before + payments of its occurrences in its currency;
    - left = what is still open of past occurrences + the planned ones to the end; the final payment is shown apart;
    - time left = from today to the end; progress = paid of paid and left. A total the person entered is shown beside the

@@ -62,6 +62,17 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
     batch. A value the person turned down or undid is refused. A bad field is refused with a reason the assistant can
     correct once; the others are saved.
 12. A transaction left out is `unsure` or `failed`, asked again at most twice, and keeps its fallback title.
+13. **It may ask** (C-MONEY-4). Instead of guessing, `save` takes a question of at most 200 characters and two to four
+    options, each one of `{"category_id"}`, `{"label_id"}`, `{"kind"}` or `{"text"}` (at most 40 characters). The
+    outcome is then `asked`. Ledger checks the options like any answer and writes the names of categories, labels and
+    kinds itself. The question stands on the Assistant page and in the row; one press answers it, and "Other" opens the
+    normal choice.
+    - A category, label or kind becomes the person's own value and counts as a choice by hand (ADR-0123).
+    - A text option such as "Private" sets nothing: it closes the question and leaves the values as they are.
+    - An answer, or setting the asked value elsewhere, sets `resolved_at`; the question keeps its text. Undoing the run
+      closes its open questions. A transaction that was asked about is not sent again by itself.
+    - The text comes from a model that read bank text: it is shown as plain text, needs `banking:read`, and goes through
+      `hideAmounts`.
 
 ### Limits (settings, with defaults)
 
@@ -80,26 +91,26 @@ converted to whole millionths of a dollar at the boundary. With a subscription t
 
 ### The program
 
-13. `go-x/claude/dist` fetches Claude Code on first use, not when the image is built. It goes to `claude/` beside the
+14. `go-x/claude/dist` fetches Claude Code on first use, not when the image is built. It goes to `claude/` beside the
     database, about 340 MB, one version kept. The version is pinned to the one go-x is tested with; its SHA-256 per
     platform is in Ledger's code, because `dist` checks the file against the manifest but not the manifest's signature.
     `dist` has no option for a fixed hash, so Ledger compares `Installed.SHA256` with its own before the first start.
     `assistant.program_path` names a program that is already there, for a machine without that access.
-14. **The image's base changes** from `distroless/static` to `distroless/base-nossl`: the program needs glibc. Tried on
+15. **The image's base changes** from `distroless/static` to `distroless/base-nossl`: the program needs glibc. Tried on
     2026-12-28 with version 2.1.317: on static it does not start; on base-nossl it starts as non-root, read-only, with
     no shell, and with `--tools=` it reported an empty tool list. musl systems need the musl build, which `dist` picks.
 
 ### The credential
 
-15. Settings, group `assistant`, has one secret field: an **API key**, write-only, sealed as an integration secret
+16. Settings, group `assistant`, has one secret field: an **API key**, write-only, sealed as an integration secret
     (ADR-0066). The **long-lived token** works too, but only from the environment (`LEDGER_ASSISTANT_OAUTH_TOKEN`) or a
     file (`assistant.oauth_token_file`), set by whoever runs Ledger. It is a deployment setting: the settings API
-    neither takes nor stores it, and the page only says that one is set. If both exist, `assistant.credential` (api_key
-    or oauth_token) decides, and only that one is passed on. Both go to the log redactor, are never returned, and reach
-    Claude Code only in the environment of its process.
-16. A long-lived token from `claude setup-token` lasts one year and needs a paid plan. Bare mode ignores it, so
-    `WithBare` is not used; the price is point 18.
-17. **Why no token field:** Claude Code's legal page says developers may not "collect, store, or intermediate Claude.ai
+    neither takes nor stores it, and the page shows it as a state: "token set on the server". If both exist,
+    `assistant.credential` (api_key or oauth_token) decides, and only that one is passed on. Both go to the log
+    redactor, are never returned, and reach Claude Code only in the environment of its process.
+17. A long-lived token from `claude setup-token` lasts one year and needs a paid plan. Bare mode ignores it, so
+    `WithBare` is not used; the price is point 19.
+18. **Why no token field:** Claude Code's legal page says developers may not "collect, store, or intermediate Claude.ai
     credentials or session tokens", and Ledger is public software. The page also forbids routing requests through plan
     credentials "on behalf of their users" and says that running Claude Code in a product requires the Commercial Terms
     of Service; it allows an end user their own subscription with the unmodified program. Whether that fits Ledger is a
@@ -109,21 +120,21 @@ converted to whole millionths of a dollar at the boundary. With a subscription t
 
 ### What is sent, and consent
 
-18. To Anthropic: for each transaction the bank's text, amount, currency, date, direction and fixed values; the names of
+19. To Anthropic: for each transaction the bank's text, amount, currency, date, direction and fixed values; the names of
     categories, labels, merchants and candidate commitments with amount and due date; similar transactions and
     corrections, bank text included. Claude Code itself adds the account's e-mail, the working directory's name and the
     date; no option but bare mode removes that.
-19. Never sent: balances, account names and numbers, notes, users, other secrets. Before sending, IBANs and runs of six
+20. Never sent: balances, account names and numbers, notes, users, other secrets. Before sending, IBANs and runs of six
     or more digits are cut out of the text. The separate counterparty field is sent only with
     `assistant.send_counterparty` (default off), but the bank's text of a transfer can hold a person's name. Transfers
     are sent like all others, the consent says so, and `assistant.skip_transfers` (default off) leaves them out
     (C-MONEY-3).
-20. Nothing starts without a stored consent (`assistant_consents`) that lists exactly these fields. A longer list needs
+21. Nothing starts without a stored consent (`assistant_consents`) that lists exactly these fields. A longer list needs
     a new consent. Revoking stops the run at once.
 
 ### Bank text is untrusted
 
-21. A shop can choose its name, so text may carry instructions. The text is a JSON value in a data block that the system
+22. A shop can choose its name, so text may carry instructions. The text is a JSON value in a data block that the system
     prompt says to treat as data. The real protection is what the tools can do: name and group the batch's transactions,
     and create the few things of point 5. **A spelling reaches further than the batch:** every identified answer with
     that name then belongs to the merchant (ADR-0058), and a rule on that merchant can set categories. So a spelling
@@ -133,7 +144,7 @@ converted to whole millionths of a dollar at the boundary. With a subscription t
 
 ### Without the assistant
 
-22. No token, no consent, switched off, a limit or an outage: rules still run, the fallback title is shown, everything
+23. No token, no consent, switched off, a limit or an outage: rules still run, the fallback title is shown, everything
     can be edited by hand, and the row and page say why it waits. An import never waits for the assistant.
 
 ## Size and cost (estimates, not measured)

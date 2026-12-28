@@ -16,8 +16,9 @@ and the contracts between the tasks. All examples are invented.
 - No screen says or suggests that money is safe to spend.
 - Tests run offline: `headlesstest` and `disttest` stand in for Claude Code, a local server for logo.dev, a stub for
   Iconify. Test data is invented.
-- Screens follow the mocks when they arrive, at 1440x900 and 390x844 in both themes, with Ghost mode on and off. Where a
-  mock and this plan differ in looks, the mock wins; where they differ in what is stored or sent, ask control.
+- Screens follow the approved mocks (branch `design/mocks-understand-money`, folder `design/understand-money`), at
+  1440x900 and 390x844 in both themes, with Ghost mode on and off. Where a mock and this plan differ in looks, the mock
+  wins; where they differ in what is stored or sent, ask control.
 - New screens fill themselves from the transactions. An empty page says what will appear and why it is empty.
 
 ## 2. Working side by side
@@ -138,12 +139,15 @@ client method, the permission matrix, an audit action and OpenAPI.
   "labels": [{"id": "…", "name": "Subscription", "color": "blue", "icon": null, "origin": "user", "source": ""}],
   "fee_of": null,
   "fees": ["<transaction id>"],
-  "reading": "waiting"
+  "reading": "waiting",
+  "question": null
 }
 ```
 
-`reading` is waiting, read, unsure, failed or off. With `title.origin` = `fallback` nothing is stored. Title, branch and
-merchant are null without `banking:read` and `merchants:read`.
+`reading` is waiting, read, asked, unsure, failed or off; once a question is closed it is read. `question` is null or
+the open one: `{"text": "…", "options": [{"category_id": "…", "name": "Snacks"}, {"text": "Private"}]}`. With
+`title.origin` = `fallback` nothing is stored. Title, branch, merchant and question are null without `banking:read` and
+`merchants:read`.
 
 | Route | Does | Grant |
 | - | - | - |
@@ -169,6 +173,8 @@ existing tools.
 | `GET /sorting-runs`, `/{id}`, `/{id}/changes` | progress and what changed | sorting:read |
 | `POST /sorting-runs/{id}/stop`, `/{id}/undo` | stop; undo values and what the run created, with the number left as they were | sorting:write |
 | `GET /assistant` | on or off and why, waiting, today's and this month's use, program version | integrations:read |
+| `GET /assistant/questions` | open questions with their options; open commitment proposals stand beside them on the page | sorting:read, banking:read |
+| `POST /transactions/{id}/question/answer` | `{option}`, its place in the list: sets the value as the person's own, or only closes the question for a text option; 409 when it is closed | organisation:write, banking:read |
 | `GET`, `POST /assistant/consent`, `POST …/revoke` | consent with its exact fields | integrations:write, recent sign-in |
 | settings `assistant`, `learning` | ADR-0122, ADR-0123 | integrations, settings |
 
@@ -252,7 +258,8 @@ shows it.
 
 **Goal.** New payments arrive named, sorted and labelled; a correction is made once.
 
-**Screens.** Settings: Assistant (API key, consent, limits, use this month) and Learning and rules; the notice after a
+**Screens.** Settings: Assistant (API key, consent, limits, use this month, learning, "token set on the server" as a
+state); Assistant under Review with its questions, what it did and what it learned (the rules); the notice after a
 correction; rule editor with the payments it would change; "Sort old transactions" with its count, progress, result,
 undo.
 
@@ -283,6 +290,10 @@ undo.
     with 2.1.346).
 11. ADR-0122's table has measured numbers for a run of 20 and a run of 2 invented transactions. Real use needs a
     credential: without one from the operator, the table stays marked as an estimate and the report says so.
+12. A question is answered with one press on the Assistant page and in the row. A category, label or kind is then the
+    person's own value; a text option changes nothing. The question is gone in both places, and the transaction is not
+    sent again. A question with fewer than two or more than four options, or with an unknown or archived one, is
+    refused.
 
 **Tests.** Rules: table tests for order, ranges at the exact limit, conflicts, currencies, incoming; choices told apart;
 session with `headlesstest` for a good answer, a half answer, a wrong ID, an unknown tool, a rate limit, a refused
@@ -312,7 +323,7 @@ contract view; a tile on Home.
 5. A budget shows used and left, near and over in words as well as colour. Changing it from January leaves December as
    it was.
 6. A contract with an end shows paid, left, months left and progress, also with payments made before Ledger, and says
-   when its figures do not meet the entered total.
+   when its figures do not meet the entered total. It shows no contract number (the mock does): there is no field.
 7. A monthly series becomes a proposal with its payments; accepting fills in the form; dismissing keeps it away.
 8. With transactions and nothing else set up, Spending and the proposals are not empty.
 9. A budget amount in another currency than its budget is refused by the store (test): the schema alone accepts it.
@@ -334,15 +345,16 @@ cannot be split; the page does not hide this (section 10).
 **Accepted when**
 
 1. All settings that exist today are reachable in the new list and no settings page has tabs or segments. Every old
-   address leads to its new page (test over all of them). On a phone the list is a page with a way back.
+   address leads to its new page (test over all of them). Groups and pages are those of ADR-0125. On a phone the list is
+   a page with a way back.
 2. Each job of ADR-0125 shows what it does, its last run with result, and its next run. A run shows its log lines.
 3. "Run now" works for the jobs that allow it and says why it cannot for the others.
 4. A crash during a run shows as interrupted after the restart. Two banks can refresh at the same time, a run names its
    bank, and one bank that keeps failing raises `job_failing` while another succeeds.
-5. The lines hold no bank text, amount or secret (test with a run over marked data).
+5. The lines hold no bank text, shop name, amount or secret (test with a run over marked data).
 6. Each alert kind says when it is raised and when it goes away, when it was last and will next be checked, and can be
    switched off. A test fails when a kind has no sentence.
-7. All twelve kinds are raised and resolved by their condition, each once, and a dismissed one stays dismissed.
+7. All fourteen kinds are raised and resolved by their condition, each once, and a dismissed one stays dismissed.
 8. The old configuration keys still work.
 9. Deleting a bank resolves open alerts about its transactions, not only those about the connection.
 
@@ -350,7 +362,7 @@ cannot be split; the page does not hide this (section 10).
 migration of existing alerts; navigation per role; e2e.
 
 **Risks.** Largest overlap with the others, in `serve.go` and the settings pages, so it merges last. Too many alerts:
-two kinds start switched off.
+four kinds start switched off.
 
 ## 10. Decisions and what is left out
 
@@ -363,6 +375,15 @@ The operator has been told and can still overrule each of them.
 2. **Transfers** are sent to the assistant like all other transactions, names in the text included. The consent says so,
    and a switch leaves transfers out (default: sent).
 3. **Paid.** The assistant's link never marks a commitment as paid. It is a suggestion with one press.
+
+### From the mocks (C-MONEY-4, chosen by control)
+
+- The assistant may ask a question with options (ADR-0122 point 13).
+- Two more alert kinds, `low_balance` and `charged_twice`, both off at first.
+- No carry-over switch for budgets, and no field for the Claude token.
+- Job log lines hold no shop names, amounts or bank text, although the mock shows some.
+- Navigation and settings groups as in the mocks (ADR-0125).
+- No contract number: a commitment has no field for it.
 
 ### Chosen without asking
 
