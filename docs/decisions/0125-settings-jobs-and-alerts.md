@@ -32,8 +32,8 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
    next, and whether a person may start it.
 4. Work goes through `jobs.Runner`. A job that runs per object names it in `subject`: a bank refresh has the connection.
    Two banks can then refresh at once, as today, and "already running", "the last 20" and "several times in a row" count
-   per job and subject. The runner stores a run (`job_runs`) with trigger, times, result, counts and an error code,
-   and up to 500 of its log lines (`job_run_lines`). The lines are those the log gets, after the same redactor: no bank
+   per job and subject. The runner stores a run (`job_runs`) with trigger, times, result, counts and an error code, and
+   up to 500 of its log lines (`job_run_lines`). The lines are those the log gets, after the same redactor: no bank
    text, secrets or amounts. A check that finds nothing to do is not stored; the job shows when it last looked.
 5. Runs are kept 30 days (`jobs.retention`), and always the last 20 of a job and subject. A run found open at start is
    `interrupted`.
@@ -57,8 +57,7 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
 ### Alerts
 
 8. The kind list lives in code, not in a database CHECK. Each kind has a title, a sentence that says when it is raised
-   and
-   when it goes away, its own settings and its last check.
+   and when it goes away, its own settings and its last check.
 
    | Kind | Raised when | Setting (default) |
    | - | - | - |
@@ -76,9 +75,8 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
    | job_failing | a job failed several times in a row, for one bank or as a whole | times (3), on |
 
 9. All are checked after each refresh that stored something and every `alerts.interval` (default 1 hour). Settings per
-   kind
-   are the keyed groups `alert_kinds.<kind>`: `enabled`, `pulse` and the one number. The old keys
-   `alerts.channels` and `alerts.consent_horizon_days` still work as the default of the new ones.
+   kind are the keyed groups `alert_kinds.<kind>`: `enabled`, `pulse` and the one number. The old keys `alerts.channels`
+   and `alerts.consent_horizon_days` still work as the default of the new ones.
 10. Switching a kind off resolves its open alerts at the next check. Dismissing works as before.
 11. Alerts get their own page and address, `/alerts`, under Review. `/suggestions?tab=alerts` leads there.
 

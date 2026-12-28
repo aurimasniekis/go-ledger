@@ -7,8 +7,7 @@ The decisions are in [ADR-0121](../../decisions/0121-readable-transactions.md) (
 [ADR-0122](../../decisions/0122-assistant.md) (assistant), [ADR-0123](../../decisions/0123-learning-from-corrections.md)
 (rules), [ADR-0124](../../decisions/0124-spending-budgets-and-contracts.md) (spending) and
 [ADR-0125](../../decisions/0125-settings-jobs-and-alerts.md) (settings, jobs, alerts). This page says who builds what,
-and
-the contracts between the tasks. All examples are invented.
+and the contracts between the tasks. All examples are invented.
 
 ## 1. Rules for all four
 
@@ -26,16 +25,14 @@ the contracts between the tasks. All examples are invented.
 ### The first commit is shared
 
 Migrations must be numbered without gaps, and B, C and D use what A defines. So A's **first commit** is the foundation.
-A
-pushes it on its branch as soon as it passes; control tells the others, who **merge that same commit** (not a copy, not
-a
-rebase). Git then sees one commit in all four branches and nothing conflicts. It holds:
+A pushes it on its branch as soon as it passes; control tells the others, who **merge that same commit** (not a copy,
+not a rebase). Git then sees one commit in all four branches and nothing conflicts. It holds:
 
-1. The four migrations from [schema/](schema), byte for byte, moved to `internal/store/migrations/`; the fixtures
-   0047 to 0050; the entries in `unversionedTables`; the new tables in the purge
-   (`internal/store/bankfacts/purge.go`, `purgeReferences`): person's details and fee links are counted in the preview
-   as the person's work, everything else as derived. Fee links go when **either** side is purged, because a person may
-   link a fee to a payment in another bank. Open proposals left without transactions go too; dismissed ones stay.
+1. The four migrations from [schema/](schema), byte for byte, moved to `internal/store/migrations/`; the fixtures 0047
+   to 0050; the entries in `unversionedTables`; the new tables in the purge (`internal/store/bankfacts/purge.go`,
+   `purgeReferences`): person's details and fee links are counted in the preview as the person's work, everything else
+   as derived. Fee links go when **either** side is purged, because a person may link a fee to a payment in another
+   bank. Open proposals left without transactions go too; dismissed ones stay.
 2. `internal/domain/presentation`: colours, icon names, kinds, fields, the `Details` type and its store interface.
    `organisation.Definition` and `Fields` gain `Color` and `Icon`.
 3. `internal/domain/jobs`: the `Runner` interface and `Direct`, which only logs, as today:
@@ -67,8 +64,7 @@ After the first of the four is merged into `work`, the migration files are froze
 
 **A, B, C, D.** B needs A's fields, C shows proposals B can make, D reads all of it for its alerts. After the foundation
 any order works for the schema, so a task that is late does not stop the others: what it would have supplied is absent,
-not
-broken. Each branch merges `work` before its review ends.
+not broken. Each branch merges `work` before its review ends.
 
 ### Who owns which files
 
@@ -94,9 +90,8 @@ Shared files, and how to keep them apart:
 
 ## 3. Schema
 
-The files in [schema/](schema) are complete. They were applied to a database at 0047 with rows in it, and rows,
-triggers and
-foreign keys were checked after the upgrade.
+The files in [schema/](schema) are complete. They were applied to a database at 0047 with rows in it, and rows, triggers
+and foreign keys were checked after the upgrade.
 
 | Migration | Task | Tables |
 | - | - | - |
@@ -183,10 +178,8 @@ existing tools.
 ```
 
 A category or detail route answers with `remembered`: null, or the rule Ledger just made (for the notice with Undo), or
-the
-rules it proposes. MCP: rules (read, preview, create, change, delete) and reading runs. Starting the assistant, consent
-and
-the token are not offered through MCP.
+the rules it proposes. MCP: rules (read, preview, create, change, delete) and reading runs. Starting the assistant,
+consent and the token are not offered through MCP.
 
 ### C: spending
 
@@ -227,17 +220,15 @@ MCP: `list_jobs`, `get_job`, `list_job_runs`, `get_job_run`, `list_alert_kinds`.
 
 **Goal.** Open Transactions and know at a glance what each payment was, and correct it there.
 
-**Screens.** Transactions list and detail panel; category and label pages with the colour and icon picker; merchant
-page with
-website and logo; Appearance and logo settings.
+**Screens.** Transactions list and detail panel; category and label pages with the colour and icon picker; merchant page
+with website and logo; Appearance and logo settings.
 
 **Accepted when**
 
 1. A row shows logo or category tile, title, branch, category with colour and icon, labels as chips, date and amount. At
    1440 px the list uses the width and no title, category or first two labels are cut off; more labels show as "+2".
 2. Category, labels, merchant and title can be changed from the row by mouse and keyboard, with Undo. A saved label
-   appears
-   at once.
+   appears at once.
 3. The panel starts with the title, then category, labels, merchant, fees and commitment, then "From the bank" with the
    untouched text. Each automatic value says where it came from and has "Undo".
 4. Every category and label has a colour. The picker offers the twelve colours, a search over Iconify and "Surprise me",
@@ -251,8 +242,7 @@ website and logo; Appearance and logo settings.
 
 **Tests.** Store tests for precedence and inheritance; a table test of the fallback with card, fee, transfer and plain
 texts; logo client against a local server (402, 404, 202, wrong type, too large, foreign host); CSP with icons on and
-off;
-purge; e2e for editing in the row, keyboard, large text, Ghost mode, blocked Iconify.
+off; purge; e2e for editing in the row, keyboard, large text, Ghost mode, blocked Iconify.
 
 **Risks.** The list query grows: read details, organisation and merchants in batches, as today, and measure with 10,000
 rows. Icons shift the layout: reserve the tile. SVG from Iconify is foreign markup: the CSP blocks scripts, and a test
@@ -269,46 +259,37 @@ undo.
 **Accepted when**
 
 1. With a credential and consent, transactions of a refresh are read in the background and the import never waits. An
-   API
-   key from Settings and a token from the environment or a file both work; the settings API refuses a token.
+   API key from Settings and a token from the environment or a file both work; the settings API refuses a token.
 2. The session has only the tools of ADR-0122. Tests prove: no built-in tool, only the listed environment names, the
-   secret
-   in no log, error, API answer, job line or process argument.
+   secret in no log, error, API answer, job line or process argument.
 3. What a person or rule set is never changed. A text that contains instructions changes nothing outside its own batch
    (test with a scripted fake that tries). A text that tries to tie a common word to a merchant is refused or, after the
    undo, leaves no spelling behind.
 4. The same shop in two branches gets one merchant.
 5. Every limit stops the run and says which one. A refused token stops the assistant.
 6. A run over old transactions starts with a count, never handles more, can be stopped, and can be undone: values a
-   person
-   changed since stay and are counted. The undo also removes labels, merchants, spellings and websites the run made,
-   unless
-   a person changed or used them since. Undoing one value sets `undone` on its `sorting_changes` row as well, so that no
-   later run writes it again.
+   person changed since stay and are counted. The undo also removes labels, merchants, spellings and websites the run
+   made, unless a person changed or used them since. Undoing one value sets `undone` on its `sorting_changes` row as
+   well, so that no later run writes it again.
 7. Setting a category at a known merchant makes a rule with a notice; the second, different one leads to the amount
    question. The editor shows past payments by amount, marks the ones the person set differently, and counts again when
-   the
-   limit moves.
+   the limit moves.
 8. Without a token: rules work, rows show the fallback title and say why they wait.
 9. The page says what is sent, to whom, and what Claude Code adds. The switch for transfers keeps them from being sent.
    Consent is needed again when the list grows.
 10. The program is fetched only after the assistant is switched on, checked against the pinned SHA-256, and a failed or
     altered download leaves everything else working. Ledger compares `Installed.SHA256` itself before the first start.
-    The
-    trial in the new base image is repeated with the pinned version (the plan's trial used 2.1.317, go-x is tested with
-    2.1.346).
+    The trial in the new base image is repeated with the pinned version (the plan's trial used 2.1.317, go-x is tested
+    with 2.1.346).
 11. ADR-0122's table has measured numbers for a run of 20 and a run of 2 invented transactions. Real use needs a
     credential: without one from the operator, the table stays marked as an estimate and the report says so.
 
 **Tests.** Rules: table tests for order, ranges at the exact limit, conflicts, currencies, incoming; choices told apart;
 session with `headlesstest` for a good answer, a half answer, a wrong ID, an unknown tool, a rate limit, a refused
-token, a
-hang, a cancel and a crash; undo; restart in the middle; the image starts the program without a network.
+token, a hang, a cancel and a crash; undo; restart in the middle; the image starts the program without a network.
 
-**Risks.** Wrong answers at scale: visible origin, undo per run, a filter for "read by
-the assistant". Memory of the process beside Ledger is unknown: measure it. The MCP SDK update touches the public
-endpoint:
-do it in its own commit.
+**Risks.** Wrong answers at scale: visible origin, undo per run, a filter for "read by the assistant". Memory of the
+process beside Ledger is unknown: measure it. The MCP SDK update touches the public endpoint: do it in its own commit.
 
 **Order inside the task**, so that it is useful early: rules and preview, then the session, then learning and proposals.
 
@@ -318,22 +299,18 @@ do it in its own commit.
 
 **Screens.** Spending (month and range, by category, label or merchant, chart over time, list with drill-down); budgets
 there and on the category and label pages; Commitments with "Seen in your transactions", recurring costs and the
-contract
-view; a tile on Home.
+contract view; a tile on Home.
 
 **Accepted when**
 
 1. For any month and currency the lines, "No category" and the lines set apart equal the cash flow's money out (test
-   over
-   generated data).
+   over generated data).
 2. Each line opens the list with the same number of transactions.
 3. Cash and own transfers never appear as a shop.
 4. By label the page says that labels overlap and shows no total and no parts-of-a-whole chart. Label and category have
-   the
-   same rank in the switch.
+   the same rank in the switch.
 5. A budget shows used and left, near and over in words as well as colour. Changing it from January leaves December as
-   it
-   was.
+   it was.
 6. A contract with an end shows paid, left, months left and progress, also with payments made before Ledger, and says
    when its figures do not meet the entered total.
 7. A monthly series becomes a proposal with its payments; accepting fills in the form; dismissing keeps it away.
@@ -346,8 +323,7 @@ view; a tile on Home.
 history; contract figures with partial, manual and other-currency payments; series detection with near misses; e2e.
 
 **Risks.** Two sources of truth for money out: only the shared query may be used. One payment for several categories
-cannot
-be split; the page does not hide this (section 10).
+cannot be split; the page does not hide this (section 10).
 
 ## 9. Task D: settings, jobs and alerts
 
@@ -358,8 +334,7 @@ be split; the page does not hide this (section 10).
 **Accepted when**
 
 1. All settings that exist today are reachable in the new list and no settings page has tabs or segments. Every old
-   address
-   leads to its new page (test over all of them). On a phone the list is a page with a way back.
+   address leads to its new page (test over all of them). On a phone the list is a page with a way back.
 2. Each job of ADR-0125 shows what it does, its last run with result, and its next run. A run shows its log lines.
 3. "Run now" works for the jobs that allow it and says why it cannot for the others.
 4. A crash during a run shows as interrupted after the restart. Two banks can refresh at the same time, a run names its
@@ -375,18 +350,18 @@ be split; the page does not hide this (section 10).
 migration of existing alerts; navigation per role; e2e.
 
 **Risks.** Largest overlap with the others, in `serve.go` and the settings pages, so it merges last. Too many alerts:
-two
-kinds start switched off.
+two kinds start switched off.
 
 ## 10. Decisions and what is left out
 
-### Decided by the operator (C-MONEY-3, 2026-12-28)
+### Chosen by control (C-MONEY-3, 2026-12-28)
+
+The operator has been told and can still overrule each of them.
 
 1. **Credential.** Settings has a field for an API key. The long-term Claude token works too, but only through the
    environment or a file. There is no token field in Settings.
-2. **Transfers** are sent to the assistant like all other transactions, names in the text included. The consent says
-   so, and
-   a switch leaves transfers out (default: sent).
+2. **Transfers** are sent to the assistant like all other transactions, names in the text included. The consent says so,
+   and a switch leaves transfers out (default: sent).
 3. **Paid.** The assistant's link never marks a commitment as paid. It is a suggestion with one press.
 
 ### Chosen without asking
@@ -400,8 +375,7 @@ kinds start switched off.
 
 - **Splitting one payment over several categories** is an open decision since the start and was not asked for here.
 - **The Terraform provider** has its own repository. Colour and icon, budgets, sorting rules, contracts and the new
-  settings
-  groups need a change there after the four are merged. It needs a task of its own.
+  settings groups need a change there after the four are merged. It needs a task of its own.
 
 ## 11. Where each wish went
 

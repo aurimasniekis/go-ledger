@@ -22,13 +22,12 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
    such, and can be undone one by one or per run. They change how data is named and grouped, never an amount or a
    payment.
 4. A commitment link is a **suggestion** (`payment_matches`, origin model_suggestion) and a series is a **proposal**
-   ([ADR-0124](0124-spending-budgets-and-contracts.md)). It never marks a
-   commitment as paid (C-MONEY-3): that stays with the rules of ADR-0039 or a person.
+   ([ADR-0124](0124-spending-budgets-and-contracts.md)). It never marks a commitment as paid (C-MONEY-3): that stays
+   with the rules of ADR-0039 or a person.
 5. It may create labels (at most 3 in a run) and merchants, and add a spelling or a website to a merchant. Each is
    recorded with its run in `sorting_created`. Undoing the run removes them too, unless a person has changed or used
-   them
-   since; what stays is counted. It may not create categories, rename, merge, archive or delete
-   anything, or change what a person decided.
+   them since; what stays is counted. It may not create categories, rename, merge, archive or delete anything, or change
+   what a person decided.
 6. While it is on, the `categorisation` and `label_suggestion` tasks pause and their page says so. `payment_matching`
    and `alerts` go on. Without the assistant all four work as today.
 
@@ -41,8 +40,8 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
    Ledger's own tools is there, Ledger ends the session and applies nothing.
 8. **Environment.** Claude Code inherits the parent's environment, and Ledger's holds secrets. Every inherited name is
    unset; then only HOME, PATH, TMPDIR, the config directory, the credential,
-   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`,
-   `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and the proxy variables are set. A test with a fake program compares the names.
+   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and the proxy variables are set. A
+   test with a fake program compares the names.
 9. The tools are an in-process MCP server (`WithSDKMCPServer` with `go-x/mcpbridge`), apart from the public MCP
    endpoint: no network, no API token. They are:
 
@@ -60,8 +59,8 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
 11. **Ledger checks each answer** before saving: the reference is in the batch, IDs exist and are not archived, lengths,
     kind fits the sign, a fee's payment is in the same account and near in time, the domain is a plain host name, and a
     title holds no reference number. `save` adds a spelling only when it comes from the text of a transaction in the
-    batch. A value the person turned down or undid is refused. A bad field is refused with a
-    reason the assistant can correct once; the others are saved.
+    batch. A value the person turned down or undid is refused. A bad field is refused with a reason the assistant can
+    correct once; the others are saved.
 12. A transaction left out is `unsure` or `failed`, asked again at most twice, and keeps its fallback title.
 
 ### Limits (settings, with defaults)
@@ -77,8 +76,7 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
 
 At a limit the run stops and the page says which one. A rate limit pauses until the time Claude gives. A refused token
 stops the assistant until the token or its settings change, and raises an alert. Cost is a float in go-x: it is
-converted
-to whole millionths of a dollar at the boundary. With a subscription token it is an estimate, not a bill.
+converted to whole millionths of a dollar at the boundary. With a subscription token it is an estimate, not a bill.
 
 ### The program
 
@@ -95,23 +93,19 @@ to whole millionths of a dollar at the boundary. With a subscription token it is
 
 15. Settings, group `assistant`, has one secret field: an **API key**, write-only, sealed as an integration secret
     (ADR-0066). The **long-lived token** works too, but only from the environment (`LEDGER_ASSISTANT_OAUTH_TOKEN`) or a
-    file
-    (`assistant.oauth_token_file`), set by whoever runs Ledger. It is a deployment setting: the settings API neither
-    takes
-    nor stores it, and the page only says that one is set. If both exist, `assistant.credential` (api_key or
-    oauth_token)
-    decides, and only that one is passed on. Both go to the log redactor, are never returned, and reach Claude Code
-    only in
-    the environment of its process.
+    file (`assistant.oauth_token_file`), set by whoever runs Ledger. It is a deployment setting: the settings API
+    neither takes nor stores it, and the page only says that one is set. If both exist, `assistant.credential` (api_key
+    or oauth_token) decides, and only that one is passed on. Both go to the log redactor, are never returned, and reach
+    Claude Code only in the environment of its process.
 16. A long-lived token from `claude setup-token` lasts one year and needs a paid plan. Bare mode ignores it, so
     `WithBare` is not used; the price is point 18.
 17. **Why no token field:** Claude Code's legal page says developers may not "collect, store, or intermediate Claude.ai
-    credentials or session tokens", and Ledger is public software. The page also
-    forbids routing requests through plan credentials "on behalf of their users" and says that running Claude Code in a
-    product requires the Commercial Terms of Service; it allows an end user their own subscription with the unmodified
-    program. Whether that fits Ledger is a legal reading that nobody here has confirmed. The operator decided this on
-    2026-12-28 (C-MONEY-3).
-    The feature is called "Assistant"; the page may say in plain text that it runs Claude Code.
+    credentials or session tokens", and Ledger is public software. The page also forbids routing requests through plan
+    credentials "on behalf of their users" and says that running Claude Code in a product requires the Commercial Terms
+    of Service; it allows an end user their own subscription with the unmodified program. Whether that fits Ledger is a
+    legal reading that nobody here has confirmed. Control chose this on 2026-12-28 (C-MONEY-3) and told the operator,
+    who can still overrule it. The feature is called "Assistant"; the page may say in plain text that it runs Claude
+    Code.
 
 ### What is sent, and consent
 
@@ -120,32 +114,27 @@ to whole millionths of a dollar at the boundary. With a subscription token it is
     corrections, bank text included. Claude Code itself adds the account's e-mail, the working directory's name and the
     date; no option but bare mode removes that.
 19. Never sent: balances, account names and numbers, notes, users, other secrets. Before sending, IBANs and runs of six
-    or
-    more digits are cut out of the text. The separate counterparty field is sent only with `assistant.send_counterparty`
-    (default off), but the bank's text of a transfer can hold a person's name. Transfers
+    or more digits are cut out of the text. The separate counterparty field is sent only with
+    `assistant.send_counterparty` (default off), but the bank's text of a transfer can hold a person's name. Transfers
     are sent like all others, the consent says so, and `assistant.skip_transfers` (default off) leaves them out
     (C-MONEY-3).
 20. Nothing starts without a stored consent (`assistant_consents`) that lists exactly these fields. A longer list needs
-    a
-    new consent. Revoking stops the run at once.
+    a new consent. Revoking stops the run at once.
 
 ### Bank text is untrusted
 
 21. A shop can choose its name, so text may carry instructions. The text is a JSON value in a data block that the system
     prompt says to treat as data. The real protection is what the tools can do: name and group the batch's transactions,
     and create the few things of point 5. **A spelling reaches further than the batch:** every identified answer with
-    that
-    name then belongs to the merchant (ADR-0058), and a rule on that merchant can set categories. So a spelling must
-    come
-    from the batch's own text, and undoing the run removes it. What a hostile text can still do is give wrong names and
-    groups, all visible and undoable. New labels are at most 40 characters without addresses. A domain goes only to
-    logo.dev.
+    that name then belongs to the merchant (ADR-0058), and a rule on that merchant can set categories. So a spelling
+    must come from the batch's own text, and undoing the run removes it. What a hostile text can still do is give wrong
+    names and groups, all visible and undoable. New labels are at most 40 characters without addresses. A domain goes
+    only to logo.dev.
 
 ### Without the assistant
 
 22. No token, no consent, switched off, a limit or an outage: rules still run, the fallback title is shown, everything
-    can
-    be edited by hand, and the row and page say why it waits. An import never waits for the assistant.
+    can be edited by hand, and the row and page say why it waits. An import never waits for the assistant.
 
 ## Size and cost (estimates, not measured)
 
@@ -168,8 +157,7 @@ size with invented data and writes the numbers here. Memory of the process was n
 - **Applied at once:** accepting hundreds of answers one by one is the work the operator wants to be rid of. Undo and a
   visible origin replace the question.
 - Rejected: the program inside the image (340 MB for everyone, and its terms for products that ship it), a web tool
-  (text
-  from a shop could send data out).
+  (text from a shop could send data out).
 
 ## Consequences
 
