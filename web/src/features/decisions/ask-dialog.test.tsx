@@ -21,7 +21,7 @@ const task = (over: Partial<RunTaskPreview> = {}): RunTaskPreview => ({
 })
 const off = task({ task: 'label_suggestion', state: 'task_off', eligible: 0, will_ask: 0, routes: [] })
 const preview = (tasks: RunTaskPreview[], transactions: number): RunPreview => ({ from: null, tasks, transactions })
-const runTask = (over: Partial<RunTask> = {}): RunTask => ({ task: 'categorisation', planned: 120, confirmed: null, total: 120, done: 0, asked: 0, suggested: 0, applied: 0, failed: 0, skipped: {}, stopped: null, ...over })
+const runTask = (over: Partial<RunTask> = {}): RunTask => ({ task: 'categorisation', planned: 120, confirmed: null, total: 120, done: 0, asked: 0, suggested: 0, applied: 0, failed: 0, skipped: {}, stopped: null, refusal: null, ...over })
 const running = (t: Partial<RunTask> = {}, state: SuggestionRun['state'] = 'running'): SuggestionRun => ({ id: 'run-1', state, from: null, started_at: '2026-11-30T09:00:00Z', finished_at: state === 'finished' ? '2026-11-30T09:01:00Z' : null, tasks: [runTask(t)] })
 
 /** The count depends on how far back: the last 30 days hold fewer. */
@@ -192,6 +192,21 @@ describe('Ask for suggestions', () => {
     run = running({ planned: 4, total: 4, confirmed: 9, done: 4, asked: 4, stopped: 'completed' }, 'finished')
     start()
     expect(await screen.findByTestId('run-panel')).toHaveTextContent('You confirmed 9, and fewer were left to ask about.')
+  })
+
+  it('says why the provider refused, with a link to fix it', async () => {
+    run = running(
+      {
+        done: 3, asked: 3, failed: 3, stopped: 'provider_failing',
+        refusal: { reason: 'model_not_found', http_status: 404, provider: 'anthropic', model: 'haiku-5-5', message: 'Anthropic refused a question (HTTP 404): check the model name "haiku-5-5".' },
+      },
+      'finished',
+    )
+    start()
+    const panel = await screen.findByTestId('run-panel')
+    expect(panel).toHaveTextContent('the provider failed several questions in a row. Anthropic refused a question (HTTP 404): check the model name "haiku-5-5". Task settings')
+    expect(within(panel).getAllByRole('link')).toHaveLength(1)
+    expect(within(panel).getByRole('link', { name: 'Task settings' })).toHaveAttribute('href', '/settings/decisions?tab=tasks')
   })
 
   it('says why the list is empty, with a link to fix each reason', async () => {

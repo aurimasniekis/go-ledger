@@ -314,6 +314,19 @@ type SuggestionTaskRun struct {
 	Failed    int            `json:"failed"`
 	Skipped   map[string]int `json:"skipped"`
 	Stopped   *string        `json:"stopped"`
+	// Refusal is the latest refused question of this task, nil when none was.
+	Refusal *SuggestionRefusal `json:"refusal"`
+}
+
+// SuggestionRefusal says why a provider refused. Reason is model_not_found,
+// key_refused, spend_limit, request_refused or refused; Message says it in
+// plain words with what to do. HTTPStatus is nil when there was none.
+type SuggestionRefusal struct {
+	Reason     string `json:"reason"`
+	HTTPStatus *int   `json:"http_status"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model"`
+	Message    string `json:"message"`
 }
 
 // SuggestionRun is a run; State is running, stopping or finished.
