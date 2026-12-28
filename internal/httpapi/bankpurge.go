@@ -24,14 +24,16 @@ type bankPurgeDeletedJSON struct {
 	MerchantEnrichments int `json:"merchant_enrichments"`
 	DerivedAssignments  int `json:"derived_assignments"`
 	DerivedMatches      int `json:"derived_matches"`
+	DerivedDetails      int `json:"derived_details"`
 }
 
 type bankPurgeRemovedJSON struct {
-	MerchantDecisions int `json:"merchant_decisions"`
-	Assignments       int `json:"assignments"`
-	BucketMembers     int `json:"bucket_members"`
-	TransferMarks     int `json:"transfer_marks"`
-	AccountPurposes   int `json:"account_purposes"`
+	MerchantDecisions  int `json:"merchant_decisions"`
+	Assignments        int `json:"assignments"`
+	BucketMembers      int `json:"bucket_members"`
+	TransferMarks      int `json:"transfer_marks"`
+	AccountPurposes    int `json:"account_purposes"`
+	TransactionDetails int `json:"transaction_details"`
 }
 
 type bankPurgeKeptJSON struct {
@@ -101,9 +103,9 @@ func toPurgeTarget(c banking.Connection) bankPurgeTargetJSON {
 func toPurgeCounts(p banking.PurgePlan) bankPurgeCountsJSON {
 	return bankPurgeCountsJSON{
 		Deleted: bankPurgeDeletedJSON{Accounts: p.Accounts, Balances: p.Balances, Transactions: p.Transactions, RefreshRuns: p.RefreshRuns,
-			MerchantEnrichments: p.Enrichments, DerivedAssignments: p.DerivedAssignments, DerivedMatches: p.DerivedMatches},
+			MerchantEnrichments: p.Enrichments, DerivedAssignments: p.DerivedAssignments, DerivedMatches: p.DerivedMatches, DerivedDetails: p.DerivedDetails},
 		RemovedDecisions: bankPurgeRemovedJSON{MerchantDecisions: p.Removed.MerchantDecisions, Assignments: p.Removed.Assignments,
-			BucketMembers: p.Removed.BucketMembers, TransferMarks: p.Removed.TransferMarks, AccountPurposes: p.Removed.AccountPurposes},
+			BucketMembers: p.Removed.BucketMembers, TransferMarks: p.Removed.TransferMarks, AccountPurposes: p.Removed.AccountPurposes, TransactionDetails: p.Removed.TransactionDetails},
 		KeptMatches: bankPurgeKeptJSON{PaidEvidence: p.Snapshots.PaidEvidence, WithinTolerance: p.Snapshots.Tolerance,
 			ReplacingManualPayments: p.Snapshots.Replacing, OtherHistory: p.Snapshots.History,
 			ClosedSuggestions: p.Snapshots.ClosedSuggestions, Occurrences: p.Occurrences},
