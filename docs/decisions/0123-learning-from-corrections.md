@@ -11,10 +11,13 @@ depend on the amount: at a filling station a small payment is a snack and a larg
 ## Decision
 
 1. **A rule** (`sorting_rules`) says when and what. When: a merchant, or words of the bank's text; optionally in or out;
-   optionally an amount from (included) and below (not included) in one currency. What: category, labels, title, and for a
+   optionally an amount from (included) and below (not included) in one currency. What: category, labels, title, and
+   for a
    text rule the merchant. Amounts are exact and compared without their sign, never across currencies.
-2. **Order of who decides**, for each field: the person on that transaction, a rule, the assistant, the fallback. Between
-   two rules the more specific one wins: words before merchant, with an amount range before without, with a direction before
+2. **Order of who decides**, for each field: the person on that transaction, a rule, the assistant, the fallback.
+   Between
+   two rules the more specific one wins: words before merchant, with an amount range before without, with a direction
+   before
    without, then the longer words, then the older rule. Labels of all matching rules are added together.
 3. **Conflicts.** A rule that has the same condition strength, can match the same payment and sets another value for the
    same field is refused on saving (409 `sorting_rule_conflict`) with the other rule named. The page offers to change
@@ -26,7 +29,8 @@ depend on the amount: at a filling station a small payment is a snack and a larg
      that limit; otherwise the correction is only an example for the assistant.
    `learning.mode` is automatic (default), ask or off.
 5. **What counts as a choice.** A category accepted as proposed has the origin `user`, like one set by hand. The reader
-   `sorting.Choices` tells them apart: *accepted* (an accepted suggestion or the assistant's value kept), *corrected* (an
+   `sorting.Choices` tells them apart: *accepted* (an accepted suggestion or the assistant's value kept), *corrected*
+   (an
    earlier automatic value differs) and *by hand*. Corrected and by hand make rules; accepted ones are examples and
    support for a proposal, never a rule by themselves.
 6. **Preview first.** A rule, saved or not, can be tried: how many stored transactions it would change, how many already

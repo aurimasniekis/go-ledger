@@ -10,23 +10,30 @@ how much of it is paid or left. The commitments page starts empty although the t
 
 ## Decision
 
-1. **One spending query** (`internal/domain/spending`, `GET /spending`) used by the page, budgets, alerts, Home and MCP. It
-   counts what the cash flow counts: booked, still reported, not superseded, not marked own_transfer, on the same placing
+1. **One spending query** (`internal/domain/spending`, `GET /spending`) used by the page, budgets, alerts, Home and
+   MCP. It
+   counts what the cash flow counts: booked, still reported, not superseded, not marked own_transfer, on the same
+   placing
    date. Per currency, never converted or added across currencies.
 2. **Invariant, tested:** for a month and currency, the lines by category together with "No category" and the lines set
    apart equal `money_out` of `GET /cash-flow`.
-3. **Set apart:** cash withdrawals and payments the assistant reads as moves between own accounts are lines of their own,
+3. **Set apart:** cash withdrawals and payments the assistant reads as moves between own accounts are lines of their
+   own,
    not spending in a shop. The person's transfer mark still is the only thing that takes a payment out of the cash flow.
 4. A line has money out, money back (incoming payments in that group) and the count, for the span and for each month. A
    parent category includes its children. **Labels overlap**, so their lines never add up to a total and are never drawn
    as parts of a whole.
 5. Every line opens the transactions it counted, with the same number.
-6. **Budgets:** a monthly amount for a category or a label in one currency, from a month on. Used is money out minus money
-   back. A changed amount applies from the month chosen, so past months keep theirs. Nothing is carried over. A budget is a
+6. **Budgets:** a monthly amount for a category or a label in one currency, from a month on. Used is money out minus
+   money
+   back. A changed amount applies from the month chosen, so past months keep theirs. Nothing is carried over. A budget
+   is a
    limit, never money set aside or "safe to spend", and the page says so.
-7. **Recurring costs:** `GET /recurring-costs` groups active commitments by kind, category, label or bucket: the exact sum
+7. **Recurring costs:** `GET /recurring-costs` groups active commitments by kind, category, label or bucket: the exact
+   sum
    due in the next 12 months from the schedule, and a twelfth of it, called an average and rounded only when shown.
-8. **Contract:** `commitment_contracts` adds to a commitment its type (lease, loan, instalments, fixed term), the signing
+8. **Contract:** `commitment_contracts` adds to a commitment its type (lease, loan, instalments, fixed term), the
+   signing
    date, and optional amounts: total, deposit, final payment, paid before Ledger. The end is the commitment's end date.
    - paid = paid before + payments of its occurrences in its currency;
    - left = what is still open of past occurrences + the planned ones to the end; the final payment is shown apart;
@@ -35,20 +42,22 @@ how much of it is paid or left. The commitments page starts empty although the t
 9. **Proposals:** a series is at least three payments (two when the assistant proposes it) to one merchant in one
    currency, amounts within 10 %, a whole number of months apart, 5 days either way. It appears as "Looks like a
    subscription" or "Looks like a contract" with its payments. Accepting opens the filled-in form; saving makes the
-   commitment and runs the normal matching. Dismissing keeps it away.
+   commitment and runs the normal matching. Dismissing keeps it away. Weekly series are not found; the page says so.
 10. The screens work from the transactions from the first day: no set-up is needed to see spending or proposals.
 
 ## Why
 
 - One query with the cash flow's rules: two pages must not give two totals.
-- Contract data beside the commitment, not a new kind: `commitments.kind` is a CHECK list on a table many others refer to,
+- Contract data beside the commitment, not a new kind: `commitments.kind` is a CHECK list on a table many others refer
+  to,
   and a lease is a commitment in every other respect.
 - Rejected: converted totals (there is no conversion policy for spending), carrying budgets over (not asked for, hard to
   undo), splitting one payment over categories (an open decision since the start; see the plan).
 
 ## Consequences
 
-- An own transfer that neither the person nor the assistant recognises counts as spending. The page says how many possible
+- An own transfer that neither the person nor the assistant recognises counts as spending. The page says how many
+  possible
   ones there are, as the cash flow does.
 - A category or label with a budget cannot be deleted until the budget is.
 - Under a year of history, "12 months" is only the schedule's forecast and says so.

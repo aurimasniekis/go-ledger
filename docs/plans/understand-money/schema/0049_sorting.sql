@@ -77,6 +77,16 @@ CREATE TABLE sorting_changes (
 
 CREATE INDEX sorting_changes_transaction ON sorting_changes (transaction_id);
 
+-- What a run made or added beside the values in sorting_changes, so its undo
+-- can take it back too. merchant_domain names the merchant it was set on.
+CREATE TABLE sorting_created (
+    run_id TEXT NOT NULL REFERENCES sorting_runs (id) ON DELETE RESTRICT,
+    object_type TEXT NOT NULL CHECK (object_type IN ('label', 'merchant', 'merchant_alias', 'merchant_domain')),
+    object_id TEXT NOT NULL CHECK (length(object_id) = 26),
+    undone INTEGER NOT NULL DEFAULT 0 CHECK (undone IN (0, 1)),
+    PRIMARY KEY (run_id, object_type, object_id)
+) STRICT;
+
 -- Consent to send transaction texts to the assistant. fields is the exact list
 -- shown to the person; a longer list needs a new consent.
 CREATE TABLE assistant_consents (
@@ -87,10 +97,33 @@ CREATE TABLE assistant_consents (
     granted_by_user TEXT CHECK (granted_by_user IS NULL OR length(granted_by_user) = 26),
     granted_by_via TEXT NOT NULL CHECK (granted_by_via IN ('session', 'token', 'mcp', 'system')),
     granted_at TEXT NOT NULL CHECK (length(granted_at) = 30 AND granted_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z'),
-    revoked_at TEXT CHECK (revoked_at IS NULL OR (length(revoked_at) = 30 AND revoked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z'))
+    revoked_at TEXT CHECK (revoked_at IS NULL OR (length(revoked_at) = 30 AND revoked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+    revoked_by_kind TEXT CHECK (revoked_by_kind IS NULL OR revoked_by_kind IN ('user', 'token', 'system')),
+    revoked_by_user TEXT CHECK (revoked_by_user IS NULL OR length(revoked_by_user) = 26),
+    revoked_by_via TEXT CHECK (revoked_by_via IS NULL OR revoked_by_via IN ('session', 'token', 'mcp', 'system')),
+    CHECK ((revoked_at IS NULL) = (revoked_by_kind IS NULL) AND (revoked_at IS NULL) = (revoked_by_via IS NULL)),
+    CHECK (revoked_at IS NOT NULL OR revoked_by_user IS NULL)
 ) STRICT;
 
 CREATE UNIQUE INDEX assistant_consents_one_active ON assistant_consents ((1)) WHERE revoked_at IS NULL;
+
+-- A consent is only ever revoked, once: what was agreed to, by whom and when
+-- stays as it was.
+CREATE TRIGGER assistant_consents_only_revoke
+BEFORE UPDATE ON assistant_consents
+WHEN OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL
+  OR NEW.id IS NOT OLD.id OR NEW.fields IS NOT OLD.fields OR NEW.text_version IS NOT OLD.text_version
+  OR NEW.granted_by_kind IS NOT OLD.granted_by_kind OR NEW.granted_by_user IS NOT OLD.granted_by_user
+  OR NEW.granted_by_via IS NOT OLD.granted_by_via OR NEW.granted_at IS NOT OLD.granted_at
+BEGIN
+    SELECT RAISE(ABORT, 'an assistant consent only changes by being revoked');
+END;
+
+CREATE TRIGGER assistant_consents_no_delete
+BEFORE DELETE ON assistant_consents
+BEGIN
+    SELECT RAISE(ABORT, 'an assistant consent is revoked, never deleted');
+END;
 
 -- One start of Claude Code. The cost is what the program reports, in millionths
 -- of a US dollar; with a subscription token it is an estimate, not a bill.

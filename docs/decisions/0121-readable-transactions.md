@@ -8,7 +8,8 @@ Status: Proposed (2026-12-28). Amends [ADR-0053](0053-organisation-model.md) (co
 
 A card payment arrives as one line of bank text, for example "CARD-000111 Card transaction of 12.34 EUR issued by
 Uab Fresh Market Lietuva Vilnius". The bank gives no counterparty. The list shows that text as the title, so every row
-looks the same, the category is cut off and labels are not shown. The operator wants title, category and labels to be the main thing, with a
+looks the same, the category is cut off and labels are not shown. The operator wants title, category and labels to be
+the main thing, with a
 colour and an icon for categories and labels, and company logos.
 
 ## Decision
@@ -80,7 +81,9 @@ requires an image type, decodes PNG with size limits and encodes it again before
 
 - Titles and merchants come from bank text, so they need `banking:read` and `merchants:read` and are null without them.
 - The search also looks in titles and merchant names.
-- Every table that refers to a bank transaction must be in the purge. The purge test fails otherwise.
+- Every table that refers to a bank transaction must be in the purge. The purge test fails otherwise. A fee link can
+  join
+  two banks, so it goes when either side is purged.
 - Hard to undo: the colour tokens and kinds are CHECK lists; another value needs a migration.
 
 [C-UI-GHOST-1]: ../design-system.md
