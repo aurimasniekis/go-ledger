@@ -17,12 +17,13 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
 
    | Group | Pages |
    | - | - |
-   | General | Reporting (time zone, currency), Appearance (icons, logos) |
-   | Banks | Bank applications, Refreshing, Account purposes, Exchange rates |
-   | Sorting | Assistant, Learning and rules, Other AI providers, Merchant sources |
-   | Alerts | Alerts (all kinds on one page) |
-   | System | Jobs, Server (logging, MCP, Pulse), Deployment |
-   | People | Sign-in, Single sign-on, Users, Roles, API tokens |
+   | Money and banks | Currency and time zone, Account purposes, Bank refresh, Bank applications, Exchange rates |
+   | Sorting | Assistant (with learning), Merchants and logos (with the switch for icons), Other model providers |
+   | What Ledger does | Background jobs, Alerts, Event publishing |
+   | People and access | Users, Roles, Sign-in, Single sign-on, API tokens, MCP access |
+   | This installation | Logging, Deployment |
+
+   The rules themselves are not a setting: they open from "What it learned from you" on the Assistant page under Review.
 
 2. The settings registry, its layers and its API stay as they are. This is navigation and pages only.
 
@@ -30,10 +31,13 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
 
 3. Each background job is in one registry in code: name, title, what it does in one sentence, when it runs, when it runs
    next, and whether a person may start it.
-4. Work goes through `jobs.Runner`. It stores a run (`job_runs`) with trigger, times, result, counts and an error code,
-   and up to 500 of its log lines (`job_run_lines`). The lines are those the log gets, after the same redactor: no bank
-   text, secrets or amounts. A check that finds nothing to do is not stored; the job shows when it last looked.
-5. Runs are kept 30 days (`jobs.retention`), and always the last 20 of a job. A run found open at start is
+4. Work goes through `jobs.Runner`. A job that runs per object names it in `subject`: a bank refresh has the connection.
+   Two banks can then refresh at once, as today, and "already running", "the last 20" and "several times in a row" count
+   per job and subject. The runner stores a run (`job_runs`) with trigger, times, result, counts and an error code, and
+   up to 500 of its log lines (`job_run_lines`). The lines are those the log gets, after the same redactor: no bank
+   text, shop names, secrets or amounts, only counts, codes and Ledger ids. The mock of a run shows names; the product
+   does not. A check that finds nothing to do is not stored; the job shows when it last looked.
+5. Runs are kept 30 days (`jobs.retention`), and always the last 20 of a job and subject. A run found open at start is
    `interrupted`.
 6. "Run now" starts the same code as the schedule, under the same locks and limits: a bank's cool-down, the assistant's
    consent. A second start is refused (409 `job_running`). Every start is audited.
@@ -54,8 +58,8 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
 
 ### Alerts
 
-8. The kind list lives in code, not in a database CHECK. Each kind has a title, a sentence that says when it is raised and
-   when it goes away, its own settings and its last check.
+8. The kind list lives in code, not in a database CHECK. Each kind has a title, a sentence that says when it is raised
+   and when it goes away, its own settings and its last check.
 
    | Kind | Raised when | Setting (default) |
    | - | - | - |
@@ -70,13 +74,23 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
    | recurring_found | a series looks like a commitment | on |
    | contract_ending | a contract ends soon | days (60), on |
    | assistant_stopped | the assistant's token is refused or a limit is reached | on |
-   | job_failing | a job failed several times in a row | times (3), on |
+   | low_balance | an everyday account (purpose `day_to_day`) falls below an amount | amount (200 EUR), off |
+   | charged_twice | the same shop took the same amount twice within some days | days (2), off |
+   | job_failing | a job failed several times in a row, for one bank or as a whole | times (3), on |
 
-9. All are checked after each refresh that stored something and every `alerts.interval` (default 1 hour). Settings per kind
-   are the keyed groups `alert_kinds.<kind>`: `enabled`, `pulse` and the one number. The old keys
+9. All are checked after each refresh that stored something and every `alerts.interval` (default 1 hour). Settings per
+   kind are the keyed groups `alert_kinds.<kind>`: `enabled`, `pulse` and the one value. For low_balance that is an
+   amount with its currency; an account in another currency is not checked, and the page says so. The old keys
    `alerts.channels` and `alerts.consent_horizon_days` still work as the default of the new ones.
 10. Switching a kind off resolves its open alerts at the next check. Dismissing works as before.
 11. Alerts get their own page and address, `/alerts`, under Review. `/suggestions?tab=alerts` leads there.
+
+### Navigation
+
+12. Main navigation: Home, Month, Outlook, Spending, Accounts, Transactions, Commitments, Review, Organise, and
+    Settings. On a phone the bar has Home, Spending, Transactions, Month and More. Review has Assistant, Payment matches
+    and Alerts. Assistant takes the place of Suggestions: with the assistant off it shows the waiting suggestions of the
+    decision tasks.
 
 ## Why
 
@@ -88,4 +102,4 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
 
 - A refresh now writes a few more rows. Job history is not part of the audit log and may be deleted.
 - A new kind needs a detector, its sentence, a settings group and a test that the page lists it.
-- Two kinds are off by default, because they could be noisy. The page lists them so that they can be found.
+- Four kinds are off by default, because they could be noisy. The page lists them so that they can be found.

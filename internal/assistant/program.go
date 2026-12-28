@@ -19,7 +19,7 @@ const ProgramVersion = "2.1.346"
 
 // programSums are the SHA-256 sums of ProgramVersion by platform. dist checks a
 // download against the release manifest, but not the manifest's signature, so
-// what may run is decided here (ADR-0122, point 13). They were copied from the
+// what may run is decided here (ADR-0122, point 16). They were copied from the
 // manifest after its signature was checked with Anthropic's release key,
 // fingerprint 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE.
 var programSums = map[string]string{

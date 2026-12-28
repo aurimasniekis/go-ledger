@@ -4,6 +4,9 @@
 CREATE TABLE job_runs (
     id TEXT PRIMARY KEY CHECK (length(id) = 26 AND id GLOB '[0-7][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]'),
     job TEXT NOT NULL CHECK (length(job) BETWEEN 1 AND 64 AND job GLOB '[a-z]*' AND job NOT GLOB '*[^a-z0-9_]*'),
+    -- What the run was about when a job runs per object: for a bank refresh the
+    -- connection's Ledger id. NULL for a job that runs as one.
+    subject TEXT CHECK (subject IS NULL OR length(subject) = 26),
     trigger TEXT NOT NULL CHECK (trigger IN ('schedule', 'refresh', 'startup', 'person')),
     state TEXT NOT NULL CHECK (state IN ('running', 'succeeded', 'partial', 'failed', 'stopped', 'interrupted')),
     counts TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(counts) AND json_type(counts) = 'object'),
@@ -16,7 +19,7 @@ CREATE TABLE job_runs (
     CHECK ((state = 'running') = (ended_at IS NULL))
 ) STRICT;
 
-CREATE INDEX job_runs_job ON job_runs (job, started_at);
+CREATE INDEX job_runs_job ON job_runs (job, subject, started_at);
 CREATE INDEX job_runs_started ON job_runs (started_at);
 
 -- The log lines of a run, after the log redactor. At most 500 a run.

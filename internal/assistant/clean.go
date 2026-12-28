@@ -30,7 +30,7 @@ var (
 
 // CleanText prepares a bank text for sending: IBANs and runs of six or more
 // digits are cut out, control and invisible characters become spaces, white
-// space is collapsed and the length is limited (ADR-0122, point 19).
+// space is collapsed and the length is limited (ADR-0122, point 22).
 func CleanText(s string) string {
 	return cleanText(s, func(string) string { return cutNumber + "]" })
 }

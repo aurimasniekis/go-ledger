@@ -24,6 +24,7 @@ const themes = {
   dark: parse(/:root\[data-theme='dark'\] \{([^}]*)\}/.exec(css)?.[1] ?? ''),
 }
 
+const TONES = ['slate', 'red', 'orange', 'amber', 'lime', 'green', 'teal', 'cyan', 'blue', 'indigo', 'violet', 'pink'].map((c) => 'tone-' + c)
 const STATUS = ['paid', 'upcoming', 'overdue', 'deferred', 'stale', 'error'].map((s) => 'status-' + s)
 const ACCENT = ['accent-teal', 'accent-cyan', 'accent-violet', 'accent-warm', 'primary', 'accent']
 const WARNING = ['warning']
@@ -50,12 +51,14 @@ const textPairs: [string, string][] = [
   ...ACCENT.flatMap((a) => SURFACES.map((s): [string, string] => [a, s])),
   ...INK.flatMap((a) => SURFACES.map((s): [string, string] => [a, s])),
   ['manual', 'manual-bg'],
+  // Categories and labels: ink on its own tint (chips, tiles) and on a card (a label's icon).
+  ...TONES.flatMap((s) => [...SURFACES.map((b): [string, string] => [s, b]), [s, s + '-bg'] as [string, string]]),
   ...STATUS.flatMap((s) => [...SURFACES.map((b): [string, string] => [s, b]), [s, s + '-bg'] as [string, string]]),
   // The caution ink and its tint (security notes, root-token warnings): never a status hue.
   ...WARNING.flatMap((s) => [...SURFACES.map((b): [string, string] => [s, b]), [s, s + '-bg'] as [string, string]]),
 ]
 // Non-text pairs (WCAG 1.4.11): control boundaries and focus rings, 3:1.
-const uiPairs: [string, string][] = ['border-control', 'ring', ...CHART].flatMap((t) =>
+const uiPairs: [string, string][] = ['border-control', 'ring', ...CHART, ...TONES.map((s) => s + '-fill')].flatMap((t) =>
   SURFACES.map((s): [string, string] => [t, s]),
 )
 // Tokens that are deliberately exempt from a contrast check, with the reason.

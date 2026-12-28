@@ -6,8 +6,8 @@ transaction and learns, **C** where the money goes, **D** settings, jobs and ale
 The decisions are in [ADR-0121](../../decisions/0121-readable-transactions.md) (look),
 [ADR-0122](../../decisions/0122-assistant.md) (assistant), [ADR-0123](../../decisions/0123-learning-from-corrections.md)
 (rules), [ADR-0124](../../decisions/0124-spending-budgets-and-contracts.md) (spending) and
-[ADR-0125](../../decisions/0125-settings-jobs-and-alerts.md) (settings, jobs, alerts). This page says who builds what, and
-the contracts between the tasks. All examples are invented.
+[ADR-0125](../../decisions/0125-settings-jobs-and-alerts.md) (settings, jobs, alerts). This page says who builds what,
+and the contracts between the tasks. All examples are invented.
 
 ## 1. Rules for all four
 
@@ -16,30 +16,33 @@ the contracts between the tasks. All examples are invented.
 - No screen says or suggests that money is safe to spend.
 - Tests run offline: `headlesstest` and `disttest` stand in for Claude Code, a local server for logo.dev, a stub for
   Iconify. Test data is invented.
-- Screens follow the mocks when they arrive, at 1440x900 and 390x844 in both themes, with Ghost mode on and off. Where a
-  mock and this plan differ in looks, the mock wins; where they differ in what is stored or sent, ask control.
+- Screens follow the approved mocks (branch `design/mocks-understand-money`, folder `design/understand-money`), at
+  1440x900 and 390x844 in both themes, with Ghost mode on and off. Where a mock and this plan differ in looks, the mock
+  wins; where they differ in what is stored or sent, ask control.
 - New screens fill themselves from the transactions. An empty page says what will appear and why it is empty.
 
 ## 2. Working side by side
 
 ### The first commit is shared
 
-Migrations must be numbered without gaps, and B, C and D use what A defines. So A's **first commit** is the foundation. A
-pushes it on its branch as soon as it passes; control tells the others, who **merge that same commit** (not a copy, not a
-rebase). Git then sees one commit in all four branches and nothing conflicts. It holds:
+Migrations must be numbered without gaps, and B, C and D use what A defines. So A's **first commit** is the foundation.
+A pushes it on its branch as soon as it passes; control tells the others, who **merge that same commit** (not a copy,
+not a rebase). Git then sees one commit in all four branches and nothing conflicts. It holds:
 
-1. The four migrations from [schema/](schema), byte for byte, moved to `internal/store/migrations/`; the fixtures
-   0047 to 0050; the entries in `unversionedTables`; the new tables in the purge
-   (`internal/store/bankfacts/purge.go`, `purgeReferences`): person's details and fee links are counted in the preview
-   as the person's work, everything else as derived.
+1. The four migrations from [schema/](schema), byte for byte, moved to `internal/store/migrations/`; the fixtures 0047
+   to 0050; the entries in `unversionedTables`; the new tables in the purge (`internal/store/bankfacts/purge.go`,
+   `purgeReferences`): person's details and fee links are counted in the preview as the person's work, everything else
+   as derived. Fee links go when **either** side is purged, because a person may link a fee to a payment in another
+   bank. Open proposals left without transactions go too; dismissed ones stay.
 2. `internal/domain/presentation`: colours, icon names, kinds, fields, the `Details` type and its store interface.
    `organisation.Definition` and `Fields` gain `Color` and `Icon`.
 3. `internal/domain/jobs`: the `Runner` interface and `Direct`, which only logs, as today:
 
    ```go
    type Runner interface {
-       // Run does one run of a job. It returns ErrRunning when the job runs already.
-       Run(ctx context.Context, job Name, t Trigger, by audit.Actor, do func(context.Context, *Run) error) error
+       // Run does one run of a job. subject is the object it runs for (a bank connection), or "".
+       // It returns ErrRunning when this job runs already for this subject.
+       Run(ctx context.Context, job Name, subject string, t Trigger, by audit.Actor, do func(context.Context, *Run) error) error
    }
    // On a Run: Log() *slog.Logger, Count(name string, n int), Idle() (nothing to do: not stored)
    ```
@@ -61,8 +64,8 @@ After the first of the four is merged into `work`, the migration files are froze
 ### Merge order
 
 **A, B, C, D.** B needs A's fields, C shows proposals B can make, D reads all of it for its alerts. After the foundation
-any order works for the schema, so a task that is late does not stop the others: what it would have supplied is absent, not
-broken. Each branch merges `work` before its review ends.
+any order works for the schema, so a task that is late does not stop the others: what it would have supplied is absent,
+not broken. Each branch merges `work` before its review ends.
 
 ### Who owns which files
 
@@ -88,13 +91,13 @@ Shared files, and how to keep them apart:
 
 ## 3. Schema
 
-The files in [schema/](schema) are complete. They were applied to a database at 0047 with rows in it, and rows, triggers and
-foreign keys were checked after the upgrade.
+The files in [schema/](schema) are complete. They were applied to a database at 0047 with rows in it, and rows, triggers
+and foreign keys were checked after the upgrade.
 
 | Migration | Task | Tables |
 | - | - | - |
 | 0048 | A | `color`, `icon` on categories and labels; `transaction_details`; `transaction_fee_links`; `domain` on merchants; `merchant_logos`; alias origin `assistant` |
-| 0049 | B | `sorting_rules`, `sorting_rule_labels`, `sorting_runs`, `sorting_changes`, `assistant_consents`, `assistant_sessions`, `assistant_answers` |
+| 0049 | B | `sorting_rules`, `sorting_rule_labels`, `sorting_runs`, `sorting_changes`, `sorting_created`, `assistant_consents`, `assistant_sessions`, `assistant_answers` |
 | 0050 | C | `budgets`, `budget_amounts`, `commitment_contracts`, `commitment_contract_amounts`, `commitment_proposals`, `commitment_proposal_transactions` |
 | 0051 | D | `job_runs`, `job_run_lines`; `alerts` rebuilt without closed lists |
 
@@ -136,12 +139,15 @@ client method, the permission matrix, an audit action and OpenAPI.
   "labels": [{"id": "…", "name": "Subscription", "color": "blue", "icon": null, "origin": "user", "source": ""}],
   "fee_of": null,
   "fees": ["<transaction id>"],
-  "reading": "waiting"
+  "reading": "waiting",
+  "question": null
 }
 ```
 
-`reading` is waiting, read, unsure, failed or off. With `title.origin` = `fallback` nothing is stored. Title, branch and
-merchant are null without `banking:read` and `merchants:read`.
+`reading` is waiting, read, asked, unsure, failed or off; once a question is closed it is read. `question` is null or
+the open one: `{"text": "…", "options": [{"category_id": "…", "name": "Snacks"}, {"text": "Private"}]}`. With
+`title.origin` = `fallback` nothing is stored. Title, branch, merchant and question are null without `banking:read` and
+`merchants:read`.
 
 | Route | Does | Grant |
 | - | - | - |
@@ -165,8 +171,10 @@ existing tools.
 | `GET /sorting-rules/proposals` | ready rules from earlier choices | sorting:read |
 | `POST /sorting-runs/preview`, `POST /sorting-runs` | `{kind, rule_ids?, from?, confirmed}` | sorting:write; for the assistant also integrations:write |
 | `GET /sorting-runs`, `/{id}`, `/{id}/changes` | progress and what changed | sorting:read |
-| `POST /sorting-runs/{id}/stop`, `/{id}/undo` | stop; undo with the number left as they were | sorting:write |
+| `POST /sorting-runs/{id}/stop`, `/{id}/undo` | stop; undo values and what the run created, with the number left as they were | sorting:write |
 | `GET /assistant` | on or off and why, waiting, today's and this month's use, program version | integrations:read |
+| `GET /assistant/questions` | open questions with their options; open commitment proposals stand beside them on the page | sorting:read, banking:read |
+| `POST /transactions/{id}/question/answer` | `{option}`, its place in the list: sets the value as the person's own, or only closes the question for a text option; 409 when it is closed | organisation:write, banking:read |
 | `GET`, `POST /assistant/consent`, `POST …/revoke` | consent with its exact fields | integrations:write, recent sign-in |
 | settings `assistant`, `learning` | ADR-0122, ADR-0123 | integrations, settings |
 
@@ -175,9 +183,9 @@ existing tools.
  "set": {"category_id": "…", "label_ids": [], "title": null}}
 ```
 
-A category or detail route answers with `remembered`: null, or the rule Ledger just made (for the notice with Undo), or the
-rules it proposes. MCP: rules (read, preview, create, change, delete) and reading runs. Starting the assistant, consent and
-the token are not offered through MCP.
+A category or detail route answers with `remembered`: null, or the rule Ledger just made (for the notice with Undo), or
+the rules it proposes. MCP: rules (read, preview, create, change, delete) and reading runs. Starting the assistant,
+consent and the token are not offered through MCP.
 
 ### C: spending
 
@@ -206,7 +214,7 @@ MCP: `get_spending`, `list_budgets`, `set_budget`, `delete_budget`, `get_recurri
 | Route | Does | Grant |
 | - | - | - |
 | `GET /jobs`, `/jobs/{job}` | what it does, last run, last look, next run | jobs:read (new, administrators) |
-| `GET /jobs/{job}/runs`, `GET /job-runs/{id}`, `/{id}/lines` | history and log lines | jobs:read |
+| `GET /jobs/{job}/runs`, `GET /job-runs/{id}`, `/{id}/lines` | history and log lines; a run has `subject` (the bank connection, or null) and the list can be filtered by it | jobs:read |
 | `POST /jobs/{job}/runs` | run now: 202, 409 `job_running`, 409 `job_needs_count` for the two with a count | jobs:write |
 | `GET /alert-kinds` | each kind, its sentence, settings, last and next check, how many are open | decisions:read |
 | `GET /alerts` | filter `kind`; object types budget, merchant, transaction, job | decisions:read |
@@ -218,15 +226,15 @@ MCP: `list_jobs`, `get_job`, `list_job_runs`, `get_job_run`, `list_alert_kinds`.
 
 **Goal.** Open Transactions and know at a glance what each payment was, and correct it there.
 
-**Screens.** Transactions list and detail panel; category and label pages with the colour and icon picker; merchant page with
-website and logo; Appearance and logo settings.
+**Screens.** Transactions list and detail panel; category and label pages with the colour and icon picker; merchant page
+with website and logo; Appearance and logo settings.
 
 **Accepted when**
 
 1. A row shows logo or category tile, title, branch, category with colour and icon, labels as chips, date and amount. At
    1440 px the list uses the width and no title, category or first two labels are cut off; more labels show as "+2".
-2. Category, labels, merchant and title can be changed from the row by mouse and keyboard, with Undo. A saved label appears
-   at once.
+2. Category, labels, merchant and title can be changed from the row by mouse and keyboard, with Undo. A saved label
+   appears at once.
 3. The panel starts with the title, then category, labels, merchant, fees and commitment, then "From the bank" with the
    untouched text. Each automatic value says where it came from and has "Undo".
 4. Every category and label has a colour. The picker offers the twelve colours, a search over Iconify and "Surprise me",
@@ -236,10 +244,11 @@ website and logo; Appearance and logo settings.
 7. After a new refresh and after a pending payment is booked, what a person set is still there.
 8. Without `banking:read` no title, branch or merchant leaves the server.
 9. In Ghost mode the bank's own text in the panel shows no amount either (today it does).
+10. A bank can be deleted while one of its payments has a fee link to another bank (test).
 
 **Tests.** Store tests for precedence and inheritance; a table test of the fallback with card, fee, transfer and plain
-texts; logo client against a local server (402, 404, 202, wrong type, too large, foreign host); CSP with icons on and off;
-purge; e2e for editing in the row, keyboard, large text, Ghost mode, blocked Iconify.
+texts; logo client against a local server (402, 404, 202, wrong type, too large, foreign host); CSP with icons on and
+off; purge; e2e for editing in the row, keyboard, large text, Ghost mode, blocked Iconify.
 
 **Risks.** The list query grows: read details, organisation and merchants in batches, as today, and measure with 10,000
 rows. Icons shift the layout: reserve the tile. SVG from Iconify is foreign markup: the CSP blocks scripts, and a test
@@ -249,37 +258,49 @@ shows it.
 
 **Goal.** New payments arrive named, sorted and labelled; a correction is made once.
 
-**Screens.** Settings: Assistant (credential, consent, limits, use this month) and Learning and rules; the notice after a
-correction; rule editor with the payments it would change; "Sort old transactions" with its count, progress, result, undo.
+**Screens.** Settings: Assistant (API key, consent, limits, use this month, learning, "token set on the server" as a
+state); Assistant under Review with its questions, what it did and what it learned (the rules); the notice after a
+correction; rule editor with the payments it would change; "Sort old transactions" with its count, progress, result,
+undo.
 
 **Accepted when**
 
-1. With a credential and consent, transactions of a refresh are read in the background and the import never waits.
-2. The session has only the tools of ADR-0122. Tests prove: no built-in tool, only the listed environment names, the secret
-   in no log, error, API answer, job line or process argument.
+1. With a credential and consent, transactions of a refresh are read in the background and the import never waits. An
+   API key from Settings and a token from the environment or a file both work; the settings API refuses a token.
+2. The session has only the tools of ADR-0122. Tests prove: no built-in tool, only the listed environment names, the
+   secret in no log, error, API answer, job line or process argument.
 3. What a person or rule set is never changed. A text that contains instructions changes nothing outside its own batch
-   (test with a scripted fake that tries).
+   (test with a scripted fake that tries). A text that tries to tie a common word to a merchant is refused or, after the
+   undo, leaves no spelling behind.
 4. The same shop in two branches gets one merchant.
 5. Every limit stops the run and says which one. A refused token stops the assistant.
-6. A run over old transactions starts with a count, never handles more, can be stopped, and can be undone: values a person
-   changed since stay and are counted.
+6. A run over old transactions starts with a count, never handles more, can be stopped, and can be undone: values a
+   person changed since stay and are counted. The undo also removes labels, merchants, spellings and websites the run
+   made, unless a person changed or used them since. Undoing one value sets `undone` on its `sorting_changes` row as
+   well, so that no later run writes it again.
 7. Setting a category at a known merchant makes a rule with a notice; the second, different one leads to the amount
-   question. The editor shows past payments by amount, marks the ones the person set differently, and counts again when the
-   limit moves.
+   question. The editor shows past payments by amount, marks the ones the person set differently, and counts again when
+   the limit moves.
 8. Without a token: rules work, rows show the fallback title and say why they wait.
-9. The page says what is sent, to whom, and what Claude Code adds. Consent is needed again when the list grows.
+9. The page says what is sent, to whom, and what Claude Code adds. The switch for transfers keeps them from being sent.
+   Consent is needed again when the list grows.
 10. The program is fetched only after the assistant is switched on, checked against the pinned SHA-256, and a failed or
-    altered download leaves everything else working.
+    altered download leaves everything else working. Ledger compares `Installed.SHA256` itself before the first start.
+    The trial in the new base image is repeated with the pinned version (the plan's trial used 2.1.317, go-x is tested
+    with 2.1.346).
 11. ADR-0122's table has measured numbers for a run of 20 and a run of 2 invented transactions. Real use needs a
     credential: without one from the operator, the table stays marked as an estimate and the report says so.
+12. A question is answered with one press on the Assistant page and in the row. A category, label or kind is then the
+    person's own value; a text option changes nothing. The question is gone in both places, and the transaction is not
+    sent again. A question with fewer than two or more than four options, or with an unknown or archived one, is
+    refused.
 
 **Tests.** Rules: table tests for order, ranges at the exact limit, conflicts, currencies, incoming; choices told apart;
-session with `headlesstest` for a good answer, a half answer, a wrong ID, an unknown tool, a rate limit, a refused token, a
-hang, a cancel and a crash; undo; restart in the middle; the image starts the program without a network.
+session with `headlesstest` for a good answer, a half answer, a wrong ID, an unknown tool, a rate limit, a refused
+token, a hang, a cancel and a crash; undo; restart in the middle; the image starts the program without a network.
 
-**Risks.** Terms for the token (question 1). Wrong answers at scale: visible origin, undo per run, a filter for "read by
-the assistant". Memory of the process beside Ledger is unknown: measure it. The MCP SDK update touches the public endpoint:
-do it in its own commit.
+**Risks.** Wrong answers at scale: visible origin, undo per run, a filter for "read by the assistant". Memory of the
+process beside Ledger is unknown: measure it. The MCP SDK update touches the public endpoint: do it in its own commit.
 
 **Order inside the task**, so that it is useful early: rules and preview, then the session, then learning and proposals.
 
@@ -288,30 +309,32 @@ do it in its own commit.
 **Goal.** See what went where, whether it is within budget, what recurs and how far a contract is.
 
 **Screens.** Spending (month and range, by category, label or merchant, chart over time, list with drill-down); budgets
-there and on the category and label pages; Commitments with "Seen in your transactions", recurring costs and the contract
-view; a tile on Home.
+there and on the category and label pages; Commitments with "Seen in your transactions", recurring costs and the
+contract view; a tile on Home.
 
 **Accepted when**
 
-1. For any month and currency the lines, "No category" and the lines set apart equal the cash flow's money out (test over
-   generated data).
+1. For any month and currency the lines, "No category" and the lines set apart equal the cash flow's money out (test
+   over generated data).
 2. Each line opens the list with the same number of transactions.
 3. Cash and own transfers never appear as a shop.
-4. By label the page says that labels overlap and shows no total and no parts-of-a-whole chart. Label and category have the
-   same rank in the switch.
-5. A budget shows used and left, near and over in words as well as colour. Changing it from January leaves December as it
-   was.
+4. By label the page says that labels overlap and shows no total and no parts-of-a-whole chart. Label and category have
+   the same rank in the switch.
+5. A budget shows used and left, near and over in words as well as colour. Changing it from January leaves December as
+   it was.
 6. A contract with an end shows paid, left, months left and progress, also with payments made before Ledger, and says
-   when its figures do not meet the entered total.
+   when its figures do not meet the entered total. It shows no contract number (the mock does): there is no field.
 7. A monthly series becomes a proposal with its payments; accepting fills in the form; dismissing keeps it away.
 8. With transactions and nothing else set up, Spending and the proposals are not empty.
-9. Charts have the numbers as text, work by keyboard, and with Ghost mode on show no amount on axes or in hints.
+9. A budget amount in another currency than its budget is refused by the store (test): the schema alone accepts it.
+10. The page says that weekly series are not proposed.
+11. Charts have the numbers as text, work by keyboard, and with Ghost mode on show no amount on axes or in hints.
 
 **Tests.** Arithmetic with exact decimals: refunds, several currencies, superseded and pending rows, month ends; budget
 history; contract figures with partial, manual and other-currency payments; series detection with near misses; e2e.
 
-**Risks.** Two sources of truth for money out: only the shared query may be used. One payment for several categories cannot
-be split; the page does not hide this (section 10).
+**Risks.** Two sources of truth for money out: only the shared query may be used. One payment for several categories
+cannot be split; the page does not hide this (section 10).
 
 ## 9. Task D: settings, jobs and alerts
 
@@ -321,37 +344,46 @@ be split; the page does not hide this (section 10).
 
 **Accepted when**
 
-1. All settings that exist today are reachable in the new list and no settings page has tabs or segments. Every old address
-   leads to its new page (test over all of them). On a phone the list is a page with a way back.
+1. All settings that exist today are reachable in the new list and no settings page has tabs or segments. Every old
+   address leads to its new page (test over all of them). Groups and pages are those of ADR-0125. On a phone the list is
+   a page with a way back.
 2. Each job of ADR-0125 shows what it does, its last run with result, and its next run. A run shows its log lines.
 3. "Run now" works for the jobs that allow it and says why it cannot for the others.
-4. A crash during a run shows as interrupted after the restart.
-5. The lines hold no bank text, amount or secret (test with a run over marked data).
+4. A crash during a run shows as interrupted after the restart. Two banks can refresh at the same time, a run names its
+   bank, and one bank that keeps failing raises `job_failing` while another succeeds.
+5. The lines hold no bank text, shop name, amount or secret (test with a run over marked data).
 6. Each alert kind says when it is raised and when it goes away, when it was last and will next be checked, and can be
    switched off. A test fails when a kind has no sentence.
-7. All twelve kinds are raised and resolved by their condition, each once, and a dismissed one stays dismissed.
+7. All fourteen kinds are raised and resolved by their condition, each once, and a dismissed one stays dismissed.
 8. The old configuration keys still work.
+9. Deleting a bank resolves open alerts about its transactions, not only those about the connection.
 
 **Tests.** Runner: overlap, failure to store, cap on lines, clean-up; detectors each with "just not" and "just yes";
 migration of existing alerts; navigation per role; e2e.
 
-**Risks.** Largest overlap with the others, in `serve.go` and the settings pages, so it merges last. Too many alerts: two
-kinds start switched off.
+**Risks.** Largest overlap with the others, in `serve.go` and the settings pages, so it merges last. Too many alerts:
+four kinds start switched off.
 
-## 10. Open points
+## 10. Decisions and what is left out
 
-### Questions for the operator
+### Chosen by control (C-MONEY-3, 2026-12-28)
 
-1. **Claude token in Settings.** Anthropic's legal page for Claude Code says that developers may not collect or store
-   Claude.ai credentials or session tokens. The wish was to enter the long-term token in Settings, and Ledger is public
-   software, so this may break those terms. An API key is the documented way for products, and is billed per use.
-   *Recommendation:* the API key as the field in Settings; the long-term token only through the environment or a file that
-   the operator sets on their own machine. If the token field in Settings is wanted anyway, B builds it: the rest is the
-   same. This must be answered before B is released, not before it starts.
-2. **Names of people.** The bank's text of a transfer can hold a name ("Sent money to …"). "Every transaction" would send
-   it to Anthropic. *Recommendation:* send it, say so in the consent, and offer a switch that leaves transfers out.
-3. **Payments and commitments.** Should the assistant's link mark a commitment as paid? *Recommendation:* no. The exact
-   rules that exist confirm the clear ones, and the assistant's link is a suggestion with one press.
+The operator has been told and can still overrule each of them.
+
+1. **Credential.** Settings has a field for an API key. The long-term Claude token works too, but only through the
+   environment or a file. There is no token field in Settings.
+2. **Transfers** are sent to the assistant like all other transactions, names in the text included. The consent says so,
+   and a switch leaves transfers out (default: sent).
+3. **Paid.** The assistant's link never marks a commitment as paid. It is a suggestion with one press.
+
+### From the mocks (C-MONEY-4, chosen by control)
+
+- The assistant may ask a question with options (ADR-0122 point 13).
+- Two more alert kinds, `low_balance` and `charged_twice`, both off at first.
+- No carry-over switch for budgets, and no field for the Claude token.
+- Job log lines hold no shop names, amounts or bank text, although the mock shows some.
+- Navigation and settings groups as in the mocks (ADR-0125).
+- No contract number: a commitment has no field for it.
 
 ### Chosen without asking
 
@@ -363,8 +395,8 @@ kinds start switched off.
 ### Not in these four tasks
 
 - **Splitting one payment over several categories** is an open decision since the start and was not asked for here.
-- **The Terraform provider** has its own repository. Colour and icon, budgets, sorting rules, contracts and the new settings
-  groups need a change there after the four are merged. It needs a task of its own.
+- **The Terraform provider** has its own repository. Colour and icon, budgets, sorting rules, contracts and the new
+  settings groups need a change there after the four are merged. It needs a task of its own.
 
 ## 11. Where each wish went
 
@@ -374,7 +406,7 @@ kinds start switched off.
 | Colour and icon, picked or random, loaded from Iconify | A |
 | Transactions page readable: wide, category first, labels as chips, clear selection | A |
 | Readable names instead of card texts | A (shown), B (written) |
-| Headless agent with a long-term token and tools for categories, labels, merchants, logos, commitments; new labels | B |
+| Headless agent with an API key or a long-term token, and tools for categories, labels, merchants, logos, commitments; new labels | B |
 | Company logos, fetched and stored | A |
 | Budgets and spending on categories and labels, charts | C |
 | Contract with an end: paid, time and amount left | C |

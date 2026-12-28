@@ -320,7 +320,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	// Bearer API tokens are tried before the session cookie (ADR-0029); every
 	// state-changing token request is audited through the recorder.
-	srv := httpapi.New(cfg.HTTP, log, httpapi.WithMetrics(app), httpapi.WithUI(opsPathsGuard(cfg.HTTP.ManagementListen != "", web.Handler(ui))), httpapi.WithAuditRecorder(auditLog, nil),
+	srv := httpapi.New(cfg.HTTP, log, httpapi.WithMetrics(app), httpapi.WithUI(opsPathsGuard(cfg.HTTP.ManagementListen != "", uiHandler(ui))), httpapi.WithAuditRecorder(auditLog, nil),
 		httpapi.WithAuthenticators(httpapi.NewTokenAuth(parts.tokens), httpapi.NewSessionAuth(parts.auth)), httpapi.WithRecentAuth(parts.auth.Recent))
 	// Automatic payment matching (X2, ADR-0039): after every bank refresh that
 	// stored something, and on request through the API.

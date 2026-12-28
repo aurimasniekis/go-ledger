@@ -51,6 +51,8 @@ modules are reproduced below.
 | @floating-ui/react-dom | 2.1.9 | MIT | Copyright (c) 2021-present Floating UI contributors |
 | @floating-ui/utils | 0.2.12 | MIT | Copyright (c) 2021-present Floating UI contributors |
 | @fontsource-variable/inter | 5.3.0 | OFL-1.1 | Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) |
+| @iconify/react | 6.0.5 | Unknown | no licence file in package; licence from package metadata |
+| @iconify/types | 2.0.0 | Unknown | no licence file in package; licence from package metadata |
 | @radix-ui/number | 1.1.3 | MIT | Copyright (c) 2022 WorkOS |
 | @radix-ui/primitive | 1.2.0 | MIT | Copyright (c) 2022 WorkOS |
 | @radix-ui/react-accessible-icon | 1.2.0 | MIT | Copyright (c) 2022 WorkOS |

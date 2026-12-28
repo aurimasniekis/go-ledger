@@ -16,7 +16,7 @@ const programPath = "/usr/bin:/bin"
 // CredentialKind says what a credential is.
 type CredentialKind string
 
-// Credential kinds (ADR-0122, point 15).
+// Credential kinds (ADR-0122, point 18).
 const (
 	CredentialAPIKey     CredentialKind = "api_key"
 	CredentialOAuthToken CredentialKind = "oauth_token"

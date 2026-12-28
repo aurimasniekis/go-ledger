@@ -100,23 +100,29 @@ func viaOf(actor audit.Actor) string {
 // --- definitions ---------------------------------------------------------
 
 func defSelect(k organisation.Kind) string {
-	parent := "NULL"
+	parent, look := "NULL", "'', NULL"
 	if k == organisation.KindCategory {
 		parent = "parent_id"
 	}
-	return "SELECT id, name, " + parent + ", archived_at, version, created_at, updated_at FROM " + table(k)
+	if k.HasLook() {
+		look = "color, icon"
+	}
+	return "SELECT id, name, " + parent + ", " + look + ", archived_at, version, created_at, updated_at FROM " + table(k)
 }
 
 func scanDef(k organisation.Kind, row interface{ Scan(...any) error }) (organisation.Definition, error) {
 	d := organisation.Definition{Kind: k}
-	var parent sql.Null[string]
+	var parent, icon sql.Null[string]
 	var archived sql.Null[store.Timestamp]
 	var created, updated store.Timestamp
-	if err := row.Scan(&d.ID, &d.Name, &parent, &archived, &d.Version, &created, &updated); err != nil {
+	if err := row.Scan(&d.ID, &d.Name, &parent, &d.Color, &icon, &archived, &d.Version, &created, &updated); err != nil {
 		return organisation.Definition{}, err
 	}
 	if parent.Valid {
 		d.ParentID = &parent.V
+	}
+	if icon.Valid {
+		d.Icon = &icon.V
 	}
 	if archived.Valid {
 		t := archived.V.Time
@@ -179,6 +185,26 @@ func (s *Store) definitionEvent(ctx context.Context, tx *sql.Tx, a audit.Action,
 	return s.audit.WriteAudit(ctx, tx, audit.Event{Action: a, Actor: actor, TargetType: string(d.Kind), TargetID: d.ID, At: at, Details: details})
 }
 
+// leastUsedColor is the color a new definition of kind k gets when none is
+// chosen.
+func leastUsedColor(ctx context.Context, tx *sql.Tx, k organisation.Kind) (organisation.Color, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT color, count(*) FROM "+table(k)+" GROUP BY color")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	used := map[organisation.Color]int{}
+	for rows.Next() {
+		var c organisation.Color
+		var n int
+		if err := rows.Scan(&c, &n); err != nil {
+			return "", err
+		}
+		used[c] = n
+	}
+	return organisation.LeastUsed(used), rows.Err()
+}
+
 // CreateDefinition creates a category, label or bucket at version 1.
 func (s *Store) CreateDefinition(ctx context.Context, actor audit.Actor, k organisation.Kind, f organisation.Fields) (organisation.Definition, error) {
 	if err := checkKind(k); err != nil {
@@ -189,19 +215,28 @@ func (s *Store) CreateDefinition(ctx context.Context, actor audit.Actor, k organ
 		return organisation.Definition{}, err
 	}
 	now := s.now().UTC()
-	d := organisation.Definition{ID: s.newID(), Kind: k, Name: f.Name, ParentID: f.ParentID, Version: 1, CreatedAt: now, UpdatedAt: now}
+	d := organisation.Definition{ID: s.newID(), Kind: k, Name: f.Name, ParentID: f.ParentID, Color: f.Color, Icon: f.Icon, Version: 1, CreatedAt: now, UpdatedAt: now}
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		ts := store.Timestamp{Time: now}
 		var err error
-		if k == organisation.KindCategory {
+		if k.HasLook() && d.Color == "" {
+			if d.Color, err = leastUsedColor(ctx, tx, k); err != nil {
+				return err
+			}
+		}
+		switch k {
+		case organisation.KindCategory:
 			if f.ParentID != nil {
 				if err := checkParent(ctx, tx, "", *f.ParentID); err != nil {
 					return err
 				}
 			}
-			_, err = tx.ExecContext(ctx, "INSERT INTO categories (id, name, name_key, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-				d.ID, d.Name, organisation.NameKey(d.Name), f.ParentID, ts, ts)
-		} else {
+			_, err = tx.ExecContext(ctx, "INSERT INTO categories (id, name, name_key, parent_id, color, icon, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+				d.ID, d.Name, organisation.NameKey(d.Name), f.ParentID, string(d.Color), d.Icon, ts, ts)
+		case organisation.KindLabel:
+			_, err = tx.ExecContext(ctx, "INSERT INTO labels (id, name, name_key, color, icon, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				d.ID, d.Name, organisation.NameKey(d.Name), string(d.Color), d.Icon, ts, ts)
+		default:
 			_, err = tx.ExecContext(ctx, "INSERT INTO "+table(k)+" (id, name, name_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
 				d.ID, d.Name, organisation.NameKey(d.Name), ts, ts)
 		}
@@ -286,11 +321,12 @@ func (s *Store) ListDefinitions(ctx context.Context, k organisation.Kind, f orga
 	return out, err
 }
 
-func sameParent(a, b *string) bool {
+func sameText(a, b *string) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
-// UpdateDefinition renames a definition or moves a category. An archived
+// UpdateDefinition renames a definition, moves a category or changes how a
+// category or label looks. An archived
 // definition may be renamed (that frees its name); a change that alters
 // nothing is not a change and leaves the version alone.
 func (s *Store) UpdateDefinition(ctx context.Context, actor audit.Actor, k organisation.Kind, id string, expected int64, f organisation.Fields) (organisation.Definition, error) {
@@ -317,13 +353,22 @@ func (s *Store) UpdateDefinition(ctx context.Context, actor audit.Actor, k organ
 		if f.Name != before.Name {
 			changed = append(changed, "name")
 		}
-		if k == organisation.KindCategory && !sameParent(f.ParentID, before.ParentID) {
+		if k == organisation.KindCategory && !sameText(f.ParentID, before.ParentID) {
 			changed = append(changed, "parent_id")
 			if f.ParentID != nil {
 				if err := checkParent(ctx, tx, id, *f.ParentID); err != nil {
 					return err
 				}
 			}
+		}
+		if f.Color == "" {
+			f.Color = before.Color
+		}
+		if f.Color != before.Color {
+			changed = append(changed, "color")
+		}
+		if !sameText(f.Icon, before.Icon) {
+			changed = append(changed, "icon")
 		}
 		if len(changed) == 0 {
 			out = before
@@ -332,6 +377,10 @@ func (s *Store) UpdateDefinition(ctx context.Context, actor audit.Actor, k organ
 		if k == organisation.KindCategory {
 			set = append(set, "parent_id = ?")
 			args = append(args, f.ParentID)
+		}
+		if k.HasLook() {
+			set = append(set, "color = ?", "icon = ?")
+			args = append(args, string(f.Color), f.Icon)
 		}
 		set = append(set, "updated_at = ?")
 		args = append(args, store.Timestamp{Time: now})

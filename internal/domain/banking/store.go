@@ -286,6 +286,10 @@ type PurgePlan struct {
 	// merchant enrichments, categories and labels a rule or a model assigned
 	// (ADR-0053), and payment-match suggestions only automation ever touched.
 	Enrichments, DerivedAssignments, DerivedMatches int
+	// DerivedDetails: titles, branches, kinds and fee links a rule or a model
+	// set (ADR-0121), the sorting history and assistant answers (ADR-0122)
+	// and the payments of commitment proposals (ADR-0124).
+	DerivedDetails int
 	// Pending decision suggestions about a purged transaction or account
 	// (moved to superseded, kept as history) and open alerts about the
 	// connection (resolved).
@@ -351,11 +355,14 @@ type PurgeRemovals struct {
 	TransferMarks int
 	// AccountPurposes: the person's purpose choices of purged accounts (B8a).
 	AccountPurposes int
+	// TransactionDetails: titles, branches, kinds and fee links a person set
+	// on a purged transaction (ADR-0121).
+	TransactionDetails int
 }
 
 // Total is the number of removed decisions.
 func (r PurgeRemovals) Total() int {
-	return r.MerchantDecisions + r.Assignments + r.BucketMembers + r.TransferMarks + r.AccountPurposes
+	return r.MerchantDecisions + r.Assignments + r.BucketMembers + r.TransferMarks + r.AccountPurposes + r.TransactionDetails
 }
 
 // Refusal is why the plan cannot be carried out, or nil: the connection is
@@ -400,13 +407,14 @@ func PurgeAudit(plan PurgePlan, actor audit.Actor, by string, at time.Time) audi
 		Details: map[string]string{
 			"provider": plan.Connection.Provider, "application": plan.Connection.Application, "by": by,
 			"accounts": n(plan.Accounts), "balances": n(plan.Balances), "transactions": n(plan.Transactions), "refresh_runs": n(plan.RefreshRuns),
-			"enrichments": n(plan.Enrichments), "derived_assignments": n(plan.DerivedAssignments), "derived_matches": n(plan.DerivedMatches),
+			"enrichments": n(plan.Enrichments), "derived_assignments": n(plan.DerivedAssignments), "derived_matches": n(plan.DerivedMatches), "derived_details": n(plan.DerivedDetails),
 			"suggestions_superseded": n(plan.SupersededSuggestions), "alerts_resolved": n(plan.ResolvedAlerts),
 			"snapshots_paid": n(plan.Snapshots.PaidEvidence), "snapshots_tolerance": n(plan.Snapshots.Tolerance),
 			"snapshots_replacing": n(plan.Snapshots.Replacing), "snapshots_history": n(plan.Snapshots.History),
 			"suggestions_closed": n(plan.Snapshots.ClosedSuggestions), "occurrences": n(plan.Occurrences),
 			"merchant_decisions_removed": n(plan.Removed.MerchantDecisions), "assignments_removed": n(plan.Removed.Assignments),
 			"bucket_members_removed": n(plan.Removed.BucketMembers), "transfer_marks_removed": n(plan.Removed.TransferMarks), "account_purposes_removed": n(plan.Removed.AccountPurposes),
+			"transaction_details_removed": n(plan.Removed.TransactionDetails),
 		}}
 }
 
