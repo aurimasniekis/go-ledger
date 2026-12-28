@@ -256,14 +256,14 @@ func alertsListSpec() ListSpec {
 			return nil
 		}},
 		"kind": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
-			if !slices.Contains([]alerts.Kind{alerts.KindConsentExpiring, alerts.KindAmountChanged, alerts.KindUnmatchedOverdue}, alerts.Kind(v)) {
-				return errors.New("kind must be consent_expiring, commitment_amount_changed or unmatched_overdue")
+			if !slices.Contains(alerts.Kinds(), alerts.Kind(v)) {
+				return errors.New("kind must be an alert kind, as GET /alert-kinds lists them")
 			}
 			return nil
 		}},
 		"object_type": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
-			if !slices.Contains([]alerts.ObjectType{alerts.ObjectBankConnection, alerts.ObjectCommitment, alerts.ObjectOccurrence}, alerts.ObjectType(v)) {
-				return errors.New("object_type must be bank_connection, commitment or occurrence")
+			if !slices.Contains(alerts.ObjectTypes(), alerts.ObjectType(v)) {
+				return errors.New("object_type is not one an alert can be about")
 			}
 			return nil
 		}},

@@ -93,7 +93,9 @@ type Deps struct {
 	Suggestions       SuggestionReader
 	SuggestionActions SuggestionActions
 	Alerts            AlertStore
-	Jobs              *JobsDeps
+	// AlertKinds reports each kind of alert for GET /alert-kinds (ADR-0125).
+	AlertKinds AlertKindReader
+	Jobs       *JobsDeps
 	// Attention counts what needs attention for GET /attention; nil in tests
 	// that never call it.
 	Attention AttentionSource
@@ -227,6 +229,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerOrganisation(s, d.Organisation)
 	registerRules(s, d.Rules)
 	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts, d.BankFacts)
+	registerAlertKinds(s, d.AlertKinds, d.Alerts)
 	registerDecisionConsents(s, d.Consents)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)

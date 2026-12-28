@@ -409,6 +409,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	alertRun := newAlertRunner(cfg.Alerts, db, auditLog, ob, parts, facts, zone.ZoneFunc(), nil, log)
 	alertRun.done = app.JobDoneFor(alertJobName)
 	alertRun.runner = runner
+	alertRun.det.Jobs = alertJobs{runner}
+	defer bindAlerts(settingsSvc, alertRun)()
 	// The decision triggers (L6d) are set once the decision service exists,
 	// below; a refresh before that, or with no task enabled, asks nothing.
 	var decisionTrigger atomic.Pointer[decisiontasks.Trigger]
@@ -579,6 +581,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	jobControls{runner: runner, banks: connSvc, sched: sched, matching: matching, alerts: alertRun, rates: ratesLiveState,
 		enrich: enrichLiveState, log: log, pulseOn: pulse.Publishing, alertPass: alertPass, cleanPass: cleanPass}.register()
 	parts.jobs = &httpapi.JobsDeps{Runner: runner, Audit: recorder{db: db, w: auditLog}}
+	parts.alertKinds = alertKinds{run: alertRun, pass: alertPass}
 	registerAPI(srv, auditLog, parts, zone.ZoneFunc(), nil)
 
 	// Metrics and health are unauthenticated. They go on a separate
@@ -797,6 +800,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		SuggestionActions:   parts.suggestionTasks,
 		Alerts:              parts.alerts,
 		Jobs:                parts.jobs,
+		AlertKinds:          parts.alertKinds,
 		Attention:           attentionstore.New(parts.db),
 		Deferrals:           deferralsDep(parts.deferrals),
 		Banking:             parts.banking,

@@ -240,6 +240,7 @@ var permissionMatrix = map[string]string{
 	"GET /api/v1/alerts":                                                      "decisions:read",
 	"GET /api/v1/alerts/{id}":                                                 "decisions:read",
 	"POST /api/v1/alerts/{id}/dismiss":                                        "decisions:write",
+	"GET /api/v1/alert-kinds":                                                 "decisions:read",
 	"GET /api/v1/decision-consents":                                           "integrations:read",
 	"POST /api/v1/decision-consents":                                          "integrations:write+recent+root-token",
 	"GET /api/v1/decision-consents/{id}":                                      "integrations:read",
@@ -410,6 +411,7 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	f.runner = jobs.New(runnerCtx, jobstore.New(db), slog.New(slog.DiscardHandler), clock)
 	t.Cleanup(func() { stopRunner(); f.runner.Wait() })
 	parts.jobs = &httpapi.JobsDeps{Runner: f.runner, Audit: recorder{db: db, w: al}}
+	parts.alertKinds = alertKinds{run: newAlertRunner(config.Alerts{}, db, al, nil, parts, bankfacts.New(db, nil), calendar.FixedZone(calendar.MustLoadZone("UTC")), nil, nil), pass: &passTimes{every: func() time.Duration { return time.Hour }}}
 	// The runtime settings routes (S1) run on the real settings service and
 	// store; the logging group is live as ledger serve binds it.
 	// The fixture's zone is the captured one; the reporting group is live

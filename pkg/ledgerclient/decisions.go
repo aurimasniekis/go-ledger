@@ -224,6 +224,33 @@ func (f AlertFilter) query() url.Values {
 	return q
 }
 
+// AlertKind is one kind of alert as it stands. Value or Amount and Currency
+// are its setting, by Unit; a kind without one has none of them.
+type AlertKind struct {
+	Kind          string  `json:"kind"`
+	Group         string  `json:"group"`
+	Title         string  `json:"title"`
+	Raised        string  `json:"raised"`
+	Cleared       string  `json:"cleared"`
+	Unit          *string `json:"unit"`
+	Value         *int    `json:"value"`
+	Amount        *string `json:"amount"`
+	Currency      *string `json:"currency"`
+	Enabled       bool    `json:"enabled"`
+	Pulse         bool    `json:"pulse"`
+	Available     bool    `json:"available"`
+	LastCheckedAt *string `json:"last_checked_at"`
+	NextCheckAt   *string `json:"next_check_at"`
+	Open          int     `json:"open"`
+}
+
+// ListAlertKinds returns every kind of alert; it is one page.
+func (c *Client) ListAlertKinds(ctx context.Context) (Page[AlertKind], error) {
+	var p Page[AlertKind]
+	err := c.do(ctx, request{op: opListAlertKinds}, &p)
+	return p, err
+}
+
 // ListAlerts returns one page of alerts, oldest first.
 func (c *Client) ListAlerts(ctx context.Context, f AlertFilter) (Page[Alert], error) {
 	var p Page[Alert]

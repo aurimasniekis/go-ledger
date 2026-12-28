@@ -5355,7 +5355,7 @@ paths:
       - name: group
         in: path
         required: true
-        description: A singleton settings group name.
+        description: A settings group name; an alert kind's group is `alert_kinds.<kind>`.
         schema:
           $ref: "#/components/schemas/SettingsGroupName"
     get:
@@ -5377,7 +5377,7 @@ paths:
         grant is required: integrations:read for the groups of the
         `integrations` grant (merchant_enrichment, pulse), settings:read for
         every other group; the other grant does not stand in for it. Unknown
-        groups and keyed objects are 404.
+        groups and keyed objects (decision providers and tasks) are 404.
       tags: [settings]
       responses:
         "200":
@@ -5409,6 +5409,20 @@ paths:
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
+        "alert_kinds.consent_expiring": [pulse]
+        "alert_kinds.commitment_amount_changed": [pulse]
+        "alert_kinds.unmatched_overdue": [pulse]
+        "alert_kinds.commitment_due_soon": [pulse]
+        "alert_kinds.bank_refresh_failing": [pulse]
+        "alert_kinds.budget_near": [pulse]
+        "alert_kinds.budget_over": [pulse]
+        "alert_kinds.unusual_payment": [pulse]
+        "alert_kinds.recurring_found": [pulse]
+        "alert_kinds.contract_ending": [pulse]
+        "alert_kinds.assistant_stopped": [pulse]
+        "alert_kinds.low_balance": [pulse]
+        "alert_kinds.charged_twice": [pulse]
+        "alert_kinds.job_failing": [pulse]
       summary: Change members of a settings group
       description: |
         A JSON Merge Patch (RFC 7396, ADR-0015) naming members exactly as the
@@ -5515,6 +5529,20 @@ paths:
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
+        "alert_kinds.consent_expiring": [pulse]
+        "alert_kinds.commitment_amount_changed": [pulse]
+        "alert_kinds.unmatched_overdue": [pulse]
+        "alert_kinds.commitment_due_soon": [pulse]
+        "alert_kinds.bank_refresh_failing": [pulse]
+        "alert_kinds.budget_near": [pulse]
+        "alert_kinds.budget_over": [pulse]
+        "alert_kinds.unusual_payment": [pulse]
+        "alert_kinds.recurring_found": [pulse]
+        "alert_kinds.contract_ending": [pulse]
+        "alert_kinds.assistant_stopped": [pulse]
+        "alert_kinds.low_balance": [pulse]
+        "alert_kinds.charged_twice": [pulse]
+        "alert_kinds.job_failing": [pulse]
       summary: Reset a settings group to its defaults
       description: |
         Removes every stored member that no configuration layer pins, so each
@@ -8260,14 +8288,40 @@ paths:
                     type: [string, "null"]
         default:
           $ref: "#/components/responses/Error"
+  /alert-kinds:
+    get:
+      operationId: listAlertKinds
+      x-ledger-access: decisions:read
+      summary: List the kinds of alert
+      description: |
+        Every kind of alert (ADR-0125), with the sentence that says when it is raised (the setting written in) and when it goes
+        away, its setting in force, when it was last and is next checked and how many alerts of it are open. A kind is changed
+        through the settings group alert_kinds.<kind>.
+      tags: [decisions]
+      responses:
+        "200":
+          description: Every kind, in the order a page shows them.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AlertKind"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
   /alerts:
     get:
       operationId: listAlerts
       x-ledger-access: decisions:read
       summary: List in-app alerts
       description: |
-        Alerts Ledger raised itself (task L6c, ADR-0065): a bank consent about to expire, a commitment whose amount changed, an overdue
-        occurrence with no matching payment. Oldest first (ID order, which is creation order within one Ledger process). state shows whether an alert is open, dismissed (a person closed it
+        Alerts Ledger raised itself (ADR-0065, ADR-0125); GET /alert-kinds says when each kind is raised and when it goes away. Oldest first (ID order, which is creation order within one Ledger process). state shows whether an alert is open, dismissed (a person closed it
         and it stays closed) or resolved (the condition stopped holding). message is Ledger's own wording of the facts; model_text is
         optional extra wording a model wrote, labelled with its provider and model, never a replacement.
       tags: [decisions]
@@ -8291,14 +8345,14 @@ paths:
             type: array
             items:
               type: string
-              enum: [consent_expiring, commitment_amount_changed, unmatched_overdue]
+              enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
           style: form
           explode: true
         - name: object_type
           in: query
           schema:
             type: string
-            enum: [bank_connection, commitment, occurrence]
+            enum: [bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job]
         - name: object_id
           in: query
           schema:
@@ -11197,7 +11251,7 @@ components:
             maxLength: 256
     SettingsGroupName:
       type: string
-      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, jobs]
+      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, jobs, alert_kinds.consent_expiring, alert_kinds.commitment_amount_changed, alert_kinds.unmatched_overdue, alert_kinds.commitment_due_soon, alert_kinds.bank_refresh_failing, alert_kinds.budget_near, alert_kinds.budget_over, alert_kinds.unusual_payment, alert_kinds.recurring_found, alert_kinds.contract_ending, alert_kinds.assistant_stopped, alert_kinds.low_balance, alert_kinds.charged_twice, alert_kinds.job_failing]
     SettingsApplyState:
       type: object
       required: [state]
@@ -11269,6 +11323,7 @@ components:
         - $ref: "#/components/schemas/SettingsLogging"
         - $ref: "#/components/schemas/SettingsAlerts"
         - $ref: "#/components/schemas/SettingsJobs"
+        - $ref: "#/components/schemas/SettingsAlertKind"
     SettingsPatch:
       type: object
       description: |
@@ -11767,6 +11822,38 @@ components:
             "retention":
               type: string
               description: "Configuration key `jobs.retention`. A duration with a unit, such as 30s or 6h."
+    SettingsAlertKind:
+      description: |
+        Runtime settings group `alert_kinds.<kind>` (grant settings) of one alert kind (ADR-0125): the effective value of every member of that kind as a top-level member, then the read-only members below. A kind has `enabled`, `pulse` and at most one value of its own (`days`, `hours`, `percent`, `times`, or `amount` with `currency`).
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "enabled":
+              type: boolean
+              description: "Configuration key `alerts.kinds.<kind>.enabled`. Switching a kind off resolves its open alerts at the next check."
+            "pulse":
+              type: string
+              enum: [default, "on", "off"]
+              description: "Configuration key `alerts.kinds.<kind>.pulse`. Whether a newly raised alert is also sent to Pulse; default follows alerts.channels. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "days":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.days`. For consent_expiring, 0 follows alerts.consent_horizon_days."
+            "hours":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.hours`."
+            "percent":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.percent`."
+            "times":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.times`."
+            "amount":
+              type: string
+              description: "Configuration key `alerts.kinds.low_balance.amount`. A decimal amount."
+            "currency":
+              type: string
+              description: "Configuration key `alerts.kinds.low_balance.currency`. ISO 4217."
     Job:
       type: object
       description: One piece of background work as it stands (ADR-0125).
@@ -13397,6 +13484,57 @@ components:
           format: date-time
         version:
           $ref: "#/components/schemas/Version"
+    AlertKindName:
+      type: string
+      enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
+    AlertKind:
+      type: object
+      description: One kind of alert as it stands (ADR-0125).
+      required: [kind, group, title, raised, cleared, unit, value, amount, currency, enabled, pulse, available, last_checked_at, next_check_at, open]
+      properties:
+        kind:
+          $ref: "#/components/schemas/AlertKindName"
+        group:
+          type: string
+          enum: [money, commitments, banks_and_ledger]
+        title:
+          type: string
+        raised:
+          type: string
+          description: When it is raised, with the setting written in.
+        cleared:
+          type: string
+          description: When it goes away by itself.
+        unit:
+          type: [string, "null"]
+          enum: [days, hours, percent, times, amount, null]
+          description: What the kind's one value counts, which is also the name of its setting; null when it has none.
+        value:
+          type: [integer, "null"]
+        amount:
+          type: [string, "null"]
+          description: The threshold of a kind whose value is an amount.
+        currency:
+          type: [string, "null"]
+        enabled:
+          type: boolean
+        pulse:
+          type: boolean
+          description: Whether a newly raised alert is also sent to Pulse.
+        available:
+          type: boolean
+          description: False while what the kind watches is not there, so nothing is checked.
+        last_checked_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null when the kind was not checked since the server started.
+        next_check_at:
+          type: [string, "null"]
+          format: date-time
+          description: The next scheduled check; a bank refresh that stores something checks sooner.
+        open:
+          type: integer
+          minimum: 0
     Alert:
       type: object
       description: An in-app alert. message is Ledger's own deterministic text; model_text is optional, labelled extra wording.
@@ -13406,10 +13544,10 @@ components:
           $ref: "#/components/schemas/ID"
         kind:
           type: string
-          enum: [consent_expiring, commitment_amount_changed, unmatched_overdue]
+          enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
         object_type:
           type: string
-          enum: [bank_connection, commitment, occurrence]
+          enum: [bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job]
         object_id:
           type: string
         facts:

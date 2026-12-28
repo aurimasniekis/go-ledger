@@ -5376,9 +5376,29 @@ Take back a categorisation that was applied automatically: the model-origin cate
 
 </details>
 
+### `list_alert_kinds`
+
+List every kind of alert with when it is raised and when it goes away, its setting (enabled, pulse and its one value), when it was last and is next checked and how many alerts of it are open. A kind with available false watches something that is not there, so it is not checked.
+
+- Kind: read
+- Operation: `GET /api/v1/alert-kinds`
+- Grant: `decisions:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
 ### `list_alerts`
 
-List the alerts Ledger raised itself (a bank consent about to expire, a commitment whose amount changed, an overdue occurrence with no matching payment), oldest first, one page at a time. state says whether an alert is open, dismissed (a person closed it) or resolved (the condition stopped holding). message is Ledger's own text; model_text is optional extra wording from a model, labelled with its provider and model, never a replacement.
+List the alerts Ledger raised itself (list_alert_kinds says what each kind means), oldest first, one page at a time. state says whether an alert is open, dismissed (a person closed it) or resolved (the condition stopped holding). message is Ledger's own text; model_text is optional extra wording from a model, labelled with its provider and model, never a replacement.
 
 - Kind: read
 - Operation: `GET /api/v1/alerts`
@@ -5400,7 +5420,18 @@ List the alerts Ledger raised itself (a bank consent about to expire, a commitme
         "enum": [
           "consent_expiring",
           "commitment_amount_changed",
-          "unmatched_overdue"
+          "unmatched_overdue",
+          "commitment_due_soon",
+          "bank_refresh_failing",
+          "budget_near",
+          "budget_over",
+          "unusual_payment",
+          "recurring_found",
+          "contract_ending",
+          "assistant_stopped",
+          "low_balance",
+          "charged_twice",
+          "job_failing"
         ],
         "type": "string"
       },
@@ -5420,8 +5451,14 @@ List the alerts Ledger raised itself (a bank consent about to expire, a commitme
       "description": "Only alerts about this kind of object.",
       "enum": [
         "bank_connection",
+        "bank_account",
         "commitment",
-        "occurrence"
+        "occurrence",
+        "commitment_proposal",
+        "budget",
+        "merchant",
+        "transaction",
+        "job"
       ],
       "type": "string"
     },

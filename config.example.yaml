@@ -1417,6 +1417,309 @@ decisions:
 
 alerts:
 
+  kinds:
+
+    consent_expiring:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_CONSENT_EXPIRING_ENABLED  Flag: --alerts.kinds.consent_expiring.enabled
+      # Runtime setting (group alert_kinds.consent_expiring): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_CONSENT_EXPIRING_PULSE  Flag: --alerts.kinds.consent_expiring.pulse
+      # Runtime setting (group alert_kinds.consent_expiring): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many days before a consent ends (1 to 365); 0 uses
+      # alerts.consent_horizon_days.
+      # Environment: LEDGER_ALERTS_KINDS_CONSENT_EXPIRING_DAYS  Flag: --alerts.kinds.consent_expiring.days
+      # Runtime setting (group alert_kinds.consent_expiring): also changeable
+      # through the Management API unless a configuration layer sets it.
+      days: 0
+
+    commitment_amount_changed:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_COMMITMENT_AMOUNT_CHANGED_ENABLED  Flag: --alerts.kinds.commitment_amount_changed.enabled
+      # Runtime setting (group alert_kinds.commitment_amount_changed): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_COMMITMENT_AMOUNT_CHANGED_PULSE  Flag: --alerts.kinds.commitment_amount_changed.pulse
+      # Runtime setting (group alert_kinds.commitment_amount_changed): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      pulse: "default"
+
+    unmatched_overdue:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_UNMATCHED_OVERDUE_ENABLED  Flag: --alerts.kinds.unmatched_overdue.enabled
+      # Runtime setting (group alert_kinds.unmatched_overdue): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_UNMATCHED_OVERDUE_PULSE  Flag: --alerts.kinds.unmatched_overdue.pulse
+      # Runtime setting (group alert_kinds.unmatched_overdue): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many days overdue before it is raised (1 to 90).
+      # Environment: LEDGER_ALERTS_KINDS_UNMATCHED_OVERDUE_DAYS  Flag: --alerts.kinds.unmatched_overdue.days
+      # Runtime setting (group alert_kinds.unmatched_overdue): also changeable
+      # through the Management API unless a configuration layer sets it.
+      days: 3
+
+    commitment_due_soon:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_COMMITMENT_DUE_SOON_ENABLED  Flag: --alerts.kinds.commitment_due_soon.enabled
+      # Runtime setting (group alert_kinds.commitment_due_soon): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      enabled: false
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_COMMITMENT_DUE_SOON_PULSE  Flag: --alerts.kinds.commitment_due_soon.pulse
+      # Runtime setting (group alert_kinds.commitment_due_soon): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      pulse: "default"
+
+      # How many days before the due date (1 to 60).
+      # Environment: LEDGER_ALERTS_KINDS_COMMITMENT_DUE_SOON_DAYS  Flag: --alerts.kinds.commitment_due_soon.days
+      # Runtime setting (group alert_kinds.commitment_due_soon): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      days: 3
+
+    bank_refresh_failing:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_BANK_REFRESH_FAILING_ENABLED  Flag: --alerts.kinds.bank_refresh_failing.enabled
+      # Runtime setting (group alert_kinds.bank_refresh_failing): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_BANK_REFRESH_FAILING_PULSE  Flag: --alerts.kinds.bank_refresh_failing.pulse
+      # Runtime setting (group alert_kinds.bank_refresh_failing): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      pulse: "default"
+
+      # How many hours without new data (1 to 720).
+      # Environment: LEDGER_ALERTS_KINDS_BANK_REFRESH_FAILING_HOURS  Flag: --alerts.kinds.bank_refresh_failing.hours
+      # Runtime setting (group alert_kinds.bank_refresh_failing): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      hours: 48
+
+    budget_near:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_BUDGET_NEAR_ENABLED  Flag: --alerts.kinds.budget_near.enabled
+      # Runtime setting (group alert_kinds.budget_near): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_BUDGET_NEAR_PULSE  Flag: --alerts.kinds.budget_near.pulse
+      # Runtime setting (group alert_kinds.budget_near): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # The share of a budget used, in percent (1 to 99).
+      # Environment: LEDGER_ALERTS_KINDS_BUDGET_NEAR_PERCENT  Flag: --alerts.kinds.budget_near.percent
+      # Runtime setting (group alert_kinds.budget_near): also changeable
+      # through the Management API unless a configuration layer sets it.
+      percent: 80
+
+    budget_over:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_BUDGET_OVER_ENABLED  Flag: --alerts.kinds.budget_over.enabled
+      # Runtime setting (group alert_kinds.budget_over): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_BUDGET_OVER_PULSE  Flag: --alerts.kinds.budget_over.pulse
+      # Runtime setting (group alert_kinds.budget_over): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+    unusual_payment:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_UNUSUAL_PAYMENT_ENABLED  Flag: --alerts.kinds.unusual_payment.enabled
+      # Runtime setting (group alert_kinds.unusual_payment): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: false
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_UNUSUAL_PAYMENT_PULSE  Flag: --alerts.kinds.unusual_payment.pulse
+      # Runtime setting (group alert_kinds.unusual_payment): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many times the usual amount at a shop (2 to 100).
+      # Environment: LEDGER_ALERTS_KINDS_UNUSUAL_PAYMENT_TIMES  Flag: --alerts.kinds.unusual_payment.times
+      # Runtime setting (group alert_kinds.unusual_payment): also changeable
+      # through the Management API unless a configuration layer sets it.
+      times: 3
+
+    recurring_found:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_RECURRING_FOUND_ENABLED  Flag: --alerts.kinds.recurring_found.enabled
+      # Runtime setting (group alert_kinds.recurring_found): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_RECURRING_FOUND_PULSE  Flag: --alerts.kinds.recurring_found.pulse
+      # Runtime setting (group alert_kinds.recurring_found): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+    contract_ending:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_CONTRACT_ENDING_ENABLED  Flag: --alerts.kinds.contract_ending.enabled
+      # Runtime setting (group alert_kinds.contract_ending): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_CONTRACT_ENDING_PULSE  Flag: --alerts.kinds.contract_ending.pulse
+      # Runtime setting (group alert_kinds.contract_ending): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many days before a contract ends (1 to 365).
+      # Environment: LEDGER_ALERTS_KINDS_CONTRACT_ENDING_DAYS  Flag: --alerts.kinds.contract_ending.days
+      # Runtime setting (group alert_kinds.contract_ending): also changeable
+      # through the Management API unless a configuration layer sets it.
+      days: 60
+
+    assistant_stopped:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_ASSISTANT_STOPPED_ENABLED  Flag: --alerts.kinds.assistant_stopped.enabled
+      # Runtime setting (group alert_kinds.assistant_stopped): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_ASSISTANT_STOPPED_PULSE  Flag: --alerts.kinds.assistant_stopped.pulse
+      # Runtime setting (group alert_kinds.assistant_stopped): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+    low_balance:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_LOW_BALANCE_ENABLED  Flag: --alerts.kinds.low_balance.enabled
+      # Runtime setting (group alert_kinds.low_balance): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: false
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_LOW_BALANCE_PULSE  Flag: --alerts.kinds.low_balance.pulse
+      # Runtime setting (group alert_kinds.low_balance): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # The balance below which an everyday account is reported, a decimal
+      # amount.
+      # Environment: LEDGER_ALERTS_KINDS_LOW_BALANCE_AMOUNT  Flag: --alerts.kinds.low_balance.amount
+      # Runtime setting (group alert_kinds.low_balance): also changeable
+      # through the Management API unless a configuration layer sets it.
+      amount: "200"
+
+      # The currency of amount (ISO 4217); accounts in another currency are
+      # not checked.
+      # Environment: LEDGER_ALERTS_KINDS_LOW_BALANCE_CURRENCY  Flag: --alerts.kinds.low_balance.currency
+      # Runtime setting (group alert_kinds.low_balance): also changeable
+      # through the Management API unless a configuration layer sets it.
+      currency: "EUR"
+
+    charged_twice:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_CHARGED_TWICE_ENABLED  Flag: --alerts.kinds.charged_twice.enabled
+      # Runtime setting (group alert_kinds.charged_twice): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: false
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_CHARGED_TWICE_PULSE  Flag: --alerts.kinds.charged_twice.pulse
+      # Runtime setting (group alert_kinds.charged_twice): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many days apart the two payments may be (1 to 14).
+      # Environment: LEDGER_ALERTS_KINDS_CHARGED_TWICE_DAYS  Flag: --alerts.kinds.charged_twice.days
+      # Runtime setting (group alert_kinds.charged_twice): also changeable
+      # through the Management API unless a configuration layer sets it.
+      days: 2
+
+    job_failing:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_JOB_FAILING_ENABLED  Flag: --alerts.kinds.job_failing.enabled
+      # Runtime setting (group alert_kinds.job_failing): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_JOB_FAILING_PULSE  Flag: --alerts.kinds.job_failing.pulse
+      # Runtime setting (group alert_kinds.job_failing): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many failed runs in a row (1 to 20).
+      # Environment: LEDGER_ALERTS_KINDS_JOB_FAILING_TIMES  Flag: --alerts.kinds.job_failing.times
+      # Runtime setting (group alert_kinds.job_failing): also changeable
+      # through the Management API unless a configuration layer sets it.
+      times: 3
+
   # Channels that also receive a newly raised alert (a list in YAML, comma
   # separated in the variable). Empty (the default) keeps alerts in the app
   # only: nothing leaves this machine. The only channel is pulse, which

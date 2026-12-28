@@ -182,6 +182,7 @@ var (
 	opGetDecisionConsent    = operation{ID: "getDecisionConsent", Method: http.MethodGet, Path: "/decision-consents/{id}"}
 	opGrantDecisionConsent  = operation{ID: "grantDecisionConsent", Method: http.MethodPost, Path: "/decision-consents"}
 	opRevokeDecisionConsent = operation{ID: "revokeDecisionConsent", Method: http.MethodPost, Path: "/decision-consents/{id}/revoke"}
+	opListAlertKinds        = operation{ID: "listAlertKinds", Method: http.MethodGet, Path: "/alert-kinds"}
 	opListAlerts            = operation{ID: "listAlerts", Method: http.MethodGet, Path: "/alerts", Query: []string{"limit", "cursor", "state", "kind", "object_type", "object_id"}}
 	opGetAlert              = operation{ID: "getAlert", Method: http.MethodGet, Path: "/alerts/{id}"}
 	opDismissAlert          = operation{ID: "dismissAlert", Method: http.MethodPost, Path: "/alerts/{id}/dismiss"}
@@ -240,7 +241,7 @@ var operations = []operation{
 	opGetTransactionMerchant, opReviewTransactionMerchant, opClearTransactionMerchantReview,
 	opGetMonthSummary,
 	opGetCashFlow, opGetTransferMark, opSetTransferMark, opClearTransferMark,
-	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlerts, opGetAlert, opDismissAlert,
+	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlertKinds, opListAlerts, opGetAlert, opDismissAlert,
 	opListDecisionConsents, opGetDecisionConsent, opGrantDecisionConsent, opRevokeDecisionConsent,
 	opListJobs, opGetJob, opListJobRuns, opStartJob, opGetJobRun, opListJobRunLines,
 }

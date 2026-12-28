@@ -154,8 +154,15 @@ func jobError(err error) error {
 }
 
 func registerJobs(s *Server, d *JobsDeps) {
-	if d == nil {
-		return
+	// The routes exist without the dependencies, answering unavailable.
+	handle := func(pattern string, a Access, h http.HandlerFunc) {
+		s.HandleAPI(pattern, a, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if d == nil || d.Runner == nil {
+				WriteError(w, r, Unavailable("background jobs are not available", nil))
+				return
+			}
+			h(w, r)
+		}))
 	}
 	item := JobsPath + "/{job}"
 	status := func(w http.ResponseWriter, r *http.Request, code int) {
@@ -166,7 +173,7 @@ func registerJobs(s *Server, d *JobsDeps) {
 		}
 		WriteJSON(w, code, toJobJSON(st))
 	}
-	s.HandleAPI("GET "+JobsPath, Requires(grantJobsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handle("GET "+JobsPath, Requires(grantJobsRead), func(w http.ResponseWriter, r *http.Request) {
 		q, err := ParseList(r, ListSpec{CursorKey: jobNameKey})
 		if err != nil {
 			WriteError(w, r, err)
@@ -186,11 +193,11 @@ func registerJobs(s *Server, d *JobsDeps) {
 			out = append(out, toJobJSON(st))
 		}
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(j jobJSON) string { return string(j.Name) }))
-	}))
-	s.HandleAPI("GET "+item, Requires(grantJobsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	})
+	handle("GET "+item, Requires(grantJobsRead), func(w http.ResponseWriter, r *http.Request) {
 		status(w, r, http.StatusOK)
-	}))
-	s.HandleAPI("GET "+item+"/runs", Requires(grantJobsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	})
+	handle("GET "+item+"/runs", Requires(grantJobsRead), func(w http.ResponseWriter, r *http.Request) {
 		job := domjobs.Name(r.PathValue("job"))
 		if _, ok := jobs.Lookup(job); !ok {
 			WriteError(w, r, jobError(jobs.ErrUnknownJob))
@@ -221,8 +228,8 @@ func registerJobs(s *Server, d *JobsDeps) {
 			out[i] = toJobRunJSON(run)
 		}
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(r jobRunJSON) string { return r.ID }))
-	}))
-	s.HandleAPI("POST "+item+"/runs", Requires(grantJobsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	})
+	handle("POST "+item+"/runs", Requires(grantJobsWrite), func(w http.ResponseWriter, r *http.Request) {
 		subject, count, err := decodeJobStart(r)
 		if err != nil {
 			WriteError(w, r, err)
@@ -247,18 +254,18 @@ func registerJobs(s *Server, d *JobsDeps) {
 			}
 		}
 		status(w, r, http.StatusAccepted)
-	}))
+	})
 
 	run := JobRunsPath + "/{id}"
-	s.HandleAPI("GET "+run, Requires(grantJobsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handle("GET "+run, Requires(grantJobsRead), func(w http.ResponseWriter, r *http.Request) {
 		rec, err := d.Runner.Get(r.Context(), r.PathValue("id"))
 		if err != nil {
 			WriteError(w, r, jobError(err))
 			return
 		}
 		WriteJSON(w, http.StatusOK, toJobRunJSON(rec))
-	}))
-	s.HandleAPI("GET "+run+"/lines", Requires(grantJobsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	})
+	handle("GET "+run+"/lines", Requires(grantJobsRead), func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		q, err := ParseList(r, ListSpec{Scope: id, CursorKey: lineKey})
 		if err != nil {
@@ -280,7 +287,7 @@ func registerJobs(s *Server, d *JobsDeps) {
 			out[i] = jobLineJSON{Seq: l.Seq, Level: l.Level, Message: l.Message, Attrs: attrs, At: l.At}
 		}
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(l jobLineJSON) string { return strconv.Itoa(l.Seq) }))
-	}))
+	})
 }
 
 func jobNameKey(key string) bool {

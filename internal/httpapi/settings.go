@@ -49,7 +49,7 @@ var (
 func SettingsSensitiveMembers() map[string][]string {
 	out := map[string][]string{}
 	for _, g := range reg.Groups() {
-		if g.Kind != reg.Singleton {
+		if !g.ByName() {
 			continue
 		}
 		for _, m := range g.Members {
@@ -187,11 +187,12 @@ func deploymentReadOnly(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, r, MethodNotAllowed("GET"))
 }
 
-// singletonGroup returns the singleton group the path names. Keyed objects
-// (one decision task, one provider) have routes of their own (ADR-0066 point 8).
+// singletonGroup returns the group /settings/{group} names: a singleton, or an
+// alert kind. The other keyed objects (one decision task, one provider) have
+// routes of their own (ADR-0066 point 8).
 func singletonGroup(name string) (reg.Group, bool) {
 	g, ok := reg.Lookup(name)
-	if !ok || g.Kind != reg.Singleton {
+	if !ok || !g.ByName() {
 		return reg.Group{}, false
 	}
 	return g, true

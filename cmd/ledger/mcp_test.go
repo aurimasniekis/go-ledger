@@ -33,6 +33,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	bankappsstore "github.com/aurimasniekis/go-ledger/internal/store/bankapps"
+	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	commitmentstore "github.com/aurimasniekis/go-ledger/internal/store/commitments"
 	jobstore "github.com/aurimasniekis/go-ledger/internal/store/jobs"
 	matchstore "github.com/aurimasniekis/go-ledger/internal/store/matches"
@@ -121,6 +122,7 @@ func newMCPFixture(t *testing.T, o mcpOpts) *mcpFixture {
 		f.settings, _ = newSettingsRig(t, db, al, nil)
 		f.parts.settings = f.settings
 	}
+	f.parts.alertKinds = alertKinds{run: newAlertRunner(config.Alerts{}, db, al, nil, f.parts, bankfacts.New(db, nil), calendar.FixedZone(calendar.MustLoadZone("UTC")), nil, nil), pass: &passTimes{every: func() time.Duration { return time.Hour }}}
 	f.parts.jobs = &httpapi.JobsDeps{Runner: jobs.New(ctx, jobstore.New(db), nil, clock), Audit: recorder{db: db, w: al}}
 	f.parts.bankApps = bankapps.New(bankapps.Options{Store: bankappsstore.New(db, al, clock), KEK: f.settings.Snapshot().Config().KEK.Value,
 		Configured: []bankapps.Configured{
@@ -907,6 +909,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_job_runs":           func() (string, string, string) { return "GET", "/jobs/alerts/runs", "" },
 		"get_job_run":             func() (string, string, string) { return "GET", "/job-runs/" + fakeID, "" },
 		"list_job_run_lines":      func() (string, string, string) { return "GET", "/job-runs/" + fakeID + "/lines", "" },
+		"list_alert_kinds":        func() (string, string, string) { return "GET", "/alert-kinds", "" },
 		"list_alerts":             func() (string, string, string) { return "GET", "/alerts", "" },
 		"get_alert":               func() (string, string, string) { return "GET", "/alerts/" + fakeID, "" },
 		"dismiss_alert":           func() (string, string, string) { return "POST", "/alerts/" + fakeID + "/dismiss", "{}" },
@@ -1098,6 +1101,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_job_runs":           {"job": "alerts"},
 		"get_job_run":             {"id": fakeID},
 		"list_job_run_lines":      {"id": fakeID},
+		"list_alert_kinds":        nil,
 		"list_alerts":             nil,
 		"get_alert":               {"id": fakeID},
 		"dismiss_alert":           {"id": fakeID},

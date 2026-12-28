@@ -153,7 +153,7 @@ func (r *Runner) Run(ctx context.Context, job domjobs.Name, subject string, t do
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		var serr error
-		if run.WasIdle() && err == nil && !panicked {
+		if run.WasIdle() && err == nil && !panicked && !r.endsTrouble(fctx, rec) {
 			serr = r.store.Delete(fctx, rec.ID)
 		} else {
 			serr = r.store.Finish(fctx, rec, buf.take())
@@ -286,4 +286,20 @@ func (r *Runner) Lines(ctx context.Context, id string, after, limit int) ([]Line
 		return nil, err
 	}
 	return r.store.Lines(ctx, id, after, limit)
+}
+
+// endsTrouble reports whether the run before rec of the same job and subject
+// failed. A run that found nothing to do is then kept: it is the success that
+// ends the failures, and without it they would count as still going on.
+func (r *Runner) endsTrouble(ctx context.Context, rec Record) bool {
+	runs, err := r.store.List(ctx, Filter{Job: rec.Job, Subject: rec.Subject, Limit: 50})
+	if err != nil {
+		return true
+	}
+	for _, p := range runs {
+		if p.Subject == rec.Subject && p.ID != rec.ID {
+			return p.State == StateFailed || p.State == StateInterrupted
+		}
+	}
+	return false
 }

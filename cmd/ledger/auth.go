@@ -107,10 +107,11 @@ type apiParts struct {
 	// that run is kept in the job history.
 	matchingRunner httpapi.MatchingRunner
 	// jobs serves the job routes; nil leaves them out.
-	jobs   *httpapi.JobsDeps
-	db     *store.DB
-	auth   *auth.Service
-	tokens *tokens.Service
+	jobs       *httpapi.JobsDeps
+	alertKinds httpapi.AlertKindReader
+	db         *store.DB
+	auth       *auth.Service
+	tokens     *tokens.Service
 	// oidc is single sign-on, set by ledger serve (a live source that the
 	// oidc settings group changes) or by a test.
 	oidc httpapi.OIDCSource

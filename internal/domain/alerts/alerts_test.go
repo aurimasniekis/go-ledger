@@ -74,10 +74,14 @@ func TestAmountChangedIsNumericAndScaleFree(t *testing.T) {
 
 // The audit package keeps its own copy of the alert kinds.
 func TestAuditKindsMatch(t *testing.T) {
-	want := []string{string(alerts.KindConsentExpiring), string(alerts.KindAmountChanged), string(alerts.KindUnmatchedOverdue)}
+	var want []string
+	for _, k := range alerts.Kinds() {
+		want = append(want, string(k))
+	}
+	slices.Sort(want)
 	for _, a := range []audit.Action{audit.AlertRaised, audit.AlertClosed} {
 		for _, f := range audit.Definitions[a] {
-			if f.Name == "kind" && !slices.Equal(f.Enum, want) {
+			if f.Name == "kind" && !slices.Equal(slices.Sorted(slices.Values(f.Enum)), want) {
 				t.Errorf("%s kind %v, want %v", a, f.Enum, want)
 			}
 		}

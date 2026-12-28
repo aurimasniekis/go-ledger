@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
@@ -13,12 +15,15 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	domjobs "github.com/aurimasniekis/go-ledger/internal/domain/jobs"
+	dommoney "github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/monthview"
 	"github.com/aurimasniekis/go-ledger/internal/logging"
 	"github.com/aurimasniekis/go-ledger/internal/outbox"
+	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	alertstore "github.com/aurimasniekis/go-ledger/internal/store/alerts"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
+	cashflowstore "github.com/aurimasniekis/go-ledger/internal/store/cashflow"
 )
 
 // alertJobName is the "job" log field and metric label of the alert detectors.
@@ -26,24 +31,27 @@ const alertJobName = "alert-detectors"
 
 // alertRaisedEvent is the Pulse event for a newly raised alert (task L6,
 // ADR-0065): the kind and the object it is about, never the message, an amount
-// or any bank text. It is recorded only while events.pulse.enabled and
-// alerts.channels lists pulse.
+// or any bank text. It is recorded only while events.pulse.enabled and the
+// kind's pulse setting (or alerts.channels) asks for it.
 var alertRaisedEvent = outbox.Definition{
 	Entity: "alert", Action: "raised", Key: outbox.KeyULID,
-	Trigger: "an alert is newly raised and alerts.channels lists pulse (a dismissed alert is never sent again)",
+	Trigger: "an alert is newly raised and its kind is sent to Pulse (alerts.kinds.<kind>.pulse, by default when alerts.channels lists pulse; a dismissed alert is never sent again)",
 	Fields: []outbox.Field{
-		{Name: "kind", Kind: outbox.KindString, Required: true, Doc: "consent_expiring, commitment_amount_changed or unmatched_overdue"},
-		{Name: "object_type", Kind: outbox.KindString, Required: true, Doc: "bank_connection, commitment or occurrence"},
-		{Name: "object_id", Kind: outbox.KindString, Required: true, Doc: "id of that object"},
+		{Name: "kind", Kind: outbox.KindString, Required: true, Doc: "one of the alert kinds, as GET /api/v1/alert-kinds lists them"},
+		{Name: "object_type", Kind: outbox.KindString, Required: true, Doc: "bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction or job"},
+		{Name: "object_id", Kind: outbox.KindString, Required: true, Doc: "id of that object; a job is named by its name, with the connection for one bank"},
 	},
 }
 
 // pulseAlertChannel records alert.raised in the outbox in its own write
 // transaction (a channel runs after the alert is stored; a failure is
-// reported and never loses the alert). With publishing off the outbox records
-// nothing, but config validation refuses that combination anyway.
-func pulseAlertChannel(db *store.DB, ob *outbox.Outbox) alerts.Channel {
+// reported and never loses the alert) for the kinds that send to Pulse. With
+// publishing off the outbox records nothing.
+func pulseAlertChannel(db *store.DB, ob *outbox.Outbox, sends func(alerts.Kind) bool) alerts.Channel {
 	return alerts.Channel{Name: config.AlertChannelPulse, Notify: func(ctx context.Context, a alerts.Alert) error {
+		if !sends(a.Kind) {
+			return nil
+		}
 		return db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 			_, err := ob.Enqueue(ctx, tx, outbox.Event{Entity: "alert", Action: "raised", Key: strings.ToLower(a.ID),
 				Payload: map[string]any{"kind": string(a.Kind), "object_type": string(a.ObjectType), "object_id": a.ObjectID}})
@@ -52,20 +60,58 @@ func pulseAlertChannel(db *store.DB, ob *outbox.Outbox) alerts.Channel {
 	}}
 }
 
-// alertChannels builds the channels selected by alerts.channels.
-func alertChannels(cfg config.Alerts, db *store.DB, ob *outbox.Outbox) []alerts.Channel {
-	var out []alerts.Channel
-	for _, c := range cfg.AlertChannels() {
-		if c == config.AlertChannelPulse {
-			out = append(out, pulseAlertChannel(db, ob))
+// alertSettings turns the configuration into each kind's settings, with the
+// older keys alerts.channels and alerts.consent_horizon_days as the defaults
+// of the newer ones.
+func alertSettings(cfg config.Alerts) alerts.Settings {
+	out := alerts.Defaults()
+	byDefault := slices.Contains(cfg.AlertChannels(), config.AlertChannelPulse)
+	k := cfg.Kinds
+	set := func(kind alerts.Kind, enabled bool, pulse string, value int) {
+		s := out[kind]
+		s.Enabled = enabled
+		s.Pulse = pulse == config.AlertPulseOn || pulse != config.AlertPulseOff && byDefault
+		if value > 0 {
+			s.Value = value
 		}
+		out[kind] = s
 	}
+	// A configuration built without the loader has no kinds: keep the defaults.
+	if k != (config.AlertKinds{}) {
+		set(alerts.KindConsentExpiring, k.ConsentExpiring.Enabled, k.ConsentExpiring.Pulse, k.ConsentExpiring.Days)
+		set(alerts.KindAmountChanged, k.AmountChanged.Enabled, k.AmountChanged.Pulse, 0)
+		set(alerts.KindUnmatchedOverdue, k.UnmatchedOverdue.Enabled, k.UnmatchedOverdue.Pulse, k.UnmatchedOverdue.Days)
+		set(alerts.KindDueSoon, k.DueSoon.Enabled, k.DueSoon.Pulse, k.DueSoon.Days)
+		set(alerts.KindBankRefreshFailing, k.BankRefreshFailing.Enabled, k.BankRefreshFailing.Pulse, k.BankRefreshFailing.Hours)
+		set(alerts.KindBudgetNear, k.BudgetNear.Enabled, k.BudgetNear.Pulse, k.BudgetNear.Percent)
+		set(alerts.KindBudgetOver, k.BudgetOver.Enabled, k.BudgetOver.Pulse, 0)
+		set(alerts.KindUnusualPayment, k.UnusualPayment.Enabled, k.UnusualPayment.Pulse, k.UnusualPayment.Times)
+		set(alerts.KindRecurringFound, k.RecurringFound.Enabled, k.RecurringFound.Pulse, 0)
+		set(alerts.KindContractEnding, k.ContractEnding.Enabled, k.ContractEnding.Pulse, k.ContractEnding.Days)
+		set(alerts.KindAssistantStopped, k.AssistantStopped.Enabled, k.AssistantStopped.Pulse, 0)
+		set(alerts.KindLowBalance, k.LowBalance.Enabled, k.LowBalance.Pulse, 0)
+		set(alerts.KindChargedTwice, k.ChargedTwice.Enabled, k.ChargedTwice.Pulse, k.ChargedTwice.Days)
+		set(alerts.KindJobFailing, k.JobFailing.Enabled, k.JobFailing.Pulse, k.JobFailing.Times)
+		low := out[alerts.KindLowBalance]
+		if m, err := dommoney.Parse(k.LowBalance.Amount, k.LowBalance.Currency); err == nil {
+			low.Amount = m
+		}
+		out[alerts.KindLowBalance] = low
+	}
+	consent := out[alerts.KindConsentExpiring]
+	if k.ConsentExpiring.Days == 0 && cfg.ConsentHorizonDays > 0 {
+		consent.Value = cfg.ConsentHorizonDays
+	}
+	out[alerts.KindConsentExpiring] = consent
 	return out
 }
 
 // alertRunner runs the detectors; passes never overlap.
 type alertRunner struct {
 	det *alerts.Detector
+	// config is the alerts configuration in force; a settings write stores a
+	// new one, which the next pass uses.
+	config atomic.Pointer[config.Alerts]
 	// zone is the reporting zone in force; each pass reads it once and keeps
 	// it (ADR-0066 point 6a).
 	zone calendar.ZoneFunc
@@ -89,15 +135,22 @@ func newAlertRunner(cfg config.Alerts, db *store.DB, aw store.AuditWriter, ob *o
 	st := alertstore.New(db, aw, now, nil)
 	view := monthview.Service{Occurrences: parts.commitments.Occurrences(), Payments: parts.payments.WithZoneFunc(zone), Grace: parts.commitments.Grace(),
 		Commitments: parts.commitments, Deferrals: deferralsDep(parts.deferrals.WithZoneFunc(zone))}
-	det := &alerts.Detector{
-		Alerts: alerts.New(st, nil, alertChannels(cfg, db, ob)...), Store: st,
-		Connections: facts, Commitments: parts.commitments, Months: view,
-		ConsentHorizonDays: cfg.ConsentHorizonDays,
-	}
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &alertRunner{det: det, zone: zone, now: now, log: log, runner: domjobs.NewDirect(log)}
+	r := &alertRunner{zone: zone, now: now, log: log, runner: domjobs.NewDirect(log)}
+	r.config.Store(&cfg)
+	settings := func() alerts.Settings { return alertSettings(*r.config.Load()) }
+	channels := []alerts.Channel{pulseAlertChannel(db, ob, func(k alerts.Kind) bool { return settings()[k].Pulse })}
+	r.det = &alerts.Detector{
+		Alerts: alerts.New(st, nil, channels...), Store: st,
+		Connections: facts, Commitments: parts.commitments, Months: view,
+		Refreshes: alertRefreshes{facts}, Balances: alertBalances{facts: facts, zone: zone},
+		Payments:  alertPayments{facts: cashflowstore.New(db, aw, now), merchants: parts.merchants},
+		Proposals: alertProposals{st}, Contracts: alertContracts{st},
+		Now: now, Settings: settings,
+	}
+	return r
 }
 
 // Run does one pass after a bank refresh or on the schedule.
@@ -158,4 +211,18 @@ func (r *alertRunner) Loop(ctx context.Context, every time.Duration) {
 		r.Run(ctx)
 		t.Reset(every)
 	}
+}
+
+// bindAlerts makes each kind's settings live: a write applies from the next
+// check, so a kind switched off has its alerts resolved then.
+func bindAlerts(svc *settings.Service, r *alertRunner) (cancel func()) {
+	var groups []string
+	for _, k := range alerts.Kinds() {
+		groups = append(groups, "alert_kinds."+string(k))
+	}
+	return svc.Subscribe(func(_ context.Context, snap *settings.Snapshot) error {
+		c := snap.Config().Alerts
+		r.config.Store(&c)
+		return nil
+	}, groups...)
 }
