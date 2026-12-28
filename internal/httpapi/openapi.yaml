@@ -13107,7 +13107,7 @@ components:
         alerts_resolved:
           type: integer
           minimum: 0
-          description: Open alerts about the connection, resolved.
+          description: Open alerts about the connection, its accounts and their transactions, resolved.
     BankConnectionPurgePreview:
       type: object
       description: What deleting a bank connection would do, as counts (ADR-0111).

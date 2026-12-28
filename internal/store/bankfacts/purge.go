@@ -54,8 +54,12 @@ var (
 	pendingSuggestion = "state = 'pending' AND ((object_type = 'transaction' AND object_id IN (" + purgeTransactions + "))" +
 		" OR (object_type = 'account' AND object_id IN (" + purgeAccounts + ")))"
 
-	// Open alerts about the connection itself.
-	openConnectionAlert = "state = 'open' AND object_type = 'bank_connection' AND object_id = ?1"
+	// Open alerts about the connection, its accounts, their transactions, and
+	// the job that refreshes it (ADR-0125).
+	openPurgedAlert = "state = 'open' AND ((object_type = 'bank_connection' AND object_id = ?1)" +
+		" OR (object_type = 'bank_account' AND object_id IN (" + purgeAccounts + "))" +
+		" OR (object_type = 'transaction' AND object_id IN (" + purgeTransactions + "))" +
+		" OR (object_type = 'job' AND object_id = 'bank_refresh:' || ?1))"
 )
 
 // purgeReferences is every table with a foreign key to a bank table and what
@@ -102,7 +106,7 @@ var purgeCounts = []struct {
 		" + (SELECT count(*) FROM commitment_proposal_transactions WHERE transaction_id IN (" + purgeTransactions + "))"},
 	{func(p *banking.PurgePlan) *int { return &p.DerivedMatches }, "SELECT count(*) FROM payment_matches m WHERE " + derivedMatch},
 	{func(p *banking.PurgePlan) *int { return &p.SupersededSuggestions }, "SELECT count(*) FROM decision_suggestions WHERE " + pendingSuggestion},
-	{func(p *banking.PurgePlan) *int { return &p.ResolvedAlerts }, "SELECT count(*) FROM alerts WHERE " + openConnectionAlert},
+	{func(p *banking.PurgePlan) *int { return &p.ResolvedAlerts }, "SELECT count(*) FROM alerts WHERE " + openPurgedAlert},
 	{func(p *banking.PurgePlan) *int { return &p.Snapshots.PaidEvidence }, "SELECT count(*) FROM payment_matches m WHERE " + paidEvidenceMatch},
 	{func(p *banking.PurgePlan) *int { return &p.Snapshots.Tolerance }, "SELECT count(*) FROM payment_matches m WHERE " + paidEvidenceMatch + " AND m.tolerance_amount IS NOT NULL"},
 	{func(p *banking.PurgePlan) *int { return &p.Snapshots.Replacing }, "SELECT count(*) FROM payment_matches m WHERE " + paidEvidenceMatch +
@@ -303,7 +307,7 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 				" FROM bank_transactions t WHERE t.id = m.transaction_id AND t.account_id IN (" + purgeAccounts + ")", []any{id, at}, p.Snapshots.Total(), false},
 			{"superseded links", "UPDATE bank_transactions SET superseded_by = NULL WHERE superseded_by IS NOT NULL AND account_id IN (" + purgeAccounts + ")", []any{id}, -1, false},
 			{"pending decision suggestions", "UPDATE decision_suggestions SET state = 'superseded', decided_at = ?2, version = version + 1 WHERE " + pendingSuggestion, []any{id, at}, p.SupersededSuggestions, false},
-			{"open alerts", "UPDATE alerts SET state = 'resolved', closed_at = ?2, version = version + 1 WHERE " + openConnectionAlert, []any{id, at}, p.ResolvedAlerts, false},
+			{"open alerts", "UPDATE alerts SET state = 'resolved', closed_at = ?2, version = version + 1 WHERE " + openPurgedAlert, []any{id, at}, p.ResolvedAlerts, false},
 			{"account refresh state", "DELETE FROM bank_account_sync WHERE account_id IN (" + purgeAccounts + ")", []any{id}, -1, true},
 			{"refresh runs", "DELETE FROM bank_refresh_runs WHERE connection_id = ?1", []any{id}, p.RefreshRuns, true},
 			// Merchant enrichment is derived, re-fetchable data (ADR-0051).
