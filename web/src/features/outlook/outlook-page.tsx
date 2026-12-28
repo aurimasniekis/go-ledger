@@ -19,7 +19,7 @@ import { RelativeTime } from '@/components/relative-time'
 import { isNetworkError, useOnline } from '@/lib/connection'
 import { useApplicationOff, type BankOff } from '@/features/banking/application-off'
 import { holds, useMe } from '@/lib/auth'
-import { SEP, formatAmount } from '@/lib/format'
+import { SEP, namedAmount } from '@/lib/format'
 import { useMediaQuery, DESKTOP } from '@/lib/media'
 
 /** Tailwind's xl (80rem): from here one currency's card and the accounts it counts sit side by side. */
@@ -578,7 +578,7 @@ function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlo
         <div className="space-y-3 @min-[44rem]:pt-3">
           {l.balance && (
             <SameScaleBars
-              label={'Bank balance ' + formatAmount(l.balance.amount) + ' and commitments still due ' + formatAmount(l.still_due.amount) + ' ' + l.currency + ', drawn on one scale'}
+              label={'Bank balance ' + namedAmount(l.balance.amount) + ' and commitments still due ' + namedAmount(l.still_due.amount) + ' ' + l.currency + ', drawn on one scale'}
               bars={[
                 { key: 'balance', label: 'Bank balance', amount: l.balance.amount, fill: 'chart-1' },
                 { key: 'still-due', label: 'Still due', amount: l.still_due.amount, fill: 'neutral' },

@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { STATUSES, paymentView, type StatusDisplayProps } from '@/components/status-badge'
 import { RelativeTime } from '@/components/relative-time'
 import { DateText } from '@/components/formatted'
-import { SEP, formatAmount } from '@/lib/format'
+import { SEP, formatCount } from '@/lib/format'
 import { bankDateLagDays, parseBankDate, parseFetchedAt, readFreshness, shownState, UNKNOWN_REASON, type FetchState, type FreshReading } from '@/lib/freshness'
 import { useReportingZone } from '@/lib/reporting-zone'
 
@@ -202,7 +202,7 @@ export function FreshnessLine({
   // The bank date's age is said for every fetch state, so a stale or failed balance still shows how old its data is. A
   // fresh fetch with an old bank date says the age in the state's place (below), so it is not repeated there.
   if (reading === 'old-bank-date' && state !== 'fresh') {
-    parts.push(<span key="a" className="text-nowrap">{formatAmount(String(bankDateLagDays(fetchedAt, bankDate, zone)))} days old</span>)
+    parts.push(<span key="a" className="text-nowrap">{formatCount(bankDateLagDays(fetchedAt, bankDate, zone)!)} days old</span>)
   }
   // The state is one block with its icon hung at the left: it moves to the next line as a whole, and its words wrap only
   // where the block alone is too wide (320 px at 200 % text). Without withState a chip beside the line names it.
@@ -216,7 +216,7 @@ export function FreshnessLine({
       </span>,
     )
   } else if (state === 'fresh' && reading === 'old-bank-date') {
-    parts.push(<span key="s" className="text-nowrap">{formatAmount(String(bankDateLagDays(fetchedAt, bankDate, zone)))} days old</span>)
+    parts.push(<span key="s" className="text-nowrap">{formatCount(bankDateLagDays(fetchedAt, bankDate, zone)!)} days old</span>)
   } else if (state === 'fresh') {
     parts.push(
       <span key="s" className="text-nowrap text-status-stale">

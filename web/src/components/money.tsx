@@ -1,6 +1,7 @@
 import { createContext, Fragment, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { fitRowSize, FIT_TENTHS_EM_PER_CHARACTER, FIT_TENTHS_EM_SEPARATOR } from '@/lib/fit'
+import { ghostOn, useGhost } from '@/lib/ghost'
 import { formatAmount, GROUP_SEPARATOR, spokenAmount } from '@/lib/format'
 
 export type MoneySize = 'hero' | 'tile' | 'stat' | 'row' | 'inline'
@@ -47,6 +48,7 @@ const FitChars = createContext(0)
 
 /** The sighted figure text without the code: an optional "+", the grouped amount (U+2212 for a negative). */
 function shownFigure(amount: string, signed: boolean) {
+  if (ghostOn()) return formatAmount(amount)
   const negative = amount.trim().startsWith('-')
   const zero = /^[-+]?0*(\.0*)?$/.test(amount.trim())
   return (signed && !negative && !zero ? '+' : '') + formatAmount(amount.trim().replace(/^\+/, ''))
@@ -57,6 +59,7 @@ function shownFigure(amount: string, signed: boolean) {
  * longest amount, so siblings never differ in size (docs/design-system.md, Type).
  */
 export function MoneyFitRow({ amounts, signed = false, children }: { amounts: (string | null | undefined)[]; signed?: boolean; children: ReactNode }) {
+  useGhost()
   const n = Math.max(0, ...amounts.filter((a): a is string => !!a).map((a) => shownFigure(a, signed).length))
   return <FitChars.Provider value={n}>{children}</FitChars.Provider>
 }
@@ -181,6 +184,7 @@ function Grouped({ text, breakAt = false }: { text: string; breakAt?: boolean })
  * - `secondary`: a figure of a further-currency well inside a tile (not the lead figure); it does not lower the stat cap.
  * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
  *   coloured as an error: money direction is not good or bad.
+ * In Ghost mode (lib/ghost.ts) the figure is the same dots for every amount, without a sign or a tint.
  * Amounts in different currencies are never combined here.
  */
 export function Money({
@@ -212,9 +216,11 @@ export function Money({
   secondary?: boolean
   className?: string
 }) {
+  const ghost = useGhost()
   const negative = amount.trim().startsWith('-')
   const zero = /^[-+]?0*(\.0*)?$/.test(amount.trim())
   const shown = shownFigure(amount, signed)
+  const incoming = direction && !ghost && !negative && !zero
   const rowChars = useContext(FitChars)
   const scope = useContext(ScopeContext)
   const s = SIZE[size]
@@ -247,7 +253,7 @@ export function Money({
   return (
     <span
       ref={ref}
-      className={cn('tabular-nums', fit ? fit.value : !codeBreak && 'whitespace-nowrap', s.value, direction && !negative && !zero && 'text-status-paid', className)}
+      className={cn('tabular-nums', fit ? fit.value : !codeBreak && 'whitespace-nowrap', s.value, incoming && 'text-status-paid', className)}
       data-money={size === 'hero' || size === 'tile' || size === 'stat' ? size : undefined}
       data-money-fit={fit || fitRow ? '' : undefined}
       data-money-secondary={secondary ? '' : undefined}
@@ -286,7 +292,7 @@ export function Money({
             </span>
             {fitRow && !alignEnd && <wbr className={breakClass} />}
             {/* A currency code is never split, also in a box that breaks long words. */}
-            <span className={cn('tracking-normal whitespace-nowrap break-normal', s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
+            <span className={cn('tracking-normal whitespace-nowrap break-normal', s.code, size !== 'inline' && !incoming && 'text-muted-foreground')}>
               {currency}
             </span>
           </>

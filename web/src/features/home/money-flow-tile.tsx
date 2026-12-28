@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { ArrowDownLeft, ArrowUpRight, History } from 'lucide-react'
 import { StatTile } from '@/components/stat-tile'
+import { TextWithAmounts } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { CompareBars } from '@/components/charts'
 import { FailedState } from '@/components/state-panels'
@@ -177,13 +178,13 @@ export function FlowTileView({ kind, caption, compareLabel, compareWords, compar
           <div data-testid={'flow-' + kind + '-notes'} className={cn('space-y-0.5', others.length > 0 && 'border-t border-border pt-1.5')}>
             {notes.map((n) => (
               <div key={n.key} data-testid={'flow-' + kind + '-note-' + n.key}>
-                <p>{n.text}</p>
+                <p><TextWithAmounts text={n.text} /></p>
                 {n.links && (
                   <ul className="mt-0.5 space-y-0.5">
                     {n.links.map((l) => (
                       <li key={l.id}>
                         <Link to="/transactions/$id" params={{ id: l.id }} className="text-link underline underline-offset-4">
-                          {l.label}
+                          <TextWithAmounts text={l.label} />
                         </Link>
                       </li>
                     ))}

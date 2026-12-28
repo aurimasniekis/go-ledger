@@ -19,3 +19,13 @@ Optional rules tell Ledger which transactions probably pay which commitment. A r
 <Shot name="rules" alt="The matching rules screen before any rule exists" />
 
 The expression language, its limits and examples are in the [rules reference](https://github.com/aurimasniekis/go-ledger/blob/main/docs/rules.md).
+
+## Hide amounts (Ghost mode)
+
+To show Ledger to someone without your figures, press the eye button beside the theme button. On a phone, or where very large text leaves the top bar no room for the button, use **Hide amounts** in the account menu. **Find a page or action** has the command too, and the sign-in page has the button. While it is on, every page says **Amounts hidden**. The choice is kept in this browser, holds in all its tabs, and is off until you switch it on.
+
+- **Hidden:** every money amount, shown as the same dots (•••• EUR) whatever its size, without its sign; account numbers, their last digits included; and every number except dates and day counts in an alert's details and in wording a model added to it. A screen reader says "amount hidden" and the currency.
+- **Amount fields** show dots until you are in them, so the figure you are editing can be read. What is saved never changes.
+- **Still visible:** names, dates, counts and percentages (outside those alert texts), exchange rates and statuses; the shapes of charts and the lengths of bars; and texts that your bank or a person wrote: descriptions, references, notes, reasons and rule expressions. Messages from the server stay as they are. If one of those texts contains an amount, it can be read.
+
+**This is not a security feature.** It covers the screen only: the figures are still in the browser, and anyone who can use it can switch the mode off. The API, the MCP server and backups are not changed.

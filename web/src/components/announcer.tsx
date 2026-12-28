@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { hideAmounts, spokenText } from '@/lib/format'
+import { useGhost } from '@/lib/ghost'
 import { onSessionLeft } from '@/lib/session-end'
 
 export type Politeness = 'polite' | 'assertive'
@@ -15,6 +17,9 @@ const AnnounceContext = createContext<Announce>(() => {})
  * that panel with its own role. Outside a provider it does nothing, so components stay testable.
  */
 export function AnnouncerProvider({ children }: { children: ReactNode }) {
+  // Said again as hidden: what was announced stays in the page after Ghost mode is switched on.
+  useGhost()
+  const said = (t: string) => spokenText(hideAmounts(t))
   const [text, setText] = useState<Record<Politeness, string>>({ polite: '', assertive: '' })
   const flip = useRef({ polite: false, assertive: false })
   // Pending "set" timers. They are cleared on unmount so none fires after the shell is gone (a timer that
@@ -53,10 +58,10 @@ export function AnnouncerProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="sr-only">
         <div aria-live="polite" aria-atomic="true" data-announcer="polite">
-          {text.polite}
+          {said(text.polite)}
         </div>
         <div aria-live="assertive" aria-atomic="true" data-announcer="assertive">
-          {text.assertive}
+          {said(text.assertive)}
         </div>
       </div>
     </AnnounceContext.Provider>

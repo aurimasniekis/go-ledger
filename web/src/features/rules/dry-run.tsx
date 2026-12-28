@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, FlaskConical } from 'lucide-react'
 import { IconBox } from '@/components/card'
+import { AmountInput } from '@/components/amount-input'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -63,7 +64,7 @@ export function DryRun({ expression, canRun, onCompile }: { expression: string; 
         <fieldset className="space-y-2" disabled={!canRun}>
           <legend className="text-sm font-medium">Bank transaction (tx)</legend>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Amount" name="tx-amount" hint="Without sign">{(p) => <Input {...p} inputMode="decimal" value={s.transaction.amount} onChange={tx('amount')} />}</Field>
+            <Field label="Amount" name="tx-amount" hint="Without sign">{(p) => <AmountInput as={Input} {...p} value={s.transaction.amount} onChange={tx('amount')} />}</Field>
             <Field label="Currency" name="tx-currency">{(p) => <Input {...p} maxLength={3} value={s.transaction.currency} onChange={tx('currency')} />}</Field>
             <Field label="Date" name="tx-date">{(p) => <Input {...p} placeholder="YYYY-MM-DD" value={s.transaction.date} onChange={tx('date')} />}</Field>
             <Field label="Status" name="tx-status">
@@ -82,7 +83,7 @@ export function DryRun({ expression, canRun, onCompile }: { expression: string; 
           <legend className="text-sm font-medium">Open occurrence (occ)</legend>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Commitment name" name="occ-commitment" className="sm:col-span-3">{(p) => <Input {...p} value={s.occurrence.commitment} onChange={occ('commitment')} />}</Field>
-            <Field label="Amount due" name="occ-amount">{(p) => <Input {...p} inputMode="decimal" value={s.occurrence.amount} onChange={occ('amount')} />}</Field>
+            <Field label="Amount due" name="occ-amount">{(p) => <AmountInput as={Input} {...p} value={s.occurrence.amount} onChange={occ('amount')} />}</Field>
             <Field label="Currency of the occurrence" name="occ-currency">{(p) => <Input {...p} maxLength={3} value={s.occurrence.currency} onChange={occ('currency')} />}</Field>
             <Field label="Due date" name="occ-due-date">{(p) => <Input {...p} placeholder="YYYY-MM-DD" value={s.occurrence.due_date} onChange={occ('due_date')} />}</Field>
             <Field label="Planned date" name="occ-planned-date" hint="Empty without an active deferral plan">{(p) => <Input {...p} placeholder="YYYY-MM-DD" value={s.occurrence.planned_date} onChange={occ('planned_date')} />}</Field>

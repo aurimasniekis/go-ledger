@@ -1,5 +1,6 @@
 import { useId, useRef, useState, useEffect } from 'react'
 import { Money } from '@/components/money'
+import { AmountInput } from '@/components/amount-input'
 import type { QueryKey } from '@tanstack/react-query'
 import { SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { useOptimisticSave } from '@/lib/optimistic-save'
@@ -8,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError } from '@/lib/api'
 import { Amount, DateText } from '@/components/formatted'
-import { formatAmount, isIsoDate } from '@/lib/format'
+import { isIsoDate, namedAmount } from '@/lib/format'
+import { ghostOn, useGhost } from '@/lib/ghost'
 import { ReplacedRecords } from './replaced-records'
 import { isZeroAmount } from './month'
 import { monthKey, recordPayment } from './api'
@@ -64,7 +66,9 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const uid = useId()
   // Under the page title when opened from the header (h2); inside the occurrences section when opened from a row (h3).
   const Heading = p.chooser ? 'h2' : 'h3'
-  useEffect(() => (sheet ? amountInput.current?.focus() : heading.current?.focus()), [sheet])
+  // In Ghost mode the Sheet does not start on the amount, which would show it: the person goes there to see or change it.
+  const ghost = useGhost()
+  useEffect(() => (!sheet ? heading.current?.focus() : ghostOn() ? undefined : amountInput.current?.focus()), [sheet])
 
   // Not optimistic: no `apply`, so nothing is shown as recorded until the server has confirmed it (phase "pending" = "Not confirmed yet").
   const save = useOptimisticSave<{ amount: string; paid_on: string }, ManualPayment>({
@@ -75,7 +79,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
     mutationFn: (v) =>
       gone ? Promise.reject(new NotSent('This occurrence is no longer unpaid.')) : recordPayment(item.id, { amount: v.amount, currency: item.amount.currency, paid_on: v.paid_on }),
     onSaved: (saved) => p.onSaved(saved, item),
-    messages: { saved: (s) => `Payment recorded: ${formatAmount(s.amount.amount)} ${s.amount.currency}. Undo is in the notification.`, failed: () => '' },
+    messages: { saved: (s) => `Payment recorded: ${namedAmount(s.amount.amount)} ${s.amount.currency}. Undo is in the notification.`, failed: () => '' },
   })
   const [dateError, setDateError] = useState<string | null>(null)
   const pending = save.phase === 'pending'
@@ -157,18 +161,16 @@ export function PaymentPanel(p: PaymentPanelProps) {
             )}
             {p.items.map((i) => (
               <option key={i.id} value={i.id}>
-                {i.commitment_name || i.commitment_id}, due {i.due_date} ({formatAmount(i.amount.amount)} {i.amount.currency})
+                {i.commitment_name || i.commitment_id}, due {i.due_date} ({namedAmount(i.amount.amount)} {i.amount.currency})
               </option>
             ))}
           </select>
         </label>}
         <label className="grid min-w-0 gap-1 text-sm">
           Amount paid ({item.amount.currency})
-          <input
+          <AmountInput
             ref={amountInput}
-            data-autofocus={sheet ? '' : undefined}
-            inputMode="decimal"
-            autoComplete="off"
+            data-autofocus={sheet && !ghost ? '' : undefined}
             className="h-9 w-full min-w-0 rounded-md border border-border-control bg-surface px-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             value={amount}
             disabled={pending}

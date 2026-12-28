@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import { useAnnounce } from '@/components/announcer'
+import { TextWithAmounts } from '@/components/formatted'
 import { focusFirstInvalid } from '@/components/form-parts'
 import { useCloseGuard } from '@/components/leave-guard'
 import { Button } from '@/components/ui/button'
@@ -122,6 +123,7 @@ export function ChangedElsewhere<D>({
   since,
   changes,
   label,
+  amounts,
   using,
   pending,
   onChoose,
@@ -133,6 +135,8 @@ export function ChangedElsewhere<D>({
   since: string
   changes: Change<D>[]
   label: (k: keyof D) => string
+  /** The members whose values are amounts: Ghost mode hides them. */
+  amounts?: (k: keyof D) => boolean
   /** Whether the form holds the person's value of this change. */
   using: (c: Change<D>) => boolean
   pending: boolean
@@ -143,6 +147,7 @@ export function ChangedElsewhere<D>({
   canKeep?: (c: Change<D>) => boolean
 }) {
   const announce = useAnnounce()
+  const said = (c: Change<D>, text: string) => (amounts?.(c.member) ? <TextWithAmounts text={text} every /> : text)
   return (
     <section aria-label="Changed elsewhere" className="rounded-xl border border-border bg-muted p-3 text-small">
       <Heading className="font-semibold">Changed elsewhere since {since}</Heading>
@@ -151,12 +156,12 @@ export function ChangedElsewhere<D>({
           const name = label(c.member)
           return (
             <li key={String(c.member)} data-changed={String(c.member)} className="[overflow-wrap:anywhere]">
-              <span className="font-medium">{name}.</span> {c.text}
+              <span className="font-medium">{name}.</span> {said(c, c.text)}
               {c.mine && (
                 <>
                   {' '}
                   {using(c) ? 'Saving replaces that with yours: ' : 'You had: '}
-                  {c.mine.text}.
+                  {said(c, c.mine.text)}.
                   {/* Two choices share a phone's row equally, as a dialog's buttons do (ui/dialog). */}
                   <span className={'mt-1.5 flex flex-wrap gap-2' + (onKeep ? ' max-sm:[&>button]:min-w-fit max-sm:[&>button]:flex-[1_1_calc(50%-0.25rem)]' : '')}>
                     <Button

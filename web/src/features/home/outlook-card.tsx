@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { ChevronRight, History } from 'lucide-react'
 import { Section, cardLinkClass } from '@/components/card'
+import { TextWithAmounts } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { SideScroll } from '@/components/side-scroll'
 import { Caveat } from '@/components/caveat'
@@ -129,7 +130,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
         {notes.map((n) => (
           <p key={n} className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <History aria-hidden className="mt-0.5 size-3.5 shrink-0 text-status-stale" />
-            <span className="min-w-0 [overflow-wrap:anywhere]">{n}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]"><TextWithAmounts text={n} /></span>
           </p>
         ))}
       </div>

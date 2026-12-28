@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Ghost mode: show Ledger to someone without showing the figures** (web): the eye button beside the theme button, **Hide amounts** in the account menu or the same command in the palette shows every money amount as the same dots with its currency, and hides account numbers. Names, dates, counts, percentages and exchange rates stay, and so do texts written by your bank or by you. An amount field shows its value only while you are in it; what is saved never changes. "Amounts hidden" is on every page while it is on. It is kept per browser and off by default. **It is not a security feature:** the figures are still in the browser. The [guide](site/guide/settings.md#hide-amounts-ghost-mode) lists what is hidden and what is not.
+
 ## [0.1.5] - 2026-12-28
 
 Ledger 0.1.5 lets the web UI be installed as an app with its own icon, and names Enable Banking's page after a renewal that could not end the earlier access; coming from 0.1.4 there is no migration, and the schema stays at 47. Details are in [the release notes](docs/release-notes/v0.1.5.md).

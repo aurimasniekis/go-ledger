@@ -3,9 +3,10 @@ import {
   createRoute,
   createRouter,
   useParams,
+  type AnyRoute,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, type ComponentType } from 'react'
 import { AppShell } from '@/components/app-shell'
 import { forgetSaves } from '@/lib/session-end'
 import { MonthPage } from '@/features/month/month-page'
@@ -35,6 +36,7 @@ import { TransactionsPage } from '@/features/bank-data/transactions-page'
 import { BankReadGate } from '@/features/bank-data/bank-read-gate'
 import { isIsoDate } from '@/lib/format'
 import { isULID } from '@/lib/ulid'
+import { useGhost } from '@/lib/ghost'
 import { lazyPage } from '@/lib/lazy-page'
 import type { TxSearch } from '@/features/bank-data/types'
 
@@ -313,6 +315,22 @@ const routeTree = rootRoute.addChildren([
     child('/$', NotFoundPage),
   ]),
 ])
+
+// The router keeps a page as it is while its route does not change, so a page draws itself again when Ghost mode is
+// switched: text that was put together with an amount in it is made again. `preload` stays on the component (lazyPage).
+function redrawn(Page: ComponentType & object) {
+  function GhostAware() {
+    useGhost()
+    return <Page />
+  }
+  return Object.assign(GhostAware, Page)
+}
+function redrawOnGhost(route: AnyRoute) {
+  const page = route.options.component as ComponentType | undefined
+  if (page) route.update({ component: redrawn(page) } as never)
+  ;((route.children ?? []) as AnyRoute[]).forEach(redrawOnGhost)
+}
+;[signInRoute, appRoute].forEach(redrawOnGhost)
 
 export function makeRouter(context: RouterContext, history?: Parameters<typeof createRouter>[0]['history']) {
   const router = createRouter({ routeTree, context, history, defaultPreload: 'intent' })

@@ -6,7 +6,7 @@ import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { IconBox, Section } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { DateText } from '@/components/formatted'
+import { DateText, TextWithAmounts } from '@/components/formatted'
 import { Kbd } from '@/components/kbd'
 import { Money } from '@/components/money'
 import { RelativeTime } from '@/components/relative-time'
@@ -415,7 +415,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
       toast({
         // One line in the title (C-UI-S6-3); what was recorded goes in the description.
         title: 'Payment recorded',
-        description: <>{where} paid {amountText(m.amount)} on <span className="whitespace-nowrap">{when}</span>. Your manual record counts as the payment.</>,
+        description: <>{where} paid <TextWithAmounts text={amountText(m.amount)} /> on <span className="whitespace-nowrap">{when}</span>. Your manual record counts as the payment.</>,
         undo: paymentUndo(saved, invalidate, toast),
       })
     },

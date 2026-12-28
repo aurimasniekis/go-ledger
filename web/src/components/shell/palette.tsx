@@ -3,6 +3,8 @@ import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { Dialog as Radix } from 'radix-ui'
 import { Search, WifiOff, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useAnnounce } from '@/components/announcer'
+import { ghostOn, setGhost, useGhost } from '@/lib/ghost'
 import { Dialog, DialogClose, DialogContent, ReturningContent } from '@/components/ui/dialog'
 import { Kbd } from '@/components/kbd'
 import { Switch } from '@/components/switch'
@@ -103,6 +105,7 @@ function Row({ hit, id, active, off, here, single, onPick, onPoint }: { hit: Hit
 function Palette({ onRun, single, onClosed }: { onRun: (c: Command, e?: KeyboardEvent) => void; single: boolean; onClosed: () => void }) {
   const grants = useMe().data?.grants
   const theme = useThemePreference()
+  const ghost = useGhost()
   const online = useOnline()
   const path = useRouterState({ select: (s) => s.location.pathname.replace(/(.)\/+$/, '$1') })
   const tab = useRouterState({ select: (s) => (s.location.search as { tab?: string }).tab })
@@ -110,7 +113,7 @@ function Palette({ onRun, single, onClosed }: { onRun: (c: Command, e?: Keyboard
   const [at, setAt] = useState(0)
   const uid = useId()
   const list = useRef<HTMLDivElement>(null)
-  const all = useMemo(() => commandsFor(grants ?? [], theme), [grants, theme])
+  const all = useMemo(() => commandsFor(grants ?? [], theme, ghost), [grants, theme, ghost])
   const found = groups(all, typed)
   const flat = found.flatMap((g) => g.hits)
   const cur = Math.min(at, flat.length - 1)
@@ -289,10 +292,12 @@ export function CommandHost() {
   const open = over ? null : state
   const single = useLetterKeys()
   const toast = useToast()
+  const announce = useAnnounce()
   const navigate = useNavigate()
   const router = useRouter()
   const grants = useMe().data?.grants
   const theme = useThemePreference()
+  const ghost = useGhost()
   // What was chosen in the palette, done once it has closed and given the focus back.
   const chosen = useRef<Command | null>(null)
   // The key that ran something: while it is held down, its repeats do not reach the form it opened.
@@ -301,6 +306,10 @@ export function CommandHost() {
     if (sessionEnd().over) return
     if (c.id === 'do:keys') return setOpen('keys')
     if (c.id.startsWith('do:theme-')) return setThemePreference(c.id.slice(9) as ThemePreference)
+    if (c.id === 'do:ghost') {
+      setGhost(!ghostOn())
+      return announce(ghostOn() ? 'Amounts hidden.' : 'Amounts shown.')
+    }
     const now = () => router.state.location
     const here = () => !c.to || (now().pathname.replace(/(.)\/+$/, '$1') === c.to && (now().search as { kind?: string }).kind === c.search?.kind)
     if (c.press) pressWhenShown(c.press, here, (why) => toast({ title: 'Nothing was refreshed', description: why }))
@@ -350,7 +359,7 @@ export function CommandHost() {
         held.current = e.key
         return stop()
       }
-      const all = commandsFor(grants ?? [], theme)
+      const all = commandsFor(grants ?? [], theme, ghost)
       const c = all.find((x) => (waiting ? x.keys?.[0] === 'G' && x.keys[1] === k.toUpperCase() : x.keys?.length === 1 && x.keys[0]!.toLowerCase() === k))
       // The letter after G belongs to G, also when it leads nowhere.
       if (waiting) stop()
@@ -365,7 +374,7 @@ export function CommandHost() {
       window.removeEventListener(OPEN, show)
       document.removeEventListener('keydown', key, true)
     }
-  }, [single, grants, theme])
+  }, [single, grants, theme, ghost])
   return (
     <>
       <Radix.Root open={open === 'palette'} onOpenChange={(o) => setOpen(o ? 'palette' : null)}>
