@@ -12,7 +12,7 @@ HTTP" to the Management API; ADR-0021 point 6 says tools declare the grant of th
 
 ## Decision
 
-1. **SDK.** `github.com/modelcontextprotocol/go-sdk` **v1.8.0**, the official SDK (research R11, with its review).
+1. **SDK.** `github.com/modelcontextprotocol/go-sdk` **v1.9.1** (v1.8.0 until ADR-0122), the official SDK (research R11, with its review).
    v1.9.0 exists only as pre-releases and is not used. It needs Go 1.25 (the repository is on 1.27), builds with
    `CGO_ENABLED=0` (`make build` passes), and the modules this change adds to go.mod are github.com/google/jsonschema-go v0.4.3, github.com/segmentio/asm
    v1.1.3, github.com/segmentio/encoding v0.5.4, github.com/yosida95/uritemplate/v3 v3.0.2, golang.org/x/sync v0.24.0

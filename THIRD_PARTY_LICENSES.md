@@ -19,7 +19,7 @@ modules are reproduced below.
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause | Copyright (c) 2009,2014 Google Inc. All rights reserved. |
 | github.com/klauspost/compress | v1.20.2 | Apache-2.0 + MIT + BSD-3-Clause | Copyright (c) 2012 The Go Authors. All rights reserved.; Copyright (c) 2019 Klaus Post. All rights reserved.; Copyright 2016-2017 The New York Times Company; Copyright (c) 2015 Klaus Post; Copyright (c) 2011 The Snappy-Go Authors. All rights reserved.; Copyright 2016 The filepathx Authors |
 | github.com/mattn/go-isatty | v0.0.24 | MIT | Copyright (c) Yasuhiro MATSUMOTO <mattn.jp@gmail.com> |
-| github.com/modelcontextprotocol/go-sdk | v1.8.0 | Apache-2.0 + MIT | Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC. |
+| github.com/modelcontextprotocol/go-sdk | v1.9.1 | Apache-2.0 + MIT | Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC. |
 | github.com/nats-io/jwt/v2 | v2.8.2 | Apache-2.0 | (none in LICENSE) |
 | github.com/nats-io/nats.go | v1.55.0 | Apache-2.0 | (none in LICENSE) |
 | github.com/nats-io/nkeys | v0.4.16 | Apache-2.0 | (none in LICENSE) |
