@@ -21,7 +21,8 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
 3. Title, branch, kind, merchant, category, labels and fee links are **applied at once** with origin `model`, shown as
    such, and can be undone one by one or per run. They change how data is named and grouped, never an amount or a payment.
 4. A commitment link is a **suggestion** (`payment_matches`, origin model_suggestion) and a series is a **proposal**
-   ([ADR-0124](0124-spending-budgets-and-contracts.md)). Paid stays decided by the rules of ADR-0039 or a person.
+   ([ADR-0124](0124-spending-budgets-and-contracts.md)). It never marks a
+   commitment as paid (C-MONEY-3): that stays with the rules of ADR-0039 or a person.
 5. It may create labels (at most 3 in a run) and merchants. It may not create categories, rename, merge, archive or delete
    anything, or change what a person decided.
 6. While it is on, the `categorisation` and `label_suggestion` tasks pause and their page says so. `payment_matching`
@@ -84,14 +85,16 @@ to whole millionths of a dollar at the boundary. With a subscription token it is
 
 ### The credential
 
-15. Settings, group `assistant`: `credential` (oauth_token or api_key) and two write-only secrets, sealed as integration
-    secrets (ADR-0066), added to the log redactor, never returned, passed only in the environment of the process. Both can
-    also come from the environment or a file. Only the chosen one is passed on.
+15. Settings, group `assistant`, has one secret field: an **API key**, write-only, sealed as an integration secret
+    (ADR-0066). The **long-lived token** works too, but only from the environment (`LEDGER_ASSISTANT_OAUTH_TOKEN`) or a file
+    (`assistant.oauth_token_file`), set by whoever runs Ledger. It is a deployment setting: the settings API neither takes
+    nor stores it, and the page only says that one is set. If both exist, `assistant.credential` (api_key or oauth_token)
+    decides, and only that one is passed on. Both go to the log redactor, are never returned, and reach Claude Code only in
+    the environment of its process.
 16. A long-lived token from `claude setup-token` lasts one year and needs a paid plan. Bare mode ignores it, so
     `WithBare` is not used; the price is point 18.
-17. **Open question for the operator.** Claude Code's legal page says developers may not "collect, store, or intermediate
-    Claude.ai credentials or session tokens". A token typed into Ledger's Settings may fall under that, and Ledger is
-    public. See question 1 of the [plan](../plans/understand-money/README.md). The code is the same for both credentials.
+17. **Why no token field:** Claude Code's legal page says developers may not "collect, store, or intermediate Claude.ai
+    credentials or session tokens", and Ledger is public software. The operator decided this on 2026-12-28 (C-MONEY-3).
     The feature is called "Assistant"; the page may say in plain text that it runs Claude Code.
 
 ### What is sent, and consent
@@ -102,8 +105,8 @@ to whole millionths of a dollar at the boundary. With a subscription token it is
     date; no option but bare mode removes that.
 19. Never sent: balances, account names and numbers, notes, users, other secrets. Before sending, IBANs and runs of six or
     more digits are cut out of the text. The separate counterparty field is sent only with `assistant.send_counterparty`
-    (default off), but the bank's text of a transfer can hold a person's name; `assistant.skip_transfers` (default off)
-    leaves transfers out.
+    (default off), but the bank's text of a transfer can hold a person's name. Transfers
+    are sent like all others, the consent says so, and `assistant.skip_transfers` (default off) leaves them out (C-MONEY-3).
 20. Nothing starts without a stored consent (`assistant_consents`) that lists exactly these fields. A longer list needs a
     new consent. Revoking stops the run at once.
 

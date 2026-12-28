@@ -249,12 +249,13 @@ shows it.
 
 **Goal.** New payments arrive named, sorted and labelled; a correction is made once.
 
-**Screens.** Settings: Assistant (credential, consent, limits, use this month) and Learning and rules; the notice after a
+**Screens.** Settings: Assistant (API key, consent, limits, use this month) and Learning and rules; the notice after a
 correction; rule editor with the payments it would change; "Sort old transactions" with its count, progress, result, undo.
 
 **Accepted when**
 
-1. With a credential and consent, transactions of a refresh are read in the background and the import never waits.
+1. With a credential and consent, transactions of a refresh are read in the background and the import never waits. An API
+   key from Settings and a token from the environment or a file both work; the settings API refuses a token.
 2. The session has only the tools of ADR-0122. Tests prove: no built-in tool, only the listed environment names, the secret
    in no log, error, API answer, job line or process argument.
 3. What a person or rule set is never changed. A text that contains instructions changes nothing outside its own batch
@@ -267,7 +268,7 @@ correction; rule editor with the payments it would change; "Sort old transaction
    question. The editor shows past payments by amount, marks the ones the person set differently, and counts again when the
    limit moves.
 8. Without a token: rules work, rows show the fallback title and say why they wait.
-9. The page says what is sent, to whom, and what Claude Code adds. Consent is needed again when the list grows.
+9. The page says what is sent, to whom, and what Claude Code adds. The switch for transfers keeps them from being sent. Consent is needed again when the list grows.
 10. The program is fetched only after the assistant is switched on, checked against the pinned SHA-256, and a failed or
     altered download leaves everything else working.
 11. ADR-0122's table has measured numbers for a run of 20 and a run of 2 invented transactions. Real use needs a
@@ -277,7 +278,7 @@ correction; rule editor with the payments it would change; "Sort old transaction
 session with `headlesstest` for a good answer, a half answer, a wrong ID, an unknown tool, a rate limit, a refused token, a
 hang, a cancel and a crash; undo; restart in the middle; the image starts the program without a network.
 
-**Risks.** Terms for the token (question 1). Wrong answers at scale: visible origin, undo per run, a filter for "read by
+**Risks.** Wrong answers at scale: visible origin, undo per run, a filter for "read by
 the assistant". Memory of the process beside Ledger is unknown: measure it. The MCP SDK update touches the public endpoint:
 do it in its own commit.
 
@@ -338,20 +339,15 @@ migration of existing alerts; navigation per role; e2e.
 **Risks.** Largest overlap with the others, in `serve.go` and the settings pages, so it merges last. Too many alerts: two
 kinds start switched off.
 
-## 10. Open points
+## 10. Decisions and what is left out
 
-### Questions for the operator
+### Decided by the operator (C-MONEY-3, 2026-12-28)
 
-1. **Claude token in Settings.** Anthropic's legal page for Claude Code says that developers may not collect or store
-   Claude.ai credentials or session tokens. The wish was to enter the long-term token in Settings, and Ledger is public
-   software, so this may break those terms. An API key is the documented way for products, and is billed per use.
-   *Recommendation:* the API key as the field in Settings; the long-term token only through the environment or a file that
-   the operator sets on their own machine. If the token field in Settings is wanted anyway, B builds it: the rest is the
-   same. This must be answered before B is released, not before it starts.
-2. **Names of people.** The bank's text of a transfer can hold a name ("Sent money to …"). "Every transaction" would send
-   it to Anthropic. *Recommendation:* send it, say so in the consent, and offer a switch that leaves transfers out.
-3. **Payments and commitments.** Should the assistant's link mark a commitment as paid? *Recommendation:* no. The exact
-   rules that exist confirm the clear ones, and the assistant's link is a suggestion with one press.
+1. **Credential.** Settings has a field for an API key. The long-term Claude token works too, but only through the
+   environment or a file. There is no token field in Settings.
+2. **Transfers** are sent to the assistant like all other transactions, names in the text included. The consent says so, and
+   a switch leaves transfers out (default: sent).
+3. **Paid.** The assistant's link never marks a commitment as paid. It is a suggestion with one press.
 
 ### Chosen without asking
 
@@ -374,7 +370,7 @@ kinds start switched off.
 | Colour and icon, picked or random, loaded from Iconify | A |
 | Transactions page readable: wide, category first, labels as chips, clear selection | A |
 | Readable names instead of card texts | A (shown), B (written) |
-| Headless agent with a long-term token and tools for categories, labels, merchants, logos, commitments; new labels | B |
+| Headless agent with an API key or a long-term token, and tools for categories, labels, merchants, logos, commitments; new labels | B |
 | Company logos, fetched and stored | A |
 | Budgets and spending on categories and labels, charts | C |
 | Contract with an end: paid, time and amount left | C |
