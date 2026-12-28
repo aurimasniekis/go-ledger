@@ -190,7 +190,7 @@ func (w writer) record(ctx context.Context, id string, f sorting.Field, before s
 func (w writer) rules(ctx context.Context, st *sorting.Stored, sorter sorting.Sorter, may func(ruleID string) bool) (bool, error) {
 	changed := false
 	for _, d := range decisions(st, sorter, may) {
-		ok, err := w.set(ctx, st, d.field, d.Value, organisation.OriginRule, sorting.RuleSource(d.RuleID))
+		ok, err := w.set(ctx, st, d.field, d.Value, organisation.OriginRule, d.source)
 		if errors.Is(err, merchants.ErrArchived) || errors.Is(err, resource.ErrNotFound) {
 			continue // the rule's merchant takes nothing new
 		}
@@ -205,7 +205,12 @@ func (w writer) rules(ctx context.Context, st *sorting.Stored, sorter sorting.So
 type decision struct {
 	field sorting.Field
 	sorting.Decision
+	source string
 }
+
+// commitmentRule stands for the ID of a rule where a category comes from the
+// commitment of a confirmed payment.
+const commitmentRule = ""
 
 // decisions lists what the rules say about st and what is not so yet.
 func decisions(st *sorting.Stored, sorter sorting.Sorter, may func(string) bool) []decision {
@@ -213,12 +218,15 @@ func decisions(st *sorting.Stored, sorter sorting.Sorter, may func(string) bool)
 	var out []decision
 	add := func(f sorting.Field, d *sorting.Decision) {
 		if d != nil && (may == nil || may(d.RuleID)) && st.Takes(f, d.Value, organisation.OriginRule) {
-			out = append(out, decision{f, *d})
+			out = append(out, decision{f, *d, sorting.RuleSource(d.RuleID)})
 		}
 	}
 	add(sorting.FieldMerchant, res.Merchant)
 	add(sorting.FieldTitle, res.Title)
 	add(sorting.FieldCategory, res.Category)
+	if c := st.Commitment; c != nil && res.Category == nil && (may == nil || may(commitmentRule)) && st.Takes(sorting.FieldCategory, c.Value, organisation.OriginRule) {
+		out = append(out, decision{sorting.FieldCategory, sorting.Decision{Value: c.Value}, c.Source})
+	}
 	for _, l := range res.Labels {
 		add(sorting.FieldLabels, &l)
 	}

@@ -195,9 +195,6 @@ func (s *Store) Plan(ctx context.Context, scope sorting.Scope) ([]string, error)
 				return resource.ErrNotFound
 			}
 		}
-		if !slices.ContainsFunc(rules, func(r sorting.Rule) bool { return r.Enabled }) {
-			return nil
-		}
 		where, args := "", []any{}
 		if scope.From != nil {
 			where, args = where+" AND "+placingDate+" >= ?", append(args, scope.From.String())

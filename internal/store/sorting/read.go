@@ -129,6 +129,31 @@ func (s *Store) load(ctx context.Context, tx *sql.Tx, ids []string) (map[string]
 	if err := s.loadMerchants(ctx, tx, list, out); err != nil {
 		return nil, err
 	}
+	// A payment of two commitments with different categories takes neither.
+	mixed := map[string]bool{}
+	err = each(ctx, tx, func(scan func(...any) error) error {
+		var id, commitment, category string
+		if err := scan(&id, &commitment, &category); err != nil {
+			return err
+		}
+		st := out[id]
+		switch {
+		case st == nil:
+		case st.Commitment != nil && st.Commitment.Value != category:
+			mixed[id] = true
+		case st.Commitment == nil:
+			st.Commitment = &sorting.Held{Value: category, Origin: organisation.OriginRule, Source: sorting.CommitmentSource(commitment)}
+		}
+		return nil
+	}, "SELECT DISTINCT m.transaction_id, o.commitment_id, a.category_id FROM payment_matches m JOIN commitment_occurrences o ON o.id = m.occurrence_id"+
+		" JOIN category_assignments a ON a.object_type = 'commitment' AND a.object_id = o.commitment_id JOIN categories c ON c.id = a.category_id AND c.archived_at IS NULL"+
+		" WHERE m.state = 'confirmed' AND m.transaction_id IN (SELECT value FROM json_each(?1)) ORDER BY m.transaction_id, o.commitment_id", list)
+	if err != nil {
+		return nil, err
+	}
+	for id := range mixed {
+		out[id].Commitment = nil
+	}
 	return out, loadTurned(ctx, tx, list, out)
 }
 

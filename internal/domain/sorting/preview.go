@@ -27,6 +27,9 @@ func (h Held) open(value string, o organisation.Origin) bool {
 
 // Stored is a stored transaction with what it has now.
 type Stored struct {
+	// Commitment is the category of the commitment this payment was confirmed
+	// for, nil without one.
+	Commitment *Held
 	ID   string
 	Date calendar.Date
 	Transaction
