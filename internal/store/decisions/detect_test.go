@@ -72,7 +72,7 @@ func newDetectEnv(t *testing.T) *detectEnv {
 	e.st = alertstore.New(e.db, e.rec, func() time.Time { return t0 }, nil)
 	ch := alerts.Channel{Name: "test", Notify: func(_ context.Context, a alerts.Alert) error { e.sent = append(e.sent, a); return nil }}
 	e.det = &alerts.Detector{Alerts: alerts.New(e.st, nil, ch), Store: e.st, Connections: e.conns, Commitments: e.cmts, Months: e.mon,
-		Zone: calendar.MustLoadZone("UTC"), Today: func() (calendar.Date, error) { return today, nil }, ConsentHorizonDays: 14}
+		Zone: calendar.MustLoadZone("UTC"), Today: func() (calendar.Date, error) { return today, nil }, }
 	return e
 }
 
