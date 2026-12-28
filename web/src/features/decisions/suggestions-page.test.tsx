@@ -288,8 +288,8 @@ describe('alerts', () => {
       alerts = [alert('a', { state: 'dismissed', closed_at: '2026-11-22T10:00:00Z' })]
       return ok(alerts[0])
     }
-    // Alerts are the third Review segment: /suggestions?tab=alerts (spec v2 6.5, 6.8).
-    start('/suggestions?tab=alerts')
+    // Alerts are the third Review segment: /alerts (spec v2 6.5, 6.8).
+    start('/alerts')
     const card = await screen.findByRole('article', { name: /Overdue with no matched payment/ })
     expect(card).toHaveTextContent('Rent is 4 days overdue')
     expect(card).toHaveTextContent('120.00 EUR')
@@ -307,7 +307,7 @@ describe('alerts', () => {
   it('hides the figures of an alert\'s details in Ghost mode, but not an identifier or a day count', async () => {
     setGhost(true)
     alerts = [alert('a', { facts: { old_amount: '120', occurrence_id: '01JD3Y4C8V9M2Q7W5R6T0XZA02', days_overdue: '4' } })]
-    start('/suggestions?tab=alerts')
+    start('/alerts')
     const facts = within(await screen.findByRole('article', { name: /Overdue with no matched payment/ })).getByTestId('alert-facts')
     expect(facts).toHaveTextContent('occurrence id: 01JD3Y4C8V9M2Q7W5R6T0XZA02 · 4 days overdue')
     expect(facts).not.toHaveTextContent('120')
@@ -322,7 +322,7 @@ describe('alerts', () => {
       alerts = [alerts[1]!]
       return ok(closed)
     }
-    start('/suggestions?tab=alerts')
+    start('/alerts')
     await user.dblClick((await screen.findAllByRole('button', { name: 'Dismiss' }))[0]!)
     const [first, second] = await screen.findAllByRole('article')
     expect(await within(first!).findByRole('status')).toHaveTextContent('Dismissed: "Overdue with no matched payment". It stays in the closed list.')
@@ -340,8 +340,8 @@ describe('alerts', () => {
       alerts = [alert('a', { state: 'dismissed', closed_at: '2026-11-22T10:00:00Z' })]
       return fail(409, 'alert_not_open', 'x')
     }
-    // Alerts are the third Review segment: /suggestions?tab=alerts (spec v2 6.5, 6.8).
-    start('/suggestions?tab=alerts')
+    // Alerts are the third Review segment: /alerts (spec v2 6.5, 6.8).
+    start('/alerts')
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('already closed')
     await waitFor(() => expect(screen.getByRole('article')).toHaveTextContent('No longer open'))
@@ -356,7 +356,7 @@ describe('alerts', () => {
     const user = userEvent.setup()
     alerts = [alert('a')]
     extra['POST /api/v1/alerts/al-a/dismiss'] = reply
-    start('/suggestions?tab=alerts')
+    start('/alerts')
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(words)
   })
@@ -364,8 +364,8 @@ describe('alerts', () => {
   it('hides Dismiss without decisions:write', async () => {
     grants = ['decisions:read']
     alerts = [alert('a')]
-    // Alerts are the third Review segment: /suggestions?tab=alerts (spec v2 6.5, 6.8).
-    start('/suggestions?tab=alerts')
+    // Alerts are the third Review segment: /alerts (spec v2 6.5, 6.8).
+    start('/alerts')
     await screen.findByRole('article')
     expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
   })

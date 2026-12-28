@@ -13490,7 +13490,7 @@ components:
     AlertKind:
       type: object
       description: One kind of alert as it stands (ADR-0125).
-      required: [kind, group, title, raised, cleared, unit, value, amount, currency, enabled, pulse, available, last_checked_at, next_check_at, open]
+      required: [kind, group, title, raised, template, cleared, unit, value, amount, currency, enabled, pulse, available, last_checked_at, next_check_at, open]
       properties:
         kind:
           $ref: "#/components/schemas/AlertKindName"
@@ -13502,6 +13502,9 @@ components:
         raised:
           type: string
           description: When it is raised, with the setting written in.
+        template:
+          type: string
+          description: The same sentence with {value} where the setting goes, for a form that sets it there.
         cleared:
           type: string
           description: When it goes away by itself.

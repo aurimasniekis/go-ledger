@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import {
-  Bell, Bot, CalendarClock, Coins, Fingerprint, KeyRound, Landmark, LogIn, Plug, Radio, ScrollText, Server, ShieldCheck, Store, Target, Ticket, Users,
+  Bell, Bot, CalendarClock, Coins, Fingerprint, KeyRound, Landmark, ListChecks, LogIn, Plug, Radio, ScrollText, Server, ShieldCheck, Store, Target, Ticket, Users,
 } from 'lucide-react'
 import { holds } from '@/lib/auth'
 
@@ -46,6 +46,7 @@ export const SETTINGS_GROUPS: { title: string; pages: SettingsPage[] }[] = [
   {
     title: 'What Ledger does',
     pages: [
+      { to: '/settings/jobs', label: 'Background jobs', icon: ListChecks, grants: ['jobs:read'], groups: ['jobs'], words: ['jobs', 'runs', 'log', 'schedule'], text: 'What ran, its log and when it runs next' },
       { to: '/settings/alerts', label: 'Alerts', icon: Bell, grants: ['settings:read'], groups: ['alerts'], words: ['warnings', 'notifications'], text: 'When Ledger tells you something, and where', old: ['/admin/settings/alerts'] },
       { to: '/settings/events', label: 'Event publishing', icon: Radio, grants: ['integrations:read'], groups: ['pulse'], narrow: true, words: ['pulse', 'nats'], text: 'Publishing events to a Pulse server', old: ['/admin/settings/pulse'] },
     ],

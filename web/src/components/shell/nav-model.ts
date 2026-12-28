@@ -8,8 +8,6 @@ import { maySee, SETTINGS_PAGES, visibleSettings } from '@/features/settings/nav
 
 export interface AreaPage {
   to: string
-  /** A page that is a tab of another route's screen (Review › Alerts is /suggestions?tab=alerts). */
-  search?: { tab: string }
   label: string
   /** Shown only when this returns true for the grants. */
   visible: (grants: readonly string[]) => boolean
@@ -60,11 +58,11 @@ export const AREAS: Area[] = [
     key: 'review',
     label: 'Review',
     icon: Inbox,
-    active: /^\/(matches|suggestions)$/,
+    active: /^\/(matches|suggestions|alerts)$/,
     pages: [
       { to: '/matches', label: 'Payment matches', visible: always },
       { to: '/suggestions', label: 'Suggestions', visible: can('decisions:read') },
-      { to: '/suggestions', search: { tab: 'alerts' }, label: 'Alerts', visible: can('decisions:read') },
+      { to: '/alerts', label: 'Alerts', visible: can('decisions:read') },
     ],
   },
   {
@@ -153,7 +151,8 @@ const TITLES: [RegExp, string][] = [
   [/^\/commitments\/new$/, 'New commitment'],
   [/^\/commitments\/[^/]+$/, 'Commitment'],
   [/^\/matches$/, 'Payment matches'],
-  [/^\/suggestions$/, 'Suggestions and alerts'],
+  [/^\/suggestions$/, 'Suggestions'],
+  [/^\/alerts$/, 'Open alerts'],
   [/^\/organisation$/, 'Categories & labels'],
   [/^\/merchants$/, 'Merchants'],
   [/^\/merchants\/[^/]+$/, 'Merchant'],

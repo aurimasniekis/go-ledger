@@ -88,6 +88,27 @@ export function ObjectRef({ type, id }: { type: string; id: string }) {
         </Link>
       </span>
     )
+  if (type === 'transaction')
+    return (
+      <span>
+        transaction{' '}
+        <Link to="/transactions/$id" params={{ id }} className="underline underline-offset-4">
+          <Mono>{id}</Mono>
+        </Link>
+      </span>
+    )
+  if (type === 'bank_account')
+    return (
+      <Link to="/accounts/$id" params={{ id }} className="underline underline-offset-4">
+        account
+      </Link>
+    )
+  if (type === 'job')
+    return (
+      <Link to="/settings/jobs" className="underline underline-offset-4">
+        background job
+      </Link>
+    )
   if (type === 'bank_connection')
     return (
       <span>

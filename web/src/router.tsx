@@ -28,6 +28,8 @@ import { NotFoundPage } from '@/features/not-found'
 import { SecurityPage } from '@/features/account/security'
 import { SessionsPage } from '@/features/account/sessions'
 import { MyTokensPage } from '@/features/tokens/my-tokens'
+import { AlertSettingsPage } from '@/features/alerts/alert-settings'
+import { JobsPage } from '@/features/jobs/jobs-page'
 import { SettingsLayout } from '@/features/settings/settings-layout'
 import { SETTINGS_PAGES } from '@/features/settings/nav'
 import { ConnectionsPage } from '@/features/banking/connections-page'
@@ -137,16 +139,17 @@ const matchesRoute = createRoute({
   },
 })
 
-// Suggestions and alerts (spec v2 6.8): ?tab=alerts opens the alerts, the Review pages row's "Alerts" segment.
+// Suggestions (spec v2 6.8). The alerts were a tab of it: that address leads to their own page (ADR-0125).
 const suggestionsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/suggestions',
   validateSearch: (s: Record<string, unknown>): { tab?: 'alerts' } => (s.tab === 'alerts' ? { tab: 'alerts' } : {}),
-  component: function SuggestionsRoute() {
-    const { tab } = suggestionsRoute.useSearch()
-    return <SuggestionsPage key={tab ?? ''} tab={tab} />
+  beforeLoad: ({ search }) => {
+    if (search.tab === 'alerts') throw redirect({ to: '/alerts', replace: true })
   },
+  component: () => <SuggestionsPage key="" />,
 })
+const alertsRoute = createRoute({ getParentRoute: () => appRoute, path: '/alerts', component: () => <SuggestionsPage key="alerts" tab="alerts" /> })
 
 // Bank connections (B4). The callback is where a bank sends the user back after consent: its address carries a
 // single-use state and code, which the page uses once and removes from the address.
@@ -276,7 +279,16 @@ const settingsPages = [
   setting('exchange-rates', RatesPage),
   setting('merchants', MerchantSettingsPage),
   setting('model-providers', DecisionSettingsPage),
-  setting('alerts', groupPage('alerts', 'Alerts')),
+  setting('alerts', AlertSettingsPage),
+  createRoute({
+    getParentRoute: () => settingsRoute,
+    path: 'jobs',
+    validateSearch: (s: Record<string, unknown>): { job?: string; run?: string } => ({
+      job: typeof s.job === 'string' ? s.job : undefined,
+      run: typeof s.run === 'string' ? s.run : undefined,
+    }),
+    component: JobsPage,
+  }),
   setting('events', groupPage('pulse', 'Event publishing')),
   setting('users', UsersPage),
   setting('roles', RolesPage),
@@ -328,6 +340,7 @@ const routeTree = rootRoute.addChildren([
     monthRoute,
     matchesRoute,
     suggestionsRoute,
+    alertsRoute,
     connectionsRoute,
     connectionsCallbackRoute,
     child('/accounts', AccountsPage),

@@ -20,13 +20,31 @@ const KIND: Record<AlertKind, string> = {
   consent_expiring: 'Bank consent expiring',
   commitment_amount_changed: 'Commitment amount changed',
   unmatched_overdue: 'Overdue with no matched payment',
+  commitment_due_soon: 'Due soon',
+  bank_refresh_failing: 'Bank refresh fails',
+  budget_near: 'Budget nearly used',
+  budget_over: 'Budget over',
+  unusual_payment: 'Unusually large payment',
+  recurring_found: 'New recurring cost found',
+  contract_ending: 'Contract ends soon',
+  assistant_stopped: 'The assistant stopped',
+  low_balance: 'Low balance',
+  charged_twice: 'Charged twice',
+  job_failing: 'A job keeps failing',
 }
+
+/** Facts that only point at records: the message and the title say what they are about. */
+const HIDDEN_FACTS = new Set(['merchant_id', 'proposal_id', 'first_transaction_id', 'subject', 'job'])
 
 /** Each kind's icon and tone (spec v2 6.8): the icon and the title say what it is, never the colour alone. */
 const TONE: Record<AlertKind, { Icon: LucideIcon; tone: string }> = {
   consent_expiring: { Icon: CalendarClock, tone: 'bg-status-stale-bg text-status-stale' },
   commitment_amount_changed: { Icon: TrendingUp, tone: 'bg-status-upcoming-bg text-status-upcoming' },
   unmatched_overdue: { Icon: CircleAlert, tone: 'bg-status-overdue-bg text-status-overdue' },
+  commitment_due_soon: { Icon: CalendarClock, tone: 'bg-status-upcoming-bg text-status-upcoming' },
+  bank_refresh_failing: { Icon: CircleAlert, tone: 'bg-status-stale-bg text-status-stale' },
+  budget_over: { Icon: TrendingUp, tone: 'bg-status-overdue-bg text-status-overdue' },
+  job_failing: { Icon: CircleAlert, tone: 'bg-status-overdue-bg text-status-overdue' },
 }
 
 /** A fact as words: "days_left: 5" is "5 days left"; any other key is "its words: value". */
@@ -78,7 +96,7 @@ export function AlertCard({
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionsKey }),
   })
-  const facts = Object.entries(a.facts)
+  const facts = Object.entries(a.facts).filter(([k]) => !HIDDEN_FACTS.has(k))
   // While the dismissal is out, the list may show it made already: nothing is said about it until the answer.
   const gone = unlisted && !dismiss.isPending
   const open = a.state === 'open' && !gone && !result?.closed

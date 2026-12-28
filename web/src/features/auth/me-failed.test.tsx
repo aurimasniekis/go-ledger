@@ -104,7 +104,7 @@ const HELD: [string, string, RegExp, RegExp, () => Promise<unknown>][] = [
   ['a commitment', '/commitments/c1', /The form cannot be changed until they load\./, /$^/, () => screen.findByLabelText('Name')],
   ['a settings group', '/settings/currency', /The settings cannot be changed until they load\./, /$^/, () => screen.findByLabelText(/Reporting currency/)],
   ['an open suggestion', '/suggestions', /Suggestions cannot be decided until they load\./, /grants do not allow|read grant|archived or unknown/, () => screen.findByRole('article')],
-  ['an open alert', '/suggestions?tab=alerts', /Alerts cannot be dismissed until they load\./, /decisions write grant/, () => screen.findByText(/Rent is 4 days overdue/)],
+  ['an open alert', '/alerts', /Alerts cannot be dismissed until they load\./, /decisions write grant/, () => screen.findByText(/Rent is 4 days overdue/)],
 ]
 
 describe.each(HELD)('%s when /me fails', (_, path, held, reason, content) => {
@@ -120,7 +120,7 @@ describe.each(HELD)('%s when /me fails', (_, path, held, reason, content) => {
 describe('Deciding when /me fails', () => {
   it.each([
     ['Suggestions', '/suggestions', 'Accept'],
-    ['Alerts', '/suggestions?tab=alerts', 'Dismiss'],
+    ['Alerts', '/alerts', 'Dismiss'],
   ])('%s offers its action again after Try again', async (_, path, action) => {
     const { up } = open(path, '500')
     await failure(PERMISSIONS)
@@ -149,7 +149,7 @@ describe.each([
   ['a commitment', '/commitments/c1', () => screen.findByLabelText('Name')],
   ['a settings group', '/settings/currency', () => screen.findByLabelText(/Reporting currency/)],
   ['an open suggestion', '/suggestions', () => screen.findByRole('article')],
-  ['an open alert', '/suggestions?tab=alerts', () => screen.findByText(/Rent is 4 days overdue/)],
+  ['an open alert', '/alerts', () => screen.findByText(/Rent is 4 days overdue/)],
 ] as [string, string, () => Promise<unknown>][])('%s while /me is slow', (_, path, content) => {
   const sign = () => screen.queryByText('Loading your permissions…', { ignore: '[data-announcer]' })
   const spoken = () => document.querySelector('[data-announcer="polite"]')?.textContent ?? ''

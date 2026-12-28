@@ -189,9 +189,9 @@ GROUPS.push(
   {
     name: 'alerts',
     prefix: 'alerts.',
-    title: 'Alerts',
+    title: 'Where and how often',
     grant: 'settings',
-    summary: 'When Ledger raises alerts for expiring consents and overdue commitments, and where a new alert is also sent.',
+    summary: 'Where a new alert is also sent, and how often Ledger checks. Each alert above has its own limit and switch.',
     members: [
       {
         name: 'channels',
@@ -203,6 +203,14 @@ GROUPS.push(
       { name: 'consent_horizon_days', label: 'Warn about a consent ending within (days)', kind: 'int', hint: 'A whole number from 1 to 365.' },
       { name: 'interval', label: 'Check for alerts every', kind: 'duration', hint: 'From 1m to 24h.' },
     ],
+  },
+  {
+    name: 'jobs',
+    prefix: 'jobs.',
+    title: 'Job history',
+    grant: 'settings',
+    summary: 'How long Ledger keeps the runs of its background jobs. The newest runs of each job are always kept.',
+    members: [{ name: 'retention', label: 'Keep runs for', kind: 'duration', hint: 'From 24h to 8760h.' }],
   },
 )
 

@@ -231,6 +231,7 @@ type AlertKind struct {
 	Group         string  `json:"group"`
 	Title         string  `json:"title"`
 	Raised        string  `json:"raised"`
+	Template      string  `json:"template"`
 	Cleared       string  `json:"cleared"`
 	Unit          *string `json:"unit"`
 	Value         *int    `json:"value"`

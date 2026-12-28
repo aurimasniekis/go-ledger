@@ -143,7 +143,7 @@ describe('shell while signed in', () => {
     expect(within(area).getByRole('link', { name: 'Payment matches 2 waiting' })).toHaveAttribute('aria-current', 'page')
     // Suggestions and Alerts are separate segments (spec v2 6.5), each with its own server count.
     expect(within(area).getByRole('link', { name: 'Suggestions 1 waiting' })).toBeInTheDocument()
-    expect(within(area).getByRole('link', { name: 'Alerts 1 waiting' })).toHaveAttribute('href', '/suggestions?tab=alerts')
+    expect(within(area).getByRole('link', { name: 'Alerts 1 waiting' })).toHaveAttribute('href', '/alerts')
   })
 
   it('moves focus to the new page\'s h1 after navigating with the area pages row (S2b code review)', async () => {

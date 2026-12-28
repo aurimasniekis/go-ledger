@@ -22,7 +22,7 @@ export interface Command {
   /** In the first two groups when nothing is typed. */
   main?: boolean
   to?: string
-  search?: { tab?: string; kind?: string }
+  search?: { kind?: string }
   /** The page has a button for it (`data-command` with this name), which is pressed there: see press.ts. */
   press?: string
   /** Needs the network, exactly as its button does. */
@@ -51,10 +51,10 @@ const GO: Record<string, string> = { '/': 'H', '/month': 'M', '/outlook': 'O', '
 export function commandsFor(grants: readonly string[], theme: ThemePreference, ghost = false): Command[] {
   const pages = visibleAreas(grants).flatMap((a) =>
     a.visiblePages.flatMap((p): Command[] => {
-      const letter = a.key === 'settings' ? (p.to === '/settings' ? 'S' : undefined) : p.search ? undefined : GO[p.to]
+      const letter = a.key === 'settings' ? (p.to === '/settings' ? 'S' : undefined) : GO[p.to]
       const page: Command = {
-        id: 'page:' + p.to + (p.search ? '?' + p.search.tab : ''), kind: 'page', label: p.label, icon: a.icon, to: p.to, search: p.search,
-        area: p.label === a.label ? undefined : a.label, words: p.search ? undefined : PAGE_WORDS[p.to],
+        id: 'page:' + p.to, kind: 'page', label: p.label, icon: a.icon, to: p.to,
+        area: p.label === a.label ? undefined : a.label, words: PAGE_WORDS[p.to],
         keys: letter ? ['G', letter] : undefined, main: !!letter && a.key !== 'settings' && a.key !== 'organise',
       }
       return a.key === 'accounts' ? [page, { id: 'page:/connections', kind: 'page', label: 'Bank connections', icon: Building2, area: 'Accounts', to: '/connections', words: ['reconnect', 'consent', 'refresh'] }] : [page]

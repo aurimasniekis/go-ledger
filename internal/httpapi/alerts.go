@@ -34,6 +34,7 @@ type alertKindJSON struct {
 	Group       alerts.Group `json:"group"`
 	Title       string       `json:"title"`
 	Raised      string       `json:"raised"`
+	Template    string       `json:"template"`
 	Cleared     string       `json:"cleared"`
 	Unit        *alerts.Unit `json:"unit"`
 	Value       *int         `json:"value"`
@@ -95,7 +96,7 @@ func registerAlertKinds(s *Server, kinds AlertKindReader, al AlertStore) {
 		items := []alertKindJSON{}
 		for _, k := range kinds.AlertKinds(r.Context()) {
 			i, set := k.Info, k.Setting
-			out := alertKindJSON{Kind: i.Kind, Group: i.Group, Title: i.Title, Raised: alertKindSentence(i, set), Cleared: i.Cleared,
+			out := alertKindJSON{Kind: i.Kind, Group: i.Group, Title: i.Title, Raised: alertKindSentence(i, set), Template: i.Raised, Cleared: i.Cleared,
 				Enabled: set.Enabled, Pulse: set.Pulse, Available: k.Available, LastChecked: timePtr(k.LastChecked), NextCheck: timePtr(k.NextCheck), Open: open[i.Kind]}
 			if i.Unit != alerts.UnitNone {
 				out.Unit = &i.Unit

@@ -108,7 +108,6 @@ function Palette({ onRun, single, onClosed }: { onRun: (c: Command, e?: Keyboard
   const ghost = useGhost()
   const online = useOnline()
   const path = useRouterState({ select: (s) => s.location.pathname.replace(/(.)\/+$/, '$1') })
-  const tab = useRouterState({ select: (s) => (s.location.search as { tab?: string }).tab })
   const [typed, setTyped] = useState('')
   const [at, setAt] = useState(0)
   const uid = useId()
@@ -124,9 +123,7 @@ function Palette({ onRun, single, onClosed }: { onRun: (c: Command, e?: Keyboard
     requestAnimationFrame(() => (n === 0 ? list.current?.scrollTo({ top: 0 }) : document.getElementById(uid + '-' + n)?.scrollIntoView({ block: 'nearest' })))
   }
   const pick = (h: Hit | undefined, e?: KeyboardEvent) => h && !offAt(h) && onRun(h.c, e)
-  // Alerts is a tab of Suggestions: on that tab, only Alerts is the page shown.
-  const tabbed = all.some((c) => c.to === path && c.search?.tab === tab && tab !== undefined)
-  const isHere = (c: Command) => c.kind === 'page' && c.to === path && (c.search ? c.search.tab === tab : !tabbed)
+  const isHere = (c: Command) => c.kind === 'page' && c.to === path
   let n = -1
   return (
     <Radix.Portal>
