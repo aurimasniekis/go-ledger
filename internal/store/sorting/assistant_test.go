@@ -1,6 +1,7 @@
 package sorting
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/domain/sorting"
+	"github.com/aurimasniekis/go-ledger/internal/store"
 )
 
 var sent = Terms{Fields: []string{"text", "amount"}, TextVersion: 1}
@@ -356,5 +358,60 @@ func TestLookups(t *testing.T) {
 	}
 	if err := d.Propose(f.ctx, assistant.Proposal{}); err == nil {
 		t.Error("proposed without a place for it")
+	}
+}
+
+// A payment is offered the open occurrences near it in its currency, and a
+// link to one is only ever a suggestion, made outside the answers.
+func TestCommitments(t *testing.T) {
+	f := open(t)
+	f.consent()
+	at := store.Timestamp{Time: t0}
+	occurrence := func(name, amount, currency, due, cancelled string) string {
+		c, o := resource.NewID(), resource.NewID()
+		f.exec("INSERT INTO commitments (id, name, kind, amount, currency, schedule, start_date, created_at, updated_at) VALUES (?, ?, 'service', ?, ?, '{\"version\":1,\"frequency\":\"monthly\",\"interval\":1,\"day\":1}', '2026-01-01', ?, ?)", c, name, amount, currency, at, at)
+		f.exec("INSERT INTO commitment_occurrences (id, commitment_id, month, due_date, amount, currency, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", o, c, due[:7], due, amount, currency, at, at)
+		if cancelled != "" {
+			f.exec("UPDATE commitment_occurrences SET cancelled_at = ?, cancelled_reason = 'out_of_range' WHERE id = ?", at, o)
+		}
+		return o
+	}
+	near := occurrence("Electricity", "60", "EUR", "2026-12-03", "")
+	far := occurrence("Water", "20", "EUR", "2026-11-20", "")
+	occurrence("Too late", "60", "EUR", "2026-12-25", "")
+	occurrence("Other currency", "60", "GBP", "2026-12-01", "")
+	occurrence("Cancelled", "60", "EUR", "2026-12-01", "yes")
+	id := f.pay("GRIDPOWER", "-60.10", "2026-12-01")
+	in := f.pay("SALARY", "60", "2026-12-01")
+
+	var suggested []string
+	fail := false
+	b := f.book(BookOptions{Suggest: func(_ context.Context, tx, occ string) error {
+		if fail {
+			return errors.New("already decided")
+		}
+		suggested = append(suggested, tx+" "+occ)
+		return nil
+	}})
+	_, _, d := f.begin(b)
+	got, err := d.OpenCommitments(f.ctx, id)
+	if err != nil || len(got) != 2 || got[0].ID != near || got[1].ID != far || got[0].Name != "Electricity" || got[0].Amount.String() == "" || got[0].Due.String() != "2026-12-03" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got, err := d.OpenCommitments(f.ctx, in); err != nil || len(got) != 0 {
+		t.Errorf("money in: %+v %v", got, err)
+	}
+	if r := f.save(d, assistant.Answer{TransactionID: id, Title: "Electricity", CommitmentID: near}); len(r) != 0 {
+		t.Errorf("refused %+v", r)
+	}
+	if len(suggested) != 1 || suggested[0] != id+" "+near {
+		t.Errorf("suggested %v", suggested)
+	}
+	fail = true
+	if r := f.save(d, assistant.Answer{TransactionID: in, Title: "Salary", CommitmentID: near}); len(r) != 1 || r[0].Field != assistant.FieldCommitment {
+		t.Errorf("refused %+v", r)
+	}
+	if f.held(in).Title.Value != "Salary" {
+		t.Error("a refused link took the title with it")
 	}
 }

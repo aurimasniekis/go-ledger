@@ -54,7 +54,7 @@ type Assistant struct {
 	Model            string          `cfg:"model" default:"claude-opus-5-6" desc:"Claude model the assistant uses, as Anthropic names it. A smaller model costs less and makes more mistakes; the limits hold for every model."`
 	Schedule         string          `cfg:"schedule" default:"after_refresh" enum:"after_refresh,on_request" desc:"When the assistant runs: after_refresh, after each bank refresh that brought transactions, or on_request, only when you start it."`
 	SendCounterparty bool            `cfg:"send_counterparty" default:"false" desc:"Also send the bank's separate field with the name of the other party, which can be a person. The bank's text is sent either way and can hold a name too, mostly in transfers: see skip_transfers."`
-	SkipTransfers    bool            `cfg:"skip_transfers" default:"false" desc:"Leave transfers out: they are not sent and keep the shortened bank text until you or a rule sort them."`
+	SkipTransfers    bool            `cfg:"skip_transfers" default:"false" desc:"Leave transfers out: marked or recognised transfers between your accounts, and every payment where the bank names another party that Ledger does not know as a merchant. They are not sent and keep the shortened bank text until you or a rule sort them."`
 	ProgramPath      string          `cfg:"program_path" desc:"Path of a Claude Code program that is already on this machine, instead of downloading it. It must be the version Ledger is built for. Empty means Ledger downloads it and checks it against a checksum built into Ledger."`
 	Allow            AssistantAllow  `cfg:"allow"`
 	Limits           AssistantLimits `cfg:"limits"`

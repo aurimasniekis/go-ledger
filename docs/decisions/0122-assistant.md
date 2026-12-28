@@ -80,8 +80,8 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
     - The text comes from a model that read bank text: it is shown as plain text, needs `banking:read`, and goes through
       `hideAmounts`.
 
-14. **Five switches** (C-MONEY-4), all on: write titles, choose categories and labels, create labels, add merchants and
-    branches, link and propose commitments. The assistant is told what is switched off, and the tools refuse it.
+14. **Five switches** (C-MONEY-4), all on: write titles and branches, choose categories and labels, create labels, name
+    and add merchants, link and propose commitments. The assistant is told what is switched off, and the tools refuse it.
 15. **The model** is `assistant.model`, free text, by default `claude-opus-5-6`. The page shows it beside the use of the
     month, so that a person can choose a cheaper one.
 

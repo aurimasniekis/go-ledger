@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleHelp } from 'lucide-react'
-import { CategoryChip, LabelChip } from '@/components/marks'
+import { CategoryChip } from '@/components/marks'
 import { TextWithAmounts } from '@/components/formatted'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/toast'
@@ -36,8 +36,7 @@ export function QuestionAnswers({ q, looks, canWrite, other = true }: { q: Quest
   })
   const face = (o: QuestionOption) => {
     if (o.type === 'category') return <CategoryChip category={looks.category(o.id) ?? { name: o.name }} />
-    if (o.type === 'label') return <LabelChip label={looks.label(o.id) ?? { name: o.name }} className="min-h-7" />
-    return <span className="inline-flex min-h-7 items-center rounded-chip bg-secondary px-3 text-small font-semibold text-secondary-foreground">{o.name}</span>
+    return <span className="inline-flex min-h-7 items-center rounded-chip bg-secondary px-3 text-small font-semibold text-secondary-foreground [overflow-wrap:anywhere]">{o.type === 'label' ? `Add label “${o.name}”` : o.name}</span>
   }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" role="group" aria-label="Answers">
@@ -46,7 +45,6 @@ export function QuestionAnswers({ q, looks, canWrite, other = true }: { q: Quest
           key={i}
           type="button"
           disabled={!canWrite || !online || answer.isPending}
-          aria-label={(o.type === 'label' ? 'Add label ' : '') + o.name}
           onClick={() => {
             setChosen(i)
             answer.mutate(i)

@@ -862,7 +862,7 @@ const Origin = ({ source, children }: { source: SettingsSource; children: ReactN
 /** A label inside a sentence: "Client secret" is "client secret", an abbreviation ("API key") keeps its capitals. */
 const lower = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0]!.toLowerCase() + label.slice(1) : label)
 /** Numbers, durations and choices are short: their control does not span the column. */
-const short = (m: MemberDef) => m.kind === 'int' || m.kind === 'duration' || m.kind === 'enum' || m.kind === 'bool'
+const short = (m: MemberDef) => m.kind === 'int' || m.kind === 'duration' || (m.kind === 'enum' && !m.optionLabels) || m.kind === 'bool'
 
 const area =
   'min-h-24 w-full rounded-xl border border-border-control bg-surface px-3 py-2 font-mono text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[invalid=true]:border-status-error'

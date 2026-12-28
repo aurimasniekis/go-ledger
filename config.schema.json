@@ -284,7 +284,7 @@
         },
         "skip_transfers": {
           "default": false,
-          "description": "Leave transfers out: they are not sent and keep the shortened bank text until you or a rule sort them.",
+          "description": "Leave transfers out: marked or recognised transfers between your accounts, and every payment where the bank names another party that Ledger does not know as a merchant. They are not sent and keep the shortened bank text until you or a rule sort them.",
           "type": [
             "boolean",
             "null"

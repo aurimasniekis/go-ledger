@@ -11,6 +11,14 @@ modules are reproduced below.
 | Module | Version | Licence | Copyright notice (from the module LICENSE) |
 |---|---|---|---|
 | github.com/aurimasniekis/go-pulse | v0.1.7 | Apache-2.0 | (none in LICENSE) |
+| github.com/aurimasniekis/go-x/backoff | v0.2.0 | MIT | Copyright (c) 2026 Aurimas Niekis |
+| github.com/aurimasniekis/go-x/claude/dist | v0.1.2 | MIT | Copyright (c) 2026 Aurimas Niekis |
+| github.com/aurimasniekis/go-x/claude/headless | v0.5.2 | MIT | Copyright (c) 2026 Aurimas Niekis |
+| github.com/aurimasniekis/go-x/claude/hooks | v0.3.1 | MIT | Copyright (c) 2026 Aurimas Niekis |
+| github.com/aurimasniekis/go-x/claude/settings | v0.4.1 | MIT | Copyright (c) 2026 Aurimas Niekis |
+| github.com/aurimasniekis/go-x/clock | v0.1.1 | MIT | Copyright (c) 2026 Aurimas Niekis |
+| github.com/aurimasniekis/go-x/hostexec | v0.3.0 | MIT | Copyright (c) 2026 Aurimas Niekis |
+| github.com/aurimasniekis/go-x/mcpbridge | v0.1.1 | MIT | Copyright (c) 2026 Aurimas Niekis |
 | github.com/coreos/go-oidc/v3 | v3.21.0 | Apache-2.0 | (none in LICENSE) |
 | github.com/dustin/go-humanize | v1.1.0 | MIT | Copyright (c) 2005-2008 Dustin Sallings <dustin@spy.net> |
 | github.com/expr-lang/expr | v1.18.1 | MIT | Copyright (c) 2018 Anton Medvedev |
@@ -51,8 +59,8 @@ modules are reproduced below.
 | @floating-ui/react-dom | 2.1.9 | MIT | Copyright (c) 2021-present Floating UI contributors |
 | @floating-ui/utils | 0.2.12 | MIT | Copyright (c) 2021-present Floating UI contributors |
 | @fontsource-variable/inter | 5.3.0 | OFL-1.1 | Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) |
-| @iconify/react | 6.0.5 | Unknown | no licence file in package; licence from package metadata |
-| @iconify/types | 2.0.0 | Unknown | no licence file in package; licence from package metadata |
+| @iconify/react | 6.0.5 | MIT | Copyright (c) 2019-PRESENT Vjacheslav Trushkin |
+| @iconify/types | 2.0.0 | MIT | Copyright (c) 2021 - 2022 Vjacheslav Trushkin / Iconify OÜ |
 | @radix-ui/number | 1.1.3 | MIT | Copyright (c) 2022 WorkOS |
 | @radix-ui/primitive | 1.2.0 | MIT | Copyright (c) 2022 WorkOS |
 | @radix-ui/react-accessible-icon | 1.2.0 | MIT | Copyright (c) 2022 WorkOS |
@@ -360,7 +368,32 @@ Apache License
    limitations under the License.
 ```
 
-### 2. Apache-2.0 (1 package, text 958e28cd3f37)
+### 2. MIT (105 packages, text 7c9b48b52dec)
+
+```text
+MIT License
+
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### 3. Apache-2.0 (1 package, text 958e28cd3f37)
 
 ```text
 Apache License
@@ -566,7 +599,7 @@ Apache License
    limitations under the License.
 ```
 
-### 3. MIT (1 package, text d62fa4ff7ea2)
+### 4. MIT (1 package, text d62fa4ff7ea2)
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -588,31 +621,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 <http://www.opensource.org/licenses/mit-license.php>
-```
-
-### 4. MIT (95 packages, text 7c9b48b52dec)
-
-```text
-MIT License
-
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 ```
 
 ### 5. BSD-3-Clause (2 packages, text 62026297ff96)

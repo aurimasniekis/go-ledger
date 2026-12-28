@@ -161,7 +161,7 @@ function Done({ looks, rules, canWrite }: { looks: Looks; rules: SortingRule[]; 
                 {q.hasNextPage && (
                   <div className="flex justify-center border-t border-border p-3">
                     <Button variant="ghost" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-                      {q.isFetchingNextPage ? 'Loading…' : total ? 'Show more of the ' + (total - items.length) + ' left' : 'Show more'}
+                      {q.isFetchingNextPage ? 'Loading…' : total ? 'Show more (' + (total - items.length) + ' left)' : 'Show more'}
                     </Button>
                   </div>
                 )}
@@ -193,7 +193,7 @@ function Result({ t, looks, rule, canWrite }: { t: SortingResult; looks: Looks; 
   const said = looks.category(t.said_category_id)
   const news = t.new_label_ids.map((id) => looks.label(id)?.name).filter(Boolean)
   return (
-    <li data-result={t.by} className="relative grid gap-x-5 gap-y-2 border-t border-border px-4 py-3.5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1.35fr)_auto] lg:items-center">
+    <li data-result={t.by} className="relative grid gap-x-5 gap-y-2 border-t border-border px-4 py-3.5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1.35fr)_4.5rem] lg:items-center">
       <div className="min-w-0">
         <p className="text-label font-semibold text-muted-foreground lg:sr-only">The bank wrote</p>
         <p className="font-mono text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere] max-lg:pr-16">
@@ -313,12 +313,13 @@ function Month({ a, canSettings, canWrite, onSort }: { a: Assistant; canSettings
         {a.enabled && (
           <p className="text-muted-foreground">
             {a.usage.today} of {a.usage.daily_limit} transactions read today, {a.usage.month} this month
-            {a.credential === 'api_key' && <>, for {a.usage.monthly_cost} of at most {a.usage.monthly_cost_limit} US dollars</>}. Model: <span className="[overflow-wrap:anywhere]">{a.model}</span>.
+            {a.credential === 'api_key' && <>, for {a.usage.monthly_cost} of at most {a.usage.monthly_cost_limit} US dollars</>}. Model: <span className="inline-block max-w-full [overflow-wrap:anywhere]">{a.model}</span>.
           </p>
         )}
         {waiting > 0 && (
           <p className="text-muted-foreground">
-            {plural(waiting, 'transaction')} not read yet{a.waiting.old > 0 && ', ' + a.waiting.old + ' of them from before you agreed: they wait until you start a run'}.
+            {plural(waiting, 'transaction')} not read yet
+            {a.waiting.old > 0 && (a.waiting.new > 0 ? ', ' + a.waiting.old + ' of them from before you agreed: those wait until you start a run' : '. They came before you agreed, so they wait until you start a run')}.
           </p>
         )}
         <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -391,12 +392,15 @@ export function RuleRow({ rule: r, all, looks, canWrite, children }: { rule: Sor
           <span>{r.enabled ? 'used ' + plural(r.used, 'time') : 'Switched off'}</span>
         </p>
       </div>
-      {children}
-      {canWrite && (
-        <Button variant="ghost" size="icon" aria-label={'Change the rule for ' + name} onClick={() => openRule(startOf(r, all))}>
-          <PenLine aria-hidden className="size-4" />
-        </Button>
-      )}
+      {/* One group, so that on a phone the controls go under the rule together. */}
+      <div className={cn('flex flex-wrap items-center justify-end gap-x-3', children && 'max-sm:basis-full')}>
+        {children}
+        {canWrite && (
+          <Button variant="ghost" size="icon" aria-label={'Change the rule for ' + name} onClick={() => openRule(startOf(r, all))}>
+            <PenLine aria-hidden className="size-4" />
+          </Button>
+        )}
+      </div>
     </li>
   )
 }

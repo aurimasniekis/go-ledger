@@ -127,7 +127,7 @@ export function RuleEditor({ start, onClose }: { start: RuleStart; onClose: () =
       <SheetContent
         title={start.merchant ? (name ? `Always do this for ${name}` : 'Always do this') : start.editing ? 'Change the rule' : 'New sorting rule'}
         description={start.merchant ? 'Every branch of the brand. Your rule comes first, and the assistant never changes what it sets.' : 'For payments whose bank text has these words. Your rule comes first, and the assistant never changes what it sets.'}
-        className="lg:inset-auto lg:top-1/2 lg:left-1/2 lg:max-h-[90vh] lg:w-[42rem] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-card lg:border"
+        className="lg:inset-auto lg:top-1/2 lg:left-1/2 lg:max-h-[90vh] lg:w-[42rem] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:overflow-hidden lg:rounded-card lg:border"
         form={{
           'aria-label': 'Sorting rule',
           onSubmit: (e) => {
@@ -163,8 +163,10 @@ export function RuleEditor({ start, onClose }: { start: RuleStart; onClose: () =
                 <label htmlFor={heading + '-limit'} className="text-small font-medium">
                   Sort by the amount, with the limit at
                 </label>
-                <AmountInput as={Input} id={heading + '-limit'} value={typed ?? found} aria-invalid={typed !== undefined && !limitOk ? true : undefined} className="w-28 font-semibold tabular-nums" onChange={(e) => edit(setTyped)(e.target.value)} />
-                <span className="text-small text-muted-foreground">{currency}</span>
+                <span className="flex items-center gap-2">
+                  <AmountInput as={Input} id={heading + '-limit'} value={typed ?? found} aria-invalid={typed !== undefined && !limitOk ? true : undefined} className="w-28 font-semibold tabular-nums" onChange={(e) => edit(setTyped)(e.target.value)} />
+                  <span className="text-small text-muted-foreground">{currency}</span>
+                </span>
               </div>
               {typed !== undefined && !limitOk && <p className="text-xs font-medium text-status-error">Write the limit as an amount above zero, such as 15.00.</p>}
               {items.length > 0 && <AmountPlot items={items} limit={limitOk ? limit : '0'} currency={currency} looks={looks} name={name} onMove={(v) => edit(setTyped)(withCents(v))} />}

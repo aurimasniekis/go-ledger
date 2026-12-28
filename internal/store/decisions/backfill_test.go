@@ -623,3 +623,23 @@ func TestRunEndsWithTheServer(t *testing.T) {
 		t.Fatalf("start while stopping: %v", err)
 	}
 }
+
+func TestRunPausesForTheAssistant(t *testing.T) {
+	e := newRun(t, nil, replies(100, pickFirst)...)
+	e.setup.Paused = true
+	if p := e.preview(only(cat)); p.Tasks[0].State != decisiontasks.TaskPaused || p.Tasks[0].WillAsk != 0 {
+		t.Fatalf("preview %+v", p)
+	}
+	e.setup.Paused = false
+	e.hook.before = func(n int) {
+		if n == 2 {
+			e.setupMu.Lock()
+			e.setup.Paused = true
+			e.setupMu.Unlock()
+		}
+	}
+	r := e.finish(only(cat))
+	if got := r.Tasks[0]; got.Stopped != decisiontasks.TaskPaused || got.Asked >= len(e.all) {
+		t.Fatalf("run %+v", got)
+	}
+}

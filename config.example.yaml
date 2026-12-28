@@ -1514,7 +1514,9 @@ assistant:
   # API unless a configuration layer sets it.
   send_counterparty: false
 
-  # Leave transfers out: they are not sent and keep the shortened bank text
+  # Leave transfers out: marked or recognised transfers between your accounts,
+  # and every payment where the bank names another party that Ledger does not
+  # know as a merchant. They are not sent and keep the shortened bank text
   # until you or a rule sort them.
   # Environment: LEDGER_ASSISTANT_SKIP_TRANSFERS  Flag: --assistant.skip_transfers
   # Runtime setting (group assistant): also changeable through the Management
