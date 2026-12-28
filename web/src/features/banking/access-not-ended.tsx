@@ -29,7 +29,7 @@ function useAccess(c: BankConnection): 'open' | 'ended' | 'ran_out' {
 }
 
 /** Where a person ends the access, or looks that it is gone. */
-function Ways({ lead, provider }: { lead: string; provider: string }) {
+export function Ways({ lead, provider }: { lead: string; provider: string }) {
   return (
     <>
       {lead}, look in your online bank for the list of services that may read your accounts.
@@ -37,7 +37,7 @@ function Ways({ lead, provider }: { lead: string; provider: string }) {
         <>
           {' '}
           If your bank has no such list, use Enable Banking’s page:{' '}
-          <a href={'https://' + CONSENTS} target="_blank" rel="noreferrer" className="rounded-sm text-link underline underline-offset-4">
+          <a href={'https://' + CONSENTS} target="_blank" rel="noopener noreferrer" className="rounded-sm text-link underline underline-offset-4">
             {CONSENTS}
           </a>
         </>
