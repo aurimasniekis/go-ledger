@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,6 +64,8 @@ type runEnv struct {
 	lock     sync.Mutex
 	ctx      context.Context
 	shutdown context.CancelFunc
+	// now is the clock of the run and the decision service.
+	now atomic.Pointer[time.Time]
 	// all is every stored transaction, newest first.
 	all []banking.StoredTransaction
 }
@@ -79,8 +82,10 @@ func newRun(t *testing.T, edit func(*decisions.Config), replies ...decisionstest
 	if edit != nil {
 		edit(&e.cfg)
 	}
+	e.setNow(t0)
+	clock := func() time.Time { return *e.now.Load() }
 	svc, err := decisions.New(e.cfg, []decisions.Provider{e.hook}, decisions.Deps{Consents: f.ds, Usage: f.ds, Suggestions: f.ds,
-		Now: func() time.Time { return t0 }, Sleep: func(context.Context, time.Duration) error { return nil }})
+		Now: clock, Sleep: func(context.Context, time.Duration) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +99,7 @@ func newRun(t *testing.T, edit func(*decisions.Config), replies ...decisionstest
 			return e.setup
 		},
 		Suggestions: f.ds, Organisation: te.os, Transactions: f.facts, Consents: f.ds, Usage: f.ds, Audit: auditRecorder{f},
-		Lock: &e.lock, Wait: &e.wait, Context: e.ctx, Now: func() time.Time { return t0 },
+		Lock: &e.lock, Wait: &e.wait, Context: e.ctx, Now: clock,
 	})
 	if e.all, err = f.facts.TransactionsFrom(f.ctx, calendar.Date{}); err != nil {
 		t.Fatal(err)
@@ -104,6 +109,8 @@ func newRun(t *testing.T, edit func(*decisions.Config), replies ...decisionstest
 	}
 	return e
 }
+
+func (e *runEnv) setNow(t time.Time) { e.now.Store(&t) }
 
 func replies(n int, output string) []decisionstest.Reply {
 	out := make([]decisionstest.Reply, n)
@@ -182,7 +189,9 @@ func TestRunPreviewSendsNothingAndRunAsksWhatItCounted(t *testing.T) {
 	if used, _ := e.ds.Attempts(e.taskEnv.ctx, cat, "2026-11"); used != 0 {
 		t.Fatalf("a preview counted %d requests", used)
 	}
-	if r := tp.Routes[0]; r.Provider != "openai" || !slices.Equal(r.Fields, decisions.DefaultFields("openai", cat)) {
+	// A run never sends a merchant name, so it is not listed.
+	sent := slices.DeleteFunc(slices.Clone(decisions.DefaultFields("openai", cat)), func(f decisions.Field) bool { return f == decisions.FieldMerchantName })
+	if r := tp.Routes[0]; r.Provider != "openai" || !slices.Equal(r.Fields, sent) {
 		t.Fatalf("routes %+v", tp.Routes)
 	}
 	r := e.finish(only(cat))
@@ -374,6 +383,90 @@ func TestRunStopsAtTheMonthlyLimit(t *testing.T) {
 	}
 }
 
+// What the preview showed is the most a run sends, whatever happens to the
+// monthly limit or the month while it goes.
+func TestRunNeverAsksMoreThanWasShown(t *testing.T) {
+	limit2 := func(c *decisions.Config) {
+		tc := c.Tasks[cat]
+		tc.MonthlyRequests = 2
+		c.Tasks[cat] = tc
+	}
+	for name, change := range map[string]func(e *runEnv){
+		"limit raised": func(e *runEnv) {
+			e.setupMu.Lock()
+			defer e.setupMu.Unlock()
+			c := e.cfg.Tasks[cat]
+			c.MonthlyRequests = 500
+			cfg := decisions.Config{Tasks: map[decisions.TaskName]decisions.TaskConfig{cat: c}}
+			svc, err := decisions.New(cfg, []decisions.Provider{e.hook}, decisions.Deps{Consents: e.ds, Usage: e.ds, Suggestions: e.ds,
+				Now: func() time.Time { return t0 }})
+			if err != nil {
+				e.t.Error(err)
+			}
+			e.setup = decisiontasks.Setup{Config: cfg, Runner: svc}
+		},
+		"month turns": func(e *runEnv) { e.setNow(t0.AddDate(0, 1, 0)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newRun(t, limit2, replies(100, pickFirst)...)
+			e.hook.before = func(call int) {
+				if call == 1 {
+					change(e)
+				}
+			}
+			shown := e.preview(only(cat)).Tasks[0].WillAsk
+			r := e.finish(only(cat))
+			if got := r.Tasks[0]; shown != 2 || got.Asked != 2 || e.provider.Calls() != 2 || got.Stopped == "" {
+				t.Fatalf("shown %d: %+v calls=%d", shown, got, e.provider.Calls())
+			}
+		})
+	}
+}
+
+// The number the person confirmed holds the run, also when more could be asked
+// by the time it starts; with fewer left the run says both numbers.
+func TestRunHoldsToTheConfirmedNumber(t *testing.T) {
+	e := newRun(t, nil, replies(100, pickFirst)...)
+	req := only(cat)
+	req.Confirmed = map[decisions.TaskName]int{cat: 2}
+	r := e.finish(req)
+	if got := r.Tasks[0]; got.Asked != 2 || e.provider.Calls() != 2 || got.Planned != 2 || *got.Confirmed != 2 || got.Stopped != decisiontasks.TaskCompleted {
+		t.Fatalf("%+v calls=%d", got, e.provider.Calls())
+	}
+	req.Confirmed[cat] = 1000
+	r = e.finish(req)
+	if got := r.Tasks[0]; got.Planned != len(e.all)-2 || *got.Confirmed != 1000 || got.Asked != len(e.all)-2 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A fallback nobody consented to is no route: the primary's outage is one
+// failed question, and the run goes on.
+func TestRunIgnoresAFallbackWithoutConsent(t *testing.T) {
+	withFallback := func(c *decisions.Config) {
+		tc := c.Tasks[cat]
+		tc.Fallback = []decisions.Route{{Provider: "anthropic", Model: "m"}}
+		c.Tasks[cat] = tc
+	}
+	rs := append([]decisionstest.Reply{{Err: &decisions.ProviderError{Kind: decisions.KindUnavailable}}}, replies(100, pickFirst)...)
+	e := newRun(t, nil, rs...)
+	withFallback(&e.cfg)
+	fb := decisionstest.NewProvider("anthropic")
+	svc, err := decisions.New(e.cfg, []decisions.Provider{e.hook, fb}, decisions.Deps{Consents: e.ds, Usage: e.ds, Suggestions: e.ds,
+		Now: func() time.Time { return t0 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.setup = decisiontasks.Setup{Config: e.cfg, Runner: svc}
+	if p := e.preview(only(cat)).Tasks[0]; p.State != decisiontasks.TaskReady || len(p.Routes) != 1 {
+		t.Fatalf("%+v", p)
+	}
+	r := e.finish(only(cat))
+	if got := r.Tasks[0]; got.Stopped != decisiontasks.TaskCompleted || got.Asked != len(e.all) || got.Failed != 1 || fb.Calls() != 0 {
+		t.Fatalf("%+v fallback calls=%d", got, fb.Calls())
+	}
+}
+
 func TestRunStopsWhenConsentOrTaskGoes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(e *runEnv)
@@ -395,6 +488,11 @@ func TestRunStopsWhenConsentOrTaskGoes(t *testing.T) {
 			c := e.cfg.Tasks[cat]
 			c.AutoApply = true
 			e.setup.Config = decisions.Config{Tasks: map[decisions.TaskName]decisions.TaskConfig{cat: c}}
+		}, decisiontasks.TaskSettingsChanged},
+		"routing upstreams changed": {func(e *runEnv) {
+			e.setupMu.Lock()
+			defer e.setupMu.Unlock()
+			e.setup.Config.Upstreams = map[string][]string{"openrouter": {"other"}}
 		}, decisiontasks.TaskSettingsChanged},
 	} {
 		t.Run(name, func(t *testing.T) {

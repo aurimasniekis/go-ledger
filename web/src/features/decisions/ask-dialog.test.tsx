@@ -21,7 +21,7 @@ const task = (over: Partial<RunTaskPreview> = {}): RunTaskPreview => ({
 })
 const off = task({ task: 'label_suggestion', state: 'task_off', eligible: 0, will_ask: 0, routes: [] })
 const preview = (tasks: RunTaskPreview[], transactions: number): RunPreview => ({ from: null, tasks, transactions })
-const runTask = (over: Partial<RunTask> = {}): RunTask => ({ task: 'categorisation', planned: 120, total: 120, done: 0, asked: 0, suggested: 0, applied: 0, failed: 0, skipped: {}, stopped: null, ...over })
+const runTask = (over: Partial<RunTask> = {}): RunTask => ({ task: 'categorisation', planned: 120, confirmed: null, total: 120, done: 0, asked: 0, suggested: 0, applied: 0, failed: 0, skipped: {}, stopped: null, ...over })
 const running = (t: Partial<RunTask> = {}, state: SuggestionRun['state'] = 'running'): SuggestionRun => ({ id: 'run-1', state, from: null, started_at: '2026-11-30T09:00:00Z', finished_at: state === 'finished' ? '2026-11-30T09:01:00Z' : null, tasks: [runTask(t)] })
 
 /** The count depends on how far back: the last 30 days hold fewer. */
@@ -96,7 +96,8 @@ describe('Ask for suggestions', () => {
     expect(await screen.findByRole('heading', { name: 'Asking for suggestions' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(posts()).toHaveLength(1)
-    expect(posts()[0]!.body).toEqual({ tasks: ['categorisation'], from: '2026-11-01' })
+    // The number the button showed goes with the start: the run never asks about more.
+    expect(posts()[0]!.body).toEqual({ tasks: ['categorisation'], confirmed: { categorisation: 7 }, from: '2026-11-01' })
   })
 
   it('says that only the newest are asked when there are more than requests left, and that auto-apply is on', async () => {
@@ -142,7 +143,7 @@ describe('Ask for suggestions', () => {
     expect(screen.getByRole('button', { name: 'Asking…' })).toHaveAttribute('aria-disabled', 'true')
     await user.click(within(panel).getByRole('button', { name: 'Stop' }))
     expect(await screen.findByRole('heading', { name: 'Asking ended early' })).toBeInTheDocument()
-    expect(screen.getByTestId('run-panel')).toHaveTextContent('Categories: asked about 13 transactions (9 suggestions to review, 3 with no fitting answer, 1 failed). Left out: 2 turned down before. Stopped by you.')
+    expect(screen.getByTestId('run-panel')).toHaveTextContent('Categories: asked about 13 transactions (9 suggestions to review, 3 with no fitting answer, 1 failed). Left out: 2 turned down before. Stopped on request.')
     await user.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByTestId('run-panel')).not.toBeInTheDocument()
   })
@@ -157,12 +158,40 @@ describe('Ask for suggestions', () => {
     expect(await screen.findByRole('article', {}, { timeout: 3000 })).toBeInTheDocument()
   })
 
-  it('says after a restart that the run did not finish', async () => {
+  it('says after a restart that the run it watched is gone', async () => {
     run = running()
     start()
     await screen.findByTestId('run-panel')
     run = null
-    expect(await screen.findByText(/It did not finish, and nothing continues by itself/, {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(await screen.findByText(/Ledger restarted, so how it ended is not known/, {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a restart after it was seen finished', null],
+    ['another run that finished unseen', { ...running({ done: 120, asked: 120, stopped: 'completed' }, 'finished'), id: 'run-2' }],
+  ])('claims no unfinished run after %s', async (_, after) => {
+    run = running()
+    calls = installApi(routes())
+    const client = makeQueryClient()
+    renderApp('/suggestions', client)
+    await screen.findByTestId('run-panel')
+    if (after === null) {
+      run = running({ done: 120, asked: 120, stopped: 'completed' }, 'finished')
+      expect(await screen.findByRole('heading', { name: 'Finished asking' }, { timeout: 3000 })).toBeInTheDocument()
+    }
+    run = after
+    const reads = () => calls.filter((c) => c.path === '/api/v1/suggestion-runs/latest').length
+    const before = reads()
+    await client.invalidateQueries({ queryKey: ['suggestion-run', 'latest'] })
+    await waitFor(() => expect(reads()).toBeGreaterThan(before))
+    await waitFor(() => (after ? expect(screen.getByRole('heading', { name: 'Finished asking' })).toBeInTheDocument() : expect(screen.queryByTestId('run-panel')).not.toBeInTheDocument()))
+    expect(screen.queryByText(/Ledger restarted/)).not.toBeInTheDocument()
+  })
+
+  it('says when fewer were left than the number confirmed', async () => {
+    run = running({ planned: 4, total: 4, confirmed: 9, done: 4, asked: 4, stopped: 'completed' }, 'finished')
+    start()
+    expect(await screen.findByTestId('run-panel')).toHaveTextContent('You confirmed 9, and fewer were left to ask about.')
   })
 
   it('says why the list is empty, with a link to fix each reason', async () => {
@@ -172,15 +201,18 @@ describe('Ask for suggestions', () => {
     await waitFor(() => expect(empty).toHaveTextContent('Categories: There are no categories to choose from.'))
     expect(empty).toHaveTextContent('Labels: Switched off.')
     expect(within(empty).getByRole('link', { name: 'Categories & labels' })).toHaveAttribute('href', '/organisation')
-    expect(empty).not.toHaveTextContent('Nothing new since')
+    expect(empty).not.toHaveTextContent('Nothing waits for review.')
   })
 
-  it('says nothing new since the last refresh, and offers the older ones', async () => {
+  it('says only what is known of an empty list, and offers what can be asked', async () => {
     const user = userEvent.setup()
     start()
     const empty = await screen.findByRole('region', { name: 'Nothing to review' })
-    await waitFor(() => expect(empty).toHaveTextContent('Nothing new since the last bank refresh.'))
-    expect(empty).toHaveTextContent('120 older ones can still be asked about.')
+    await waitFor(() => expect(empty).toHaveTextContent('Nothing waits for review.'))
+    expect(empty).toHaveTextContent('Categories: 120 stored transactions can still be asked about.')
+    // Whether the last refresh brought anything is not known here.
+    expect(empty).not.toHaveTextContent('Nothing new')
+    expect(empty).not.toHaveTextContent('older')
     await user.click(within(empty).getByRole('button', { name: 'Choose which to ask about' }))
     expect(await screen.findByRole('dialog', { name: 'Ask for suggestions' })).toBeInTheDocument()
   })

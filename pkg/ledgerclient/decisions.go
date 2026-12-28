@@ -47,16 +47,19 @@ type SuggestionReversal struct {
 // Suggestion is a model suggestion. It is never an assignment: nothing is
 // assigned until a person accepts or corrects it (or it was auto-applied).
 type Suggestion struct {
-	ID          string             `json:"id"`
-	Task        string             `json:"task"`
-	ObjectType  string             `json:"object_type"`
-	ObjectID    string             `json:"object_id"`
-	State       string             `json:"state"`
-	SuggestedBy ModelRef           `json:"suggested_by"`
-	Provenance  string             `json:"provenance"`
-	ResponseID  *string            `json:"response_id"`
-	Decision    SuggestionDecision `json:"decision"`
-	AutoApply   bool               `json:"auto_apply"`
+	ID         string `json:"id"`
+	Task       string `json:"task"`
+	ObjectType string `json:"object_type"`
+	ObjectID   string `json:"object_id"`
+	// Transaction is the bank fact of a suggestion about a transaction; nil
+	// without connections:read or when there is none.
+	Transaction *MatchedBankTransaction `json:"transaction"`
+	State       string                  `json:"state"`
+	SuggestedBy ModelRef                `json:"suggested_by"`
+	Provenance  string                  `json:"provenance"`
+	ResponseID  *string                 `json:"response_id"`
+	Decision    SuggestionDecision      `json:"decision"`
+	AutoApply   bool                    `json:"auto_apply"`
 	// AutoApplyFloor is the task's auto-apply minimum confidence when the
 	// suggestion was made (an exact decimal text); nil when auto-apply was off.
 	AutoApplyFloor *string `json:"auto_apply_floor"`
@@ -260,6 +263,9 @@ func (c *Client) DismissAlert(ctx context.Context, id string) (*Alert, error) {
 type SuggestionRunInput struct {
 	From  string
 	Tasks []string
+	// Confirmed is, per task, the number of transactions a person confirmed (a
+	// preview's WillAsk): a run never asks about more. A preview ignores it.
+	Confirmed map[string]int
 }
 
 // SuggestionRunRoute is a provider a task's questions go to and the fields
@@ -299,6 +305,7 @@ type SuggestionRunPreview struct {
 type SuggestionTaskRun struct {
 	Task      string         `json:"task"`
 	Planned   int            `json:"planned"`
+	Confirmed *int           `json:"confirmed"`
 	Total     int            `json:"total"`
 	Done      int            `json:"done"`
 	Asked     int            `json:"asked"`
@@ -347,6 +354,9 @@ func (c *Client) StartSuggestionRun(ctx context.Context, in SuggestionRunInput) 
 	body := map[string]any{"tasks": in.Tasks}
 	if in.From != "" {
 		body["from"] = in.From
+	}
+	if len(in.Confirmed) > 0 {
+		body["confirmed"] = in.Confirmed
 	}
 	var out SuggestionRun
 	if err := c.do(ctx, request{op: opStartSuggestionRun, body: body}, &out); err != nil {

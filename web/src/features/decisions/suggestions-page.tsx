@@ -15,7 +15,7 @@ import { holds, useMe } from '@/lib/auth'
 import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
 import { useAllDefinitions } from '@/features/organisation/api'
-import { decisionsKey, useLatestRun } from './api'
+import { decisionsKey, runKey, useLatestRun } from './api'
 import { AskDialog } from './ask-dialog'
 import { RunPanel } from './run-panel'
 import { WhyEmpty } from './why-empty'
@@ -101,9 +101,11 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
   const going = !!current_run && current_run.state !== 'finished'
   const [asking, setAsking] = useState(false)
   // A run lives in the server's memory: one that was going and is gone was ended by a restart.
+  // Once a run is seen finished there is nothing left to lose.
   const [watched, setWatched] = useState<string | null>(null)
   if (going && watched !== current_run!.id) setWatched(current_run!.id)
-  const lost = !!watched && !!run.data && current_run?.id !== watched
+  else if (current_run && !going && watched) setWatched(null)
+  const lost = !!watched && !!run.data && !current_run
   // New suggestions come into the list as the run makes them, without a reload.
   const qc = useQueryClient()
   const news = current_run && [current_run.id, current_run.state, ...current_run.tasks.map((t) => t.suggested + t.applied)].join()
@@ -191,6 +193,8 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
             offline={offline}
             onClose={() => setAsking(false)}
             onStarted={(r) => {
+              // The start's answer is the latest run: an older "no run" must not read as a restart.
+              qc.setQueryData([...runKey, 'latest'], { ran: true, run: r })
               setWatched(r.id)
               setAsking(false)
             }}
@@ -211,7 +215,7 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
         )}
         {lost && (
           <p role="status" className="text-small">
-            The run that was asking is gone: Ledger restarted. It did not finish, and nothing continues by itself.
+            The run that was asking is gone: Ledger restarted, so how it ended is not known. Nothing continues by itself.
           </p>
         )}
         {current_run && !isAlerts && <RunPanel key={current_run.id} run={current_run} grants={grants} offline={offline} />}

@@ -124,6 +124,10 @@ func NewBackfill(d BackfillDeps) *Backfill {
 type Request struct {
 	From  calendar.Date
 	Tasks []decisions.TaskName
+	// Confirmed is, per task, the number of transactions the person was shown
+	// and confirmed. A run never asks about more of them; a task without one
+	// is held to what the start itself counts. A preview ignores it.
+	Confirmed map[decisions.TaskName]int
 }
 
 // TaskState says whether a task can be run now, or why not. A run uses the
@@ -238,7 +242,10 @@ func (b *Backfill) selectFor(ctx context.Context, req Request) (selection, error
 				p.State = TaskNoConsent
 			}
 			if i == 0 || covered {
-				p.Routes = append(p.Routes, RouteInfo{Provider: r.Provider, Model: r.Model, Fields: fields})
+				// A run has no merchant lookup, so the name is never sent,
+				// whatever the allowlist says.
+				shown := slices.DeleteFunc(slices.Clone(fields), func(f decisions.Field) bool { return f == decisions.FieldMerchantName })
+				p.Routes = append(p.Routes, RouteInfo{Provider: r.Provider, Model: r.Model, Fields: shown})
 			}
 		}
 		if assigned == nil {
@@ -289,11 +296,18 @@ func (b *Backfill) selectFor(ctx context.Context, req Request) (selection, error
 		}
 		sel.preview.Tasks = append(sel.preview.Tasks, p)
 	}
+	sel.preview.Transactions = sel.distinct(func(p TaskPreview) int { return p.WillAsk })
+	return sel, nil
+}
+
+// distinct counts the transactions some task asks about when each takes its
+// newest count(p) eligible ones.
+func (sel selection) distinct(count func(TaskPreview) int) int {
 	counted := map[banking.TransactionID]bool{}
 	for _, p := range sel.preview.Tasks {
-		n := p.WillAsk
-		for _, tx := range txs {
-			if n == 0 {
+		n := count(p)
+		for _, tx := range sel.txs {
+			if n <= 0 {
 				break
 			}
 			if sel.ask[p.Task][tx.ID] {
@@ -302,8 +316,7 @@ func (b *Backfill) selectFor(ctx context.Context, req Request) (selection, error
 			}
 		}
 	}
-	sel.preview.Transactions = len(counted)
-	return sel, nil
+	return len(counted)
 }
 
 // Preview says what a run would do. It sends nothing and counts no request.
@@ -322,10 +335,13 @@ const (
 // TaskRun is the progress of one task of a run.
 type TaskRun struct {
 	Task decisions.TaskName
-	// Planned counts the transactions the run set out to ask about, Total
-	// every eligible one (more when the monthly limit is short); Done those
-	// dealt with so far.
+	// Planned counts the transactions the run set out to ask about, and is
+	// the most it sends; Total every eligible one (more when the monthly limit
+	// is short); Done those dealt with so far.
 	Planned, Total, Done int
+	// Confirmed is the number the start was given for this task; nil when it
+	// was given none. Planned is lower when fewer were left.
+	Confirmed *int
 	// Asked counts transactions sent to a provider; Suggested those now
 	// waiting for review, Applied those categorised automatically, Failed
 	// those without a usable answer.
@@ -423,12 +439,16 @@ func (b *Backfill) Start(ctx context.Context, actor audit.Actor, req Request) (R
 	}
 	run := &Run{ID: resource.NewID(), State: RunRunning, From: req.From, StartedAt: b.d.Now().UTC()}
 	var names []string
+	planned := map[decisions.TaskName]int{}
 	for _, p := range sel.preview.Tasks {
 		t := TaskRun{Task: p.Task, Total: p.Eligible, Planned: p.WillAsk, Skipped: maps.Clone(p.Skipped)}
-		// The monthly limit is left to the run: a month may begin meanwhile.
-		if p.State != TaskReady && p.State != TaskMonthlyLimit {
+		if n, ok := req.Confirmed[p.Task]; ok {
+			t.Confirmed, t.Planned = &n, min(t.Planned, n)
+		}
+		if p.State != TaskReady {
 			t.Stopped = p.State
 		}
+		planned[p.Task] = t.Planned
 		run.Tasks = append(run.Tasks, t)
 		names = append(names, string(p.Task))
 	}
@@ -438,7 +458,7 @@ func (b *Backfill) Start(ctx context.Context, actor audit.Actor, req Request) (R
 	}
 	if b.d.Audit != nil {
 		if err := b.d.Audit.Record(ctx, audit.Event{Action: audit.DecisionSuggestionRunStarted, Actor: actor, TargetType: "suggestion_run", TargetID: run.ID, At: run.StartedAt,
-			Details: map[string]string{"tasks": strings.Join(names, ","), "from": from, "transactions": strconv.Itoa(sel.preview.Transactions), "via": string(actor.Channel())}}); err != nil {
+			Details: map[string]string{"tasks": strings.Join(names, ","), "from": from, "transactions": strconv.Itoa(sel.distinct(func(p TaskPreview) int { return planned[p.Task] })), "via": string(actor.Channel())}}); err != nil {
 			return Run{}, err
 		}
 	}
@@ -487,7 +507,32 @@ func (b *Backfill) halted() TaskState {
 	return ""
 }
 
+// reached ends a task that has sent everything it may: Planned is a hard
+// ceiling, whatever happens to the monthly limit or the month meanwhile.
+func (b *Backfill) reached(sel selection, i int) {
+	var done, short bool
+	b.update(func(r *Run) {
+		t := r.Tasks[i]
+		done, short = t.Stopped == "" && t.Asked >= t.Planned, t.Planned < t.Total
+	})
+	if !done {
+		return
+	}
+	why := TaskCompleted
+	if name := sel.preview.Tasks[i].Task; short {
+		// Say the monthly limit when that is what left the others out.
+		used, err := b.d.Usage.Attempts(b.d.Context, name, b.d.Now().UTC().Format("2006-01"))
+		if err == nil && used >= b.d.Setup().Config.Tasks[name].MonthlyRequests {
+			why = TaskMonthlyLimit
+		}
+	}
+	b.update(func(r *Run) { r.Tasks[i].Stopped = why })
+}
+
 func (b *Backfill) run(sel selection) {
+	for i := range sel.preview.Tasks {
+		b.reached(sel, i)
+	}
 	for _, tx := range sel.txs {
 		for i, p := range sel.preview.Tasks {
 			if !sel.ask[p.Task][tx.ID] {
@@ -506,6 +551,7 @@ func (b *Backfill) run(sel selection) {
 				b.end(why)
 				return
 			}
+			b.reached(sel, i)
 		}
 	}
 	why := b.halted()
@@ -540,7 +586,7 @@ func (b *Backfill) question(started decisions.Config, i int, name decisions.Task
 		return ""
 	// What the person was shown is what goes out: another provider, other
 	// fields or another auto-apply setting needs a new start.
-	case !sameSending(started.Tasks[name], tc):
+	case !sameSending(started, setup.Config, name):
 		stopTask(TaskSettingsChanged)
 		return ""
 	}
@@ -637,9 +683,11 @@ func (b *Backfill) count(name decisions.TaskName, outcome string) {
 	}
 }
 
-// sameSending reports whether two task configurations send the same things to
-// the same places and apply answers alike.
-func sameSending(a, b decisions.TaskConfig) bool {
+// sameSending reports whether two configurations send the same things of a
+// task to the same places and apply its answers alike.
+func sameSending(was, is decisions.Config, name decisions.TaskName) bool {
+	a, b := was.Tasks[name], is.Tasks[name]
 	return a.Route == b.Route && reflect.DeepEqual(a.Fallback, b.Fallback) && reflect.DeepEqual(a.Fields, b.Fields) &&
-		a.AutoApply == b.AutoApply && a.AutoApplyMinConfidence == b.AutoApplyMinConfidence
+		a.AutoApply == b.AutoApply && a.AutoApplyMinConfidence == b.AutoApplyMinConfidence &&
+		reflect.DeepEqual(was.Upstreams, is.Upstreams)
 }

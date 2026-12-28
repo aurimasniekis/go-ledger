@@ -32,8 +32,9 @@ export function useLatestRun(enabled: boolean) {
   })
 }
 
-export const startRun = (tasks: SuggestionTask[], from: string | null) =>
-  apiFetch<SuggestionRun>('/api/v1/suggestion-runs', { method: 'POST', json: from ? { tasks, from } : { tasks } })
+/** `confirmed` is what the person was shown, per task: the run never asks about more. */
+export const startRun = (tasks: SuggestionTask[], from: string | null, confirmed: Partial<Record<SuggestionTask, number>>) =>
+  apiFetch<SuggestionRun>('/api/v1/suggestion-runs', { method: 'POST', json: from ? { tasks, confirmed, from } : { tasks, confirmed } })
 
 export const stopRun = (id: string) => apiFetch<SuggestionRun>(`/api/v1/suggestion-runs/${enc(id)}/stop`, { method: 'POST', json: {} })
 

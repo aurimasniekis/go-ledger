@@ -60,6 +60,7 @@ type suggestionPreviewJSON struct {
 type suggestionTaskRunJSON struct {
 	Task      decisions.TaskName         `json:"task"`
 	Planned   int                        `json:"planned"`
+	Confirmed *int                       `json:"confirmed"`
 	Total     int                        `json:"total"`
 	Done      int                        `json:"done"`
 	Asked     int                        `json:"asked"`
@@ -100,7 +101,7 @@ func toSuggestionRunJSON(r decisiontasks.Run) suggestionRunJSON {
 		out.FinishedAt = &r.FinishedAt
 	}
 	for _, t := range r.Tasks {
-		j := suggestionTaskRunJSON{Task: t.Task, Planned: t.Planned, Total: t.Total, Done: t.Done, Asked: t.Asked, Suggested: t.Suggested,
+		j := suggestionTaskRunJSON{Task: t.Task, Planned: t.Planned, Confirmed: t.Confirmed, Total: t.Total, Done: t.Done, Asked: t.Asked, Suggested: t.Suggested,
 			Applied: t.Applied, Failed: t.Failed, Skipped: t.Skipped, Stopped: optString(string(t.Stopped))}
 		out.Tasks = append(out.Tasks, j)
 	}
@@ -201,6 +202,7 @@ func registerSuggestionRuns(s *Server, run SuggestionRunner) {
 		}
 		var from string
 		var tasks []string
+		var confirmed map[decisions.TaskName]int
 		for k, v := range doc {
 			switch k {
 			case "from":
@@ -215,6 +217,10 @@ func registerSuggestionRuns(s *Server, run SuggestionRunner) {
 				if json.Unmarshal(v, &tasks) != nil {
 					return Validation(k, "tasks must be a list of task names")
 				}
+			case "confirmed":
+				if json.Unmarshal(v, &confirmed) != nil {
+					return Validation(k, "confirmed must be an object of task names and numbers of transactions")
+				}
 			default:
 				return Validation(k, "unknown field "+k)
 			}
@@ -223,6 +229,12 @@ func registerSuggestionRuns(s *Server, run SuggestionRunner) {
 		if err != nil {
 			return err
 		}
+		for name, n := range confirmed {
+			if !slices.Contains(req.Tasks, name) || n < 0 {
+				return Validation("confirmed", "confirmed takes a number of zero or more for tasks named in tasks")
+			}
+		}
+		req.Confirmed = confirmed
 		res, err := run.Start(r.Context(), matchActor(r), req)
 		if err != nil {
 			return err

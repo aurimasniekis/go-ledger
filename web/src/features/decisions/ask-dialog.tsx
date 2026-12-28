@@ -56,10 +56,10 @@ export function AskDialog({ today, grants, offline, onClose, onStarted }: { toda
   const from = span === 'all' ? null : span === 'date' ? date : spanStart(span, today)
   const dated = span !== 'date' || date !== ''
   const preview = useRunPreview(from, dated)
-  const save = useOptimisticSave<{ tasks: SuggestionTask[]; from: string | null }, SuggestionRun>({
+  const save = useOptimisticSave<{ tasks: SuggestionTask[]; from: string | null; confirmed: Partial<Record<SuggestionTask, number>> }, SuggestionRun>({
     what: 'The start of asking for suggestions',
     queryKey: [...runKey, 'latest'],
-    mutationFn: (v) => startRun(v.tasks, v.from),
+    mutationFn: (v) => startRun(v.tasks, v.from, v.confirmed),
     onSaved: (r) => onStarted(r),
     messages: { saved: 'Asking for suggestions has started.', failed: () => '' },
   })
@@ -185,7 +185,7 @@ export function AskDialog({ today, grants, offline, onClose, onStarted }: { toda
           <Button
             disabled={!!blocked || pending}
             aria-describedby={blocked ? why : undefined}
-            onClick={() => save.save({ tasks: asking.map((t) => t.task), from })}
+            onClick={() => save.save({ tasks: asking.map((t) => t.task), from, confirmed: Object.fromEntries(asking.map((t) => [t.task, t.will_ask])) })}
           >
             {pending ? 'Starting…' : transactions > 0 ? 'Ask about ' + count(transactions, 'transaction') : 'Ask'}
           </Button>

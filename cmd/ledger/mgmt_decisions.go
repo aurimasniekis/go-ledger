@@ -28,7 +28,7 @@ func init() {
 		"reject":     {"reject <id>   (nothing is assigned)", suggestionAction("reject", (*ledgerclient.Client).RejectSuggestion)},
 		"revert":     {"revert <id>   (takes back an auto-applied category; refused when it changed since; also needs organisation:write)", suggestionAction("revert", (*ledgerclient.Client).RevertSuggestion)},
 		"preview":    {"preview --task T... [--from YYYY-MM-DD]   (counts what a run over stored transactions would ask; sends nothing; task: categorisation, label_suggestion)", suggestionsPreview},
-		"run":        {"run --task T... [--from YYYY-MM-DD]   (asks a model about stored transactions; sends their details to the provider, which may charge; needs decisions:write)", suggestionsRun},
+		"run":        {"run --task T... [--from YYYY-MM-DD] [--confirmed TASK=N]...   (asks a model about stored transactions, at most N of a task, preview's \"would ask\"; sends their details to the provider, which may charge; needs decisions:write)", suggestionsRun},
 		"run-status": {"run-status   (progress or result of the latest run)", suggestionsRunStatus},
 		"run-stop":   {"run-stop <run-id>   (stops after the question in hand; needs decisions:write)", suggestionsRunStop},
 	}
@@ -137,11 +137,26 @@ func suggestionsCorrect(m *mgmt, _ context.Context, args []string) int {
 func (m *mgmt) runInput(name string, args []string) (ledgerclient.SuggestionRunInput, int) {
 	fs := m.flags("suggestions " + name)
 	var in ledgerclient.SuggestionRunInput
-	var tasks multi
+	var tasks, confirmed multi
 	fs.Var(&tasks, "task", "")
 	fs.StringVar(&in.From, "from", "", "")
+	if name == "run" {
+		fs.Var(&confirmed, "confirmed", "")
+	}
 	_, rc := m.parse(fs, args, false)
 	in.Tasks = tasks
+	for _, v := range confirmed {
+		task, number, ok := strings.Cut(v, "=")
+		n, err := strconv.Atoi(number)
+		if !ok || err != nil || n < 0 {
+			say(m.stderr, "suggestions run: --confirmed takes TASK=NUMBER, as in categorisation=9")
+			return in, 2
+		}
+		if in.Confirmed == nil {
+			in.Confirmed = map[string]int{}
+		}
+		in.Confirmed[task] = n
+	}
 	return in, rc
 }
 

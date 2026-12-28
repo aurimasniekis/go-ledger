@@ -35,7 +35,7 @@ export function reason(task: SuggestionTask, why: RunStopReason): { text: string
     case 'provider_failing':
       return { text: 'Stopped: the provider failed several questions in a row.', fix: settings('Provider settings') }
     case 'stopped':
-      return { text: 'Stopped by you.' }
+      return { text: 'Stopped on request.' }
     case 'interrupted':
       return { text: 'Stopped: Ledger was shutting down.' }
     case 'error':
@@ -60,6 +60,13 @@ const SKIPPED: [string, string][] = [
 /** "3 already categorised by you or a rule, 1 waiting for your review"; empty when nothing was left out. */
 export function skippedWords(s: RunSkipped): string {
   return SKIPPED.flatMap(([k, words]) => (s[k] ? [s[k] + ' ' + words] : [])).join(', ')
+}
+
+/** Said when fewer transactions were left than the person confirmed; empty otherwise, and when a stop reason says it. */
+export function fewerWords(t: RunTask, going: boolean): string {
+  if (t.confirmed === null) return ''
+  if (going) return !t.stopped && t.planned < t.confirmed ? 'Only ' + t.planned + ' of the ' + t.confirmed + ' you confirmed are left to ask about.' : ''
+  return t.stopped === 'completed' && t.asked < t.confirmed ? 'You confirmed ' + t.confirmed + ', and fewer were left to ask about.' : ''
 }
 
 /** What a task of a run came to. */

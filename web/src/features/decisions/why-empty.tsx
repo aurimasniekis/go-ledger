@@ -8,7 +8,8 @@ export function WhyEmpty({ grants, onAsk }: { grants: readonly string[] | undefi
   const tasks = preview.data?.tasks
   if (!tasks) return <span className="block">Suggestions appear here when a model proposes a category or labels.</span>
   const blocked = RUN_TASKS.flatMap((name) => tasks.filter((t) => t.task === name && t.state !== 'ready'))
-  const open = preview.data!.transactions
+  const ready = RUN_TASKS.flatMap((name) => tasks.filter((t) => t.task === name && t.state === 'ready'))
+  // Only what the preview says: whether a refresh brought anything, or its pass failed, is not known.
   return (
     <>
       {blocked.map((t) => {
@@ -19,13 +20,13 @@ export function WhyEmpty({ grants, onAsk }: { grants: readonly string[] | undefi
           </span>
         )
       })}
-      {blocked.length < tasks.length && (
-        <span className="block">
-          Nothing new since the last bank refresh. New transactions are asked about by themselves
-          {open > 0 ? '; ' + count(open, 'older one') + ' can still be asked about.' : ', and none of the stored ones is left to ask about.'}
+      {ready.length > 0 && <span className="block">Nothing waits for review. Transactions a bank refresh adds are asked about by themselves.</span>}
+      {ready.map((t) => (
+        <span key={t.task} className="block">
+          {TASK_WORD[t.task]}: {t.eligible > 0 ? count(t.eligible, 'stored transaction') + ' can still be asked about.' : 'none of the stored transactions is left to ask about.'}
         </span>
-      )}
-      {open > 0 && onAsk && (
+      ))}
+      {ready.some((t) => t.eligible > 0) && onAsk && (
         <button type="button" onClick={onAsk} className="mt-1 rounded-sm font-medium text-link underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:min-h-11">
           Choose which to ask about
         </button>

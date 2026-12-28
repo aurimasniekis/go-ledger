@@ -5,7 +5,7 @@ import { useOptimisticSave } from '@/lib/optimistic-save'
 import { holds } from '@/lib/auth'
 import { runKey, stopRun } from './api'
 import { FixLink } from './fix-link'
-import { outcomeWords, reason, TASK_WORD } from './run-words'
+import { fewerWords, outcomeWords, reason, TASK_WORD } from './run-words'
 import type { SuggestionRun } from './types'
 
 const DISMISSED = 'ledger.suggestion-run.dismissed'
@@ -47,6 +47,7 @@ export function RunPanel({ run, grants, offline }: { run: SuggestionRun; grants:
         <ul className="space-y-1.5">
           {run.tasks.map((t) => {
             const why = t.stopped && t.stopped !== 'completed' ? reason(t.task, t.stopped) : undefined
+            const fewer = fewerWords(t, going)
             return (
               <li key={t.task} className="[overflow-wrap:anywhere]">
                 {/* A task that never started says only why. */}
@@ -57,6 +58,7 @@ export function RunPanel({ run, grants, offline }: { run: SuggestionRun; grants:
                     {why.text} <FixLink fix={why.fix} grants={grants} />
                   </>
                 )}
+                {fewer && ' ' + fewer}
               </li>
             )
           })}

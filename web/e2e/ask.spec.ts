@@ -84,6 +84,12 @@ test('ask about stored transactions: the reason, the count, the run, a suggestio
     await expect(page.getByTestId('run-panel')).toContainText('Categories: asked about 4 transactions (4 suggestions to review).')
     await expect(page.getByRole('article')).toHaveCount(4)
     expect(await asked()).toHaveLength(4)
+    // Each card says which transaction it is about, not only its identifier.
+    const facts = page.getByTestId('suggestion-transaction')
+    await expect(facts).toHaveCount(4)
+    await expect(facts.first().getByRole('link')).toHaveAttribute('href', /^\/transactions\/[0-9A-Z]{26}$/)
+    await expect(facts.first()).toContainText('EUR')
+    await axe(page, 'suggestions to review')
   })
 
   await test.step('accept one; asking again has nothing to ask', async () => {

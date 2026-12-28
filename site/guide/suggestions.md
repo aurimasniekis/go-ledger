@@ -15,13 +15,15 @@ The dialog lets you choose:
 - **How far back:** the last 30 days, 3 months (the default) or 12 months, everything, or from a date.
 - **What to ask for:** categories, labels or both. A task that cannot run says why, with a link to where you fix it.
 
-Before anything is sent it shows how many transactions and requests that is, how many requests are left this month, what is left out and why, which fields go to which provider and whether confident categories are applied without review. The provider may charge for each request. When there are more transactions than requests left, the newest are asked and the rest are not.
+Before anything is sent it shows how many transactions and requests that is, how many requests are left this month, what is left out and why, which fields go to which provider and whether confident categories are applied without review. The provider may charge for each request. When there are more transactions than requests left, the newest are asked and the rest are not. The number on the button is the most that is asked: raising the limit or a new month does not add to it.
 
 A transaction is left out when you or a rule already categorised it, when a suggestion waits or was turned down, when the model already answered (until you create a new category or label), and when a booked entry replaced it.
 
-While it runs the page shows the progress and **Stop**, then the result. One run goes at a time. If Ledger restarts, the run does not continue; start it again, and what was already asked is not asked again. The same is available on the command line as `ledger suggestions preview`, `run`, `run-status` and `run-stop`.
+While it runs the page shows the progress and **Stop**, then the result. One run goes at a time. If Ledger restarts, the run does not continue; start it again. Answers that were stored are not asked for again, but the question that was in hand is: that request was already sent and counted, and may be charged. A question that failed is also asked again by a later run. The same is available on the command line as `ledger suggestions preview`, `run`, `run-status` and `run-stop`.
 
-When the tab is empty it says why, as far as Ledger knows: a task is off, has no consent, has no categories or labels to choose from, or nothing new came with the last refresh.
+When the tab is empty it says what Ledger knows: a task is off, has no consent or has no categories or labels to choose from; or nothing waits for review, and how many stored transactions can still be asked about.
+
+Each suggestion about a transaction shows its payee or description, date, amount and account, with a link to the transaction (this needs the `connections:read` permission, and `banking:read` for the bank's text).
 
 ## Suggestions
 

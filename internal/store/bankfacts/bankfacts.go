@@ -833,6 +833,18 @@ func (s *Store) Transaction(ctx context.Context, id banking.TransactionID) (bank
 	return out[0], nil
 }
 
+// TransactionsByID implements [banking.Reader].
+func (s *Store) TransactionsByID(ctx context.Context, ids []banking.TransactionID) ([]banking.StoredTransaction, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	return s.queryTransactions(ctx, "SELECT "+transactionColumns+" FROM bank_transactions WHERE id IN (?"+strings.Repeat(", ?", len(ids)-1)+")", args...)
+}
+
 func (s *Store) queryTransactions(ctx context.Context, q string, args ...any) ([]banking.StoredTransaction, error) {
 	var out []banking.StoredTransaction
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {

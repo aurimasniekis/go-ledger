@@ -3872,6 +3872,20 @@ paths:
                   uniqueItems: true
                   items:
                     $ref: "#/components/schemas/SuggestionRunTaskName"
+                confirmed:
+                  type: object
+                  additionalProperties: false
+                  description: >-
+                    Per task, the number of transactions the person was shown and confirmed (a preview's will_ask). The run never
+                    asks about more of that task, whatever happens to the monthly limit, the month or new transactions
+                    meanwhile. A task left out is held to what the start itself counts. Only tasks named in tasks.
+                  properties:
+                    categorisation:
+                      type: integer
+                      minimum: 0
+                    label_suggestion:
+                      type: integer
+                      minimum: 0
       responses:
         "202":
           description: The run that started.
@@ -8876,13 +8890,16 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [task, planned, total, done, asked, suggested, applied, failed, skipped, stopped]
+            required: [task, planned, confirmed, total, done, asked, suggested, applied, failed, skipped, stopped]
             properties:
               task:
                 $ref: "#/components/schemas/SuggestionRunTaskName"
               planned:
                 type: integer
-                description: Transactions the run set out to ask about.
+                description: Transactions the run set out to ask about, and the most it sends.
+              confirmed:
+                type: [integer, "null"]
+                description: The number the start was given for this task, or null. planned is lower when fewer were left.
               total:
                 type: integer
                 description: Every eligible transaction; more than planned when the monthly limit is short.
@@ -12974,8 +12991,16 @@ components:
       description: |
         A model suggestion (task L6c, ADR-0065). It is never a bank fact, an assignment, a match or a payment. Only the model's validated
         answer is stored (choice identifiers and the model's own confidence), never the request or bank text.
-      required: [id, task, object_type, object_id, state, suggested_by, provenance, response_id, decision, auto_apply, auto_apply_floor, auto_apply_blocked, reversal, created_at, decided_at, version]
+      required: [id, task, object_type, object_id, transaction, state, suggested_by, provenance, response_id, decision, auto_apply, auto_apply_floor, auto_apply_blocked, reversal, created_at, decided_at, version]
       properties:
+        transaction:
+          description: |
+            The bank fact a suggestion about a transaction refers to, read now. null when object_type is another, when the caller
+            lacks connections:read (which reads transactions) or when it cannot be read. Its description and counterparty are
+            null unless the caller holds banking:read.
+          oneOf:
+            - $ref: "#/components/schemas/MatchedBankTransaction"
+            - type: "null"
         id:
           $ref: "#/components/schemas/ID"
         task:

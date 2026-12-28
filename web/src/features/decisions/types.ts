@@ -1,5 +1,7 @@
 // The decision tasks API (ADR-0067): model suggestions to review and in-app alerts. internal/httpapi/openapi.yaml is the contract.
 
+import type { MatchTransaction } from '@/features/matches/types'
+
 export type SuggestionTask = 'categorisation' | 'label_suggestion'
 /** The API state: reverted is an accepted auto-applied suggestion whose effect was taken back. */
 export type SuggestionState = 'pending' | 'accepted' | 'rejected' | 'superseded' | 'reverted'
@@ -15,6 +17,8 @@ export interface Suggestion {
   task: SuggestionTask
   object_type: SuggestionObjectType
   object_id: string
+  /** The bank fact of a suggestion about a transaction, for a caller that may read transactions; else null. Absent from an older server. */
+  transaction?: MatchTransaction | null
   state: SuggestionState
   suggested_by: ModelRef
   /** "suggested by provider/model": shown as the server words it. */
@@ -58,6 +62,8 @@ export interface RunPreview {
 export interface RunTask {
   task: SuggestionTask
   planned: number
+  /** The number the start was given for this task; planned is lower when fewer were left. */
+  confirmed: number | null
   total: number
   done: number
   asked: number

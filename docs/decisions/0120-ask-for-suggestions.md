@@ -27,18 +27,40 @@ count, a question sent without consent and a question sent twice.
    category or a label) really is on the booked row too; otherwise the booked row is asked. A booked transaction must
    never end up with no category and never asked. **This also changes the pass that follows a bank refresh**, which
    before could ask again about the booked row.
-5. **Nothing new is sent**: the same facts, field allowlist, consent check, monthly count and auto-apply setting.
+5. **Nothing new is sent**: the same facts, field allowlist, consent check, monthly count and auto-apply setting. The
+   preview lists what is really sent: neither a run nor the pass after a refresh looks up a merchant, so the merchant
+   name is left out whatever the allowlist says.
 6. **The run** holds the lock of the after-refresh pass for one question at a time and reads the transaction again
    before it asks. A task stops at the monthly limit, without a consent, when it is switched off, when its provider,
-   fields or auto-apply settings change, and after 3 failed questions in a row. A person can stop the run. A second start
+   fields, allowed upstream providers or auto-apply settings change, and after 3 failed questions in a row. A person can stop the run. A second start
    is refused (`suggestion_run_active`).
+   **The number confirmed is a hard ceiling.** The start takes, per task, the number the person was shown
+   (`confirmed`; `--confirmed TASK=N` on the command line). A run never asks about more transactions of a task than
+   that, nor than the start itself counts, whatever happens to the monthly limit, the month or new transactions. When
+   fewer are left, the run says so.
 7. **The run lives in memory.** No migration. After a restart nothing continues and `latest` says no run; the page says
-   that the run it was watching did not finish. Suggestions and request counts are stored as before.
+   that the run it was watching is gone and how it ended is not known. Suggestions and request counts are stored as before.
 8. **Audit:** `decision_suggestion.run_started` (tasks, first day, number of transactions, via). No bank text in logs,
    errors, audit or metrics.
 
+## A fallback without consent
+
+A fallback provider with no covering consent is **not a route**: nothing is sent to it, and it is not the task's
+missing consent. The result is what the route before it came to, so an outage counts as a failed question. Before, the
+decision layer answered `no_consent` for it, which ended a run with an untrue reason (ADR-0060 review note N5). This
+holds for every decision task, the pass after a refresh and payment matching included.
+
+## A suggestion carries its transaction
+
+`GET /api/v1/suggestions`, `GET /api/v1/suggestions/{id}` and the decision actions include `transaction`, the bank fact,
+for a suggestion about a transaction, so that it can be judged. It needs `connections:read` (what reading transactions
+needs); the bank's description and counterparty need `banking:read`, as on a payment match. Otherwise it is null. The
+MCP suggestion tools return the same under the same grants.
+
 ## Limitations
 
+- When Ledger restarts during a question, that transaction is asked again by the next run: the request was sent and
+  counted, and may be charged, but no answer was stored.
 - A failed question (a broken answer, a refusal) is not recorded as answered, so a later press asks it again.
 - The monthly count counts requests, retries and fallback providers included, so a run can reach the limit with fewer
   transactions than the preview said.

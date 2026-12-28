@@ -5143,7 +5143,7 @@ Take a label off an object as the person's choice; rules and models do not add i
 
 ### `list_suggestions`
 
-List the suggestions a model made for categorising an object or labelling it, oldest first, one page at a time. A suggestion is model output, never an assignment: it assigns nothing until a person accepts or corrects it (or, for categorisation with auto-apply on, until it was applied automatically as a model-origin assignment). Every suggestion names the provider and model that said it (suggested_by, provenance). State is pending, accepted, rejected (a correction is a rejection with the person's own answer), superseded or reverted (an auto-applied suggestion that was taken back). Filters combine; a repeated filter accepts any of its values.
+List the suggestions a model made for categorising an object or labelling it, oldest first, one page at a time. A suggestion is model output, never an assignment: it assigns nothing until a person accepts or corrects it (or, for categorisation with auto-apply on, until it was applied automatically as a model-origin assignment). Every suggestion names the provider and model that said it (suggested_by, provenance). State is pending, accepted, rejected (a correction is a rejection with the person's own answer), superseded or reverted (an auto-applied suggestion that was taken back). Filters combine; a repeated filter accepts any of its values. A suggestion about a transaction includes it (transaction) when the token holds connections:read, with the bank's description and counterparty only with banking:read; otherwise null.
 
 - Kind: read
 - Operation: `GET /api/v1/suggestions`
@@ -5214,7 +5214,7 @@ List the suggestions a model made for categorising an object or labelling it, ol
 
 ### `get_suggestion`
 
-Get one suggestion with what the model chose (category or label identifiers and its own confidence, which proves nothing), who said it, its state and any reversal. A suggestion is model output, never an assignment: it assigns nothing until a person accepts or corrects it (or, for categorisation with auto-apply on, until it was applied automatically as a model-origin assignment). Every suggestion names the provider and model that said it (suggested_by, provenance).
+Get one suggestion with what the model chose (category or label identifiers and its own confidence, which proves nothing), who said it, its state and any reversal. A suggestion is model output, never an assignment: it assigns nothing until a person accepts or corrects it (or, for categorisation with auto-apply on, until it was applied automatically as a model-origin assignment). Every suggestion names the provider and model that said it (suggested_by, provenance). A suggestion about a transaction includes it (transaction) when the token holds connections:read, with the bank's description and counterparty only with banking:read; otherwise null.
 
 - Kind: read
 - Operation: `GET /api/v1/suggestions/{id}`
