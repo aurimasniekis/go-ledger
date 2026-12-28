@@ -40,10 +40,12 @@ type SpendingDeps struct {
 }
 
 func registerSpending(s *Server, d Deps, todayFn today) {
-	if d.Spending == nil {
-		return
+	// The routes are registered whatever the dependencies, as the others
+	// are, so the API and its description never differ.
+	var sd SpendingDeps
+	if d.Spending != nil {
+		sd = *d.Spending
 	}
-	sd := *d.Spending
 	registerSpendingQuery(s, sd, d.Banking, d.Merchants, todayFn)
 	registerBudgets(s, sd, todayFn)
 	registerRecurringCosts(s, d, todayFn)

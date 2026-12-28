@@ -110,7 +110,7 @@ type Deps struct {
 	// (task B6a, ADR-0088); nil in tests that never call its routes.
 	CashFlow cashflow.Store
 	// Spending is what the spending, budget, recurring-cost, contract and
-	// proposal routes need (ADR-0124); nil registers none of them.
+	// proposal routes need (ADR-0124).
 	Spending *SpendingDeps
 	// BankApplications serves the bank-application routes (task S7, ADR-0066
 	// point 8); nil in tests that do not wire it.
