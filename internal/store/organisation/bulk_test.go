@@ -24,12 +24,12 @@ func TestAllTransactionsMatchesGet(t *testing.T) {
 	must(f.os.SetCategory(f.ctx, alice, txRef(pending), &food.ID))
 	must(f.os.AddLabel(f.ctx, alice, txRef(pending), trip.ID))
 	must(f.os.AddLabel(f.ctx, alice, txRef(pending), shared.ID))
+	f.link(pending.ID, booked.ID)
 	must(f.os.RemoveLabel(f.ctx, alice, txRef(booked), shared.ID))
 	if _, err := f.os.ApplyAutomatic(f.ctx, alice, txRef(booked), org.Automatic{Origin: org.OriginModel, Source: "x", CategoryID: &fun.ID}); err != nil {
 		t.Fatal(err)
 	}
 	must(f.os.SetCategory(f.ctx, alice, txRef(own), nil))
-	f.link(pending.ID, booked.ID)
 
 	got, err := f.os.AllTransactions(f.ctx)
 	if err != nil {
