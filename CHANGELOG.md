@@ -6,6 +6,11 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Fixed
+
+- **A refused question says why**: the run panel, `ledger suggestions run-status`, `GET /api/v1/suggestion-runs/latest` (`tasks[].refusal`) and the server log name an unknown model, a refused key, a spend or quota limit or a refused request where the provider's documented status or error code supports it, and otherwise the HTTP status. The provider's response text is never shown. The model field in the task settings gives an example name for the chosen provider. OpenAI's API key spend limit is no longer retried.
+- **The exchange-rate refresh no longer asks for rates of `XXX` or `XTS`**, the codes that stand for no currency (accounts that hold several use `XXX`), and so no longer fails on them.
+
 ## [0.1.7] - 2026-12-28
 
 Ledger 0.1.7 lets you ask for category and label suggestions about transactions you already have, not only about ones a bank refresh has just added, and shows which transaction each suggestion is about. The questions go to a provider and may cost money: the web dialog shows the count before anything is sent, and on the command line `ledger suggestions preview` does; `ledger suggestions run` starts at once. Coming from 0.1.4 or later there is no migration, and the schema stays at 47. Details are in [the release notes](docs/release-notes/v0.1.7.md).

@@ -350,8 +350,17 @@ type TaskRun struct {
 	Skipped map[Skip]int
 	// Stopped is why the task ended; empty while it runs.
 	Stopped TaskState
+	// Refused is the latest refusal of a question of this task, nil when the
+	// provider refused none.
+	Refused *Refusal
 
 	failures int
+}
+
+// Refusal is a refused question: which provider, and why.
+type Refusal struct {
+	Provider string
+	decisions.Refused
 }
 
 // Run is one backfill run.
@@ -656,6 +665,9 @@ func (b *Backfill) question(started decisions.Config, i int, name decisions.Task
 		switch {
 		case reason != "":
 			t.Failed++
+			if r := out.Result.Refused; r != nil {
+				t.Refused = &Refusal{Provider: out.Result.Provider, Refused: *r}
+			}
 			if t.failures++; t.failures >= MaxConsecutiveFailures {
 				t.Stopped = TaskProviderFailing
 			}
@@ -672,7 +684,7 @@ func (b *Backfill) question(started decisions.Config, i int, name decisions.Task
 		b.count(name, QuestionAsked)
 	case sent:
 		b.count(name, QuestionFailed)
-		b.d.Log.Warn("a run for suggestions got no suggestion", "task", string(name), "reason", string(reason))
+		b.d.Log.Warn("a run for suggestions got no suggestion", append([]any{"task", string(name)}, reasonAttrs(out.Result)...)...)
 	}
 	return ""
 }

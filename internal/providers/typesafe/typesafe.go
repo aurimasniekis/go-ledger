@@ -302,7 +302,16 @@ func (c *Client) statusError(resp *http.Response) error {
 		return &decisions.ProviderError{Kind: decisions.KindRetryable, RetryAfter: c.retryAfter(resp.Header), Message: label}
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
 		http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
-		return &decisions.ProviderError{Kind: decisions.KindRejected, Message: label}
+		// Named only for the documented statuses (401, 400, 413, 415, 422). No
+		// code for an unknown model or a spend limit is documented.
+		why := decisions.RefusalOther
+		switch resp.StatusCode {
+		case http.StatusUnauthorized:
+			why = decisions.RefusalKey
+		case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+			why = decisions.RefusalRequest
+		}
+		return &decisions.ProviderError{Kind: decisions.KindRejected, Message: label, Refusal: why, Status: resp.StatusCode}
 	default:
 		return &decisions.ProviderError{Kind: decisions.KindUnavailable, Message: label}
 	}
