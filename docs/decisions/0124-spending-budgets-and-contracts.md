@@ -1,7 +1,7 @@
 # ADR-0124: Spending, budgets, recurring costs and contracts
 
-Status: Proposed (2026-12-28). Builds on [ADR-0088](0088-cash-flow-and-transfer-marks.md), [ADR-0053](0053-organisation-model.md) and
-[ADR-0024](0024-commitment-definitions.md).
+Status: Proposed (2026-12-28). Builds on [ADR-0088](0088-cash-flow-and-transfer-marks.md),
+[ADR-0053](0053-organisation-model.md) and [ADR-0024](0024-commitment-definitions.md).
 
 ## Context
 

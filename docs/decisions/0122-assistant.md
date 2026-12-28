@@ -80,8 +80,7 @@ to whole millionths of a dollar at the boundary. With a subscription token it is
     `assistant.program_path` names a program that is already there, for a machine without that access.
 14. **The image's base changes** from `distroless/static` to `distroless/base-nossl`: the program needs glibc. Tried on
     2026-12-28 with version 2.1.317: on static it does not start; on base-nossl it starts as non-root, read-only, with
-    no shell, and with
-    `--tools=` it reported an empty tool list. musl systems need the musl build, which `dist` picks.
+    no shell, and with `--tools=` it reported an empty tool list. musl systems need the musl build, which `dist` picks.
 
 ### The credential
 

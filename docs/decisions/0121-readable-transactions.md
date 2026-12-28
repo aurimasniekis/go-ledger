@@ -48,7 +48,9 @@ colour and an icon for categories and labels, and company logos.
 - **Offline:** icons already fetched come from the browser's HTTP cache (the API allows a week), others show the letter.
   Logos are local and always there.
 - **Ghost mode** ([C-UI-GHOST-1]) hides amounts and account numbers only. Titles, merchants, logos, icons, colours and
-  labels stay visible, like names today. The amount in the bank's own text is masked, as in every other place.
+  labels stay visible, like names today. **One change:** today bank text is shown as it is, so the amount inside a card
+  text can be read in Ghost mode. The panel's "From the bank" now goes through `hideAmounts`. The fallback title has no
+  amount in it.
 
 ## logo.dev, checked in its documentation on 2026-12-28
 

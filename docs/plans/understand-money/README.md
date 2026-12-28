@@ -235,6 +235,7 @@ website and logo; Appearance and logo settings.
 6. A merchant with a website gets its logo once; the browser never contacts logo.dev.
 7. After a new refresh and after a pending payment is booked, what a person set is still there.
 8. Without `banking:read` no title, branch or merchant leaves the server.
+9. In Ghost mode the bank's own text in the panel shows no amount either (today it does).
 
 **Tests.** Store tests for precedence and inheritance; a table test of the fallback with card, fee, transfer and plain
 texts; logo client against a local server (402, 404, 202, wrong type, too large, foreign host); CSP with icons on and off;
