@@ -1,0 +1,153 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+/*
+ * Three token sets, one per direction. Each direction is applied as a class on <html> (d-a, d-b, d-c),
+ * the theme as data-theme. Names match web/src/index.css so the classes read the same as the app's.
+ * A and C reuse Ledger's Night Owl tokens (C refines surfaces); B is a softer, airier palette.
+ */
+:root {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+/* ---------- A: Ledger Desk (Night Owl, dense) ---------- */
+.d-a {
+  color-scheme: light;
+  --background: #fbfbfb; --foreground: #1b2b3a; --surface: #ffffff; --surface-raised: #ffffff;
+  --muted: #eef1f5; --muted-foreground: #4a5b6c; --border: #d5dde6; --border-control: #6b7d90;
+  --primary: #0b6e63; --primary-foreground: #ffffff; --secondary: #e4e6f7; --secondary-foreground: #3b3a8a;
+  --sidebar: #f6f8fa; --sidebar-active: #e4e6f7; --link: #1f5fbf;
+  --chart-1: #1f5fbf; --chart-2: #0b6e63; --chart-track: #e6ebf1;
+  --status-paid: #3a6a10; --status-paid-bg: #e6f0d8; --status-upcoming: #1f5fbf; --status-upcoming-bg: #e3edfb;
+  --status-overdue: #a84a00; --status-overdue-bg: #fbe9d6; --status-deferred: #675f7a; --status-deferred-bg: #e6ebf1;
+  --status-stale: #585200; --status-stale-bg: #f3f0cc; --status-error: #c0155a; --status-error-bg: #fbe1ea;
+  --manual: #6b4bb8; --manual-bg: #efe9fa;
+  --radius-card: 6px; --shadow-card: none;
+}
+.d-a[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #011627; --foreground: #d6deeb; --surface: #0b2942; --surface-raised: #123556;
+  --muted: #0e2f4a; --muted-foreground: #a3b4c8; --border: #1d3b53; --border-control: #6a8aa6;
+  --primary: #7fdbca; --primary-foreground: #011627; --secondary: #1d3a66; --secondary-foreground: #c5d4f0;
+  --sidebar: #011d33; --sidebar-active: #1d3a66; --link: #82aaff;
+  --chart-1: #82aaff; --chart-2: #7fdbca; --chart-track: #1d3b53;
+  --status-paid: #addb67; --status-paid-bg: #16372f; --status-upcoming: #82aaff; --status-upcoming-bg: #10305a;
+  --status-overdue: #ffa040; --status-overdue-bg: #4a2f12; --status-deferred: #b4c2d4; --status-deferred-bg: #1f3550;
+  --status-stale: #f0e46c; --status-stale-bg: #3a3712; --status-error: #ff6b8e; --status-error-bg: #4a1f36;
+  --manual: #c792ea; --manual-bg: #2e2448;
+}
+
+/* ---------- B: Bento (cards, big numerals, airy) ---------- */
+.d-b {
+  color-scheme: light;
+  --background: #edf1f6; --foreground: #15233a; --surface: #ffffff; --surface-raised: #f7f9fc;
+  --muted: #f1f4f9; --muted-foreground: #556378; --border: #e1e7ef; --border-control: #6b7a90;
+  --primary: #2f4f86; --primary-foreground: #ffffff; --secondary: #e3eaf6; --secondary-foreground: #24406e;
+  --sidebar: #ffffff; --sidebar-active: #2f4f86; --link: #2f4f86;
+  --chart-1: #4f78c4; --chart-2: #2f9e8f; --chart-track: #e7ecf3;
+  --status-paid: #2e6b2a; --status-paid-bg: #e3f2df; --status-upcoming: #2a5bb5; --status-upcoming-bg: #e4ecfa;
+  --status-overdue: #a54800; --status-overdue-bg: #fdebd8; --status-deferred: #5f5a73; --status-deferred-bg: #ebeef3;
+  --status-stale: #5d5500; --status-stale-bg: #f5f1cf; --status-error: #b8174f; --status-error-bg: #fbe3ec;
+  --manual: #6a48b5; --manual-bg: #f0eafb;
+  --radius-card: 16px; --shadow-card: 0 1px 2px rgb(21 35 58 / 0.04), 0 8px 24px -12px rgb(21 35 58 / 0.12);
+}
+.d-b[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #08131f; --foreground: #e3e9f2; --surface: #0f1e2e; --surface-raised: #152739;
+  --muted: #13253a; --muted-foreground: #a6b4c6; --border: #1e3348; --border-control: #6d8aa6;
+  --primary: #8fb4ff; --primary-foreground: #08131f; --secondary: #1b3254; --secondary-foreground: #cdd9f2;
+  --sidebar: #0b1825; --sidebar-active: #8fb4ff; --link: #8fb4ff;
+  --chart-1: #8fb4ff; --chart-2: #7fdbca; --chart-track: #1e3348;
+  --status-paid: #a6d977; --status-paid-bg: #17342a; --status-upcoming: #8fb4ff; --status-upcoming-bg: #142f55;
+  --status-overdue: #ffa552; --status-overdue-bg: #43290f; --status-deferred: #b6c2d3; --status-deferred-bg: #1f3248;
+  --status-stale: #eee173; --status-stale-bg: #36330f; --status-error: #ff7397; --status-error-bg: #451d32;
+  --manual: #c9a2f0; --manual-bg: #2c2444;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -14px rgb(0 0 0 / 0.6);
+}
+
+/* ---------- C: Structured hybrid (Night Owl refined, grouped like Monarch) ---------- */
+.d-c {
+  color-scheme: light;
+  --background: #f5f7fa; --foreground: #172636; --surface: #ffffff; --surface-raised: #fafbfc;
+  --muted: #eef2f6; --muted-foreground: #4b5c6e; --border: #dfe5ec; --border-control: #6b7d90;
+  --primary: #0b6e63; --primary-foreground: #ffffff; --secondary: #e7f2f0; --secondary-foreground: #0a5a51;
+  --sidebar: #ffffff; --sidebar-active: #e7f2f0; --link: #1f5fbf;
+  --chart-1: #1f5fbf; --chart-2: #0b8a7c; --chart-track: #e6ebf1;
+  --status-paid: #3a6a10; --status-paid-bg: #e6f0d8; --status-upcoming: #1f5fbf; --status-upcoming-bg: #e3edfb;
+  --status-overdue: #a84a00; --status-overdue-bg: #fbe9d6; --status-deferred: #675f7a; --status-deferred-bg: #e6ebf1;
+  --status-stale: #585200; --status-stale-bg: #f3f0cc; --status-error: #c0155a; --status-error-bg: #fbe1ea;
+  --manual: #6b4bb8; --manual-bg: #efe9fa;
+  --radius-card: 8px; --shadow-card: 0 1px 2px rgb(23 38 54 / 0.05);
+}
+.d-c[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #011627; --foreground: #d6deeb; --surface: #072238; --surface-raised: #0b2942;
+  --muted: #0b2a44; --muted-foreground: #a3b4c8; --border: #17344d; --border-control: #6a8aa6;
+  --primary: #7fdbca; --primary-foreground: #011627; --secondary: #0f3a46; --secondary-foreground: #bff0e6;
+  --sidebar: #011d33; --sidebar-active: #0f3a46; --link: #82aaff;
+  --chart-1: #82aaff; --chart-2: #7fdbca; --chart-track: #17344d;
+  --status-paid: #addb67; --status-paid-bg: #16372f; --status-upcoming: #82aaff; --status-upcoming-bg: #10305a;
+  --status-overdue: #ffa040; --status-overdue-bg: #4a2f12; --status-deferred: #b4c2d4; --status-deferred-bg: #1f3550;
+  --status-stale: #f0e46c; --status-stale-bg: #3a3712; --status-error: #ff6b8e; --status-error-bg: #4a1f36;
+  --manual: #c792ea; --manual-bg: #2e2448;
+  --shadow-card: none;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-border-control: var(--border-control);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-link: var(--link);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-track: var(--chart-track);
+  --color-paid: var(--status-paid);
+  --color-paid-bg: var(--status-paid-bg);
+  --color-upcoming: var(--status-upcoming);
+  --color-upcoming-bg: var(--status-upcoming-bg);
+  --color-overdue: var(--status-overdue);
+  --color-overdue-bg: var(--status-overdue-bg);
+  --color-deferred: var(--status-deferred);
+  --color-deferred-bg: var(--status-deferred-bg);
+  --color-stale: var(--status-stale);
+  --color-stale-bg: var(--status-stale-bg);
+  --color-error: var(--status-error);
+  --color-error-bg: var(--status-error-bg);
+  --color-manual: var(--manual);
+  --color-manual-bg: var(--manual-bg);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --radius-card: var(--radius-card);
+  --shadow-card: var(--shadow-card);
+}
+
+html { background: var(--background); }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+}
+.num { font-variant-numeric: tabular-nums; }
+.card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.icon svg { width: 100%; height: 100%; }
+svg.lucide { stroke-width: 1.75; }
+
+.kbd { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--muted); font-size: 11px; font-family: var(--font-sans); color: var(--muted-foreground); }
