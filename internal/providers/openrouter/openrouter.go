@@ -289,24 +289,49 @@ func (c *Client) statusError(resp *http.Response, body []byte) error {
 		label += " " + w.Error.Metadata.ErrorType
 	}
 	after := c.retryAfter(resp.Header.Get("Retry-After"))
+	rejected := &decisions.ProviderError{Kind: decisions.KindRejected, Message: label, Status: resp.StatusCode}
 	switch resp.StatusCode {
 	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, 529:
 		return &decisions.ProviderError{Kind: decisions.KindRetryable, RetryAfter: after, Message: label}
 	case http.StatusPaymentRequired:
+		rejected.Refusal = decisions.RefusalSpendLimit
 		// Retryable only for the documented in-flight budget, which comes
 		// with a Retry-After; any other 402 is an empty balance or limit.
 		if w.Error != nil && w.Error.Metadata.LimitSource == "openrouter_in_flight_budget" && after > 0 {
 			return &decisions.ProviderError{Kind: decisions.KindRetryable, RetryAfter: after, Message: label}
 		}
-		return &decisions.ProviderError{Kind: decisions.KindRejected, Message: label}
+		return rejected
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
 		http.StatusPreconditionFailed, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
-		return &decisions.ProviderError{Kind: decisions.KindRejected, Message: label}
+		rejected.Refusal = refusal(resp.StatusCode, w.Error)
+		return rejected
 	default:
 		// 500, 504, 524 and anything the documentation does not list: the
 		// request may have been processed, so it is not retried.
 		return &decisions.ProviderError{Kind: decisions.KindUnavailable, Message: label}
 	}
+}
+
+// refusal names a rejection's reason from the documented status and fields:
+// 401 is the key; a 403 with a budget limit_source is a spend limit (another
+// 403 is a guardrail, moderation or region block and stays unnamed); a 404 stays
+// unnamed too, since it means an unknown model or that none of the allowed
+// upstream providers serves it; 400, 413 and 422 are the request.
+func refusal(status int, e *wireError) decisions.Refusal {
+	switch status {
+	case http.StatusUnauthorized:
+		return decisions.RefusalKey
+	case http.StatusForbidden:
+		if e != nil {
+			switch e.Metadata.LimitSource {
+			case "openrouter_guardrail_budget", "openrouter_workspace_budget", "openrouter_key_limit":
+				return decisions.RefusalSpendLimit
+			}
+		}
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return decisions.RefusalRequest
+	}
+	return decisions.RefusalOther
 }
 
 // parseSuccess reads a 200 answer. A 200 can still carry an error (a failure
@@ -328,7 +353,7 @@ func parseSuccess(body []byte) (decisions.Response, error) {
 	case ch.Error != nil:
 		return decisions.Response{}, unavailable("error in a 200 answer")
 	case ch.Message.Refusal != nil && strings.TrimSpace(*ch.Message.Refusal) != "", ch.FinishReason == "content_filter":
-		return decisions.Response{}, &decisions.ProviderError{Kind: decisions.KindRejected, Message: "the model refused"}
+		return decisions.Response{}, &decisions.ProviderError{Kind: decisions.KindRejected, Message: "the model refused", Refusal: decisions.RefusalRequest}
 	case ch.FinishReason == "error":
 		return decisions.Response{}, unavailable("generation failed")
 	case ch.FinishReason == "length":

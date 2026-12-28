@@ -165,6 +165,9 @@ func suggestionRunText(w io.Writer, r *ledgerclient.SuggestionRun) {
 	for _, t := range r.Tasks {
 		kv(w, t.Task, fmt.Sprintf("%d of %d done, asked %d, suggested %d, applied %d, failed %d, skipped %d %s",
 			t.Done, t.Total, t.Asked, t.Suggested, t.Applied, t.Failed, total(t.Skipped), deref(t.Stopped)))
+		if f := t.Refusal; f != nil {
+			kv(w, t.Task+" refusal", f.Reason+": "+f.Message)
+		}
 	}
 }
 

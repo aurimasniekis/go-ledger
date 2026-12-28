@@ -72,6 +72,16 @@ export interface RunTask {
   failed: number
   skipped: RunSkipped
   stopped: RunStopReason | null
+  /** The latest refused question, or null. */
+  refusal: RunRefusal | null
+}
+export interface RunRefusal {
+  reason: 'model_not_found' | 'key_refused' | 'spend_limit' | 'request_refused' | 'refused'
+  http_status: number | null
+  provider: string
+  model: string
+  /** The server's plain words: what was refused and what to do. */
+  message: string
 }
 export interface SuggestionRun {
   id: string
