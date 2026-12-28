@@ -120,13 +120,15 @@ func merchantLook(ctx context.Context, st merchants.Store, id string) (*look, er
 }
 
 type amountsJSON struct {
-	MoneyOut  money.Money `json:"money_out"`
-	MoneyBack money.Money `json:"money_back"`
-	Count     int         `json:"count"`
+	MoneyOut  money.Money  `json:"money_out"`
+	MoneyBack money.Money  `json:"money_back"`
+	Count     int          `json:"count"`
+	Payments  int          `json:"payments"`
+	Average   *money.Money `json:"average"`
 }
 
 func toAmountsJSON(a spending.Amounts) amountsJSON {
-	return amountsJSON{MoneyOut: a.Out, MoneyBack: a.Back, Count: a.Count}
+	return amountsJSON{MoneyOut: a.Out, MoneyBack: a.Back, Count: a.Count, Payments: a.Payments, Average: a.Average()}
 }
 
 type spendingMonthJSON struct {
@@ -142,6 +144,11 @@ func toMonthsJSON(ms []spending.Month) []spendingMonthJSON {
 	return out
 }
 
+type changeJSON struct {
+	Direction string      `json:"direction"`
+	Amount    money.Money `json:"amount"`
+}
+
 type spendingLineJSON struct {
 	Category *look   `json:"category,omitempty"`
 	Label    *look   `json:"label,omitempty"`
@@ -151,10 +158,15 @@ type spendingLineJSON struct {
 	amountsJSON
 	Months []spendingMonthJSON `json:"months"`
 	Usual  *money.Money        `json:"usual"`
+	Change *changeJSON         `json:"change"`
 }
 
 func toLineJSON(l spending.Line) spendingLineJSON {
-	return spendingLineJSON{ParentID: strPtr(l.ParentID), amountsJSON: toAmountsJSON(l.Amounts), Months: toMonthsJSON(l.Months), Usual: l.Usual}
+	out := spendingLineJSON{ParentID: strPtr(l.ParentID), amountsJSON: toAmountsJSON(l.Amounts), Months: toMonthsJSON(l.Months), Usual: l.Usual}
+	if c := l.AgainstUsual; c != nil {
+		out.Change = &changeJSON{Direction: c.Direction, Amount: c.Amount}
+	}
+	return out
 }
 
 type spendingDayJSON struct {
@@ -175,6 +187,7 @@ type spendingPreviousJSON struct {
 	Month     calendar.YearMonth `json:"month"`
 	MoneyOut  money.Money        `json:"money_out"`
 	ToSameDay money.Money        `json:"to_same_day"`
+	Change    changeJSON         `json:"change"`
 	Days      []spendingDayJSON  `json:"days"`
 }
 
@@ -355,7 +368,7 @@ func spendingBody(ctx context.Context, query spending.Service, banks *bankconnec
 		}
 		if c.Previous != nil {
 			cj.Days = toDaysJSON(c.Days)
-			cj.Previous = &spendingPreviousJSON{Month: c.Previous.Month, MoneyOut: c.Previous.Out, ToSameDay: c.Previous.ToSameDay, Days: toDaysJSON(c.Previous.Days)}
+			cj.Previous = &spendingPreviousJSON{Month: c.Previous.Month, MoneyOut: c.Previous.Out, ToSameDay: c.Previous.ToSameDay, Change: changeJSON{Direction: c.Previous.Change.Direction, Amount: c.Previous.Change.Amount}, Days: toDaysJSON(c.Previous.Days)}
 		}
 		out.Currencies = append(out.Currencies, cj)
 	}

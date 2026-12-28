@@ -329,6 +329,7 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"BankConsentStart", reflect.TypeFor[BankConsentStart](), ref("BankConsentStart"), false},
 		{"BankConnectionPurgePreview", reflect.TypeFor[BankConnectionPurgePreview](), ref("BankConnectionPurgePreview"), false},
 		{"SpendingLook", reflect.TypeFor[SpendingLook](), ref("SpendingLook"), false},
+		{"SpendingChange", reflect.TypeFor[SpendingChange](), ref("SpendingChange"), false},
 		{"SpendingMonth", reflect.TypeFor[SpendingMonth](), ref("SpendingMonth"), false},
 		{"SpendingLine", reflect.TypeFor[SpendingLine](), ref("SpendingLine"), false},
 		{"SpendingDay", reflect.TypeFor[SpendingDay](), ref("SpendingDay"), false},

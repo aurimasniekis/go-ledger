@@ -17,9 +17,17 @@ type SpendingLook struct {
 // SpendingAmounts are money out and money back, both positive, and how many
 // transactions.
 type SpendingAmounts struct {
-	MoneyOut  Money `json:"money_out"`
-	MoneyBack Money `json:"money_back"`
-	Count     int   `json:"count"`
+	MoneyOut  Money  `json:"money_out"`
+	MoneyBack Money  `json:"money_back"`
+	Count     int    `json:"count"`
+	Payments  int    `json:"payments"`
+	Average   *Money `json:"average"`
+}
+
+// SpendingChange is how an amount stands against another: more, less or same.
+type SpendingChange struct {
+	Direction string `json:"direction"`
+	Amount    Money  `json:"amount"`
 }
 
 // SpendingMonth is one month of a span or a line.
@@ -38,6 +46,7 @@ type SpendingLine struct {
 	SpendingAmounts
 	Months []SpendingMonth `json:"months"`
 	Usual  *Money          `json:"usual"`
+	Change *SpendingChange `json:"change"`
 }
 
 // SpendingDay is one date's money out and the month's through it.
@@ -49,10 +58,11 @@ type SpendingDay struct {
 
 // SpendingPrevious is the month before a single month.
 type SpendingPrevious struct {
-	Month     string        `json:"month"`
-	MoneyOut  Money         `json:"money_out"`
-	ToSameDay Money         `json:"to_same_day"`
-	Days      []SpendingDay `json:"days"`
+	Month     string         `json:"month"`
+	MoneyOut  Money          `json:"money_out"`
+	ToSameDay Money          `json:"to_same_day"`
+	Change    SpendingChange `json:"change"`
+	Days      []SpendingDay  `json:"days"`
 }
 
 // SpendingCurrency is the spending of one currency.

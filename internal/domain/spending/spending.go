@@ -128,7 +128,58 @@ type Amounts struct {
 	Out   money.Money
 	Back  money.Money
 	Count int
+	// Payments counts the transactions of Out.
+	Payments int
 }
+
+// Average is the average payment; nil with none.
+func (a Amounts) Average() *money.Money {
+	if a.Payments == 0 {
+		return nil
+	}
+	m := a.Out.Average(a.Payments)
+	return &m
+}
+
+// Change is how an amount stands against another.
+type Change struct {
+	// Direction is ChangeMore, ChangeLess or ChangeSame.
+	Direction string
+	// Amount is the difference, never negative.
+	Amount money.Money
+}
+
+// Change directions.
+const (
+	ChangeMore = "more"
+	ChangeLess = "less"
+	ChangeSame = "same"
+)
+
+// compare says how now stands against before, which has its currency. A
+// difference within tolerance percent of before, or within floor units, is the
+// same.
+func compare(now, before money.Money, tolerance, floor int64) Change {
+	d, _ := now.Sub(before) // one currency: cannot fail
+	c := Change{Direction: ChangeSame, Amount: d.Abs()}
+	diff := c.Amount.Amount()
+	within := diff.Mul(money.NewDecimal(100, 0)).Cmp(before.Amount().Abs().Mul(money.NewDecimal(tolerance, 0))) <= 0 ||
+		diff.Cmp(money.NewDecimal(floor, 0)) <= 0
+	switch {
+	case diff.IsZero() || within && (tolerance > 0 || floor > 0):
+	case d.Sign() > 0:
+		c.Direction = ChangeMore
+	default:
+		c.Direction = ChangeLess
+	}
+	return c
+}
+
+// What is as usual: within 12 percent of the usual figure, or within 5.
+const (
+	usualTolerance = 12
+	usualFloor     = 5
+)
 
 // Net is money out less money back, what a budget counts as used.
 func (a Amounts) Net() money.Money {
@@ -155,6 +206,9 @@ type Line struct {
 	// the last month of the span, over the months the data reaches back to;
 	// nil with fewer than three.
 	Usual *money.Money
+	// AgainstUsual is the last month's money out against Usual; nil without
+	// it.
+	AgainstUsual *Change
 }
 
 // Day is the money out of one date, and of the month through it.
@@ -172,6 +226,9 @@ type Previous struct {
 	Out       money.Money
 	ToSameDay money.Money
 	Days      []Day
+	// Change is the compared month's money out through its last counted day
+	// against ToSameDay.
+	Change Change
 }
 
 // Currency is the spending of one currency.
@@ -237,6 +294,7 @@ func (a *Amounts) add(m money.Money) error {
 	var err error
 	switch m.Sign() {
 	case -1:
+		a.Payments++
 		a.Out, err = a.Out.Add(m.Abs())
 	case 1:
 		a.Back, err = a.Back.Add(m)
@@ -423,6 +481,8 @@ func Compute(in Input) (Result, error) {
 			}
 			avg := sum.Average(n)
 			l.Usual = &avg
+			c := compare(l.Months[len(months)-1].Out, avg, usualTolerance, usualFloor)
+			l.AgainstUsual = &c
 		}
 		return *l
 	}
@@ -459,6 +519,7 @@ func Compute(in Input) (Result, error) {
 			if _, prev.ToSameDay, err = days(cb.prior, cashflow.Span{From: prevSpan.From, To: sameDay}, cb.zero); err != nil {
 				return Result{}, err
 			}
+			prev.Change = compare(c.Total.Out, prev.ToSameDay, 0, 0)
 			c.Previous = prev
 		}
 		res.Currencies = append(res.Currencies, c)

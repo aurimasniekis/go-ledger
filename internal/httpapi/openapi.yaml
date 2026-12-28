@@ -8806,16 +8806,18 @@ components:
     SpendingMonth:
       type: object
       additionalProperties: false
-      required: [month, money_out, money_back, count]
+      required: [month, money_out, money_back, count, payments, average]
       properties:
         month: { $ref: "#/components/schemas/YearMonth" }
         money_out: { $ref: "#/components/schemas/Money" }
         money_back: { $ref: "#/components/schemas/Money" }
         count: { type: integer }
+        payments: { type: integer, description: The transactions of money_out. }
+        average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
     SpendingLine:
       type: object
       additionalProperties: false
-      required: [parent_id, money_out, money_back, count, months, usual]
+      required: [parent_id, money_out, money_back, count, payments, average, months, usual, change]
       properties:
         category: { $ref: "#/components/schemas/SpendingLook" }
         label: { $ref: "#/components/schemas/SpendingLook" }
@@ -8825,8 +8827,13 @@ components:
         money_out: { $ref: "#/components/schemas/Money" }
         money_back: { $ref: "#/components/schemas/Money" }
         count: { type: integer }
+        payments: { type: integer, description: The transactions of money_out. }
+        average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
         months: { type: array, items: { $ref: "#/components/schemas/SpendingMonth" } }
         usual: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        change:
+          description: The last month's money out against usual; same when within 12 percent or 5 units. Null without usual.
+          oneOf: [{ $ref: "#/components/schemas/SpendingChange" }, { type: "null" }]
     SpendingDay:
       type: object
       additionalProperties: false
@@ -8835,24 +8842,34 @@ components:
         date: { $ref: "#/components/schemas/Date" }
         money_out: { $ref: "#/components/schemas/Money" }
         total: { $ref: "#/components/schemas/Money" }
+    SpendingChange:
+      type: object
+      additionalProperties: false
+      required: [direction, amount]
+      properties:
+        direction: { type: string, enum: [more, less, same] }
+        amount: { $ref: "#/components/schemas/Money" }
     SpendingPrevious:
       type: object
       additionalProperties: false
-      required: [month, money_out, to_same_day, days]
+      required: [month, money_out, to_same_day, days, change]
       properties:
         month: { $ref: "#/components/schemas/YearMonth" }
         money_out: { $ref: "#/components/schemas/Money" }
         to_same_day: { $ref: "#/components/schemas/Money" }
+        change: { description: The compared month's money out against to_same_day., $ref: "#/components/schemas/SpendingChange" }
         days: { type: array, items: { $ref: "#/components/schemas/SpendingDay" } }
     SpendingCurrency:
       type: object
       additionalProperties: false
-      required: [currency, money_out, money_back, count, months, lines, uncategorised, set_apart, possible_own_transfers]
+      required: [currency, money_out, money_back, count, payments, average, months, lines, uncategorised, set_apart, possible_own_transfers]
       properties:
         currency: { $ref: "#/components/schemas/Currency" }
         money_out: { $ref: "#/components/schemas/Money" }
         money_back: { $ref: "#/components/schemas/Money" }
         count: { type: integer }
+        payments: { type: integer, description: The transactions of money_out. }
+        average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
         months: { type: array, items: { $ref: "#/components/schemas/SpendingMonth" } }
         lines: { type: array, items: { $ref: "#/components/schemas/SpendingLine" } }
         uncategorised: { $ref: "#/components/schemas/SpendingLine" }
