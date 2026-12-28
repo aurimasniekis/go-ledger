@@ -57,7 +57,7 @@ const numberWord = (n: number) => NUMBER_WORDS[n] ?? String(n)
  * Account names for the transaction rows, read only with connections:read (bank data is administrator data). Shares
  * the cache of the Accounts screen. A row without a name just leaves the account out.
  */
-function useAccountNames(): ReadonlyMap<string, string> {
+export function useAccountNames(): ReadonlyMap<string, string> {
   const me = useMe()
   const allowed = holds(me.data?.grants, 'connections:read')
   const q = usePagedList<BankAccountEntry>([...bankDataKey, 'accounts'], '/api/v1/bank-accounts', {}, { enabled: allowed })

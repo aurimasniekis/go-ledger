@@ -683,10 +683,11 @@ var (
 // apply unchanged.
 func decisionTools() []Tool {
 	const suggestionNote = " A suggestion is model output, never an assignment: it assigns nothing until a person accepts or corrects it (or, for categorisation with auto-apply on, until it was applied automatically as a model-origin assignment). Every suggestion names the provider and model that said it (suggested_by, provenance)."
+	const txNote = " A suggestion about a transaction includes it (transaction) when the token holds connections:read, with the bank's description and counterparty only with banking:read; otherwise null."
 	const gateNote = " Also needs organisation:write (and merchants:write for a merchant object): the server refuses without it."
 	return []Tool{
 		{Name: "list_suggestions", Title: "List model suggestions", Method: "GET", Path: "/suggestions", Grant: grantDecisionsRead, Kind: KindRead,
-			Description: "List the suggestions a model made for categorising an object or labelling it, oldest first, one page at a time." + suggestionNote + " State is pending, accepted, rejected (a correction is a rejection with the person's own answer), superseded or reverted (an auto-applied suggestion that was taken back). Filters combine; a repeated filter accepts any of its values.",
+			Description: "List the suggestions a model made for categorising an object or labelling it, oldest first, one page at a time." + suggestionNote + " State is pending, accepted, rejected (a correction is a rejection with the person's own answer), superseded or reverted (an auto-applied suggestion that was taken back). Filters combine; a repeated filter accepts any of its values." + txNote,
 			Schema: object(pagingArgs(map[string]any{
 				"state":       map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"pending", "accepted", "rejected", "superseded", "reverted"}}, "description": "Only these states. accepted excludes reverted ones."},
 				"task":        map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"categorisation", "label_suggestion"}}, "description": "Only these tasks."},
@@ -694,7 +695,7 @@ func decisionTools() []Tool {
 				"object_id":   idArg("object"),
 			}))},
 		{Name: "get_suggestion", Title: "Get a model suggestion", Method: "GET", Path: "/suggestions/{id}", Grant: grantDecisionsRead, Kind: KindRead,
-			Description: "Get one suggestion with what the model chose (category or label identifiers and its own confidence, which proves nothing), who said it, its state and any reversal." + suggestionNote,
+			Description: "Get one suggestion with what the model chose (category or label identifiers and its own confidence, which proves nothing), who said it, its state and any reversal." + suggestionNote + txNote,
 			Schema:      object(map[string]any{"id": idArg("suggestion")}, "id")},
 		{Name: "accept_suggestion", Title: "Accept a model suggestion", Method: "POST", Path: "/suggestions/{id}/accept", Grant: grantDecisionsWrite, Kind: KindWrite,
 			Description: "Apply a pending suggestion as the person's own decision (a user-origin assignment, which no rule, model or refresh replaces) and mark it accepted; it keeps the provider and model that said it. An archived category or label is refused (definition_archived) and the suggestion stays pending; a state moves once (suggestion_not_pending); a suggestion with no choice is refused (nothing_to_apply)." + gateNote,

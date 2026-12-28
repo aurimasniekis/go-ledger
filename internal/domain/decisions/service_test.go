@@ -337,6 +337,30 @@ func TestOutageChangesNothing(t *testing.T) {
 			t.Fatalf("%+v, fallback calls %d", res, fb.Calls())
 		}
 	})
+	t.Run("a fallback without consent is skipped, not reported", func(t *testing.T) {
+		e := newEnv()
+		e.consents.Grant("openai", decisions.TaskCategorisation)
+		e.consents.Grant("openrouter", decisions.TaskCategorisation)
+		tc := taskCfg("openai", "m")
+		tc.Retries = 0
+		tc.Fallback = []decisions.Route{{Provider: "anthropic", Model: "m"}}
+		p := decisionstest.NewProvider("openai", decisionstest.Reply{Err: &decisions.ProviderError{Kind: decisions.KindUnavailable}})
+		fb := decisionstest.NewProvider("anthropic", decisionstest.Reply{Output: okChoice})
+		res, _ := e.service(t, one(decisions.TaskCategorisation, tc), p, fb).Run(context.Background(), decisions.TaskCategorisation, input())
+		if res.Reason != decisions.ReasonUnavailable || res.Provider != "openai" || res.Attempts != 1 || fb.Calls() != 0 {
+			t.Fatalf("%+v, fallback calls %d", res, fb.Calls())
+		}
+		// A consented fallback after it is still tried.
+		tc.Fallback = append(tc.Fallback, decisions.Route{Provider: "openrouter", Model: "vendor/model"})
+		p = decisionstest.NewProvider("openai", decisionstest.Reply{Err: &decisions.ProviderError{Kind: decisions.KindUnavailable}})
+		third := decisionstest.NewProvider("openrouter", decisionstest.Reply{Output: okChoice})
+		cfg := one(decisions.TaskCategorisation, tc)
+		cfg.Upstreams = map[string][]string{"openrouter": {"anthropic"}}
+		res, err := e.service(t, cfg, p, fb, third).Run(context.Background(), decisions.TaskCategorisation, input())
+		if err != nil || res.Suggestion == nil || res.Provider != "openrouter" || fb.Calls() != 0 || third.Calls() != 1 {
+			t.Fatalf("%+v %v, calls %d/%d", res, err, fb.Calls(), third.Calls())
+		}
+	})
 	t.Run("all routes down", func(t *testing.T) {
 		e := newEnv()
 		e.consents.Grant("openai", decisions.TaskCategorisation)
@@ -437,7 +461,7 @@ func TestTypeSafeMatchingConsentDoesNotEnableOthers(t *testing.T) {
 	s := e.service(t, cfg, ts, or, oa)
 
 	res, err := s.Run(ctx, decisions.TaskPaymentMatching, input())
-	if err != nil || res.Reason != decisions.ReasonNoConsent || res.Provider != "openrouter" || or.Calls() != 0 {
+	if err != nil || res.Reason != decisions.ReasonUnavailable || res.Provider != "typesafe" || or.Calls() != 0 {
 		t.Fatalf("fallback to openrouter without its consent: %+v %v (openrouter calls %d)", res, err, or.Calls())
 	}
 	for task, p := range map[decisions.TaskName]*decisionstest.Provider{decisions.TaskCategorisation: ts, decisions.TaskLabelSuggestion: oa} {
@@ -456,7 +480,7 @@ func TestTypeSafeMatchingConsentDoesNotEnableOthers(t *testing.T) {
 	// OpenRouter consent for another purpose does not cover matching either.
 	e.consents.Grant("openrouter", decisions.TaskCategorisation)
 	ts.Script(decisionstest.Reply{Err: &decisions.ProviderError{Kind: decisions.KindUnavailable}})
-	if res, _ := s.Run(ctx, decisions.TaskPaymentMatching, input()); res.Reason != decisions.ReasonNoConsent || or.Calls() != 0 {
+	if res, _ := s.Run(ctx, decisions.TaskPaymentMatching, input()); res.Reason != decisions.ReasonUnavailable || or.Calls() != 0 {
 		t.Fatalf("%+v", res)
 	}
 }

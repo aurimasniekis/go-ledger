@@ -211,6 +211,11 @@ const (
 	// Details: previous (true or false, the setting that was removed).
 	AccountPurposeCountingReset Action = "account_purpose.counting_reset"
 	PaymentMatchingRun          Action = "payment_matching.run" // Details: confirmed, suggested, dropped, skipped, rules_incomplete (true/false; counts only, no bank text)
+	// A person started a run of the category and label tasks over stored
+	// transactions (ADR-0120). The target is the run (target type
+	// "suggestion_run"). Details: the tasks, the start date (or "all"), how
+	// many transactions were to be asked about and via: never bank text.
+	DecisionSuggestionRunStarted Action = "decision_suggestion.run_started"
 	// A person asked for an exchange-rate refresh through the API (FX2c,
 	// ADR-0048). The target is the refresh (target type "rates", ID "refresh").
 	// Details: the outcome, the number of currencies refreshed and, on failure,
@@ -450,6 +455,7 @@ var Definitions = map[Action][]Field{
 	AccountPurposeCountingSet:     {f("counts", "true", "false"), f("previous", "true", "false", "default")},
 	AccountPurposeCountingReset:   {f("previous", "true", "false")},
 	PaymentMatchingRun:            {f("confirmed"), f("suggested"), f("dropped"), f("skipped"), f("rules_incomplete", "true", "false")},
+	DecisionSuggestionRunStarted:  {f("tasks"), f("from"), f("transactions"), f("via", matchVias...)},
 	DecisionConsentGranted:        {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
 	DecisionConsentRevoked:        {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
 	DecisionSuggestionAccepted:    suggestionFields(),

@@ -47,16 +47,19 @@ type SuggestionReversal struct {
 // Suggestion is a model suggestion. It is never an assignment: nothing is
 // assigned until a person accepts or corrects it (or it was auto-applied).
 type Suggestion struct {
-	ID          string             `json:"id"`
-	Task        string             `json:"task"`
-	ObjectType  string             `json:"object_type"`
-	ObjectID    string             `json:"object_id"`
-	State       string             `json:"state"`
-	SuggestedBy ModelRef           `json:"suggested_by"`
-	Provenance  string             `json:"provenance"`
-	ResponseID  *string            `json:"response_id"`
-	Decision    SuggestionDecision `json:"decision"`
-	AutoApply   bool               `json:"auto_apply"`
+	ID         string `json:"id"`
+	Task       string `json:"task"`
+	ObjectType string `json:"object_type"`
+	ObjectID   string `json:"object_id"`
+	// Transaction is the bank fact of a suggestion about a transaction; nil
+	// without connections:read or when there is none.
+	Transaction *MatchedBankTransaction `json:"transaction"`
+	State       string                  `json:"state"`
+	SuggestedBy ModelRef                `json:"suggested_by"`
+	Provenance  string                  `json:"provenance"`
+	ResponseID  *string                 `json:"response_id"`
+	Decision    SuggestionDecision      `json:"decision"`
+	AutoApply   bool                    `json:"auto_apply"`
 	// AutoApplyFloor is the task's auto-apply minimum confidence when the
 	// suggestion was made (an exact decimal text); nil when auto-apply was off.
 	AutoApplyFloor *string `json:"auto_apply_floor"`
@@ -252,4 +255,132 @@ func (c *Client) DismissAlert(ctx context.Context, id string) (*Alert, error) {
 		return nil, err
 	}
 	return &a, nil
+}
+
+// SuggestionRunInput selects what a suggestion run asks about: transactions
+// placed on From (YYYY-MM-DD) or later, empty for all, for the named tasks
+// (categorisation, label_suggestion).
+type SuggestionRunInput struct {
+	From  string
+	Tasks []string
+	// Confirmed is, per task, the number of transactions a person confirmed (a
+	// preview's WillAsk): a run never asks about more. A preview ignores it.
+	Confirmed map[string]int
+}
+
+// SuggestionRunRoute is a provider a task's questions go to and the fields
+// each carries.
+type SuggestionRunRoute struct {
+	ModelRef
+	Fields []string `json:"fields"`
+}
+
+// SuggestionTaskPreview is what a run would do for one task. State is "ready"
+// or why the task cannot run; WillAsk is Eligible cut to the requests left
+// this month, the newest first. Skipped counts transactions by the reason
+// nothing is sent for them.
+type SuggestionTaskPreview struct {
+	Task          string               `json:"task"`
+	State         string               `json:"state"`
+	Eligible      int                  `json:"eligible"`
+	WillAsk       int                  `json:"will_ask"`
+	Skipped       map[string]int       `json:"skipped"`
+	RequestsUsed  int                  `json:"requests_used"`
+	RequestsLimit int                  `json:"requests_limit"`
+	RequestsLeft  int                  `json:"requests_left"`
+	AutoApply     bool                 `json:"auto_apply"`
+	Routes        []SuggestionRunRoute `json:"routes"`
+}
+
+// SuggestionRunPreview is what a run would do. Transactions counts the
+// distinct transactions some task would ask about.
+type SuggestionRunPreview struct {
+	From         *string                 `json:"from"`
+	Transactions int                     `json:"transactions"`
+	Tasks        []SuggestionTaskPreview `json:"tasks"`
+}
+
+// SuggestionTaskRun is the progress of one task of a run. Stopped is nil while
+// it runs, then "completed" or why it ended early.
+type SuggestionTaskRun struct {
+	Task      string         `json:"task"`
+	Planned   int            `json:"planned"`
+	Confirmed *int           `json:"confirmed"`
+	Total     int            `json:"total"`
+	Done      int            `json:"done"`
+	Asked     int            `json:"asked"`
+	Suggested int            `json:"suggested"`
+	Applied   int            `json:"applied"`
+	Failed    int            `json:"failed"`
+	Skipped   map[string]int `json:"skipped"`
+	Stopped   *string        `json:"stopped"`
+}
+
+// SuggestionRun is a run; State is running, stopping or finished.
+type SuggestionRun struct {
+	ID         string              `json:"id"`
+	State      string              `json:"state"`
+	From       *string             `json:"from"`
+	StartedAt  string              `json:"started_at"`
+	FinishedAt *string             `json:"finished_at"`
+	Tasks      []SuggestionTaskRun `json:"tasks"`
+}
+
+// SuggestionLatestRun is the latest run since the server started; Ran is false
+// when there was none.
+type SuggestionLatestRun struct {
+	Ran bool           `json:"ran"`
+	Run *SuggestionRun `json:"run"`
+}
+
+// PreviewSuggestionRun counts what a run would ask. It sends nothing to a
+// provider (needs decisions:read).
+func (c *Client) PreviewSuggestionRun(ctx context.Context, in SuggestionRunInput) (*SuggestionRunPreview, error) {
+	q := url.Values{"task": in.Tasks}
+	if in.From != "" {
+		q.Set("from", in.From)
+	}
+	var out SuggestionRunPreview
+	if err := c.do(ctx, request{op: opPreviewSuggestionRun, query: q}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StartSuggestionRun starts asking about stored transactions in the background
+// (needs decisions:write). It sends transaction details to the configured
+// provider, which may charge for it.
+func (c *Client) StartSuggestionRun(ctx context.Context, in SuggestionRunInput) (*SuggestionRun, error) {
+	body := map[string]any{"tasks": in.Tasks}
+	if in.From != "" {
+		body["from"] = in.From
+	}
+	if len(in.Confirmed) > 0 {
+		body["confirmed"] = in.Confirmed
+	}
+	var out SuggestionRun
+	if err := c.do(ctx, request{op: opStartSuggestionRun, body: body}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// LatestSuggestionRun reads the progress or result of the latest run (needs
+// decisions:read).
+func (c *Client) LatestSuggestionRun(ctx context.Context) (*SuggestionLatestRun, error) {
+	var out SuggestionLatestRun
+	if err := c.do(ctx, request{op: opLatestSuggestionRun}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StopSuggestionRun asks the run to stop after the question in hand (needs
+// decisions:write).
+func (c *Client) StopSuggestionRun(ctx context.Context, id string) (*SuggestionRun, error) {
+	var out SuggestionRun
+	if err := c.do(ctx, request{op: opStopSuggestionRun, pathID: id, body: struct{}{}}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }

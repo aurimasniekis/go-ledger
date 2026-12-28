@@ -13,6 +13,7 @@ const deferralPort = 18083 // journey-server.mjs, deferral scenario (its bank do
 const commitmentsPort = 18085 // journey-server.mjs, commitments scenario (CM-UI; its bank double is on the next port)
 const a11yPort = 18101 // journey-server.mjs, accessibility checks (U2; its bank double is on the next port, management on 18111)
 const homePort = 18105 // journey-server.mjs, Home (S1a, e2e/home.spec.ts; its bank double is on the next port, management on 18115)
+const askPort = 18211 // journey-server.mjs, "Ask for suggestions" (ask.spec.ts; bank +1, model proxy +2, management on 18221)
 // home.spec.ts seeds the demo data as site/scripts/screenshots.mjs does, which backdates two commitments in the throwaway
 // database: the Home server keeps its temporary files in a directory the spec can name. Set once here, so the test
 // workers (which load this file again) inherit the same directory.
@@ -96,6 +97,14 @@ export default defineConfig({
       command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
       env: { JOURNEY_LEDGER_PORT: String(a11yPort), JOURNEY_BANK_PORT: String(a11yPort + 1) },
       url: `http://127.0.0.1:${a11yPort}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    // "Ask for suggestions" (e2e/ask.spec.ts): its own instance, with a model double behind the provider's address.
+    {
+      command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
+      env: { JOURNEY_LEDGER_PORT: String(askPort), JOURNEY_BANK_PORT: String(askPort + 1), JOURNEY_SCENARIO: 'ask' },
+      url: `http://127.0.0.1:${askPort}/`,
       reuseExistingServer: false,
       timeout: 30_000,
     },

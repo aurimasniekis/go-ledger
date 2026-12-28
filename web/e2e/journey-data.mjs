@@ -34,6 +34,11 @@ export const COMMITMENTS_BANK_PORT = 18086
 export const A11Y_LEDGER_PORT = 18101 // accessibility.spec.ts; its bank double is on the next port, management on +10
 export const HOME_LEDGER_PORT = 18105 // home.spec.ts (S1a); its bank double is on the next port, management on +10
 
+// "Ask for suggestions" (ask.spec.ts): the bank double is on the next port, the model double's proxy on the one after;
+// management on +10.
+export const ASK_LEDGER_PORT = 18211
+export const ASK_BANK_PORT = 18212
+
 // The deferral journey (DF3) has its own server instance: own ports, own bank data, own database.
 export const DEFERRAL_LEDGER_PORT = 18083
 export const DEFERRAL_BANK_PORT = 18084

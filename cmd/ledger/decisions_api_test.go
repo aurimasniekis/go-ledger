@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"testing"
 	"time"
@@ -16,6 +17,77 @@ import (
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
 	organisationstore "github.com/aurimasniekis/go-ledger/internal/store/organisation"
 )
+
+// A suggestion about a transaction carries the bank fact for a caller that may
+// read transactions, with the bank's text only for one that may read that too;
+// a confirmed number is checked by the start of a run.
+func TestSuggestionTransactionFacts(t *testing.T) {
+	f := newAPIFixture(t)
+	admin := bankCall{t: t, f: f, hdr: f.signIn(t, "alice")}
+	tok := func(grants string) bankCall {
+		return bankCall{t: t, f: f, hdr: map[string]string{"X-Test-User": f.ids["alice"], "X-Test-Token-Grants": grants}}
+	}
+	importFakeBank(t, f)
+	_, page, _ := admin.do("GET", "/api/v1/transactions?limit=1", "")
+	tx := asMap(t, asList(t, page["items"])[0])
+	sugg := decstore.New(f.db, store.NewAuditLog(f.db), nil, nil)
+	choice := resource.NewID()
+	record := func(objType, objID string) string {
+		sg, err := sugg.Record(context.Background(), decisions.NewSuggestion{Task: decisions.TaskCategorisation, Provider: "openai", Model: "gpt-test",
+			Object: decisions.ObjectRef{Type: objType, ID: objID}, Decision: decisions.Decision{Choice: &choice, Confidence: "0.9"}, CreatedAt: time.Now().UTC()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sg.ID
+	}
+	id := record("transaction", tx["id"].(string))
+	other := record("account", tx["account_id"].(string))
+
+	read := func(c bankCall, id string) any {
+		t.Helper()
+		code, m, _ := c.do("GET", "/api/v1/suggestions/"+id, "")
+		if code != 200 {
+			t.Fatalf("get: %d %v", code, m)
+		}
+		v, ok := m["transaction"]
+		if !ok {
+			t.Fatalf("no transaction member: %v", m)
+		}
+		return v
+	}
+	got := asMap(t, read(admin, id))
+	for _, k := range []string{"id", "account_id", "amount", "date", "description", "counterparty"} {
+		if fmt.Sprint(got[k]) != fmt.Sprint(tx[k]) {
+			t.Errorf("%s: %v, the transaction has %v", k, got[k], tx[k])
+		}
+	}
+	redacted := asMap(t, read(tok("decisions:read,connections:read"), id))
+	if redacted["description"] != nil || redacted["counterparty"] != nil || redacted["amount"] == nil {
+		t.Errorf("without banking:read: %v", redacted)
+	}
+	if v := read(tok("decisions:read,banking:read"), id); v != nil {
+		t.Errorf("without connections:read: %v", v)
+	}
+	if read(admin, other) != nil {
+		t.Error("another object has a transaction")
+	}
+	_, list, _ := admin.do("GET", "/api/v1/suggestions", "")
+	for _, it := range asList(t, list["items"]) {
+		m := asMap(t, it)
+		if (m["transaction"] != nil) != (m["id"] == id) {
+			t.Errorf("list: %v", m)
+		}
+	}
+	// A decision's answer carries it too: the card keeps what it showed.
+	if code, m, _ := admin.do("POST", "/api/v1/suggestions/"+id+"/reject", "{}"); code != 200 || m["transaction"] == nil {
+		t.Errorf("reject: %d %v", code, m)
+	}
+	for _, bad := range []string{`{"categorisation":-1}`, `{"label_suggestion":1}`, `{"categorisation":"1"}`, `5`} {
+		if code, m, _ := admin.do("POST", "/api/v1/suggestion-runs", `{"tasks":["categorisation"],"confirmed":`+bad+`}`); code != 400 {
+			t.Errorf("confirmed %s: %d %v", bad, code, m)
+		}
+	}
+}
 
 // TestDecisionTasksAPI drives the suggestion and alert routes (L6c, ADR-0065)
 // as ledger serve wires them: grants (the decisions grants are administrator

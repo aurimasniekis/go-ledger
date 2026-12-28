@@ -6,6 +6,25 @@
 
 The demonstration has no decision provider configured, so there is nothing to review.
 
+## When Ledger asks
+
+Each task that is on and has a consent asks by itself about the transactions a **bank refresh has just added**. It does not ask about transactions that were already there, for example ones imported before you turned the task on or recorded the consent. For those, use **Ask for suggestions** on the Suggestions tab (it needs the `decisions:write` permission).
+
+The dialog lets you choose:
+
+- **How far back:** the last 30 days, 3 months (the default) or 12 months, everything, or from a date.
+- **What to ask for:** categories, labels or both. A task that cannot run says why, with a link to where you fix it.
+
+Before anything is sent it shows how many transactions and requests that is, how many requests are left this month, what is left out and why, which fields go to which provider and whether confident categories are applied without review. The provider may charge for each request. When there are more transactions than requests left, the newest are asked and the rest are not. The number on the button is the most that is asked: raising the limit or a new month does not add to it.
+
+A transaction is left out when you or a rule already categorised it, when a suggestion waits or was turned down, when the model already answered (until you create a new category or label), and when a booked entry replaced it.
+
+While it runs the page shows the progress and **Stop**, then the result. One run goes at a time. If Ledger restarts, the run does not continue; start it again. Answers that were stored are not asked for again, but the question that was in hand is: that request was already sent and counted, and may be charged. A question that failed is also asked again by a later run. The same is available on the command line as `ledger suggestions preview`, `run`, `run-status` and `run-stop`.
+
+When the tab is empty it says what Ledger knows: a task is off, has no consent or has no categories or labels to choose from; or nothing waits for review, and how many stored transactions can still be asked about.
+
+Each suggestion about a transaction shows its payee or description, date, amount and account, with a link to the transaction (this needs the `connections:read` permission, and `banking:read` for the bank's text).
+
 ## Suggestions
 
 A suggestion is a model's proposal for a category or labels. It is **never an assignment**: nothing changes until you **Accept** it or **Give my own** answer, and the provider and model behind it stay recorded. Suggestions are not bank facts, payments or matches. They exist only when you have turned on an optional decision task, chosen a provider and recorded consent to send the listed fields; with none configured the list is empty and everything else works as before ([settings and rules](/guide/settings)).

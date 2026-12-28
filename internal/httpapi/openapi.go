@@ -114,6 +114,9 @@ type Deps struct {
 	BankApplications BankApplicationsService
 	// Matching runs the automatic payment matching (ADR-0039).
 	Matching MatchingRunner
+	// SuggestionRuns asks the category and label tasks about stored
+	// transactions (ADR-0120); nil answers its routes with 503.
+	SuggestionRuns SuggestionRunner
 	// Rules stores the optional matching rules (ADR-0072).
 	Rules rules.Store
 	// Audit reads the audit log.
@@ -222,7 +225,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerMerchantSources(s, sources)
 	registerOrganisation(s, d.Organisation)
 	registerRules(s, d.Rules)
-	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts)
+	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts, d.BankFacts)
 	registerDecisionConsents(s, d.Consents)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)
@@ -230,6 +233,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerCashFlow(s, d.Banking, d.CashFlow, todayFn)
 	registerBankApplications(s, d.BankApplications, d.Banking)
 	registerMatching(s, d.Matching)
+	registerSuggestionRuns(s, d.SuggestionRuns)
 	registerRates(s, d.RateCache, d.Now)
 	registerSettings(s, d.Settings)
 	// The base Today is not dead: outlook.Service.Build refuses a nil Today, and

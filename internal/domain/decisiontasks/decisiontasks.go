@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
@@ -50,8 +51,7 @@ type Suggestions interface {
 	// RevertAutomatic resets the object's category (only while it is still the
 	// model's) and records the reversal in one transaction.
 	RevertAutomatic(ctx context.Context, actor audit.Actor, id string, obj organisation.ObjectRef, source, categoryID string) error
-	Declined(ctx context.Context, task decisions.TaskName, obj decisions.ObjectRef) (bool, error)
-	Pending(ctx context.Context, task decisions.TaskName, obj decisions.ObjectRef) (bool, error)
+	QuestionHistory(ctx context.Context, task decisions.TaskName, objectType string, ids []string) (map[string]decisions.QuestionHistory, error)
 }
 
 // Organisation is the part of the organisation store the tasks use.
@@ -118,6 +118,14 @@ const (
 	SkipPending      Skip = "pending"       // a suggestion for the object still awaits review
 	SkipNoCandidates Skip = "no_candidates" // nothing to choose from
 	SkipTooMany      Skip = "too_many"      // more candidates than the task offers
+	// SkipAnswered: a model already answered and nothing new can be chosen
+	// since.
+	SkipAnswered Skip = "answered"
+	// Only a run over stored transactions meets these: the bank row was
+	// replaced by the booked one, is no longer reported, or is gone.
+	SkipSuperseded Skip = "superseded"
+	SkipWithdrawn  Skip = "withdrawn"
+	SkipGone       Skip = "gone"
 )
 
 // Outcome is what a suggestion run did.
@@ -156,119 +164,163 @@ func SourceOf(sg decisions.Suggestion) string {
 	return strings.ToValidUTF8(s, "")
 }
 
-func candidates(ctx context.Context, org Organisation, k organisation.Kind, max int) ([]decisions.Candidate, Skip, error) {
+// definitions returns every active definition of a kind.
+func definitions(ctx context.Context, org Organisation, k organisation.Kind) ([]organisation.Definition, error) {
 	active := false
 	var all []organisation.Definition
 	after := ""
 	for {
 		page, err := org.ListDefinitions(ctx, k, organisation.ListFilter{After: after, Limit: 200, Archived: &active})
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		n := min(len(page), 200)
 		all = append(all, page[:n]...)
-		if len(page) <= 200 || len(all) > max {
-			break
+		if len(page) <= 200 {
+			return all, nil
 		}
 		after = page[n-1].ID
 	}
-	if len(all) > max {
-		return nil, SkipTooMany, nil
+}
+
+func kindOfTask(name decisions.TaskName) organisation.Kind {
+	if name == decisions.TaskLabelSuggestion {
+		return organisation.KindLabel
 	}
-	names := map[string]string{}
-	for _, d := range all {
-		names[d.ID] = d.Name
-	}
-	out := make([]decisions.Candidate, 0, len(all))
-	for _, d := range all {
-		name := d.Name
-		if d.ParentID != nil {
-			if p, ok := names[*d.ParentID]; ok {
-				name = p + " / " + d.Name
-			}
-		}
-		out = append(out, decisions.Candidate{ID: d.ID, Name: name})
-	}
-	return out, "", nil
+	return organisation.KindCategory
 }
 
 func objectOf(o organisation.ObjectRef) decisions.ObjectRef {
 	return decisions.ObjectRef{Type: string(o.Type), ID: o.ID}
 }
 
+// eligible is the one rule for whether a task asks about an object, used when
+// asking and when counting what a run would ask. It returns the choices to
+// offer, or why nothing is asked. all is every active definition of the task's
+// kind, cur what the object has and h what was asked before.
+func eligible(name decisions.TaskName, all []organisation.Definition, cur organisation.Assignments, h decisions.QuestionHistory) ([]decisions.Candidate, Skip) {
+	task, _ := decisions.LookupTask(name)
+	if name == decisions.TaskCategorisation {
+		if c := cur.Category; c != nil && c.Origin != organisation.OriginModel {
+			return nil, SkipAssigned
+		}
+	}
+	names := map[string]string{}
+	for _, d := range all {
+		names[d.ID] = d.Name
+	}
+	have := map[string]bool{}
+	if name == decisions.TaskLabelSuggestion {
+		for _, l := range cur.Labels {
+			have[l.Label.ID] = true
+		}
+		for _, l := range cur.Removed {
+			have[l.Label.ID] = true
+		}
+	}
+	offered := make([]organisation.Definition, 0, len(all))
+	for _, d := range all {
+		if !have[d.ID] {
+			offered = append(offered, d)
+		}
+	}
+	switch {
+	case len(offered) > task.MaxCandidates:
+		return nil, SkipTooMany
+	case len(offered) == 0:
+		return nil, SkipNoCandidates
+	case h.Declined:
+		return nil, SkipDeclined
+	case h.Pending:
+		return nil, SkipPending
+	case answered(name, offered, cur, h):
+		return nil, SkipAnswered
+	}
+	out := make([]decisions.Candidate, 0, len(offered))
+	for _, d := range offered {
+		label := d.Name
+		if d.ParentID != nil {
+			if p, ok := names[*d.ParentID]; ok {
+				label = p + " / " + d.Name
+			}
+		}
+		out = append(out, decisions.Candidate{ID: d.ID, Name: label})
+	}
+	return out, ""
+}
+
+// answered reports whether an earlier answer still stands: no offered
+// definition was created since it. An answer about a superseded pending row
+// counts only when what it chose is on this row too, so that a booked
+// transaction is never left with neither a choice nor a question.
+func answered(name decisions.TaskName, offered []organisation.Definition, cur organisation.Assignments, h decisions.QuestionHistory) bool {
+	var last time.Time
+	for _, a := range h.Answers {
+		if a.Inherited && !carried(name, a, cur) {
+			continue
+		}
+		if a.At.After(last) {
+			last = a.At
+		}
+	}
+	if last.IsZero() {
+		return false
+	}
+	return !slices.ContainsFunc(offered, func(d organisation.Definition) bool { return d.CreatedAt.After(last) })
+}
+
+func carried(name decisions.TaskName, a decisions.Answer, cur organisation.Assignments) bool {
+	if name == decisions.TaskCategorisation {
+		return a.Category != "" && cur.Category != nil && cur.Category.Category != nil && cur.Category.Category.ID == a.Category
+	}
+	has := func(id string) bool {
+		same := func(l organisation.LabelAssignment) bool { return l.Label.ID == id }
+		return slices.ContainsFunc(cur.Labels, same) || slices.ContainsFunc(cur.Removed, same)
+	}
+	return slices.ContainsFunc(a.Labels, has)
+}
+
 // SuggestCategory asks the categorisation task about one object. It is
 // skipped, without a request, when a person or a rule has categorised the
 // object (a model never replaces either), when a person turned a suggestion
-// down before, or when there is no active category. With auto-apply on for the
-// task the choice is written as a model-origin category and audited; otherwise
-// it waits as a pending suggestion.
+// down before, when one awaits review, when a model already answered and no
+// category was created since, or when there is no active category. With
+// auto-apply on for the task the choice is written as a model-origin category
+// and audited; otherwise it waits as a pending suggestion.
 func (s *Service) SuggestCategory(ctx context.Context, f Facts) (Outcome, error) {
-	cur, err := s.org.Get(ctx, f.Object)
-	if err != nil {
-		return Outcome{}, err
-	}
-	if c := cur.Category; c != nil && c.Origin != organisation.OriginModel {
-		return Outcome{Skipped: SkipAssigned}, nil
-	}
-	task, _ := decisions.LookupTask(decisions.TaskCategorisation)
-	cands, skip, err := candidates(ctx, s.org, organisation.KindCategory, task.MaxCandidates)
-	if err != nil {
-		return Outcome{}, err
-	}
-	if skip == "" && len(cands) == 0 {
-		skip = SkipNoCandidates
-	}
-	if skip != "" {
-		return Outcome{Skipped: skip}, nil
-	}
-	return s.ask(ctx, decisions.TaskCategorisation, f, cands)
+	return s.suggest(ctx, decisions.TaskCategorisation, f)
 }
 
 // SuggestLabels asks the label task about one object. Labels the object has,
-// or the person removed, are not offered. The answer is always a pending
-// suggestion: labels are never auto-applied (decision D13).
+// or the person removed, are not offered; it is skipped as
+// [Service.SuggestCategory] is. The answer is always a pending suggestion:
+// labels are never auto-applied (decision D13).
 func (s *Service) SuggestLabels(ctx context.Context, f Facts) (Outcome, error) {
+	return s.suggest(ctx, decisions.TaskLabelSuggestion, f)
+}
+
+func (s *Service) suggest(ctx context.Context, name decisions.TaskName, f Facts) (Outcome, error) {
 	cur, err := s.org.Get(ctx, f.Object)
 	if err != nil {
 		return Outcome{}, err
 	}
-	task, _ := decisions.LookupTask(decisions.TaskLabelSuggestion)
-	cands, skip, err := candidates(ctx, s.org, organisation.KindLabel, task.MaxCandidates+len(cur.Labels)+len(cur.Removed))
+	all, err := definitions(ctx, s.org, kindOfTask(name))
 	if err != nil {
 		return Outcome{}, err
 	}
-	have := map[string]bool{}
-	for _, l := range cur.Labels {
-		have[l.Label.ID] = true
+	history, err := s.sugg.QuestionHistory(ctx, name, string(f.Object.Type), []string{f.Object.ID})
+	if err != nil {
+		return Outcome{}, err
 	}
-	for _, l := range cur.Removed {
-		have[l.Label.ID] = true
-	}
-	cands = slices.DeleteFunc(cands, func(c decisions.Candidate) bool { return have[c.ID] })
-	if skip == "" && len(cands) > task.MaxCandidates {
-		skip = SkipTooMany
-	}
-	if skip == "" && len(cands) == 0 {
-		skip = SkipNoCandidates
-	}
+	cands, skip := eligible(name, all, cur, history[f.Object.ID])
 	if skip != "" {
 		return Outcome{Skipped: skip}, nil
 	}
-	return s.ask(ctx, decisions.TaskLabelSuggestion, f, cands)
+	return s.ask(ctx, name, f, cands)
 }
 
 func (s *Service) ask(ctx context.Context, name decisions.TaskName, f Facts, cands []decisions.Candidate) (Outcome, error) {
 	ref := objectOf(f.Object)
-	if declined, err := s.sugg.Declined(ctx, name, ref); err != nil {
-		return Outcome{}, err
-	} else if declined {
-		return Outcome{Skipped: SkipDeclined}, nil
-	}
-	if pending, err := s.sugg.Pending(ctx, name, ref); err != nil {
-		return Outcome{}, err
-	} else if pending {
-		return Outcome{Skipped: SkipPending}, nil
-	}
 	res, err := s.runner.Run(ctx, name, decisions.Input{Object: ref, Values: f.values(), Candidates: cands})
 	if err != nil {
 		return Outcome{}, err

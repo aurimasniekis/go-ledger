@@ -111,6 +111,8 @@ Constants: after a provider failure rate fetches pause for 5 minutes (`fx.Defaul
 
 `decisions.tasks.<task>.timeout` (default `30s`, 1s to 2m, retries included), `.monthly_requests` (default `500`, every attempt counted per calendar month in UTC, a proposal awaiting the operator), `.retries` (default `2`, 0 to 2, only for requests the provider refused before generating anything, honouring `Retry-After`), `.auto_apply_min_confidence` (default `"0.90"`). The matching assist adds constants: 20 questions per pass and a 2-minute overall deadline (ADR-0078).
 
+A run over stored transactions (**Ask for suggestions**, ADR-0120) counts against the same `monthly_requests`. It stops a task after 3 failed questions in a row (a constant, `decisiontasks.MaxConsecutiveFailures`). One run goes at a time, never beside a question of the pass that follows a refresh. A restart forgets the run: nothing continues by itself, and what it had already asked stays counted and suggested.
+
 ### Pulse outbox (constants, not configurable)
 
 Publish attempt timeout 5 s, connect timeout 10 s, retry backoff from 5 s up to 15 min, connection retry up to 1 min, events retried for 24 hours then `failed`; published rows kept 7 days, failed rows 30 days; the retention job runs hourly (`internal/outbox`). Alerts: `alerts.interval` default `1h`, `alerts.consent_horizon_days` default `14`.

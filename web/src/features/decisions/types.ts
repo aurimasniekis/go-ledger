@@ -1,5 +1,7 @@
 // The decision tasks API (ADR-0067): model suggestions to review and in-app alerts. internal/httpapi/openapi.yaml is the contract.
 
+import type { MatchTransaction } from '@/features/matches/types'
+
 export type SuggestionTask = 'categorisation' | 'label_suggestion'
 /** The API state: reverted is an accepted auto-applied suggestion whose effect was taken back. */
 export type SuggestionState = 'pending' | 'accepted' | 'rejected' | 'superseded' | 'reverted'
@@ -15,6 +17,8 @@ export interface Suggestion {
   task: SuggestionTask
   object_type: SuggestionObjectType
   object_id: string
+  /** The bank fact of a suggestion about a transaction, for a caller that may read transactions; else null. Absent from an older server. */
+  transaction?: MatchTransaction | null
   state: SuggestionState
   suggested_by: ModelRef
   /** "suggested by provider/model": shown as the server words it. */
@@ -30,6 +34,56 @@ export interface Suggestion {
   created_at: string
   decided_at: string | null
   version: number
+}
+
+/** Why a task can or cannot be run now (ADR-0120). A run uses the same words, and more, for why it ended. */
+export type RunTaskState = 'ready' | 'task_off' | 'unavailable' | 'no_consent' | 'no_candidates' | 'too_many_candidates' | 'monthly_limit'
+export type RunStopReason = Exclude<RunTaskState, 'ready'> | 'completed' | 'stopped' | 'settings_changed' | 'provider_failing' | 'interrupted' | 'error'
+/** Transactions nothing is sent for, counted by reason. */
+export type RunSkipped = Partial<Record<string, number>>
+
+export interface RunTaskPreview {
+  task: SuggestionTask
+  state: RunTaskState
+  eligible: number
+  will_ask: number
+  skipped: RunSkipped
+  requests_used: number
+  requests_limit: number
+  requests_left: number
+  auto_apply: boolean
+  routes: (ModelRef & { fields: string[] })[]
+}
+export interface RunPreview {
+  from: string | null
+  transactions: number
+  tasks: RunTaskPreview[]
+}
+export interface RunTask {
+  task: SuggestionTask
+  planned: number
+  /** The number the start was given for this task; planned is lower when fewer were left. */
+  confirmed: number | null
+  total: number
+  done: number
+  asked: number
+  suggested: number
+  applied: number
+  failed: number
+  skipped: RunSkipped
+  stopped: RunStopReason | null
+}
+export interface SuggestionRun {
+  id: string
+  state: 'running' | 'stopping' | 'finished'
+  from: string | null
+  started_at: string
+  finished_at: string | null
+  tasks: RunTask[]
+}
+export interface LatestRun {
+  ran: boolean
+  run: SuggestionRun | null
 }
 
 export type AlertKind = 'consent_expiring' | 'commitment_amount_changed' | 'unmatched_overdue'

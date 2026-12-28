@@ -402,6 +402,9 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	var decisionTrigger atomic.Pointer[decisiontasks.Trigger]
 	var decisionMu sync.Mutex
 	var decisionWG sync.WaitGroup
+	// The same settings and service for a run over stored transactions
+	// (ADR-0120), which shares the pass's lock and wait.
+	var decisionNow atomic.Pointer[decisiontasks.Setup]
 	engine := bankimport.New(facts, bankimport.Options{Log: log, Meter: app, AfterRefresh: func(refreshCtx context.Context, res bankimport.Result) {
 		// Questions to a model take seconds each and are never part of the
 		// import: they run in the background, one pass at a time. The passes
@@ -501,11 +504,13 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	applyDecisions := func(snap *settings.Snapshot) error {
 		svc, err := buildDecisionsFrom(snap, db, auditLog, time.Now)
 		if err != nil {
+			decisionNow.Store(decisionSetup(nil, snap.Config().Decisions))
 			decisionTrigger.Store(nil)
 			decisionSvc.Store(nil)
 			return err
 		}
 		decisionSvc.Store(svc)
+		decisionNow.Store(decisionSetup(svc, snap.Config().Decisions))
 		decisionTrigger.Store(buildDecisionTrigger(svc, snap.Config().Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app))
 		return nil
 	}
@@ -546,6 +551,15 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// A new reporting currency reaches the job's next cycle, now.
 	reportingLive.onCurrencyChange(ratesLiveState.Retarget)
 	parts.settings = settingsSvc
+	parts.suggestionRuns = newSuggestionRuns(parts, auditLog, facts, decisiontasks.BackfillDeps{
+		Setup: func() decisiontasks.Setup {
+			if s := decisionNow.Load(); s != nil {
+				return *s
+			}
+			return decisiontasks.Setup{}
+		},
+		Lock: &decisionMu, Wait: &decisionWG, Context: enrichCtx, Meter: app, Log: log,
+	})
 	registerAPI(srv, auditLog, parts, zone.ZoneFunc(), nil)
 
 	// Metrics and health are unauthenticated. They go on a separate
@@ -733,7 +747,12 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 	if banks == nil {
 		banks = bankfacts.New(parts.db, nil).WithAudit(al)
 	}
+	runs := parts.suggestionRuns
+	if runs == nil {
+		runs = newSuggestionRuns(parts, al, banks, decisiontasks.BackfillDeps{})
+	}
 	httpapi.RegisterAPI(srv, httpapi.Deps{
+		SuggestionRuns:      runs,
 		Users:               parts.users,
 		Commitments:         parts.commitments,
 		Grace:               parts.commitments.Grace(),

@@ -12,11 +12,14 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/alerts"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
+	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
+	"github.com/aurimasniekis/go-ledger/internal/logging"
 )
 
 // Paths of the decision-task routes (task L6c, ADR-0065).
@@ -108,6 +111,9 @@ type suggestionJSON struct {
 	Task       decisions.TaskName `json:"task"`
 	ObjectType string             `json:"object_type"`
 	ObjectID   string             `json:"object_id"`
+	// Transaction is the bank fact of a suggestion about a transaction, for a
+	// caller that may read transactions; null otherwise.
+	Transaction *bankTransactionJSON `json:"transaction"`
 	// State is pending, accepted, rejected, superseded or reverted (an
 	// accepted auto-applied suggestion whose effect was taken back).
 	State decisions.SuggestionState `json:"state"`
@@ -301,8 +307,43 @@ func writeGate(r *http.Request, objectType string) error {
 // ADR-0065). Suggestions are model output kept apart from assignments: only
 // the person's accept or correct writes one (as the person's own decision),
 // and every action is audited by the stores.
-func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al AlertStore) {
+func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al AlertStore, facts banking.Reader) {
 	item := SuggestionsPath + "/{id}"
+	// render converts suggestions, with the bank fact of those about a
+	// transaction for a caller that may read transactions. A fact that cannot
+	// be read is left out: it must not fail an answer that was already saved.
+	render := func(r *http.Request, items []decisions.SuggestionView) []suggestionJSON {
+		out := make([]suggestionJSON, len(items))
+		var ids []banking.TransactionID
+		for i, v := range items {
+			out[i] = toSuggestionJSON(v)
+			if v.Object.Type == string(organisation.ObjectTransaction) {
+				ids = append(ids, banking.TransactionID(v.Object.ID))
+			}
+		}
+		p, ok := authz.FromContext(r.Context())
+		if facts == nil || len(ids) == 0 || !ok || !p.Allows(grantConnectionsRead) {
+			return out
+		}
+		txs, err := facts.TransactionsByID(r.Context(), ids)
+		if err != nil {
+			logging.FromContext(r.Context()).Warn("reading the transactions of suggestions failed", "error", err.Error())
+			return out
+		}
+		byID := make(map[string]banking.StoredTransaction, len(txs))
+		for _, t := range txs {
+			byID[string(t.ID)] = t
+		}
+		bankText := p.Allows(grantBankingRead)
+		for i := range out {
+			if t, ok := byID[out[i].ObjectID]; ok && out[i].ObjectType == string(organisation.ObjectTransaction) {
+				out[i].Transaction = toMatchedTransactionJSON(matches.Transaction{ID: t.ID, AccountID: t.AccountID, Provider: t.Provider,
+					Status: t.Status, Amount: t.Amount, BookingDate: t.BookingDate, ValueDate: t.ValueDate, Date: t.Date(),
+					Description: t.Description, Counterparty: t.Counterparty, NoLongerReportedAt: t.NoLongerReportedAt, SupersededBy: t.SupersededBy}, bankText)
+			}
+		}
+		return out
+	}
 	respond := func(w http.ResponseWriter, r *http.Request, id string) {
 		v, err := rd.SuggestionView(r.Context(), id)
 		if err != nil {
@@ -310,7 +351,7 @@ func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al
 			return
 		}
 		SetVersion(w, v.Version)
-		WriteJSON(w, http.StatusOK, toSuggestionJSON(v))
+		WriteJSON(w, http.StatusOK, render(r, []decisions.SuggestionView{v})[0])
 	}
 	// load reads the suggestion and applies the write gate for its object.
 	load := func(w http.ResponseWriter, r *http.Request, gate bool) (decisions.SuggestionView, bool) {
@@ -353,11 +394,7 @@ func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al
 			WriteError(w, r, decisionError(err))
 			return
 		}
-		out := make([]suggestionJSON, len(items))
-		for i, v := range items {
-			out[i] = toSuggestionJSON(v)
-		}
-		WriteJSON(w, http.StatusOK, NewPage(out, q, func(v suggestionJSON) string { return v.ID }))
+		WriteJSON(w, http.StatusOK, NewPage(render(r, items), q, func(v suggestionJSON) string { return v.ID }))
 	}))
 
 	s.HandleAPI("GET "+item, Requires(grantDecisionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

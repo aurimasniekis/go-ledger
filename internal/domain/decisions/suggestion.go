@@ -24,6 +24,26 @@ func (o ObjectRef) Valid() bool {
 	return objectTypePattern.MatchString(o.Type) && o.ID != "" && utf8.RuneCountInString(o.ID) <= 200 && utf8.ValidString(o.ID)
 }
 
+// QuestionHistory is what has already been asked about one object for one
+// task, its own suggestions and those of the pending rows it superseded.
+type QuestionHistory struct {
+	// Pending: a suggestion still awaits review. Declined: a person turned one
+	// down (rejected, corrected or reverted).
+	Pending, Declined bool
+	// Answers are the answers that stand: neither pending nor turned down.
+	Answers []Answer
+}
+
+// Answer is one answer a model gave.
+type Answer struct {
+	At time.Time
+	// Inherited is true for an answer about a pending row the object replaced.
+	Inherited bool
+	// Category and Labels are what was chosen; both empty for "none".
+	Category string
+	Labels   []string
+}
+
 // SuggestionState is where a stored suggestion stands.
 type SuggestionState string
 

@@ -3834,6 +3834,157 @@ paths:
                 $ref: "#/components/schemas/PaymentMatchingLatestRun"
         default:
           $ref: "#/components/responses/Error"
+  /suggestion-runs:
+    post:
+      operationId: startSuggestionRun
+      x-ledger-access: decisions:write
+      summary: Ask for suggestions about stored transactions
+      description: |
+        Starts asking the categorisation and label tasks about transactions
+        already stored, newest first, in the background (ADR-0120). It selects
+        what GET /suggestion-runs/preview counts and sends what the pass after
+        a bank refresh sends: the same fields, consent check, monthly cap and
+        auto-apply setting. **This sends transaction details to the configured
+        provider, which may charge for it.** One run goes at a time (409
+        suggestion_run_active). A task stops at the monthly limit, when its
+        consent is missing or revoked, when it is switched off or its settings
+        change, or after 3 questions in a row without a usable answer; a task
+        that cannot run is reported stopped at once. The run is kept in memory:
+        a restart ends it and forgets it. Audited
+        (decision_suggestion.run_started).
+      tags: [decisions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tasks]
+              properties:
+                from:
+                  type: [string, "null"]
+                  format: date
+                  description: Only transactions placed on this date or later (booking date, else value or transaction date), in the reporting time zone's calendar; absent or null for all.
+                tasks:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items:
+                    $ref: "#/components/schemas/SuggestionRunTaskName"
+                confirmed:
+                  type: object
+                  additionalProperties: false
+                  description: >-
+                    Per task, the number of transactions the person was shown and confirmed (a preview's will_ask). The run never
+                    asks about more of that task, whatever happens to the monthly limit, the month or new transactions
+                    meanwhile. A task left out is held to what the start itself counts. Only tasks named in tasks.
+                  properties:
+                    categorisation:
+                      type: integer
+                      minimum: 0
+                    label_suggestion:
+                      type: integer
+                      minimum: 0
+      responses:
+        "202":
+          description: The run that started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestionRun"
+        default:
+          $ref: "#/components/responses/Error"
+  /suggestion-runs/preview:
+    get:
+      operationId: previewSuggestionRun
+      x-ledger-access: decisions:read
+      summary: What a suggestion run would ask
+      description: |
+        Counts, per task, what POST /suggestion-runs with the same input would
+        ask about: nothing is sent to a provider and no request is counted.
+        Skipped without a request are transactions a person or a rule already
+        categorised, ones with a suggestion waiting or turned down, ones a
+        model already answered (unless a category or label was created since),
+        and ones the bank replaced or no longer reports.
+      tags: [decisions]
+      parameters:
+        - name: task
+          in: query
+          required: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/SuggestionRunTaskName"
+          style: form
+          explode: true
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestionRunPreview"
+        default:
+          $ref: "#/components/responses/Error"
+  /suggestion-runs/latest:
+    get:
+      operationId: getLatestSuggestionRun
+      x-ledger-access: decisions:read
+      summary: The latest suggestion run
+      description: |
+        The progress or result of the latest run since the server started.
+        ran is false when there was none; a run a restart ended is not kept,
+        so it is never reported finished.
+      tags: [decisions]
+      responses:
+        "200":
+          description: The latest run, or ran false.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ran, run]
+                properties:
+                  ran:
+                    type: boolean
+                  run:
+                    oneOf:
+                      - $ref: "#/components/schemas/SuggestionRun"
+                      - type: "null"
+        default:
+          $ref: "#/components/responses/Error"
+  /suggestion-runs/{id}/stop:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: stopSuggestionRun
+      x-ledger-access: decisions:write
+      summary: Stop a suggestion run
+      description: |
+        Asks the run to stop: the question in hand ends first (its state is
+        stopping until then). A finished run is returned unchanged; any other
+        identifier than the latest run's is 404.
+      tags: [decisions]
+      responses:
+        "200":
+          description: The run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestionRun"
+        default:
+          $ref: "#/components/responses/Error"
   /merchants/sources:
     get:
       operationId: listMerchantSources
@@ -8645,6 +8796,133 @@ components:
           type: integer
           minimum: 0
           description: Actions the match store refused (its guards, or a person changed the data meanwhile); the next run decides again.
+    SuggestionRunTaskName:
+      type: string
+      enum: [categorisation, label_suggestion]
+    SuggestionRunSkipped:
+      type: object
+      description: >-
+        Transactions nothing is sent for, counted by reason: assigned, declined, pending, answered, superseded, withdrawn,
+        gone, no_candidates or too_many.
+      additionalProperties:
+        type: integer
+    SuggestionRunPreview:
+      type: object
+      additionalProperties: false
+      required: [from, transactions, tasks]
+      properties:
+        from:
+          type: [string, "null"]
+          format: date
+        transactions:
+          type: integer
+          description: Distinct transactions some task would ask about.
+        tasks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [task, state, eligible, will_ask, skipped, requests_used, requests_limit, requests_left, auto_apply, routes]
+            properties:
+              task:
+                $ref: "#/components/schemas/SuggestionRunTaskName"
+              state:
+                type: string
+                enum: [ready, task_off, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit]
+                description: ready, or why the task cannot run now.
+              eligible:
+                type: integer
+                description: Transactions that would be asked about were there no monthly cap.
+              will_ask:
+                type: integer
+                description: How many the requests left allow, the newest first. One request each; a retry or fallback costs another.
+              skipped:
+                $ref: "#/components/schemas/SuggestionRunSkipped"
+              requests_used:
+                type: integer
+                description: Requests counted this calendar month (UTC).
+              requests_limit:
+                type: integer
+              requests_left:
+                type: integer
+              auto_apply:
+                type: boolean
+                description: Confident categories are applied without review.
+              routes:
+                type: array
+                description: The configured provider and the fallbacks a consent covers, with the fields each is sent.
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [provider, model, label, fields]
+                  properties:
+                    provider:
+                      type: string
+                    model:
+                      type: string
+                    label:
+                      type: string
+                    fields:
+                      type: array
+                      items:
+                        type: string
+    SuggestionRun:
+      type: object
+      additionalProperties: false
+      required: [id, state, from, started_at, finished_at, tasks]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        state:
+          type: string
+          enum: [running, stopping, finished]
+        from:
+          type: [string, "null"]
+          format: date
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        tasks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [task, planned, confirmed, total, done, asked, suggested, applied, failed, skipped, stopped]
+            properties:
+              task:
+                $ref: "#/components/schemas/SuggestionRunTaskName"
+              planned:
+                type: integer
+                description: Transactions the run set out to ask about, and the most it sends.
+              confirmed:
+                type: [integer, "null"]
+                description: The number the start was given for this task, or null. planned is lower when fewer were left.
+              total:
+                type: integer
+                description: Every eligible transaction; more than planned when the monthly limit is short.
+              done:
+                type: integer
+              asked:
+                type: integer
+                description: Transactions sent to a provider.
+              suggested:
+                type: integer
+                description: Suggestions now waiting for review.
+              applied:
+                type: integer
+                description: Categories applied automatically.
+              failed:
+                type: integer
+                description: Questions without a usable answer.
+              skipped:
+                $ref: "#/components/schemas/SuggestionRunSkipped"
+              stopped:
+                type: [string, "null"]
+                enum: [completed, stopped, task_off, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit, settings_changed, provider_failing, interrupted, error, null]
+                description: Why the task ended; null while it runs.
     PaymentMatchingLatestRun:
       type: object
       description: The latest finished payment-matching run since the server started (X2d).
@@ -12593,6 +12871,7 @@ components:
             - nothing_to_apply
             - wrong_task
             - alert_not_open
+            - suggestion_run_active
             - consent_exists
             - consent_revoked
         message:
@@ -12712,8 +12991,16 @@ components:
       description: |
         A model suggestion (task L6c, ADR-0065). It is never a bank fact, an assignment, a match or a payment. Only the model's validated
         answer is stored (choice identifiers and the model's own confidence), never the request or bank text.
-      required: [id, task, object_type, object_id, state, suggested_by, provenance, response_id, decision, auto_apply, auto_apply_floor, auto_apply_blocked, reversal, created_at, decided_at, version]
+      required: [id, task, object_type, object_id, transaction, state, suggested_by, provenance, response_id, decision, auto_apply, auto_apply_floor, auto_apply_blocked, reversal, created_at, decided_at, version]
       properties:
+        transaction:
+          description: |
+            The bank fact a suggestion about a transaction refers to, read now. null when object_type is another, when the caller
+            lacks connections:read (which reads transactions) or when it cannot be read. Its description and counterparty are
+            null unless the caller holds banking:read.
+          oneOf:
+            - $ref: "#/components/schemas/MatchedBankTransaction"
+            - type: "null"
         id:
           $ref: "#/components/schemas/ID"
         task:

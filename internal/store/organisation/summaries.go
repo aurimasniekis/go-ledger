@@ -64,6 +64,44 @@ func (s *Store) UsedBy(ctx context.Context, k organisation.Kind, ids []string) (
 	return out, err
 }
 
+// AssignmentIDs returns, for each object, what decides whether a model may
+// still be asked about it: the category's origin and identifier, and the
+// identifiers of the labels it has or a person removed. Definitions carry
+// their identifier only.
+func (s *Store) AssignmentIDs(ctx context.Context, t organisation.ObjectType, ids []string) (map[string]organisation.Assignments, error) {
+	if !t.Valid() {
+		return nil, fieldErr("object_type", "unknown object type")
+	}
+	out := make(map[string]organisation.Assignments, len(ids))
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		for _, id := range ids {
+			obj := organisation.ObjectRef{Type: t, ID: id}
+			e, err := loadEffective(ctx, tx, obj)
+			if err != nil {
+				return err
+			}
+			a := organisation.Assignments{Object: obj}
+			if c := e.category; c != nil {
+				a.Category = &organisation.CategoryAssignment{Origin: c.origin}
+				if c.categoryID.Valid {
+					a.Category.Category = &organisation.Definition{ID: c.categoryID.V}
+				}
+			}
+			for _, lid := range e.order {
+				l := organisation.LabelAssignment{Label: organisation.Definition{ID: lid}, Removed: e.labels[lid].removed}
+				if l.Removed {
+					a.Removed = append(a.Removed, l)
+				} else {
+					a.Labels = append(a.Labels, l)
+				}
+			}
+			out[id] = a
+		}
+		return nil
+	})
+	return out, err
+}
+
 // Summaries implements [organisation.Store]. A transaction's effective
 // organisation follows the pending rows it superseded, so transactions are
 // read one by one (as [Store.Categories] does); every other object type is
