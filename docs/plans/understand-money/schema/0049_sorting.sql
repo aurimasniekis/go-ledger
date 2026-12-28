@@ -150,10 +150,20 @@ CREATE INDEX assistant_sessions_started ON assistant_sessions (started_at);
 -- Whether the assistant has read a transaction. No row: it is waiting.
 CREATE TABLE assistant_answers (
     transaction_id TEXT PRIMARY KEY REFERENCES bank_transactions (id) ON DELETE RESTRICT,
-    outcome TEXT NOT NULL CHECK (outcome IN ('read', 'unsure', 'failed')),
+    outcome TEXT NOT NULL CHECK (outcome IN ('read', 'unsure', 'failed', 'asked')),
     attempts INTEGER NOT NULL DEFAULT 1 CHECK (attempts >= 1),
     session_id TEXT REFERENCES assistant_sessions (id) ON DELETE RESTRICT,
-    answered_at TEXT NOT NULL CHECK (length(answered_at) = 30 AND answered_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z')
+    -- A question to the person and the choices it offers: 2 to 4 objects, each
+    -- with category_id, label_id, kind or text. Go checks their shape. An
+    -- answered question keeps its text; resolved_at says that it is closed.
+    question TEXT CHECK (question IS NULL OR length(question) BETWEEN 1 AND 200),
+    options TEXT CHECK (options IS NULL OR (json_valid(options) AND json_type(options) = 'array')),
+    asked_at TEXT CHECK (asked_at IS NULL OR (length(asked_at) = 30 AND asked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+    resolved_at TEXT CHECK (resolved_at IS NULL OR (length(resolved_at) = 30 AND resolved_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+    answered_at TEXT NOT NULL CHECK (length(answered_at) = 30 AND answered_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+    CHECK ((outcome = 'asked') = (question IS NOT NULL)),
+    CHECK ((question IS NULL) = (options IS NULL) AND (question IS NULL) = (asked_at IS NULL)),
+    CHECK (resolved_at IS NULL OR asked_at IS NOT NULL)
 ) STRICT;
 
 CREATE INDEX assistant_answers_session ON assistant_answers (session_id);

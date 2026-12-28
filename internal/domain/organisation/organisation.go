@@ -129,6 +129,10 @@ type Definition struct {
 	// ParentID is a category's parent; nil for a top-level category, a label
 	// or a bucket.
 	ParentID *string
+	// Color and Icon are how a category or label looks (ADR-0121); a bucket
+	// has neither. Icon is an Iconify name or nil.
+	Color Color
+	Icon  *string
 	// ArchivedAt is when the definition was archived; nil while active.
 	ArchivedAt *time.Time
 	Version    int64
@@ -144,6 +148,11 @@ type Fields struct {
 	Name string
 	// ParentID makes a category a child of another (categories only).
 	ParentID *string
+	// Color of a category or label. Empty: a new one gets the least used
+	// color, an existing one keeps its own.
+	Color Color
+	// Icon of a category or label, an Iconify name; nil is none.
+	Icon *string
 }
 
 // NormalizeName collapses runs of white space and trims the ends.
@@ -183,6 +192,20 @@ func (f Fields) Validate(k Kind) []commitments.FieldError {
 		errs = append(errs, commitments.FieldError{Field: "parent_id", Message: "only a category has a parent"})
 	} else if f.ParentID != nil && !resource.ValidID(*f.ParentID) {
 		errs = append(errs, commitments.FieldError{Field: "parent_id", Message: "parent_id must be an identifier"})
+	}
+	switch {
+	case f.Color == "":
+	case !k.HasLook():
+		errs = append(errs, commitments.FieldError{Field: "color", Message: "only a category or a label has a color"})
+	case !f.Color.Valid():
+		errs = append(errs, commitments.FieldError{Field: "color", Message: "color must be one of the palette's names"})
+	}
+	switch {
+	case f.Icon == nil:
+	case !k.HasLook():
+		errs = append(errs, commitments.FieldError{Field: "icon", Message: "only a category or a label has an icon"})
+	case !ValidIcon(*f.Icon):
+		errs = append(errs, commitments.FieldError{Field: "icon", Message: "icon must be an Iconify name such as mdi:basket"})
 	}
 	return errs
 }
