@@ -124,6 +124,69 @@ const (
 	KindRejected ErrorKind = "rejected"
 )
 
+// Refusal says why a provider refused a request. The set is closed and
+// Ledger's own: an adapter names one only where the provider's documented
+// status or error code supports it, and [RefusalOther] otherwise. No text of
+// the provider's response ever goes into it.
+type Refusal string
+
+// Refusals.
+const (
+	RefusalModelNotFound Refusal = "model_not_found" // no such model, or the key has no access to it
+	RefusalKey           Refusal = "key_refused"     // the API key was not accepted
+	RefusalSpendLimit    Refusal = "spend_limit"     // billing, credit, spend or quota limit
+	RefusalRequest       Refusal = "request_refused" // the provider would not take this request or answer it
+	RefusalOther         Refusal = "refused"         // nothing documented says why
+)
+
+// Refused describes one refused request.
+type Refused struct {
+	Reason Refusal
+	// Status is the HTTP status; 0 when there was none (the request was not
+	// sent, or the refusal came inside a successful answer).
+	Status int
+	// Model is the model name that was sent, as the settings had it.
+	Model string
+}
+
+// providerTitle is a provider's name as written in a sentence.
+func providerTitle(name string) string {
+	switch name {
+	case "openrouter":
+		return "OpenRouter"
+	case "openai":
+		return "OpenAI"
+	case "anthropic":
+		return "Anthropic"
+	case ProviderTypeSafe:
+		return "TypeSafe"
+	}
+	return name
+}
+
+// Message says in plain words why provider refused and what to do about it.
+// It holds only Ledger's words, the status and the model name from the
+// settings.
+func (r Refused) Message(provider string) string {
+	who := providerTitle(provider) + " refused a question"
+	status := ""
+	if r.Status != 0 {
+		status = fmt.Sprintf(" (HTTP %d)", r.Status)
+	}
+	sent := fmt.Sprintf("The model name sent was %q: check it in the task's settings", r.Model)
+	switch r.Reason {
+	case RefusalModelNotFound:
+		return who + status + ": it has no model of that name, or the key has no access to it. " + sent + "."
+	case RefusalKey:
+		return who + status + ": the API key was not accepted, or may not be used for this. Check the key and what it permits."
+	case RefusalSpendLimit:
+		return who + status + ": a billing, credit, spend or quota limit is reached. Check billing and limits in your account with the provider."
+	case RefusalRequest:
+		return who + status + ": it would not take or answer the request. " + sent + ", and your limits with the provider."
+	}
+	return who + status + " without a reason Ledger can name. " + sent + ", and the key and your account with the provider."
+}
+
 // ProviderError is a classified adapter failure. Message must not carry
 // request content, keys or provider payloads.
 type ProviderError struct {
@@ -131,6 +194,10 @@ type ProviderError struct {
 	// RetryAfter is the provider's Retry-After, if it sent one.
 	RetryAfter time.Duration
 	Message    string
+	// Refusal and Status say why a [KindRejected] request was refused; an
+	// empty Refusal means [RefusalOther].
+	Refusal Refusal
+	Status  int
 }
 
 func (e *ProviderError) Error() string {
@@ -138,6 +205,21 @@ func (e *ProviderError) Error() string {
 		return "decision provider: " + string(e.Kind)
 	}
 	return fmt.Sprintf("decision provider: %s: %s", e.Kind, e.Message)
+}
+
+// refusedBy is what an adapter's error says of a refusal. Only the closed set
+// comes out, whatever the adapter put in.
+func refusedBy(err error, model string) *Refused {
+	r := &Refused{Reason: RefusalOther, Model: model}
+	var pe *ProviderError
+	if errors.As(err, &pe) {
+		r.Status = pe.Status
+		switch pe.Refusal {
+		case RefusalModelNotFound, RefusalKey, RefusalSpendLimit, RefusalRequest:
+			r.Reason = pe.Refusal
+		}
+	}
+	return r
 }
 
 // kindOf classifies any adapter error: an unclassified one is an outage.

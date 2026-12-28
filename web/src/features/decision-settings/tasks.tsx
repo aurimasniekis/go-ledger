@@ -233,6 +233,18 @@ const MEMBERS: FormMembers<DecisionTaskSettings, Draft> = {
   auto_apply_min_confidence: { label: 'Lowest confidence' },
 }
 const orNone = (sent: string | null, now: string) => (sent ?? '') === now
+// A model name that does not exist only shows when a question is refused, so the
+// field gives one as the provider writes them. Ledger does not check names.
+const MODEL_EXAMPLE: Record<string, string> = { openrouter: 'anthropic/claude-sonnet-4.5', openai: 'gpt-6-luna', anthropic: 'claude-haiku-5-5', typesafe: 'jev-1.14.0' }
+// The example stays on one line: cut at a hyphen it reads like a shorter name.
+const modelHint = (provider: string) =>
+  MODEL_EXAMPLE[provider] ? (
+    <>
+      The full name as the provider writes it, for example <span className="inline-block max-w-full [overflow-wrap:anywhere]">{MODEL_EXAMPLE[provider]}</span>. Saving does not check it.
+    </>
+  ) : (
+    'The model identifier at the provider.'
+  )
 const SAME_SENT: Same = { provider: orNone, model: orNone, fields: sameSet, timeout: sameDuration, auto_apply_min_confidence: sameDecimal }
 const draftOf = (s: DecisionTaskSettings): Draft => ({
   enabled: s.enabled,
@@ -362,7 +374,7 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
               {locked('model') ? (
                 <LockedMember label="Model" name="model" s={s}>{s.model || 'Not chosen'}</LockedMember>
               ) : (
-                <Field label="Model" name="model" error={errs.model} hint="The model identifier at the provider.">
+                <Field label="Model" name="model" error={errs.model} hint={modelHint(v.provider)}>
                   {(p) => <Input {...p} autoCapitalize="none" autoComplete="off" spellCheck={false} value={v.model} onChange={(e) => set({ model: e.target.value })} />}
                 </Field>
               )}

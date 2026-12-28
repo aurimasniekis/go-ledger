@@ -151,12 +151,17 @@ func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Res
 // 502 and 529, so those and every other 5xx are outages, not retried
 // (conservative). Authentication, permission, request and unknown-model
 // errors are rejections.
+//
+// A rejection names its reason only where documented: error.code
+// model_not_found, 401 the key, the quota codes above a spend limit, 400, 413
+// and 422 the request. 403 is documented for an unsupported region, so it says
+// no more than its status.
 func (c *Client) classify(status int, retryAfter string, raw []byte) error {
 	code := "http_" + strconv.Itoa(status)
 	switch status {
 	case http.StatusTooManyRequests:
 		if k, t := errorCodes(raw); noRetry[k] || noRetry[t] {
-			return fail(decisions.KindRejected, "quota_or_spend_limit", 0)
+			return refused(status, decisions.RefusalSpendLimit, "quota_or_spend_limit")
 		}
 		return fail(decisions.KindRetryable, code, c.retryAfter(retryAfter))
 	case http.StatusServiceUnavailable:
@@ -165,18 +170,31 @@ func (c *Client) classify(status int, retryAfter string, raw []byte) error {
 	if status >= 500 || status == http.StatusRequestTimeout {
 		return fail(decisions.KindUnavailable, code, 0)
 	}
-	return fail(decisions.KindRejected, code, 0)
+	why := decisions.RefusalOther
+	switch c, _ := errorCodes(raw); {
+	case c == "model_not_found":
+		why = decisions.RefusalModelNotFound
+	case status == http.StatusUnauthorized:
+		why = decisions.RefusalKey
+	case status == http.StatusBadRequest, status == http.StatusRequestEntityTooLarge, status == http.StatusUnprocessableEntity:
+		why = decisions.RefusalRequest
+	}
+	return refused(status, why, code)
+}
+
+func refused(status int, why decisions.Refusal, code string) error {
+	return &decisions.ProviderError{Kind: decisions.KindRejected, Message: code, Refusal: why, Status: status}
 }
 
 // noRetry are the error codes or types of a 429 that waiting does not fix.
 var noRetry = map[string]bool{
 	"insufficient_quota": true, "credit_balance_exhausted": true,
 	"organization_spend_limit_exceeded": true, "project_spend_limit_exceeded": true,
-	"organization_usage_limit_exceeded": true,
+	"organization_usage_limit_exceeded": true, "api_key_spend_limit_exceeded": true,
 }
 
-// errorCodes reads error.code and error.type of an error body; only used to
-// tell a spent budget from a rate limit, never reported.
+// errorCodes reads error.code and error.type of an error body; only compared
+// with documented values, never reported.
 func errorCodes(raw []byte) (code, typ string) {
 	var e struct {
 		Error struct {
@@ -239,7 +257,7 @@ func parse(raw []byte) (decisions.Response, error) {
 	case "", "completed":
 	case "incomplete":
 		if w.IncompleteDetail != nil && w.IncompleteDetail.Reason == "content_filter" {
-			return decisions.Response{}, fail(decisions.KindRejected, "content_filter", 0)
+			return decisions.Response{}, refused(0, decisions.RefusalRequest, "content_filter")
 		}
 		return decisions.Response{}, fail(decisions.KindUnavailable, "incomplete", 0)
 	default:
@@ -253,7 +271,7 @@ func parse(raw []byte) (decisions.Response, error) {
 		for _, c := range o.Content {
 			switch c.Type {
 			case "refusal":
-				return decisions.Response{}, fail(decisions.KindRejected, "refusal", 0)
+				return decisions.Response{}, refused(0, decisions.RefusalRequest, "refusal")
 			case "output_text":
 				text = append(text, c.Text)
 			}

@@ -58,7 +58,7 @@ func (m *MatchAssist) Choose(ctx context.Context, q automatch.Question) (automat
 	}
 	sg := res.Suggestion
 	if sg == nil {
-		return automatch.Pick{}, m.reason(res.Reason)
+		return automatch.Pick{}, m.reason(res)
 	}
 	m.count(QuestionAsked)
 	// The decision record is a trace of the question; the match review queue
@@ -76,7 +76,8 @@ func (m *MatchAssist) Choose(ctx context.Context, q automatch.Question) (automat
 
 // reason maps the decision layer's closed reason to the assist's outcome,
 // counts it and logs the code.
-func (m *MatchAssist) reason(r decisions.Reason) automatch.Outcome {
+func (m *MatchAssist) reason(res decisions.Result) automatch.Outcome {
+	r := res.Reason
 	out, metric := automatch.OutcomeNoPick, QuestionFailed
 	switch r {
 	case decisions.ReasonTimeout:
@@ -94,7 +95,7 @@ func (m *MatchAssist) reason(r decisions.Reason) automatch.Outcome {
 	case decisions.ReasonDisabled:
 		out, metric = automatch.OutcomeDisabled, QuestionSkipped
 	}
-	m.warn("matching assist gave no suggestion", "reason", string(r))
+	m.warn("matching assist gave no suggestion", reasonAttrs(res)...)
 	m.count(metric)
 	return out
 }

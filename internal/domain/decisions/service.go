@@ -275,6 +275,8 @@ type Result struct {
 	Reason     Reason
 	// Provider is the route's provider that answered, or the last one tried.
 	Provider string
+	// Refused says why, when Reason is [ReasonRejected].
+	Refused *Refused
 	// Attempts counts provider calls made.
 	Attempts int
 	// Withheld names input fields that were not sent (never their values).
@@ -447,6 +449,7 @@ func (s *Service) call(ctx context.Context, t Task, tc TaskConfig, r Route, req 
 		kind, after := kindOf(err)
 		switch kind {
 		case KindRejected:
+			res.Refused = refusedBy(err, r.Model)
 			return ReasonRejected, Response{}, nil
 		case KindRetryable:
 			if attempt >= tc.Retries {

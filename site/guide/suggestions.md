@@ -25,6 +25,20 @@ When the tab is empty it says what Ledger knows: a task is off, has no consent o
 
 Each suggestion about a transaction shows its payee or description, date, amount and account, with a link to the transaction (this needs the `connections:read` permission, and `banking:read` for the bank's text).
 
+## When a provider refuses
+
+A refused question makes no suggestion. The run's result, `ledger suggestions run-status`, the API and the server log say why, as far as the provider's documented status and error codes tell:
+
+| Reason | What to do |
+| --- | --- |
+| Model not found (`model_not_found`) | Check the model name, shown in the message, in the task's settings. Write it in full, as the provider does (for example `claude-haiku-5-5`, not `haiku-5-5`). |
+| Key refused (`key_refused`) | Check the API key in the provider's settings and what it permits. |
+| Spend or quota limit (`spend_limit`) | Check billing and limits in your account with the provider. |
+| Request refused (`request_refused`) | Check the model name and your limits with the provider: some providers answer this way for both. |
+| Refused (`refused`) | Nothing documented says why. The HTTP status is shown; check the model, the key and your account. |
+
+Not every provider documents a code for every case. TypeSafe, for one, documents none for an unknown model, so it shows as one of the last two. Ledger never shows or logs what the provider's answer said. Saving a model name does not check it.
+
 ## Suggestions
 
 A suggestion is a model's proposal for a category or labels. It is **never an assignment**: nothing changes until you **Accept** it or **Give my own** answer, and the provider and model behind it stay recorded. Suggestions are not bank facts, payments or matches. They exist only when you have turned on an optional decision task, chosen a provider and recorded consent to send the listed fields; with none configured the list is empty and everything else works as before ([settings and rules](/guide/settings)).
