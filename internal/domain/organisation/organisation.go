@@ -187,6 +187,13 @@ func (f Fields) Validate(k Kind) []commitments.FieldError {
 	return errs
 }
 
+// Effective is a transaction's effective category and labels by identifier, as
+// the spending query reads them in bulk.
+type Effective struct {
+	CategoryID string
+	LabelIDs   []string
+}
+
 // ListFilter selects definitions for [Store.ListDefinitions], in ID order.
 type ListFilter struct {
 	After string

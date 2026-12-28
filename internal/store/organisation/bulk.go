@@ -8,19 +8,13 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 )
 
-// Effective is a transaction's effective category and labels by identifier.
-type Effective struct {
-	CategoryID string
-	LabelIDs   []string
-}
-
 // AllTransactions returns the effective category and labels of every
 // transaction that has one, as [Store.Get] reports them (what is inherited
 // from superseded pending rows included, removed labels left out), in a fixed
 // number of queries. Spending reads it: one query per transaction would not do
 // for a span of two years.
-func (s *Store) AllTransactions(ctx context.Context) (map[string]Effective, error) {
-	out := map[string]Effective{}
+func (s *Store) AllTransactions(ctx context.Context) (map[string]organisation.Effective, error) {
+	out := map[string]organisation.Effective{}
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		preds, next := map[string][]string{}, map[string]string{}
 		err := each(ctx, tx, "SELECT id, superseded_by FROM bank_transactions WHERE superseded_by IS NOT NULL ORDER BY id", func(r *sql.Rows) error {
@@ -91,7 +85,7 @@ func (s *Store) AllTransactions(ctx context.Context) (map[string]Effective, erro
 }
 
 // mergeLineage is [loadEffective] over rows already read.
-func mergeLineage(id string, preds map[string][]string, categories map[string]catRow, labels map[string][]labelRow) Effective {
+func mergeLineage(id string, preds map[string][]string, categories map[string]catRow, labels map[string][]labelRow) organisation.Effective {
 	ids, frontier := []string{id}, []string{id}
 	for depth := 0; depth < 8 && len(frontier) > 0; depth++ {
 		var next []string
@@ -122,7 +116,7 @@ func mergeLineage(id string, preds map[string][]string, categories map[string]ca
 			}
 		}
 	}
-	var e Effective
+	var e organisation.Effective
 	if category != nil && category.categoryID.Valid {
 		e.CategoryID = category.categoryID.V
 	}

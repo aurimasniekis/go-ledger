@@ -121,6 +121,8 @@ func Reconcile(stored []Proposal, found []Series) Change {
 var (
 	// ErrNotOpen: only an open proposal can be accepted or dismissed.
 	ErrNotOpen = errors.New("the proposal was accepted or dismissed already")
+	// ErrUnknownCommitment: the commitment named on accepting does not exist.
+	ErrUnknownCommitment = errors.New("there is no such commitment")
 )
 
 // Store keeps proposals.
