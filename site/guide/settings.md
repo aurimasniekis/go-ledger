@@ -2,7 +2,9 @@
 
 ## Settings
 
-**Settings** (administrators) groups the runtime settings: banking, rates, sign-in, OIDC, decision providers, events and more. Each shows its effective value and where it comes from.
+**Settings** is one list beside the page, in five groups: **Money and banks** (currency and time zone, account purposes, bank refresh, bank applications, exchange rates), **Sorting** (merchants and logos, model providers), **What Ledger does** ([background jobs](#background-jobs), [alerts](/guide/suggestions#alerts), event publishing), **People and access** (users, roles, sign-in, single sign-on, API tokens, MCP access) and **This installation** (logging, deployment). You see the pages your role allows. On a phone the list is a page of its own, and each page has a way back to it. Addresses from earlier versions lead to the new ones.
+
+Each setting shows its effective value and where it comes from.
 
 <Shot name="settings" alt="The settings screen with the settings pages in three cards" />
 
@@ -11,6 +13,14 @@
 - **Secrets are write-only.** A secret can be set, replaced or cleared, and is never shown again.
 - **Sensitive changes** ask for confirmation and a recent sign-in, and a change that cannot be applied reports a stable failure code instead of pretending.
 - **Concurrent edits** are refused with the current version, never overwritten.
+
+## Background jobs
+
+**Settings › Background jobs** lists what Ledger does on its own: bank refresh, payment matching, merchant lookup, exchange rates, the alert checks, event publishing, clean-up and others. Each job says what it did last, when it runs next, and how its last runs went. Choose one to read a run: when it started, how long it took, who or what started it, and its log. Log lines hold counts and codes, never a shop name, an amount or bank text.
+
+**Run now** starts a job where that makes sense, and needs the `jobs:write` grant. Where it is off, the page says why: the job runs by itself, it is switched off, or what it needs is not set up. A run that was going when Ledger stopped is shown as **Interrupted**.
+
+Runs are kept for 30 days (`jobs.retention`), and the newest 20 of each job, for one bank or as a whole, are always kept. The same is in the API (`/api/v1/jobs`), the command line (`ledger jobs`) and the MCP tools, which can read but not start.
 
 ## Matching rules
 

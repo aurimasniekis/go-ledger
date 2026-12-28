@@ -49,4 +49,25 @@ A model may also propose which of several commitments a payment belongs to. That
 
 ## Alerts
 
-Alerts have their own tab in the Review row (**Payment matches · Suggestions · Alerts**). They are Ledger's own notices, of three kinds: a bank consent about to expire, a commitment whose amount changed, and an unmatched overdue occurrence. A model may add wording, which is labelled as such. You can dismiss an alert (a dismissal cannot be undone from the screen) or fix its cause.
+Alerts have their own page under **Review** (**Payment matches · Suggestions · Alerts**). They are Ledger's own notices, worded from the facts. A model may add wording, which is labelled as such. You can dismiss an alert (a dismissal cannot be undone from the screen, and the same situation is not raised again) or fix its cause, which closes it at the next check. Checks run after each bank refresh that stored something and every `alerts.interval` (one hour).
+
+**Settings › Alerts** shows each kind as one sentence with its limit in it, a switch, whether it is also sent to Pulse, when it was checked and how many are open. Switching a kind off resolves its open alerts at the next check.
+
+| Kind | Raised when | Default |
+| --- | --- | --- |
+| Bank consent ends | a bank's consent ends within 14 days or has ended | on |
+| Price changed | a payment differs from what the commitment expects | on |
+| Overdue, no payment found | a commitment is 3 days overdue | on |
+| Due soon | a commitment is due within 3 days and not paid | off |
+| Bank refresh fails | a bank has given no new data for 48 hours | on |
+| Budget nearly used | 80 % of a budget is used | on |
+| Budget over | more than a budget is used | on |
+| Unusually large payment | a payment is more than 3 times what is usual at that shop, after 5 earlier ones | off |
+| New recurring cost found | a series of payments looks like a commitment | on |
+| Contract ends soon | a contract ends within 60 days | on |
+| The assistant stopped | its token is refused or a limit is reached | on |
+| Low balance | an everyday account falls below 200 EUR; accounts in another currency are not checked | off |
+| Charged twice | the same shop takes the same amount twice within 2 days | off |
+| A job keeps failing | a job fails 3 times in a row, for one bank or as a whole | on |
+
+The budget and assistant kinds are checked only where those features are present; until then their row says so.

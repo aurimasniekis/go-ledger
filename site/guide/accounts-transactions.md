@@ -10,7 +10,7 @@ Each account has a **purpose**: Day-to-day, Savings, Emergency fund, Credit card
 
 To change it, open the account and choose a purpose in the **Purpose** card (on a phone: **Change** under the account's name). It saves at once; a notice offers **Undo**. Your choice is your correction: it is drawn with a dashed violet outline, the bank's type stays visible beside it ("bank type Savings (SVGS)", "Set by you"), and **Use bank default** removes it again. Every change is in the audit log (**History**, for administrators). If the purpose was changed somewhere else in the meantime, Ledger shows the latest one and tells you; nothing is overwritten silently.
 
-**What counts in Balance** is a setting per purpose, under **Settings › Purposes**. By default only day-to-day accounts count toward Balance on Home and the outlook. Credit cards and loans are money owed: they are shown as **Owed**, with the sign your bank reports, and never added to Balance. Turning a purpose on or off changes Balance once the server has confirmed it.
+**What counts in Balance** is a setting per purpose, under **Settings › Account purposes**. By default only day-to-day accounts count toward Balance on Home and the outlook. Credit cards and loans are money owed: they are shown as **Owed**, with the sign your bank reports, and never added to Balance. Turning a purpose on or off changes Balance once the server has confirmed it.
 
 ## What you see, and why you can trust it
 
