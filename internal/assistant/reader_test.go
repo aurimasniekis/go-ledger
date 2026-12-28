@@ -40,7 +40,7 @@ func (b *memBook) Next(_ context.Context, n int) (Batch, error) {
 	return batch, nil
 }
 
-func (b *memBook) Begin(_ context.Context, _ string, batch Batch) (string, Desk, error) {
+func (b *memBook) Begin(_ context.Context, _ Start, batch Batch) (string, Desk, error) {
 	b.sizes = append(b.sizes, len(batch.Transactions))
 	return fmt.Sprintf("session-%d", len(b.sizes)), b, nil
 }

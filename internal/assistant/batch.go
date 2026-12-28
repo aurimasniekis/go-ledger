@@ -144,6 +144,8 @@ type Answer struct {
 	// At most one of the two is set.
 	MerchantID   string
 	MerchantName string
+	// Spelling is another way the text writes the merchant with MerchantID.
+	Spelling string
 	// Website is the plain host name of the merchant.
 	Website    string
 	CategoryID string
@@ -162,7 +164,8 @@ type Answer struct {
 type Proposal struct {
 	TransactionIDs []string
 	Name           string
-	LooksLike      string
+	// LooksLike is subscription, service or contract.
+	LooksLike string
 }
 
 // Question is something only the person can decide, with the answers they can
@@ -188,6 +191,14 @@ type Refusal struct {
 	TransactionID string
 	Field         Field
 	Reason        string
+}
+
+// Start is what is recorded about a session before it starts.
+type Start struct {
+	Model, Version string
+	// MaxCostMicroUSD is the most the session may cost. It counts until the
+	// real cost is known, also when Ledger ends in between.
+	MaxCostMicroUSD int64
 }
 
 // Desk is what a session can reach. An implementation must not trust the

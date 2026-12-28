@@ -78,18 +78,27 @@ type Rule struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	Version   int64
+	// MerchantName and SetMerchantName are the names of the merchants, filled
+	// in on read.
+	MerchantName    string
+	SetMerchantName string
 }
 
 // Transaction is what rules look at.
 type Transaction struct {
-	// Text is the bank's text as it is.
-	Text       string
-	Amount     money.Money
-	MerchantID string
+	// Text is the bank's text as it is, Counterparty the bank's name of the
+	// other party. Words may be in either.
+	Text         string
+	Counterparty string
+	Amount       money.Money
+	MerchantID   string
 	// MerchantOrigin is where the merchant comes from; empty when automatic
 	// lookup or nothing gave it.
 	MerchantOrigin organisation.Origin
 }
+
+// key is what words are looked for in. The separator is in no word.
+func (t Transaction) key() string { return WordsKey(t.Text) + " | " + WordsKey(t.Counterparty) }
 
 // WordsKey is the form words are stored and compared in: NFC, lower case,
 // single spaces.
@@ -177,7 +186,7 @@ func (m Match) currency() money.Currency {
 
 // Matches reports whether the condition holds for t.
 func (m Match) Matches(t Transaction) bool {
-	return m.matches(t, WordsKey(t.Text), t.MerchantID)
+	return m.matches(t, t.key(), t.MerchantID)
 }
 
 func (m Match) matches(t Transaction, text, merchantID string) bool {
@@ -213,6 +222,13 @@ func directionOf(m money.Money) Direction {
 		return DirectionIn
 	}
 	return DirectionOut
+}
+
+// ContainsWords reports whether words stand in text as whole words, whatever
+// their case.
+func ContainsWords(text, words string) bool {
+	k := WordsKey(words)
+	return k != "" && containsWords(WordsKey(text), k)
 }
 
 // containsWords reports whether words is in text and does not start or end in
@@ -291,7 +307,7 @@ func NewSorter(rules []Rule) Sorter {
 // merchant.
 func (s Sorter) Sort(t Transaction) Result {
 	var res Result
-	text, merchantID := WordsKey(t.Text), t.MerchantID
+	text, merchantID := t.key(), t.MerchantID
 	matched := make([]bool, len(s.rules))
 	for i, r := range s.rules {
 		if matched[i] = r.Match.Words != "" && r.Match.matches(t, text, ""); matched[i] && res.Merchant == nil && r.Set.MerchantID != "" {

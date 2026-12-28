@@ -22,7 +22,8 @@ var _ enrichment.Store = (*Store)(nil)
 // failed re-lookup, if any, is also before recheckBefore (a failure backs the
 // row off for the recheck interval, like any other), oldest
 // attempt first, so a small batch reaches every row over several passes.
-// Transactions that a booking replaced are left out.
+// Transactions that a booking replaced are left out, and those the assistant
+// or a rule named the merchant of (ADR-0122).
 func (s *Store) Pending(ctx context.Context, limit int, recheckBefore time.Time, recheckNone bool, changedBefore time.Time) ([]enrichment.Candidate, error) {
 	var out []enrichment.Candidate
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -34,7 +35,7 @@ func (s *Store) Pending(ctx context.Context, limit int, recheckBefore time.Time,
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT t.id, t.raw_description, t.counterparty_name
 FROM bank_transactions t LEFT JOIN merchant_enrichments e ON e.transaction_id = t.id
-WHERE t.superseded_by IS NULL AND t.booking_status <> 'cancelled'
+WHERE t.superseded_by IS NULL AND t.booking_status <> 'cancelled' AND coalesce(e.source, '') NOT IN ('assistant', 'rule')
   AND (e.transaction_id IS NULL
        OR e.recheck = 1
        OR ((e.status = 'unavailable' OR (e.status = 'none' AND ?)) AND coalesce(e.last_failed_at, e.retrieved_at) < ?)

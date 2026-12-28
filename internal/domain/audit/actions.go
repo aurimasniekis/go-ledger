@@ -165,6 +165,21 @@ const (
 	RuleUnarchived Action = "rule.unarchived"
 	RuleDeleted    Action = "rule.deleted"
 
+	// Sorting (task B, ADR-0122 and ADR-0123). A rule event targets the
+	// sorting rule and says who made it; a run event targets the run with its
+	// kind and counts; a consent event targets the consent, an answered
+	// question the transaction. Never a name, a text, an amount or a value.
+	SortingRuleCreated        Action = "sorting_rule.created"
+	SortingRuleUpdated        Action = "sorting_rule.updated"
+	SortingRuleDeleted        Action = "sorting_rule.deleted"
+	SortingRunStarted         Action = "sorting_run.started"
+	SortingRunEnded           Action = "sorting_run.ended"
+	SortingRunUndone          Action = "sorting_run.undone"
+	SortingValueUndone        Action = "sorting_run.value_undone"
+	AssistantConsentGranted   Action = "assistant.consent_granted"
+	AssistantConsentRevoked   Action = "assistant.consent_revoked"
+	AssistantQuestionAnswered Action = "assistant.question_answered"
+
 	// Bank connections (B4, ADR-0040). The target is the connection. Details:
 	// provider and application (names only: never a session, code, account or
 	// institution), reconnect (true when the consent renewed an existing
@@ -410,7 +425,7 @@ var Definitions = map[Action][]Field{
 	MerchantReviewCleared:            merchantFields(),
 	TransactionTransferMarkSet:       {f("mark", transferMarks...), f("previous", append([]string{"none"}, transferMarks...)...), f("via", matchVias...)},
 	TransactionTransferMarkCleared:   {f("previous", transferMarks...), f("via", matchVias...)},
-	MerchantCreated:                  {f("via", matchVias...), f("origin", "user", "decision")},
+	MerchantCreated:                  {f("via", matchVias...), f("origin", "user", "decision", "assistant")},
 	MerchantUpdated:                  {f("via", matchVias...), f("fields")},
 	MerchantArchived:                 {f("via", matchVias...)},
 	MerchantUnarchived:               {f("via", matchVias...)},
@@ -431,6 +446,16 @@ var Definitions = map[Action][]Field{
 	RuleArchived:                 ruleFields(),
 	RuleUnarchived:               ruleFields(),
 	RuleDeleted:                  ruleFields(),
+	SortingRuleCreated:           {f("made_by", "person", "learned"), f("via", matchVias...)},
+	SortingRuleUpdated:           {f("made_by", "person", "learned"), f("via", matchVias...)},
+	SortingRuleDeleted:           {f("made_by", "person", "learned"), f("via", matchVias...)},
+	SortingRunStarted:            {f("kind", "rules", "assistant"), f("trigger", "refresh", "person"), f("planned"), f("via", matchVias...)},
+	SortingRunEnded:              {f("kind", "rules", "assistant"), f("state", "finished", "stopped", "failed", "interrupted"), f("done"), f("changed"), f("via", matchVias...)},
+	SortingRunUndone:             {f("kind", "rules", "assistant"), f("restored"), f("left"), f("removed"), f("kept"), f("via", matchVias...)},
+	SortingValueUndone:           {f("kind", "rules", "assistant"), f("restored"), f("left"), f("via", matchVias...)},
+	AssistantConsentGranted:      {f("fields"), f("text_version"), f("via", matchVias...)},
+	AssistantConsentRevoked:      {f("via", matchVias...)},
+	AssistantQuestionAnswered:    {f("answer", "category", "label", "kind", "text"), f("via", matchVias...)},
 	DeferralPlanCreated:          deferralFields(),
 	DeferralPlanRevised:          deferralFields(f("fields")),
 	DeferralPlanUndone:           deferralFields(),

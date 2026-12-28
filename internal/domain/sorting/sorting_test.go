@@ -281,15 +281,15 @@ func TestTry(t *testing.T) {
 		rule("old", Match{MerchantID: "m1"}, Set{CategoryID: "fuel"}),
 		rule("words", Match{Words: "car wash"}, Set{CategoryID: "car"}),
 	}
-	wash := stored("wash", "-9", Held{"car", ruled})
+	wash := stored("wash", "-9", Held{Value: "car", Origin: ruled})
 	wash.Text = "Voltra car wash"
 	p := Try(tried, others, []string{"old"}, []Stored{
-		stored("tank", "-58.20", Held{"fuel", model}),
+		stored("tank", "-58.20", Held{Value: "fuel", Origin: model}),
 		stored("limit", "-15.00", Held{}),
-		stored("snack", "-8.40", Held{"fuel", ruled}),
-		stored("mine", "-5", Held{"fuel", user}),
-		stored("mine too", "-4", Held{"snacks", user}),
-		stored("none", "-3", Held{"", user}),
+		stored("snack", "-8.40", Held{Value: "fuel", Origin: ruled}),
+		stored("mine", "-5", Held{Value: "fuel", Origin: user}),
+		stored("mine too", "-4", Held{Value: "snacks", Origin: user}),
+		stored("none", "-3", Held{Value: "", Origin: user}),
 		wash,
 		{ID: "elsewhere", Transaction: Transaction{Amount: *eur("-1"), MerchantID: "m2"}},
 	})
@@ -309,7 +309,7 @@ func TestTry(t *testing.T) {
 
 	label := []Rule{rule("l", Match{MerchantID: "m1"}, Set{LabelIDs: []string{"trip"}})}
 	has, removed := stored("has", "-1", Held{}), stored("removed", "-2", Held{})
-	has.Labels, removed.RemovedLabels = []Held{{"trip", model}}, []string{"trip"}
+	has.Labels, removed.RemovedLabels = []Held{{Value: "trip", Origin: model}}, []string{"trip"}
 	if p := Try(label, nil, nil, []Stored{has, removed, stored("new", "-3", Held{})}); p.Changes != 1 || p.Fits != 1 || p.Kept != 1 {
 		t.Errorf("labels: %+v", p)
 	}

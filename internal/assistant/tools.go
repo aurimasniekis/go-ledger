@@ -49,9 +49,10 @@ type refIn struct {
 }
 
 type merchantIn struct {
-	ID      string `json:"id,omitempty" jsonschema:"a known merchant, such as m1"`
-	Name    string `json:"name,omitempty" jsonschema:"the brand, for a merchant that is not known"`
-	Website string `json:"website,omitempty" jsonschema:"plain host name such as example.com, only when certain"`
+	ID       string `json:"id,omitempty" jsonschema:"a known merchant, such as m1"`
+	Name     string `json:"name,omitempty" jsonschema:"the brand, for a merchant that is not known"`
+	Website  string `json:"website,omitempty" jsonschema:"plain host name such as example.com, only when certain"`
+	Spelling string `json:"spelling,omitempty" jsonschema:"only with id: how the text writes this shop, copied from the text, when a later payment could not be recognised without it"`
 }
 
 type answerIn struct {
@@ -86,7 +87,7 @@ type saveOut struct {
 type proposeIn struct {
 	Refs      []string `json:"refs" jsonschema:"the payments of the series, at least one from the batch"`
 	Name      string   `json:"name" jsonschema:"a short name for the commitment"`
-	LooksLike string   `json:"looks_like" jsonschema:"what it seems to be, such as a monthly subscription"`
+	LooksLike string   `json:"looks_like" jsonschema:"subscription, service or contract"`
 }
 
 type optionIn struct {
@@ -119,6 +120,9 @@ type commitmentOut struct {
 	Currency string `json:"currency"`
 	Due      string `json:"due"`
 }
+
+// looksLike are the kinds of a proposal (migration 0050).
+var looksLike = []string{"subscription", "service", "contract"}
 
 // errDesk is all the assistant learns about a failure inside Ledger.
 var errDesk = errors.New("that could not be done now")
@@ -261,11 +265,10 @@ func (s *session) propose(ctx context.Context, in proposeIn) (map[string]bool, e
 	if why != "" {
 		return nil, fmt.Errorf("name %s", why)
 	}
-	looks, why := checkTitle(in.LooksLike, maxTitle)
-	if why != "" {
-		return nil, fmt.Errorf("looks_like %s", why)
+	if !slices.Contains(looksLike, in.LooksLike) {
+		return nil, errors.New("looks_like must be subscription, service or contract")
 	}
-	p := Proposal{Name: name, LooksLike: looks}
+	p := Proposal{Name: name, LooksLike: in.LooksLike}
 	inBatch := false
 	for _, ref := range in.Refs {
 		id, ok := s.transactions.id(ref)
@@ -569,6 +572,15 @@ func (c *checker) merchant(in merchantIn, out *Answer) {
 			return
 		}
 		out.MerchantName = name
+	}
+	if in.Spelling != "" {
+		if s, why := checkSpelling(in.Spelling, c.t.Text); in.ID == "" {
+			c.refuse(FieldMerchant, "takes a spelling only with an id")
+		} else if why != "" {
+			c.refuse(FieldMerchant, "has a spelling that "+why)
+		} else {
+			out.Spelling = s
+		}
 	}
 	if in.Website != "" && c.open(FieldWebsite) {
 		site, why := checkWebsite(in.Website)

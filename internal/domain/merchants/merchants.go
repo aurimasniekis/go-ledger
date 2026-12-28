@@ -23,6 +23,13 @@ const (
 	MaxCandidates = 5
 )
 
+// Sources of an answer that lookups never replace (ADR-0122): the assistant,
+// and a rule of the person's.
+const (
+	SourceAssistant = "assistant"
+	SourceRule      = "rule"
+)
+
 // TargetType is the audit target type of merchant reviews; the target ID is
 // the bank transaction's.
 const TargetType = "transaction"

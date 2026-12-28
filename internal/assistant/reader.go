@@ -45,7 +45,7 @@ type Book interface {
 	// transactions ends the run.
 	Next(ctx context.Context, n int) (Batch, error)
 	// Begin records a session before it starts and returns its desk.
-	Begin(ctx context.Context, model string, b Batch) (id string, d Desk, err error)
+	Begin(ctx context.Context, s Start, b Batch) (id string, d Desk, err error)
 	// End records how the session ended and what became of each transaction.
 	End(ctx context.Context, id string, b Batch, o Outcome) error
 }
@@ -154,7 +154,7 @@ func (c Code) stops() bool {
 
 func readBatch(ctx context.Context, book Book, o Options, b Batch, left int64) (Outcome, error) {
 	o.MaxCostMicroUSD = min(o.MaxCostMicroUSD, left)
-	id, desk, err := book.Begin(ctx, o.Model, b)
+	id, desk, err := book.Begin(ctx, Start{Model: o.Model, Version: ProgramVersion, MaxCostMicroUSD: o.MaxCostMicroUSD}, b)
 	if err != nil {
 		return Outcome{}, err
 	}

@@ -114,6 +114,14 @@ func Ready(merchantID string, choices []Choice, rules []Rule) (Fields, bool) {
 	return f, !conflict
 }
 
+// Proposal is a rule that earlier choices add up to.
+type Proposal struct {
+	Fields
+	MerchantName string
+	// Choices is how many payments the person gave this category.
+	Choices int
+}
+
 func plain(merchantID, categoryID string) Fields {
 	return Fields{Match: Match{MerchantID: merchantID}, Set: Set{CategoryID: categoryID}, Enabled: true}
 }

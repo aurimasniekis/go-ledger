@@ -13,6 +13,16 @@ type Held struct {
 	// Origin is empty when nothing is recorded; Value may be empty when the
 	// person chose none.
 	Origin organisation.Origin
+	// Source names the rule or the session of an automatic value.
+	Source string
+	// Inherited is true for the value of the pending transaction this one
+	// replaced.
+	Inherited bool
+}
+
+// open reports whether a rule or the assistant (origin o) may write value.
+func (h Held) open(value string, o organisation.Origin) bool {
+	return h.Value != value && (h.Origin == "" || organisation.CanReplace(h.Origin, o))
 }
 
 // Stored is a stored transaction with what it has now.
@@ -20,11 +30,62 @@ type Stored struct {
 	ID   string
 	Date calendar.Date
 	Transaction
-	Category Held
-	Title    Held
-	Labels   []Held
+	MerchantName string
+	Category     Held
+	Title        Held
+	Branch       Held
+	Kind         Held
+	// FeeOf is the payment this fee was charged for.
+	FeeOf  Held
+	Labels []Held
 	// RemovedLabels are labels the person took off.
 	RemovedLabels []string
+	// Turned are the values by field that the person turned down or undid. No
+	// rule and no session gives them again.
+	Turned map[Field][]string
+}
+
+// Of returns what a field holds, of labels nothing.
+func (s Stored) Of(f Field) Held {
+	switch f {
+	case FieldTitle:
+		return s.Title
+	case FieldBranch:
+		return s.Branch
+	case FieldKind:
+		return s.Kind
+	case FieldMerchant:
+		return Held{Value: s.MerchantID, Origin: s.MerchantOrigin}
+	case FieldCategory:
+		return s.Category
+	case FieldFeeOf:
+		return s.FeeOf
+	}
+	return Held{}
+}
+
+// Label returns what holds for a label: the person's removal is a value of
+// theirs without the label.
+func (s Stored) Label(id string) Held {
+	if i := slices.IndexFunc(s.Labels, func(h Held) bool { return h.Value == id }); i >= 0 {
+		return s.Labels[i]
+	}
+	if slices.Contains(s.RemovedLabels, id) {
+		return Held{Origin: organisation.OriginUser}
+	}
+	return Held{}
+}
+
+// Takes reports whether a value of origin o may be written: it is not there
+// already, it was not turned down, and what holds may be replaced.
+func (s Stored) Takes(f Field, value string, o organisation.Origin) bool {
+	if value == "" || slices.Contains(s.Turned[f], value) {
+		return false
+	}
+	if f == FieldLabels {
+		return s.Label(value).open(value, o)
+	}
+	return s.Of(f).open(value, o)
 }
 
 // Verdict says what saving rules would do to one transaction.
@@ -34,7 +95,7 @@ type Verdict string
 const (
 	VerdictChanges Verdict = "changes"
 	VerdictFits    Verdict = "fits"
-	// VerdictKept: the person set another value, which stays.
+	// VerdictKept: the person set another value or turned this one down.
 	VerdictKept Verdict = "kept"
 	// VerdictOther: a more specific rule decides.
 	VerdictOther Verdict = "other_rule"
@@ -109,7 +170,7 @@ func try(mine, every Sorter, ids map[string]bool, st Stored) (Tried, bool) {
 	}
 	out := Tried{Stored: st, Result: res, Verdict: VerdictFits}
 	kept, decides, wanted := false, false, false
-	look := func(own, all *Decision, held Held) {
+	look := func(f Field, own, all *Decision) {
 		if own == nil {
 			return
 		}
@@ -121,26 +182,24 @@ func try(mine, every Sorter, ids map[string]bool, st Stored) (Tried, bool) {
 			return
 		}
 		decides = true
+		held := st.Of(f)
+		if f == FieldLabels {
+			held = st.Label(all.Value)
+		}
 		switch {
-		case held.Origin != "" && held.Value == all.Value:
-		case held.Origin != "" && !organisation.CanReplace(held.Origin, organisation.OriginRule):
-			kept = true
-		default:
+		case held.Value == all.Value:
+		case st.Takes(f, all.Value, organisation.OriginRule):
 			out.Verdict = VerdictChanges
+		default:
+			kept = true
 		}
 	}
-	look(own.Category, res.Category, st.Category)
-	look(own.Title, res.Title, st.Title)
-	look(own.Merchant, res.Merchant, Held{Value: st.MerchantID, Origin: st.MerchantOrigin})
+	look(FieldCategory, own.Category, res.Category)
+	look(FieldTitle, own.Title, res.Title)
+	look(FieldMerchant, own.Merchant, res.Merchant)
 	for _, l := range own.Labels {
-		held := Held{}
-		if i := slices.IndexFunc(st.Labels, func(h Held) bool { return h.Value == l.Value }); i >= 0 {
-			held = st.Labels[i]
-		} else if slices.Contains(st.RemovedLabels, l.Value) {
-			held = Held{Origin: organisation.OriginUser}
-		}
 		mine := l // labels of all rules are added together, so a tried one always counts
-		look(&mine, &mine, held)
+		look(FieldLabels, &mine, &mine)
 	}
 	out.Differs = own.Category != nil && st.Category.Origin == organisation.OriginUser && st.Category.Value != own.Category.Value
 	if out.Verdict != VerdictChanges {

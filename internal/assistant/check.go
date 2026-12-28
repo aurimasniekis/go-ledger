@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/aurimasniekis/go-ledger/internal/domain/sorting"
 )
 
 // Limits on what the assistant may write.
@@ -66,6 +68,25 @@ func checkLabel(s string) (string, string) {
 		return "", "must be a short plain word, without numbers of a payment or addresses"
 	}
 	return s, why
+}
+
+// minSpelling is the shortest spelling: shorter words are in too many texts.
+const minSpelling = 4
+
+// checkSpelling checks another way a text writes a shop. It must stand in the
+// text as whole words, so the assistant cannot make one up. The desk checks
+// that no other shop's payments have it.
+func checkSpelling(s, text string) (string, string) {
+	s, why := checkTitle(s, maxMerchant)
+	switch {
+	case why != "":
+		return "", why
+	case utf8.RuneCountInString(s) < minSpelling || !strings.ContainsFunc(s, unicode.IsLetter):
+		return "", "is too short to tell the shop by"
+	case !sorting.ContainsWords(text, s):
+		return "", "is not in the text of this transaction"
+	}
+	return s, ""
 }
 
 var hostLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)

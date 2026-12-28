@@ -275,7 +275,7 @@ func TestSessionStaysInItsBatch(t *testing.T) {
 		call(5, "delete_transaction", `{"ref":"t1"}`),
 		call(6, "Bash", `{"command":"id"}`),
 		call(7, "similar_transactions", `{"ref":"t9"}`),
-		call(8, "propose_commitment", `{"refs":["REAL-TX-9"],"name":"Rent","looks_like":"rent"}`),
+		call(8, "propose_commitment", `{"refs":["REAL-TX-9"],"name":"Rent","looks_like":"contract"}`),
 		rpc("other", 9, "tools/list", map[string]any{}),
 		rpc(serverName, 10, "resources/list", map[string]any{}),
 		finish())
@@ -529,7 +529,7 @@ func TestLookupsOfferWhatMayBeAnswered(t *testing.T) {
 	if len(out.Refused) != 2 {
 		t.Errorf("refused %+v", out.Refused)
 	}
-	if _, err := s.propose(ctx, proposeIn{Refs: []string{"t1", "x1", "t1"}, Name: "Rent", LooksLike: "monthly rent"}); err != nil {
+	if _, err := s.propose(ctx, proposeIn{Refs: []string{"t1", "x1", "t1"}, Name: "Rent", LooksLike: "contract"}); err != nil {
 		t.Fatal(err)
 	}
 	if p := d.proposed[0]; !slices.Equal(p.TransactionIDs, []string{"REAL-TX-1", "REAL-OLD"}) {
@@ -614,7 +614,7 @@ func TestSwitchedOffFields(t *testing.T) {
 	if a := d.saved[0]; a.Title != "" || a.Kind != "purchase" {
 		t.Errorf("%+v", a)
 	}
-	if _, err := s.propose(t.Context(), proposeIn{Refs: []string{"t1"}, Name: "Rent", LooksLike: "rent"}); err == nil || len(d.proposed) != 0 {
+	if _, err := s.propose(t.Context(), proposeIn{Refs: []string{"t1"}, Name: "Rent", LooksLike: "contract"}); err == nil || len(d.proposed) != 0 {
 		t.Error("a proposal was taken")
 	}
 }
