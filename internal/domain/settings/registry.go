@@ -165,6 +165,7 @@ var registry = func() []Group {
 		// written; by its point 1 they are runtime settings. channels is
 		// sensitive because it lets alert events leave the machine (point 19).
 		group("alerts", Singleton, GrantSettings, "alerts", sensitive("channels"), plain("consent_horizon_days", "interval")),
+		group("jobs", Singleton, GrantSettings, "jobs", plain("retention")),
 	}
 	// The single sign-on client credentials: a change stamps the group, so the
 	// usable-OIDC check can ask for a sign-in after it (point 19a).

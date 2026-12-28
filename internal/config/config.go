@@ -38,6 +38,12 @@ type Config struct {
 	MCP       MCP       `cfg:"mcp"`
 	Decisions Decisions `cfg:"decisions"`
 	Alerts    Alerts    `cfg:"alerts"`
+	Jobs      Jobs      `cfg:"jobs"`
+}
+
+// Jobs configures the history of background jobs (ADR-0125).
+type Jobs struct {
+	Retention time.Duration `cfg:"retention" default:"720h" desc:"How long the history of background job runs is kept (24h to 8760h). The newest 20 runs of each job, and of each bank for the bank refresh, are kept whatever their age."`
 }
 
 // Alerts configures the alert detectors and the channels that carry a newly

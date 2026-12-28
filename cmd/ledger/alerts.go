@@ -10,7 +10,9 @@ import (
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/alerts"
+	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	domjobs "github.com/aurimasniekis/go-ledger/internal/domain/jobs"
 	"github.com/aurimasniekis/go-ledger/internal/domain/monthview"
 	"github.com/aurimasniekis/go-ledger/internal/logging"
 	"github.com/aurimasniekis/go-ledger/internal/outbox"
@@ -70,6 +72,8 @@ type alertRunner struct {
 	now  func() time.Time
 	log  *slog.Logger
 	mu   sync.Mutex
+	// runner records each pass.
+	runner domjobs.Runner
 	// done is told how a pass ended; nil discards.
 	done func(ok bool, took time.Duration)
 }
@@ -88,12 +92,21 @@ func newAlertRunner(cfg config.Alerts, db *store.DB, aw store.AuditWriter, ob *o
 		Connections: facts, Commitments: parts.commitments, Months: view,
 		ConsentHorizonDays: cfg.ConsentHorizonDays,
 	}
-	return &alertRunner{det: det, zone: zone, now: now, log: log}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &alertRunner{det: det, zone: zone, now: now, log: log, runner: domjobs.NewDirect(log)}
 }
 
-// Run does one pass; it logs and never panics the caller. The pass uses the
-// reporting zone in force when it starts, for every date it derives.
+// Run does one pass after a bank refresh or on the schedule.
 func (r *alertRunner) Run(ctx context.Context) {
+	_ = r.RunAs(ctx, domjobs.TriggerSchedule, audit.System)
+}
+
+// RunAs does one pass as a run of the alerts job; it logs and never panics the
+// caller. Passes wait for each other. The pass uses the reporting zone in force
+// when it starts, for every date it derives.
+func (r *alertRunner) RunAs(ctx context.Context, trigger domjobs.Trigger, by audit.Actor) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	z := r.zone.In(ctx)
@@ -102,19 +115,29 @@ func (r *alertRunner) Run(ctx context.Context) {
 	r.det.Today = func() (calendar.Date, error) { return z.Today(r.now()) }
 	start := time.Now()
 	jl, _ := logging.Job(r.log, alertJobName)
-	rep, err := r.det.Run(ctx)
-	if err != nil && ctx.Err() == nil {
-		jl.Warn("alert detection failed", "error", err.Error())
-	}
-	for _, e := range rep.Delivery {
-		jl.Warn("an alert was raised but its wording or channel failed; the alert stands", "error", e.Error())
-	}
-	if rep.Raised > 0 || rep.Resolved > 0 {
-		jl.Info("alerts updated", "raised", rep.Raised, "resolved", rep.Resolved)
-	}
-	if r.done != nil {
-		r.done(err == nil, time.Since(start))
-	}
+	return r.runner.Run(ctx, domjobs.Alerts, "", trigger, by, func(ctx context.Context, run *domjobs.Run) error {
+		rep, err := r.det.Run(ctx)
+		if err != nil && ctx.Err() == nil {
+			jl.Warn("alert detection failed", "error", err.Error())
+			run.Log().ErrorContext(ctx, "some alerts could not be checked")
+		}
+		for _, e := range rep.Delivery {
+			jl.Warn("an alert was raised but its wording or channel failed; the alert stands", "error", e.Error())
+			run.Log().WarnContext(ctx, "an alert was raised but could not be sent on; the alert stands")
+		}
+		run.Count("raised", rep.Raised)
+		run.Count("resolved", rep.Resolved)
+		switch {
+		case rep.Raised > 0 || rep.Resolved > 0 || trigger == domjobs.TriggerPerson:
+			run.Log().InfoContext(ctx, "alerts checked", "raised", rep.Raised, "resolved", rep.Resolved)
+		case err == nil && len(rep.Delivery) == 0:
+			run.Idle()
+		}
+		if r.done != nil {
+			r.done(err == nil, time.Since(start))
+		}
+		return err
+	})
 }
 
 // Loop runs a pass at once and then every interval until ctx ends.

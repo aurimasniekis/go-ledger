@@ -173,7 +173,18 @@ func (j *RefreshJob) firstWait() time.Duration {
 }
 
 // run is one cycle with its status recorded. The caller holds the run semaphore.
-func (j *RefreshJob) run(ctx context.Context, failures int, trigger string) (Outcome, RunStatus) {
+func (j *RefreshJob) run(ctx context.Context, failures int, trigger string) (out Outcome, st RunStatus) {
+	if j.Around == nil {
+		return j.runCycle(ctx, failures, trigger)
+	}
+	j.Around(ctx, trigger, func(ctx context.Context) RunStatus {
+		out, st = j.runCycle(ctx, failures, trigger)
+		return st
+	})
+	return out, st
+}
+
+func (j *RefreshJob) runCycle(ctx context.Context, failures int, trigger string) (Outcome, RunStatus) {
 	st := RunStatus{Trigger: trigger, StartedAt: j.now().UTC()}
 	out := j.Cycle(ctx, failures)
 	st.FinishedAt = j.now().UTC()

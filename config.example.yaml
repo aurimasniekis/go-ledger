@@ -1443,3 +1443,13 @@ alerts:
   # Runtime setting (group alerts): also changeable through the Management API
   # unless a configuration layer sets it.
   interval: "1h"
+
+jobs:
+
+  # How long the history of background job runs is kept (24h to 8760h). The
+  # newest 20 runs of each job, and of each bank for the bank refresh, are
+  # kept whatever their age.
+  # Environment: LEDGER_JOBS_RETENTION  Flag: --jobs.retention
+  # Runtime setting (group jobs): also changeable through the Management API
+  # unless a configuration layer sets it.
+  retention: "720h"

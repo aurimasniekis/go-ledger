@@ -1469,6 +1469,26 @@
         "null"
       ]
     },
+    "jobs": {
+      "additionalProperties": false,
+      "properties": {
+        "retention": {
+          "default": "720h",
+          "description": "How long the history of background job runs is kept (24h to 8760h). The newest 20 runs of each job, and of each bank for the bank refresh, are kept whatever their age.",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_JOBS_RETENTION",
+          "x-ledger-flag": "jobs.retention"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
     "kek": {
       "additionalProperties": false,
       "properties": {

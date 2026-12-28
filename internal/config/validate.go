@@ -193,6 +193,9 @@ func (c *Config) validate(sources map[string]string) []Problem {
 	c.Rates.validate(bad)
 	c.Decisions.validate(bad)
 	c.Alerts.validate(c.Events.Pulse.Enabled, bad)
+	if r := c.Jobs.Retention; r < 24*time.Hour || r > 8760*time.Hour {
+		bad("jobs.retention", "must be between 24h and 8760h")
+	}
 	c.Merchants.Enrichment.Remote.validate(bad)
 	if c.KEK.Value == "" && c.KEK.File == "" {
 		ps = append(ps, Problem{Key: "kek", Msg: "required: set " + EnvName("kek.value") + " or " + EnvName("kek.file")})
