@@ -35,6 +35,7 @@ import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
 import { NoAccess, PageState } from '@/components/page-state'
 import { EmptyState } from '@/components/state-panels'
+import { openRule } from '@/features/sorting/rule-store'
 
 type Notice = { text: string; undo?: () => void }
 
@@ -331,6 +332,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
                 Assigned to this merchant record, so they survive a rename or a new alias. A category or label you choose here is your own word; automatic assignment never changes it.
               </p>
               <OrganisationChips m={m} />
+              <SortingRuleOffer m={m} />
               <OrganiseDisclosure
                 objectType="merchant"
                 objectId={m.id}
@@ -502,6 +504,19 @@ function OrganisationChips({ m }: { m: MerchantRecord }) {
         )}
       </dd>
     </dl>
+  )
+}
+
+/** Offers a sorting rule with the category this merchant already has (ADR-0123). Nothing is saved before the editor is. */
+function SortingRuleOffer({ m }: { m: MerchantRecord }) {
+  const grants = useMe().data?.grants
+  const readable = holds(grants, 'organisation:read') && holds(grants, 'merchants:read')
+  const category = useObjectOrganisation('merchant', m.id, readable).data?.category?.category
+  if (m.archived || !category || category.archived || !holds(grants, 'sorting:write') || !holds(grants, 'banking:read')) return null
+  return (
+    <Button variant="outline" size="sm" className="mb-3 h-auto min-h-9 whitespace-normal" onClick={() => openRule({ merchant: { id: m.id, name: m.display_name }, rules: [{ match: { merchant_id: m.id }, set: { category_id: category.id } }], replaces: [] })}>
+      Always sort its payments as {category.name}…
+    </Button>
   )
 }
 

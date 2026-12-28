@@ -1051,6 +1051,9 @@ type Attention struct {
 		Kind  string `json:"kind"`
 		Count int    `json:"count"`
 	} `json:"alerts_open"`
+	// AssistantQuestions are the assistant's open questions; it needs
+	// sorting:read.
+	AssistantQuestions *int `json:"assistant_questions"`
 	// Connections needs connections:read.
 	Connections *struct {
 		NeedsAction     int `json:"needs_action"`

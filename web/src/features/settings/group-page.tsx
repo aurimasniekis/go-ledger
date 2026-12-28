@@ -35,6 +35,8 @@ import { groupKey, patchGroup, readGroup, resetGroup, settingsKey, useSettingsGr
 import { noteOwnWrite, ownSteps, useOwnWrites } from './own-writes'
 import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
+import { sortingKey } from '@/features/sorting/api'
+import { AssistantSettingsCard } from '@/features/assistant/settings-card'
 import { Band, ReadOnlyBand } from '@/components/band'
 import { Facts } from '@/components/facts'
 import { Flag, isLayer, SettingRow, SOURCE_LABEL, SourceChip, UnsavedBar, ValueWell, wholeSignOn, type RowIds } from './shared'
@@ -205,6 +207,7 @@ function GroupPage({ def }: { def: GroupDef }) {
     <div>
       <Trail />
       <PageHeader title={wholeSignOn(def.title)} titleId="settings-title" titleRef={title} description={def.summary} />
+      {def.name === 'assistant' && <AssistantSettingsCard />}
       <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} latest={g} />}</QueryState>
     </div>
   )
@@ -285,6 +288,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         toast({ title: `${def.title} settings saved`, description: cleared.length > 0 ? cleared.join(' ') : undefined })
       }
       void qc.invalidateQueries({ queryKey: [...settingsKey, 'list'] })
+      // Its state and the list to agree to follow from these settings.
+      if (def.name === 'assistant') void qc.invalidateQueries({ queryKey: sortingKey })
       if (def.name === 'reporting') refreshOthers(qc)
     },
     messages: {
@@ -877,8 +882,8 @@ function MemberControl({ m, ids, value, invalid, onChange }: { m: MemberDef; ids
   if (m.kind === 'enum')
     return (
       <Select {...p} className={width} value={text} onChange={(e) => onChange(e.target.value)}>
-        {m.options!.map((o) => (
-          <option key={o} value={o}>{o}</option>
+        {m.options!.map((o, i) => (
+          <option key={o} value={o}>{m.optionLabels?.[i] ?? o}</option>
         ))}
       </Select>
     )

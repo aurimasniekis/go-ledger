@@ -24,6 +24,7 @@ import { matchAction, matchQuery, refreshMatches, useCommitmentName, useOccurren
 import { plainReason } from '@/features/matches/explain'
 import { REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from '@/features/matches/undo'
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
+import { TransactionQuestion } from '@/features/assistant/question'
 import { useObjectOrganisation } from '@/features/organisation/api'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { bankDataKey, deleteTransferMark, putTransferMark, readTransferMark, restoreTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
@@ -550,6 +551,8 @@ export function TransactionPanel({
         <Origin t={t} account={account} />
         {t.bank_text_redacted && <p className="text-label text-muted-foreground">{TEXT_HIDDEN_WHY}. Amounts, dates and identifiers are bank facts and stay visible.</p>}
       </section>
+
+      <TransactionQuestion id={t.id} canRead={holds(grants, 'sorting:read') && holds(grants, 'banking:read')} canWrite={holds(grants, 'sorting:write')} />
 
       <section aria-labelledby={headingId + '-mine'} className="space-y-2">
         <SectionTitle level={level === 1 ? 2 : 3} id={headingId + '-mine'} icon={PenLine} tone="text-manual">

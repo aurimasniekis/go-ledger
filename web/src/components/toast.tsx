@@ -3,6 +3,7 @@ import { Toast as T } from 'radix-ui'
 import { CircleCheck, Info, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { TextWithAmounts } from '@/components/formatted'
+import { Button } from '@/components/ui/button'
 import { guardSpot } from '@/lib/press-guard'
 import { onSessionLeft } from '@/lib/session-end'
 import { onUndoEnded } from '@/lib/undo-window'
@@ -22,6 +23,8 @@ export interface ToastInput {
   undo?: () => void | Promise<void>
   /** Until when Undo works, in words. Shown after the description only while the toast offers its Undo, so a refused Undo never stands under a sentence that promises it. */
   undoNote?: string
+  /** Further answers to the notice ("Only this one"), under its words. The toast closes when one has worked and says so when it has not. */
+  actions?: { label: string; run: () => void | Promise<void>; primary?: boolean }[]
   /** What ends this Undo (lib/undo-window): the toast closes then, rather than offer an Undo that would be refused. */
   undoEnds?: string[]
   /** The Undo button's word where it says more than "Undo" ("Undo both"), so it reads as the page's own button does. */
@@ -230,7 +233,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
   /** An earlier press of this Undo got no answer that says what became of it. */
   const unsure = useRef(false)
   const guards = () => {
-    if (!item.undo && !item.retry && !item.failed) return
+    if (!item.undo && !item.retry && !item.failed && !item.actions) return
     const now = root.current?.getBoundingClientRect()
     if (now) guardSpot(now)
     if (pressedAt.current) guardSpot(pressedAt.current)
@@ -258,7 +261,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
       data-toast=""
       open={item.open}
       onOpenChange={(open) => (open ? onOpenChange(true) : leave())}
-      duration={item.retry || item.failed ? STICKY : (item.duration ?? (item.undo ? 8000 : 5000))}
+      duration={item.retry || item.failed ? STICKY : (item.duration ?? (item.actions ? 20000 : item.undo ? 8000 : 5000))}
       type={error ? 'foreground' : 'background'}
       className={cn(
         'pointer-events-auto shrink-0 rounded-xl border border-border bg-surface-raised p-3 text-foreground shadow-card',
@@ -358,6 +361,36 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
           {typeof item.description === 'string' ? <TextWithAmounts text={item.description} /> : item.description}
           {item.undo && item.undoNote && <> {item.undoNote}</>}
         </T.Description>
+      )}
+      {item.actions && (
+        <div className="mt-2 flex flex-wrap gap-2 pl-[calc(1rem+min(0.75rem,12px))]">
+          {item.actions.map((a) => (
+            <T.Action key={a.label} altText={'Press F8 to move to the notifications, then choose ' + a.label + '.'} asChild>
+              <Button
+                size="sm"
+                variant={a.primary ? 'default' : 'outline'}
+                className="h-auto min-h-8 whitespace-normal max-lg:min-h-11"
+                disabled={busy}
+                onClick={async (e) => {
+                  e.preventDefault()
+                  setBusy(true)
+                  pressedAt.current = root.current?.getBoundingClientRect() ?? null
+                  try {
+                    await a.run()
+                    leave()
+                  } catch (err) {
+                    pressedAt.current = null
+                    update(item.id, { failed: mayBeSaved(err) ? { title: 'Not confirmed.', description: MAY_BE_SAVED } : { title: 'Not done.', description: err instanceof Error ? err.message : 'Try again.' } })
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              >
+                {a.label}
+              </Button>
+            </T.Action>
+          ))}
+        </div>
       )}
       {item.failed && (
         // A new alert inside the toast is announced; the toast's own title stays, so it is clear what failed.

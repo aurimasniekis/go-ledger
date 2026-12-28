@@ -24,6 +24,7 @@ import {
 } from './api'
 import { problemText } from './organisation-page'
 import type { CategoryAssignment, Definition, LabelAssignment, ObjectAssignments, ObjectType } from './types'
+import { useRememberNotice } from '@/features/sorting/remember'
 
 /** Who made an assignment, in words: the person's choice outranks a rule's, which outranks a model's. */
 export function originText(a: Pick<CategoryAssignment | LabelAssignment, 'origin' | 'source' | 'inherited'>): string {
@@ -151,7 +152,7 @@ function Assignments({ a, objectType, objectId, subject, canWrite, onChanged }: 
       <p ref={status} tabIndex={-1} role="status" className="text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {busy ? 'Saving…' : saved}
       </p>
-      <CategoryPart a={a} canWrite={canWrite} busy={busy} pending={pending} subject={subject} run={run} objectType={objectType} objectId={objectId} />
+      <CategoryPart a={a} canWrite={canWrite} busy={busy} pending={pending} subject={subject} run={run} objectType={objectType} objectId={objectId} onChanged={onChanged} />
       <LabelsPart a={a} canWrite={canWrite} busy={busy} pending={pending} subject={subject} run={run} objectType={objectType} objectId={objectId} />
       {bucketable && <BucketsPart a={a} canWrite={canWrite} busy={busy} pending={pending} subject={subject} run={run} objectType={objectType} objectId={objectId} />}
     </>
@@ -183,7 +184,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Categories in picker order: each top-level one, then its children, named "Parent › Child". */
-function categoryOptions(all: Definition[]): { id: string; label: string }[] {
+export function categoryOptions(all: Definition[]): { id: string; label: string }[] {
   const byId = new Map(all.map((c) => [c.id, c]))
   const out: { id: string; label: string }[] = []
   for (const top of all.filter((c) => c.parent_id === null)) {
@@ -196,7 +197,9 @@ function categoryOptions(all: Definition[]): { id: string; label: string }[] {
 
 const NONE = '__none__'
 
-function CategoryPart({ a, canWrite, busy, pending, subject, run, objectType, objectId }: PartProps) {
+function CategoryPart({ a, canWrite, busy, pending, subject, run, objectType, objectId, onChanged }: PartProps & { onChanged?: () => unknown }) {
+  const qc = useQueryClient()
+  const remember = useRememberNotice()
   const cats = useAllDefinitions('category', 'false', canWrite)
   const allCats = useAllDefinitions('category', undefined)
   const cur = a.category
@@ -251,7 +254,16 @@ function CategoryPart({ a, canWrite, busy, pending, subject, run, objectType, ob
             onClick={() => {
               const target = choice === NONE ? null : choice
               const label = target ? (categoryOptions(cats.items).find((o) => o.id === target)?.label ?? 'the category') : 'no category'
-              run(`Saved: ${label} is your choice for ${subject}.`, () => setObjectCategory(objectType, objectId, target), 'category')
+              run(`Saved: ${label} is your choice for ${subject}.`, async () => {
+                const next = await setObjectCategory(objectType, objectId, target)
+                // The notice outlives this panel, so its Undo reads the page again by itself.
+                remember(next.remembered, label, async () => {
+                  await (cur?.origin === 'user' && !cur.inherited ? setObjectCategory(objectType, objectId, cur.category?.id ?? null) : resetObjectCategory(objectType, objectId))
+                  await qc.invalidateQueries({ queryKey: objectKey(objectType, objectId) })
+                  void onChanged?.()
+                })
+                return next
+              }, 'category')
               setChoice('')
             }}
           >

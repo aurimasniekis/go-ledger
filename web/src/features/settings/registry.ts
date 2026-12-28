@@ -12,6 +12,8 @@ export interface MemberDef {
   /** A sensitive write: it asks for a recent sign-in (ADR-0066 point 19). */
   sensitive?: boolean
   options?: string[]
+  /** What the options are called, in the same order; without it they show as the configuration writes them. */
+  optionLabels?: string[]
   /** The card of the group page the member sits in (ADR-0108). Members of one card follow each other; without one, the card is named after the group. */
   section?: string
   /** A single sign-on client credential: while password sign-in is off the server refuses a change (409 passwords_required_for_credential_change, ADR-0066 point 19a). */
@@ -102,6 +104,41 @@ export const GROUPS: GroupDef[] = [
       { name: 'store_logo_ref', label: 'Keep a reference to the merchant logo', kind: 'bool', section: 'Answers', sensitive: true },
       { name: 'retention', label: 'Keep answers for', kind: 'duration', section: 'Answers', sensitive: true },
     ],
+  },
+  {
+    name: 'assistant',
+    prefix: 'assistant.',
+    title: 'Assistant',
+    grant: 'integrations',
+    summary: 'Who names and sorts your transactions, and what it may do. It runs Claude Code on your server, with your own API key or token.',
+    members: [
+      { name: 'enabled', label: 'Use the assistant', kind: 'bool', section: 'Connection', sensitive: true, hint: 'Ledger fetches Claude Code when you switch this on. It still sends nothing before you agree above.' },
+      { name: 'credential', label: 'Sign in with', kind: 'enum', options: ['api_key', 'oauth_token'], optionLabels: ['An API key', 'A token of my Claude account'], section: 'Connection', sensitive: true, hint: 'The API key is set below. A long-term token can only be set on the server, in its environment or a file.' },
+      { name: 'api_key', label: 'Anthropic API key', kind: 'secret', section: 'Connection', sensitive: true, hint: 'Stored encrypted and never shown again.' },
+      { name: 'model', label: 'Model', kind: 'text', section: 'Connection', sensitive: true },
+      { name: 'schedule', label: 'When it runs', kind: 'enum', options: ['after_refresh', 'on_request'], optionLabels: ['After every bank refresh', 'Only when I start it'], section: 'Connection', sensitive: true, hint: 'New transactions are sorted together, not one by one.' },
+      { name: 'allow.titles', label: 'Write a readable title', kind: 'bool', section: 'It may', sensitive: true, hint: 'With the branch. The bank’s text stays beside it.' },
+      { name: 'allow.categories', label: 'Choose category and labels', kind: 'bool', section: 'It may', sensitive: true, hint: 'Your own choices and your rules always stay.' },
+      { name: 'allow.new_labels', label: 'Create labels', kind: 'bool', section: 'It may', sensitive: true, hint: 'Undoing a run removes those nobody uses.' },
+      { name: 'allow.merchants', label: 'Add merchants', kind: 'bool', section: 'It may', sensitive: true, hint: 'One brand for all its branches.' },
+      { name: 'allow.commitments', label: 'Suggest commitments', kind: 'bool', section: 'It may', sensitive: true, hint: 'It only suggests: a payment is confirmed by you or by the checks that always applied.' },
+      { name: 'send_counterparty', label: 'Send the other party’s name', kind: 'bool', section: 'What it is sent', sensitive: true, hint: 'With the end of the account number. Changing this asks for your agreement again.' },
+      { name: 'skip_transfers', label: 'Leave transfers out', kind: 'bool', section: 'What it is sent', sensitive: true, hint: 'Transfers between your accounts, and payments where the bank names a party that Ledger does not know as a merchant, are never sent.' },
+      { name: 'limits.daily', label: 'Transactions a day', kind: 'int', section: 'Limits', sensitive: true, hint: 'At the limit it stops and says so. Later rows then keep a shortened bank text.' },
+      { name: 'limits.monthly_cost', label: 'Cost a month (US dollars)', kind: 'text', section: 'Limits', sensitive: true, hint: 'As Claude Code reports it. Your bill from Anthropic counts.' },
+      { name: 'limits.session_cost', label: 'Cost of one session (US dollars)', kind: 'text', section: 'Limits', sensitive: true },
+      { name: 'limits.batch', label: 'Transactions in one session', kind: 'int', section: 'Limits', sensitive: true },
+      { name: 'limits.turns', label: 'Turns in one session', kind: 'int', section: 'Limits', sensitive: true },
+      { name: 'limits.session_time', label: 'Longest session', kind: 'duration', section: 'Limits', sensitive: true },
+    ],
+  },
+  {
+    name: 'learning',
+    prefix: 'learning.',
+    title: 'Learning from your choices',
+    grant: 'settings',
+    summary: 'What Ledger does when you set a category on a payment of a known merchant.',
+    members: [{ name: 'mode', label: 'After you set a category', kind: 'enum', options: ['automatic', 'ask', 'off'], optionLabels: ['Make a rule and tell me', 'Offer a rule', 'Change only that payment'] }],
   },
   {
     name: 'pulse',

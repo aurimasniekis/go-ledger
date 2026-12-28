@@ -1915,7 +1915,8 @@ paths:
         GET /payment-matches/counts.
         suggestions_pending and alerts_open (decisions:read) are the pending
         model suggestions and the open alerts per kind (kinds with none are
-        left out). connections (connections:read): needs_action counts
+        left out). assistant_questions (sorting:read) are the assistant's open
+        questions. connections (connections:read): needs_action counts
         connections whose status is reconnect_required or failed;
         consent_expiring those whose consent ends soon (consent_expires_soon).
         unmatched_outgoing (connections:read and commitments:read) counts
@@ -10127,7 +10128,7 @@ components:
       type: object
       description: Counts of what needs attention. A member is null when the caller lacks its grant (not zero). Never a statement of money that is safe to spend.
       additionalProperties: false
-      required: [as_of, matches, suggestions_pending, alerts_open, connections, unmatched_outgoing, overdue]
+      required: [as_of, matches, suggestions_pending, assistant_questions, alerts_open, connections, unmatched_outgoing, overdue]
       properties:
         as_of:
           $ref: "#/components/schemas/Date"
@@ -10153,6 +10154,10 @@ components:
           type: [integer, "null"]
           minimum: 0
           description: Pending model suggestions. Needs decisions:read.
+        assistant_questions:
+          type: [integer, "null"]
+          minimum: 0
+          description: Open questions of the assistant (GET /assistant/questions). Needs sorting:read.
         alerts_open:
           type: [array, "null"]
           description: Open alerts per kind, kinds with none left out. Needs decisions:read.
