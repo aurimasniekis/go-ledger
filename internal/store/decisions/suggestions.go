@@ -3,6 +3,7 @@ package decisions
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -339,27 +340,57 @@ func (s *Store) Reverted(ctx context.Context, id string) (bool, error) {
 	return n > 0, err
 }
 
-// Pending reports whether a suggestion of the task for the object is still
-// waiting for review: asking again would only supersede it.
-func (s *Store) Pending(ctx context.Context, task decisions.TaskName, obj decisions.ObjectRef) (bool, error) {
-	var n int
-	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT count(*) FROM decision_suggestions WHERE task = ? AND object_type = ? AND object_id = ? AND state = 'pending'",
-			string(task), obj.Type, obj.ID).Scan(&n)
+// QuestionHistory returns what has been asked, for one task, about each of the
+// objects (ids with no history are absent). A booked transaction also gets the
+// history of the pending rows it superseded, marked inherited.
+func (s *Store) QuestionHistory(ctx context.Context, task decisions.TaskName, objectType string, ids []string) (map[string]decisions.QuestionHistory, error) {
+	out := map[string]decisions.QuestionHistory{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	const cols = "k.value, d.state, d.decision, d.created_at, EXISTS (SELECT 1 FROM decision_suggestion_reversals r WHERE r.suggestion_id = d.id)"
+	q := "SELECT " + cols + ", 0 FROM json_each(?1) k JOIN decision_suggestions d ON d.object_type = ?2 AND d.object_id = k.value AND d.task = ?3"
+	if objectType == "transaction" {
+		q += " UNION ALL SELECT " + cols + ", 1 FROM json_each(?1) k JOIN bank_transactions t ON t.superseded_by = k.value" +
+			" JOIN decision_suggestions d ON d.object_type = ?2 AND d.object_id = t.id AND d.task = ?3"
+	}
+	err = s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, q, string(list), objectType, string(task))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id, state, doc string
+			var created store.Timestamp
+			var reverted, inherited bool
+			if err := rows.Scan(&id, &state, &doc, &created, &reverted, &inherited); err != nil {
+				return err
+			}
+			h := out[id]
+			switch {
+			case reverted || decisions.SuggestionState(state) == decisions.StateRejected:
+				h.Declined = true
+			case decisions.SuggestionState(state) == decisions.StatePending:
+				h.Pending = true
+			default:
+				var sg decisions.Suggestion
+				if err := unmarshalDecisionDoc(doc, &sg); err != nil {
+					return err
+				}
+				a := decisions.Answer{At: created.Time, Inherited: inherited, Labels: sg.Decision.Choices}
+				if c := sg.Decision.Choice; c != nil {
+					a.Category = *c
+				}
+				h.Answers = append(h.Answers, a)
+			}
+			out[id] = h
+		}
+		return rows.Err()
 	})
-	return n > 0, err
-}
-
-// Declined reports whether a person has turned down a suggestion of the task
-// for the object: rejected, corrected (a rejection with their own answer) or
-// reverted. A model run does not ask the same question again.
-func (s *Store) Declined(ctx context.Context, task decisions.TaskName, obj decisions.ObjectRef) (bool, error) {
-	var n int
-	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT count(*) FROM decision_suggestions d
-WHERE d.task = ? AND d.object_type = ? AND d.object_id = ?
-AND (d.state = 'rejected' OR EXISTS (SELECT 1 FROM decision_suggestion_reversals r WHERE r.suggestion_id = d.id))`,
-			string(task), obj.Type, obj.ID).Scan(&n)
-	})
-	return n > 0, err
+	return out, err
 }

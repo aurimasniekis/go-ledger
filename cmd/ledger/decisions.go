@@ -316,6 +316,30 @@ func bindDecisions(svc *settings.Service, apply func(*settings.Snapshot) error, 
 	}, groups...)
 }
 
+// newSuggestionRuns returns what previews and runs the category and label
+// tasks over stored transactions (ADR-0120). setup returns the decision
+// settings in force; d's stores are the API's own.
+func newSuggestionRuns(parts apiParts, al store.AuditWriter, facts decisiontasks.StoredTransactions, d decisiontasks.BackfillDeps) *decisiontasks.Backfill {
+	d.Suggestions, d.Consents, d.Usage = parts.suggestions, parts.suggestions, parts.suggestions
+	d.Organisation, d.Transactions = parts.organisation, facts
+	d.Audit = recorder{db: parts.db, w: al}
+	if d.Setup == nil {
+		d.Setup = func() decisiontasks.Setup { return decisiontasks.Setup{} }
+	}
+	return decisiontasks.NewBackfill(d)
+}
+
+// decisionSetup is the settings and service a run over stored transactions
+// works with; svc is nil when no task is on or the service cannot be built.
+func decisionSetup(svc *decisions.Service, cfg config.Decisions) *decisiontasks.Setup {
+	dc, _ := cfg.Domain()
+	s := &decisiontasks.Setup{Config: dc}
+	if svc != nil {
+		s.Runner = svc
+	}
+	return s
+}
+
 // buildDecisionTrigger returns what asks the decision tasks about the
 // transactions a bank refresh stored (L6d, ADR-0065), or nil when svc is nil
 // (no task enabled). It never fails an import: the import engine calls it after

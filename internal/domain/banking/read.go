@@ -202,6 +202,9 @@ type Reader interface {
 	CountTransactions(ctx context.Context, q TransactionListQuery) (TransactionCounts, error)
 	// TransactionRecord returns one transaction; [ErrNotFound] when none.
 	TransactionRecord(ctx context.Context, id TransactionID) (TransactionRecord, error)
+	// TransactionsByID returns those of the named transactions that exist, in
+	// no particular order.
+	TransactionsByID(ctx context.Context, ids []TransactionID) ([]StoredTransaction, error)
 	// ListBalanceSnapshots returns up to q.Limit snapshots of one account;
 	// [ErrNotFound] when the account does not exist.
 	ListBalanceSnapshots(ctx context.Context, q BalanceQuery) ([]StoredBalance, error)

@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Bell, BellOff, Bot, Inbox, Landmark, Sparkles, type LucideIcon } from 'lucide-react'
 import { Section } from '@/components/card'
 import { HeldHeight } from '@/components/held-height'
@@ -8,13 +9,16 @@ import { Button } from '@/components/ui/button'
 import { QueryState, Unread, useUnread } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
 import { AfterTitle } from '@/components/shell/header-slots'
-import { useAttention } from '@/lib/attention'
+import { attentionKey, useAttention } from '@/lib/attention'
 import { useOnline } from '@/lib/connection'
 import { holds, useMe } from '@/lib/auth'
 import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
 import { useAllDefinitions } from '@/features/organisation/api'
-import { decisionsKey } from './api'
+import { decisionsKey, runKey, useLatestRun } from './api'
+import { AskDialog } from './ask-dialog'
+import { RunPanel } from './run-panel'
+import { WhyEmpty } from './why-empty'
 import { SuggestionCard, type Names } from './suggestion-card'
 import { AlertCard } from './alert-card'
 import type { Alert, Suggestion } from './types'
@@ -90,6 +94,30 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
   const views = VIEWS[kind]
   const current = views.find((v) => v.view === view)!
   const offline = !online
+  // Asking about stored transactions (ADR-0120): the Suggestions tab only, and starting needs decisions:write.
+  const canAsk = !isAlerts && holds(grants, 'decisions:write')
+  const run = useLatestRun(!isAlerts && holds(grants, 'decisions:read'))
+  const current_run = run.data?.run ?? null
+  const going = !!current_run && current_run.state !== 'finished'
+  const [asking, setAsking] = useState(false)
+  // A run lives in the server's memory: one that was going and is gone was ended by a restart.
+  // Once a run is seen finished there is nothing left to lose.
+  const [watched, setWatched] = useState<string | null>(null)
+  if (going && watched !== current_run!.id) setWatched(current_run!.id)
+  else if (current_run && !going && watched) setWatched(null)
+  const lost = !!watched && !!run.data && !current_run
+  // New suggestions come into the list as the run makes them, without a reload.
+  const qc = useQueryClient()
+  const news = current_run && [current_run.id, current_run.state, ...current_run.tasks.map((t) => t.suggested + t.applied)].join()
+  const seen = useRef(news)
+  useEffect(() => {
+    if (!news || seen.current === news) return
+    const first = seen.current === null || seen.current === undefined
+    seen.current = news
+    if (first && current_run?.state === 'finished') return
+    void qc.invalidateQueries({ queryKey: decisionsKey })
+    void qc.invalidateQueries({ queryKey: attentionKey })
+  }, [news, current_run?.state, qc])
   const a = attention.data
   // The server's counts (B1): pending suggestions and open alerts; the decided and closed lists have none, so they show none.
   const counts: Partial<Record<View, number>> = {
@@ -142,7 +170,36 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
               )
             })}
           </div>
+          {canAsk && (
+            <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-3">
+              <Button
+                variant="outline"
+                className="h-auto min-h-9 max-w-full bg-surface py-1 text-left font-semibold whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:size-11 max-sm:p-0"
+                aria-disabled={going || undefined}
+                disabled={offline || !me.data?.reporting}
+                onClick={() => !going && setAsking(true)}
+              >
+                <Sparkles aria-hidden className="size-4" />
+                {/* An icon button on a phone, as Run matching is; the name stays the words. */}
+                <span className="max-sm:sr-only">{going ? 'Asking…' : 'Ask for suggestions'}</span>
+              </Button>
+            </div>
+          )}
         </div>
+        {asking && me.data?.reporting && (
+          <AskDialog
+            today={me.data.reporting.today}
+            grants={grants}
+            offline={offline}
+            onClose={() => setAsking(false)}
+            onStarted={(r) => {
+              // The start's answer is the latest run: an older "no run" must not read as a restart.
+              qc.setQueryData([...runKey, 'latest'], { ran: true, run: r })
+              setWatched(r.id)
+              setAsking(false)
+            }}
+          />
+        )}
       </header>
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-3">
@@ -156,11 +213,17 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
             Category and label names could not be read{orgRead ? '' : ' (needs the organisation read grant)'}, so choices show as identifiers and giving your own answer is off.
           </p>
         )}
+        {lost && (
+          <p role="status" className="text-small">
+            The run that was asking is gone: Ledger restarted, so how it ended is not known. Nothing continues by itself.
+          </p>
+        )}
+        {current_run && !isAlerts && <RunPanel key={current_run.id} run={current_run} grants={grants} offline={offline} />}
         <QueryState query={q} label={isAlerts ? 'alerts' : 'suggestions'}>
           {() =>
             places.length === 0 ? (
               <EmptyState level={2} id="suggestions-empty" title={isAlerts ? 'Nothing to look at' : 'Nothing to review'} icon={isAlerts ? Bell : Inbox}>
-                {current.empty}
+                {view === 'review' && holds(grants, 'decisions:read') ? <WhyEmpty grants={grants} onAsk={canAsk && !going && !offline ? () => setAsking(true) : undefined} /> : current.empty}
               </EmptyState>
             ) : (
               <>

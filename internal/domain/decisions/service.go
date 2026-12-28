@@ -295,7 +295,6 @@ func (s *Service) Run(ctx context.Context, name TaskName, in Input) (Result, err
 	}
 	var res Result
 	for i, r := range append([]Route{tc.Route}, tc.Fallback...) {
-		res.Provider = r.Provider
 		consented, granted, err := s.deps.Consents.Granted(ctx, r.Provider, name)
 		if err != nil {
 			return Result{}, fmt.Errorf("decisions: reading consent: %w", err)
@@ -303,9 +302,15 @@ func (s *Service) Run(ctx context.Context, name TaskName, in Input) (Result, err
 		// Widening the configured fields past the consented set needs a new
 		// consent; narrowing is fine.
 		if !granted || !Covers(consented, fieldsFor(name, tc, r, i == 0)) {
-			res.Reason = ReasonNoConsent
+			// A fallback without consent is not a route: nothing goes to it,
+			// and the result stays what the route before it came to.
+			if i > 0 {
+				continue
+			}
+			res.Provider, res.Reason = r.Provider, ReasonNoConsent
 			return res, nil
 		}
+		res.Provider = r.Provider
 		req, ids, withheld := s.build(t, tc, r, i == 0, in)
 		res.Withheld = withheld
 		reason, resp, err := s.call(ctx, t, tc, r, req, &res)

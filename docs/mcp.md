@@ -176,6 +176,7 @@ test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route
 | Exchange rates: cached rates and status | covered | `list_exchange_rates`, `get_exchange_rate_status`; refreshing rates (`POST /rates/refreshes`) calls the provider and is an administrator action for the CLI or web UI, so it is not a tool |
 | Categories, labels, buckets, assignments | covered | the organisation tools |
 | Model suggestions and alerts | covered | the suggestion and alert tools |
+| Suggestion runs over stored transactions (preview, start, latest, stop) | not tools, by design | a run sends transaction details to an outside provider and can cost money, so a person starts it, in the web UI or with the CLI (ADR-0120) |
 | Runtime settings, decision objects, consents, rules | reads covered; safe writes covered; sensitive writes refused by design | see "Settings and rules tools" |
 | Merchants: records, aliases, merge, a transaction's merchant and the decision about it | covered | reads `list_merchants`, `get_merchant`, `list_merchant_sources`, `get_transaction_merchant` (`merchants:read`); writes `create_merchant`, `update_merchant`, `archive_merchant`, `unarchive_merchant`, `delete_merchant`, `add_merchant_alias`, `remove_merchant_alias`, `merge_merchants`, `set_transaction_merchant_decision`, `clear_transaction_merchant_decision` (`merchants:write`; both administrator-only; merge, delete, alias removal and clearing a decision are destructive and on the person's instruction only; ADR-0076). Assigning a merchant to an object is `set_object_category` and its siblings with `object_type: merchant` |
 | Audit log (`GET /audit`) | not a tool | administrator-only and it names actors and tokens; read it with the CLI or web UI |
@@ -5142,7 +5143,7 @@ Take a label off an object as the person's choice; rules and models do not add i
 
 ### `list_suggestions`
 
-List the suggestions a model made for categorising an object or labelling it, oldest first, one page at a time. A suggestion is model output, never an assignment: it assigns nothing until a person accepts or corrects it (or, for categorisation with auto-apply on, until it was applied automatically as a model-origin assignment). Every suggestion names the provider and model that said it (suggested_by, provenance). State is pending, accepted, rejected (a correction is a rejection with the person's own answer), superseded or reverted (an auto-applied suggestion that was taken back). Filters combine; a repeated filter accepts any of its values.
+List the suggestions a model made for categorising an object or labelling it, oldest first, one page at a time. A suggestion is model output, never an assignment: it assigns nothing until a person accepts or corrects it (or, for categorisation with auto-apply on, until it was applied automatically as a model-origin assignment). Every suggestion names the provider and model that said it (suggested_by, provenance). State is pending, accepted, rejected (a correction is a rejection with the person's own answer), superseded or reverted (an auto-applied suggestion that was taken back). Filters combine; a repeated filter accepts any of its values. A suggestion about a transaction includes it (transaction) when the token holds connections:read, with the bank's description and counterparty only with banking:read; otherwise null.
 
 - Kind: read
 - Operation: `GET /api/v1/suggestions`
@@ -5213,7 +5214,7 @@ List the suggestions a model made for categorising an object or labelling it, ol
 
 ### `get_suggestion`
 
-Get one suggestion with what the model chose (category or label identifiers and its own confidence, which proves nothing), who said it, its state and any reversal. A suggestion is model output, never an assignment: it assigns nothing until a person accepts or corrects it (or, for categorisation with auto-apply on, until it was applied automatically as a model-origin assignment). Every suggestion names the provider and model that said it (suggested_by, provenance).
+Get one suggestion with what the model chose (category or label identifiers and its own confidence, which proves nothing), who said it, its state and any reversal. A suggestion is model output, never an assignment: it assigns nothing until a person accepts or corrects it (or, for categorisation with auto-apply on, until it was applied automatically as a model-origin assignment). Every suggestion names the provider and model that said it (suggested_by, provenance). A suggestion about a transaction includes it (transaction) when the token holds connections:read, with the bank's description and counterparty only with banking:read; otherwise null.
 
 - Kind: read
 - Operation: `GET /api/v1/suggestions/{id}`

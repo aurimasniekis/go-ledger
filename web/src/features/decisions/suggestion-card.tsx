@@ -15,6 +15,9 @@ import { SAVE_PENDING } from '@/components/held-height'
 import { holds } from '@/lib/auth'
 import { useCommitmentName } from '@/features/matches/api'
 import { useMerchant } from '@/features/merchants/api'
+import { useAccountNames } from '@/features/matches/review-queue'
+import { DateText } from '@/components/formatted'
+import { Money } from '@/components/money'
 import { orgKey } from '@/features/organisation/api'
 import type { Definition } from '@/features/organisation/types'
 import { ACTION_ERRORS, correctSuggestion, decisionsKey, suggestionAction } from './api'
@@ -95,6 +98,42 @@ export function ObjectRef({ type, id }: { type: string; id: string }) {
     <span>
       {type.replace('_', ' ')} <Mono>{id}</Mono>
     </span>
+  )
+}
+
+/**
+ * The transaction a suggestion is about, so that it can be judged: who with, when, how much (hidden by Ghost mode, as
+ * every Money) and on which account, as the bank reported it, with a link to it. The account's name needs
+ * connections:read, which the transaction itself needs too.
+ */
+function TransactionFacts({ s }: { s: Suggestion }) {
+  const t = s.transaction!
+  const account = useAccountNames().get(t.account_id)
+  const redacted = t.description === null && t.counterparty === null
+  const payee = t.counterparty || t.description
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1" data-testid="suggestion-transaction">
+      <div className="min-w-[min(8rem,100%)] flex-1">
+        <p className="font-semibold break-words">
+          <Link to="/transactions/$id" params={{ id: t.id }} className="rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            {redacted ? 'Open the transaction' : payee || 'No description from the bank'}
+          </Link>
+        </p>
+        {redacted && <p className="text-small text-muted-foreground">Bank description hidden: it needs the banking:read grant.</p>}
+        {t.counterparty && t.description && t.description !== t.counterparty && <p className="text-small break-words">{t.description}</p>}
+        <p className="text-small text-muted-foreground">
+          <DateText value={t.booking_date ?? t.value_date ?? t.date} />
+          {account && <> · {account}</>}
+          {t.booking_status !== 'booked' && (
+            <>
+              {' · '}
+              <StatusBadge status="pending" label="Pending at the bank" />
+            </>
+          )}
+        </p>
+      </div>
+      <Money amount={t.amount.amount} currency={t.amount.currency} wrapCode fit className="ml-auto max-w-full shrink-0 font-semibold" />
+    </div>
   )
 }
 
@@ -197,10 +236,21 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswer
       <div className="min-w-0 flex-1 space-y-2.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 id={titleId} className="min-w-0 text-heading font-semibold break-words">
-          {TASK_LABEL[s.task]} for <ObjectRef type={s.object_type} id={s.object_id} />
+          {TASK_LABEL[s.task]} for {s.transaction ? 'a transaction' : <ObjectRef type={s.object_type} id={s.object_id} />}
         </h2>
         {gone && s.state === 'pending' ? <StatusBadge status="stale" label="No longer waiting" /> : <SuggestionStateChip state={s.state} />}
       </div>
+      {s.transaction ? (
+        <TransactionFacts s={s} />
+      ) : (
+        s.object_type === 'transaction' && (
+          <p className="text-small text-muted-foreground">
+            {grants && !holds(grants, 'connections:read')
+              ? 'Its payee, date and amount are not shown: reading transactions needs the connections:read grant.'
+              : 'Its payee, date and amount could not be read.'}
+          </p>
+        )
+      )}
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-muted-foreground">{isCategory ? 'Suggested category:' : 'Suggested labels:'}</span>
         {chosen.length === 0 ? <strong>{choiceText}</strong> : chosen.map((c) => <SuggestionChip key={c} className="h-auto min-h-6 whitespace-normal">{c}</SuggestionChip>)}

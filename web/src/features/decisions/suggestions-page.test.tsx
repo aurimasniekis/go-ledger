@@ -5,6 +5,7 @@ import { setCsrfToken } from '@/lib/api'
 import { setGhost } from '@/lib/ghost'
 import { makeQueryClient } from '@/lib/query'
 import { findRail, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
+import { match } from '@/features/matches/fixtures'
 import { alert, def, suggestion } from './fixtures'
 import type { Alert, Suggestion } from './types'
 
@@ -62,6 +63,51 @@ describe('suggestions review', () => {
     expect(card).toHaveTextContent('Needs review')
     expect(card).toHaveTextContent('a proposal')
     expect(card).toHaveTextContent('high')
+  })
+
+  it('names a transaction by payee, date, amount and account, with a link to it, and hides the amount in Ghost mode', async () => {
+    const transaction = match('a').transaction!
+    sugs = [
+      suggestion('a', { object_type: 'transaction', object_id: 'tx-a', transaction }),
+      suggestion('b', { task: 'label_suggestion', object_type: 'transaction', object_id: 'tx-a', transaction, decision: { choice: null, choices: ['lab-a'], confidence: null } }),
+    ]
+    extra['GET /api/v1/bank-accounts'] = ok({ items: [{ id: 'acc', name: 'Everyday', display_name: 'Everyday', currency: 'EUR' }], next_cursor: null })
+    start()
+    const cards = await screen.findAllByRole('article', { name: /suggestion for a transaction/ })
+    expect(cards).toHaveLength(2)
+    for (const card of cards) {
+      const facts = within(card).getByTestId('suggestion-transaction')
+      expect(within(facts).getByRole('link', { name: 'Landlord Ltd' })).toHaveAttribute('href', '/transactions/tx-a')
+      expect(facts).toHaveTextContent('RENT NOVEMBER')
+      expect(facts).toHaveTextContent('2026-11-24')
+      await waitFor(() => expect(facts).toHaveTextContent('Everyday'))
+      expect(facts).toHaveTextContent('10.00')
+      expect(card).not.toHaveTextContent('tx-a')
+    }
+    // One read of the accounts for all cards, and none of single transactions.
+    expect(calls.filter((c) => c.path.startsWith('/api/v1/transactions'))).toHaveLength(0)
+    expect(calls.filter((c) => c.path === '/api/v1/bank-accounts')).toHaveLength(1)
+    act(() => setGhost(true))
+    expect(cards[0]).not.toHaveTextContent('10.00')
+    act(() => setGhost(false))
+  })
+
+  it('says why a transaction is not described, and keeps its identifier', async () => {
+    sugs = [suggestion('a', { object_type: 'transaction', object_id: 'tx-a', transaction: null })]
+    grants = ['decisions:read', 'decisions:write']
+    start()
+    const card = await screen.findByRole('article', { name: /Category suggestion for transaction tx-a/ })
+    await waitFor(() => expect(card).toHaveTextContent('reading transactions needs the connections:read grant'))
+  })
+
+  it('says a transaction could not be read, or that its bank text is hidden', async () => {
+    const transaction = { ...match('a').transaction!, description: null, counterparty: null }
+    sugs = [suggestion('a', { object_type: 'transaction', object_id: 'tx-a', transaction: null }), suggestion('b', { object_type: 'transaction', object_id: 'tx-a', transaction })]
+    start()
+    const [unread, hidden] = await screen.findAllByRole('article')
+    await waitFor(() => expect(unread).toHaveTextContent('could not be read'))
+    expect(hidden).toHaveTextContent('Bank description hidden')
+    expect(within(hidden!).getByRole('link', { name: 'Open the transaction' })).toBeInTheDocument()
   })
 
   it('accepts: posts once, says what was assigned and that the provenance stays', async () => {

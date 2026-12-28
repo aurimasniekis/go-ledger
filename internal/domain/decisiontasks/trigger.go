@@ -104,7 +104,7 @@ func (t *Trigger) AfterRefresh(ctx context.Context, accounts map[banking.Account
 				continue
 			}
 			st.Considered++
-			f := t.facts(ctx, tx)
+			f := factsOf(ctx, t.Merchants, tx)
 			if cat {
 				t.run(ctx, decisions.TaskCategorisation, t.Tasks.SuggestCategory, f, &st)
 			}
@@ -118,21 +118,21 @@ func (t *Trigger) AfterRefresh(ctx context.Context, accounts map[banking.Account
 
 func (t *Trigger) on(n decisions.TaskName) bool { return t.Enabled != nil && t.Enabled(n) }
 
-// facts builds the question about one stored transaction. Only the fields the
+// factsOf builds the question about one stored transaction. Only the fields the
 // decision layer may send are set: no IBAN, account number, counterparty name
 // or balance has a place in [Facts], and the merchant name is left out for a
 // transfer or when the merchant cannot be read.
-func (t *Trigger) facts(ctx context.Context, tx banking.StoredTransaction) Facts {
+func factsOf(ctx context.Context, merchants MerchantLookup, tx banking.StoredTransaction) Facts {
 	f := Facts{
 		Object:      organisation.ObjectRef{Type: organisation.ObjectTransaction, ID: string(tx.ID)},
 		Description: tx.Description,
 		Amount:      tx.Amount,
 		BookingDate: tx.BookingDate,
 	}
-	if t.Merchants == nil {
+	if merchants == nil {
 		return f
 	}
-	m, err := t.Merchants(ctx, tx.ID)
+	m, err := merchants(ctx, tx.ID)
 	if err != nil {
 		// Fail closed: without the classification the name is withheld.
 		f.MerchantIsTransfer = true

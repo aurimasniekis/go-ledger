@@ -1,5 +1,42 @@
 import { apiFetch } from '@/lib/api'
-import type { Alert, Suggestion } from './types'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import type { Alert, LatestRun, RunPreview, Suggestion, SuggestionRun, SuggestionTask } from './types'
+
+/** Runs over stored transactions (ADR-0120). A key of their own: a run's news reloads the suggestions, not itself. */
+export const runKey = ['suggestion-run'] as const
+export const RUN_TASKS: SuggestionTask[] = ['categorisation', 'label_suggestion']
+
+/** What a run from `from` (null: everything) would ask, for both tasks. Reading it sends nothing to a provider. */
+export function useRunPreview(from: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: [...runKey, 'preview', from],
+    enabled,
+    // The last counts stay while the next choice is counted; they are marked as old (isPlaceholderData).
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    queryFn: ({ signal }) => {
+      const q = new URLSearchParams(RUN_TASKS.map((t) => ['task', t]))
+      if (from) q.set('from', from)
+      return apiFetch<RunPreview>(`/api/v1/suggestion-runs/preview?${q}`, { signal })
+    },
+  })
+}
+
+/** The latest run, read every second while it goes. */
+export function useLatestRun(enabled: boolean) {
+  return useQuery({
+    queryKey: [...runKey, 'latest'],
+    enabled,
+    queryFn: ({ signal }) => apiFetch<LatestRun>('/api/v1/suggestion-runs/latest', { signal }),
+    refetchInterval: (q) => (q.state.data?.run && q.state.data.run.state !== 'finished' ? 1000 : false),
+  })
+}
+
+/** `confirmed` is what the person was shown, per task: the run never asks about more. */
+export const startRun = (tasks: SuggestionTask[], from: string | null, confirmed: Partial<Record<SuggestionTask, number>>) =>
+  apiFetch<SuggestionRun>('/api/v1/suggestion-runs', { method: 'POST', json: from ? { tasks, confirmed, from } : { tasks, confirmed } })
+
+export const stopRun = (id: string) => apiFetch<SuggestionRun>(`/api/v1/suggestion-runs/${enc(id)}/stop`, { method: 'POST', json: {} })
 
 /** Every cached query of this screen starts with this key, so one invalidation reloads them all. */
 export const decisionsKey = ['decisions'] as const

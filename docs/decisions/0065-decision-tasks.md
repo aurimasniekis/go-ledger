@@ -119,7 +119,7 @@ acceptance criteria are that suggestions are correctable and that auto-apply, wh
   and outcome, no transaction data); a question cut short by shutdown is counted in `RefreshStats` only (no metric, no
   `OnError`). **A failed question is not retried:** the transaction is not in a later refresh's
   inserted set, so it gets no suggestion and is not asked about again. A re-ask or backfill action for such transactions is
-  planned with L7. Pending and declined objects are skipped by the
+  planned with L7 (since built: [ADR-0120](0120-ask-for-suggestions.md), which also changes what is skipped). Pending and declined objects are skipped by the
   tasks themselves, so a repeated refresh asks nothing new. Nothing classifies a merchant as a transfer yet, so `serve`
   gives no merchant lookup and the merchant name is never sent (fail closed); a lookup can be added where the
   classification exists. The revert is atomic: `decisions.Store.RevertAutomatic` runs the conditional reset (the

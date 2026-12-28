@@ -85,6 +85,9 @@ type apiParts struct {
 	suggestions     *decstore.Store
 	suggestionTasks *decisiontasks.Service
 	alerts          *alertstore.Store
+	// suggestionRuns asks the tasks about stored transactions (ADR-0120);
+	// nil makes registerAPI build one with every task off.
+	suggestionRuns *decisiontasks.Backfill
 	// consents serves /decision-consents (S9, ADR-0066): person-only grants
 	// over the same store, so what a consent allows is what the decision
 	// service enforces.

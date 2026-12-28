@@ -111,6 +111,8 @@ Constants: after a provider failure rate fetches pause for 5 minutes (`fx.Defaul
 
 `decisions.tasks.<task>.timeout` (default `30s`, 1s to 2m, retries included), `.monthly_requests` (default `500`, every attempt counted per calendar month in UTC, a proposal awaiting the operator), `.retries` (default `2`, 0 to 2, only for requests the provider refused before generating anything, honouring `Retry-After`), `.auto_apply_min_confidence` (default `"0.90"`). The matching assist adds constants: 20 questions per pass and a 2-minute overall deadline (ADR-0078).
 
+A run over stored transactions (**Ask for suggestions**, ADR-0120) counts against the same `monthly_requests`. It stops a task after 3 failed questions in a row (a constant, `decisiontasks.MaxConsecutiveFailures`). One run goes at a time, never beside a question of the pass that follows a refresh. A restart forgets the run: nothing continues by itself, and what it had already asked stays counted and suggested.
+
 ### Pulse outbox (constants, not configurable)
 
 Publish attempt timeout 5 s, connect timeout 10 s, retry backoff from 5 s up to 15 min, connection retry up to 1 min, events retried for 24 hours then `failed`; published rows kept 7 days, failed rows 30 days; the retention job runs hourly (`internal/outbox`). Alerts: `alerts.interval` default `1h`, `alerts.consent_horizon_days` default `14`.
@@ -181,7 +183,7 @@ the server again. Three rules apply to every recipe:
 
 ### Containers
 
-The examples use the image `docker.io/aurimasniekis/ledger:0.1.6` and a named volume `ledger-data` mounted at `/data`,
+The examples use the image `docker.io/aurimasniekis/ledger:0.1.7` and a named volume `ledger-data` mounted at `/data`,
 with the key file from [install](https://aurimasniekis.github.io/go-ledger/guide/install). Use the names from your own `docker run`.
 
 **First administrator, before the first start.** Create the administrator with a one-shot container on the same volume, then
@@ -195,7 +197,7 @@ printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.6 \
+  docker.io/aurimasniekis/ledger:0.1.7 \
   auth set-password --create administrator alice
 unset PASSWORD
 docker run -d --name ledger \
@@ -204,7 +206,7 @@ docker run -d --name ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.6
+  docker.io/aurimasniekis/ledger:0.1.7
 ```
 
 **Later host commands** (break-glass, a token, settings): stop the server, run the one-shot against its volumes, then start it.
@@ -215,7 +217,7 @@ docker stop -t 60 ledger
 docker run --rm -i --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.6 \
+  docker.io/aurimasniekis/ledger:0.1.7 \
   auth reset-2fa alice
 docker start ledger
 ```
@@ -227,7 +229,7 @@ docker stop -t 60 ledger
 docker run --rm --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.6 \
+  docker.io/aurimasniekis/ledger:0.1.7 \
   token create --grant commitments:read --expires 2160h alice | your-secret-store put ledger-token
 docker start ledger
 ```
@@ -243,7 +245,7 @@ The same recipes with Docker Compose. The service is named `ledger`; this `compo
 ```yaml
 services:
   ledger:
-    image: docker.io/aurimasniekis/ledger:0.1.6
+    image: docker.io/aurimasniekis/ledger:0.1.7
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

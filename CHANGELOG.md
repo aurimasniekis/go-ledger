@@ -6,6 +6,21 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-28
+
+Ledger 0.1.7 lets you ask for category and label suggestions about transactions you already have, not only about ones a bank refresh has just added, and shows which transaction each suggestion is about. The questions go to a provider and may cost money: the web dialog shows the count before anything is sent, and on the command line `ledger suggestions preview` does; `ledger suggestions run` starts at once. Coming from 0.1.4 or later there is no migration, and the schema stays at 47. Details are in [the release notes](docs/release-notes/v0.1.7.md).
+
+### Added
+
+- **Ask for suggestions about transactions you already have** (web, API, CLI): the button on the Suggestions tab, and `ledger suggestions preview|run|run-status|run-stop`, ask the categorisation and label suggestion tasks about stored transactions from a date you choose. Before anything is sent, the web dialog shows how many transactions and requests that is, what goes to which provider and what is left of the month's limit. On the command line, `run` starts at once: use `preview` first and pass its numbers with `--confirmed TASK=N`. A run never asks about more transactions than the number you confirmed (without one, than it counts at its start), can be stopped, and does not continue after a restart. The empty Suggestions tab now says what Ledger knows about why. No migration.
+- **A suggestion about a transaction shows it** (web): its payee or description, date, amount and account, with a link to the transaction. The bank's text needs the `banking:read` permission, and the transaction itself `connections:read`.
+
+### Changed
+
+- **A fallback decision provider without consent is skipped**: nothing is sent to it, and it no longer turns the primary provider's outage into "no consent".
+- **A transaction the model already answered is not asked about again** unless a category (label) was created since, also in the pass that follows a bank refresh. A booked transaction that replaces a pending one inherits a waiting or turned-down suggestion, and an answer only when its category or labels are on the booked one too ([ADR-0120](docs/decisions/0120-ask-for-suggestions.md)).
+- **The suggestion API and the MCP suggestion tools carry the transaction**: `GET /api/v1/suggestions`, `GET /api/v1/suggestions/{id}` and the decision actions return `transaction` for a suggestion about a transaction, for a caller with `connections:read`; its bank description and counterparty need `banking:read`, otherwise it is null ([ADR-0120](docs/decisions/0120-ask-for-suggestions.md)).
+
 ## [0.1.6] - 2026-12-28
 
 Ledger 0.1.6 adds Ghost mode, which hides every money amount on screen for when you show Ledger to someone else; it is not a security feature. Coming from 0.1.4 or 0.1.5 there is no migration, and the schema stays at 47. Details are in [the release notes](docs/release-notes/v0.1.6.md).
@@ -274,7 +289,8 @@ First release: the initial build. Design decisions are in [docs/decisions](docs/
 
 Not verified for this release: live Enable Banking, live decision providers, a real identity provider, a manual accessibility pass, real container-registry publication, and a deployment behind real proxies. Verification was offline, with fixtures, test doubles and an end-to-end suite against the real binary and a simulated bank. See [docs/verification-report.md](docs/verification-report.md) §3–4 for the full list of what was not verified (including load, soak and large-database behaviour, real devices beyond Chromium, backup and restore on network file systems, and release signing).
 
-[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.3...v0.1.4

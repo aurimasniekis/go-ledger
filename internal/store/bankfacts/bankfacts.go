@@ -807,6 +807,64 @@ func (s *Store) upsertTransactionsTx(ctx context.Context, tx *sql.Tx, id banking
 	return out, nil
 }
 
+// TransactionsFrom returns every account's transactions whose placing date
+// (booking, else value, else transaction date) is from or later, newest first.
+// A zero from returns them all, the undated ones included.
+func (s *Store) TransactionsFrom(ctx context.Context, from calendar.Date) ([]banking.StoredTransaction, error) {
+	q, args := "SELECT "+transactionColumns+" FROM bank_transactions", []any{}
+	if !from.IsZero() {
+		q += " WHERE coalesce(booking_date, value_date, transaction_date) >= ?"
+		args = append(args, from.String())
+	}
+	q += " ORDER BY coalesce(booking_date, value_date, transaction_date) DESC, imported_at DESC, rowid DESC"
+	return s.queryTransactions(ctx, q, args...)
+}
+
+// Transaction returns one stored transaction ([resource.ErrNotFound] when
+// there is none).
+func (s *Store) Transaction(ctx context.Context, id banking.TransactionID) (banking.StoredTransaction, error) {
+	out, err := s.queryTransactions(ctx, "SELECT "+transactionColumns+" FROM bank_transactions WHERE id = ?", id)
+	if err == nil && len(out) == 0 {
+		err = resource.ErrNotFound
+	}
+	if err != nil {
+		return banking.StoredTransaction{}, err
+	}
+	return out[0], nil
+}
+
+// TransactionsByID implements [banking.Reader].
+func (s *Store) TransactionsByID(ctx context.Context, ids []banking.TransactionID) ([]banking.StoredTransaction, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	return s.queryTransactions(ctx, "SELECT "+transactionColumns+" FROM bank_transactions WHERE id IN (?"+strings.Repeat(", ?", len(ids)-1)+")", args...)
+}
+
+func (s *Store) queryTransactions(ctx context.Context, q string, args ...any) ([]banking.StoredTransaction, error) {
+	var out []banking.StoredTransaction
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, q, args...)
+		if err != nil {
+			return fmt.Errorf("bankfacts: list transactions: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			t, err := scanTransaction(rows)
+			if err != nil {
+				return fmt.Errorf("bankfacts: read transaction: %w", err)
+			}
+			out = append(out, t)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // Transactions implements [banking.FactStore], by date then import order.
 func (s *Store) Transactions(ctx context.Context, id banking.AccountID) ([]banking.StoredTransaction, error) {
 	var out []banking.StoredTransaction

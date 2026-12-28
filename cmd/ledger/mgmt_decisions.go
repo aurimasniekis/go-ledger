@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/aurimasniekis/go-ledger/pkg/ledgerclient"
@@ -20,12 +21,16 @@ import (
 
 func init() {
 	mgmtVerbs["suggestions"] = map[string]verb{
-		"list":    {"list [--state S]... [--task T]... [--object-type TYPE] [--object-id ID] [--limit N] [--cursor C] [--all]   (state: pending, accepted, rejected, superseded, reverted; task: categorisation, label_suggestion; needs decisions:read)", suggestionsList},
-		"get":     {"get <id>", suggestionsGet},
-		"accept":  {"accept <id>   (applies it as your own decision; also needs organisation:write)", suggestionAction("accept", (*ledgerclient.Client).AcceptSuggestion)},
-		"correct": {"correct <id> --category ID | --none | --label ID...   (your own answer instead; the suggestion is marked rejected; also needs organisation:write)", suggestionsCorrect},
-		"reject":  {"reject <id>   (nothing is assigned)", suggestionAction("reject", (*ledgerclient.Client).RejectSuggestion)},
-		"revert":  {"revert <id>   (takes back an auto-applied category; refused when it changed since; also needs organisation:write)", suggestionAction("revert", (*ledgerclient.Client).RevertSuggestion)},
+		"list":       {"list [--state S]... [--task T]... [--object-type TYPE] [--object-id ID] [--limit N] [--cursor C] [--all]   (state: pending, accepted, rejected, superseded, reverted; task: categorisation, label_suggestion; needs decisions:read)", suggestionsList},
+		"get":        {"get <id>", suggestionsGet},
+		"accept":     {"accept <id>   (applies it as your own decision; also needs organisation:write)", suggestionAction("accept", (*ledgerclient.Client).AcceptSuggestion)},
+		"correct":    {"correct <id> --category ID | --none | --label ID...   (your own answer instead; the suggestion is marked rejected; also needs organisation:write)", suggestionsCorrect},
+		"reject":     {"reject <id>   (nothing is assigned)", suggestionAction("reject", (*ledgerclient.Client).RejectSuggestion)},
+		"revert":     {"revert <id>   (takes back an auto-applied category; refused when it changed since; also needs organisation:write)", suggestionAction("revert", (*ledgerclient.Client).RevertSuggestion)},
+		"preview":    {"preview --task T... [--from YYYY-MM-DD]   (counts what a run over stored transactions would ask; sends nothing; task: categorisation, label_suggestion)", suggestionsPreview},
+		"run":        {"run --task T... [--from YYYY-MM-DD] [--confirmed TASK=N]...   (asks a model about stored transactions, at most N of a task, preview's \"would ask\"; sends their details to the provider, which may charge; needs decisions:write)", suggestionsRun},
+		"run-status": {"run-status   (progress or result of the latest run)", suggestionsRunStatus},
+		"run-stop":   {"run-stop <run-id>   (stops after the question in hand; needs decisions:write)", suggestionsRunStop},
 	}
 	mgmtVerbs["alerts"] = map[string]verb{
 		"list":    {"list [--state S]... [--kind K]... [--object-type TYPE] [--object-id ID] [--limit N] [--cursor C] [--all]   (state: open, dismissed, resolved; needs decisions:read)", alertsList},
@@ -126,6 +131,119 @@ func suggestionsCorrect(m *mgmt, _ context.Context, args []string) int {
 			return err
 		}
 		return m.emit(s, func(w io.Writer) { suggestionText(w, s) })
+	})
+}
+
+func (m *mgmt) runInput(name string, args []string) (ledgerclient.SuggestionRunInput, int) {
+	fs := m.flags("suggestions " + name)
+	var in ledgerclient.SuggestionRunInput
+	var tasks, confirmed multi
+	fs.Var(&tasks, "task", "")
+	fs.StringVar(&in.From, "from", "", "")
+	if name == "run" {
+		fs.Var(&confirmed, "confirmed", "")
+	}
+	_, rc := m.parse(fs, args, false)
+	in.Tasks = tasks
+	for _, v := range confirmed {
+		task, number, ok := strings.Cut(v, "=")
+		n, err := strconv.Atoi(number)
+		if !ok || err != nil || n < 0 {
+			say(m.stderr, "suggestions run: --confirmed takes TASK=NUMBER, as in categorisation=9")
+			return in, 2
+		}
+		if in.Confirmed == nil {
+			in.Confirmed = map[string]int{}
+		}
+		in.Confirmed[task] = n
+	}
+	return in, rc
+}
+
+func suggestionRunText(w io.Writer, r *ledgerclient.SuggestionRun) {
+	kv(w, "id", r.ID, "state", r.State, "from", deref(r.From), "started", r.StartedAt, "finished", deref(r.FinishedAt))
+	for _, t := range r.Tasks {
+		kv(w, t.Task, fmt.Sprintf("%d of %d done, asked %d, suggested %d, applied %d, failed %d, skipped %d %s",
+			t.Done, t.Total, t.Asked, t.Suggested, t.Applied, t.Failed, total(t.Skipped), deref(t.Stopped)))
+	}
+}
+
+func total(m map[string]int) (n int) {
+	for _, v := range m {
+		n += v
+	}
+	return n
+}
+
+func suggestionsPreview(m *mgmt, _ context.Context, args []string) int {
+	in, rc := m.runInput("preview", args)
+	if rc != 0 {
+		return max(rc, 0)
+	}
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		p, err := c.PreviewSuggestionRun(ctx, in)
+		if err != nil {
+			return err
+		}
+		return m.emit(p, func(w io.Writer) {
+			kv(w, "transactions", strconv.Itoa(p.Transactions))
+			for _, t := range p.Tasks {
+				kv(w, t.Task, fmt.Sprintf("%s: would ask %d of %d eligible, %d of %d requests left, skipped %d",
+					t.State, t.WillAsk, t.Eligible, t.RequestsLeft, t.RequestsLimit, total(t.Skipped)))
+				for _, r := range t.Routes {
+					kv(w, "sends to", r.Label+": "+strings.Join(r.Fields, ","))
+				}
+			}
+		})
+	})
+}
+
+func suggestionsRun(m *mgmt, _ context.Context, args []string) int {
+	in, rc := m.runInput("run", args)
+	if rc != 0 {
+		return max(rc, 0)
+	}
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		r, err := c.StartSuggestionRun(ctx, in)
+		if err != nil {
+			return err
+		}
+		return m.emit(r, func(w io.Writer) { suggestionRunText(w, r) })
+	})
+}
+
+func suggestionsRunStatus(m *mgmt, _ context.Context, args []string) int {
+	fs := m.flags("suggestions run-status")
+	if _, rc := m.parse(fs, args, false); rc != 0 {
+		return max(rc, 0)
+	}
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		l, err := c.LatestSuggestionRun(ctx)
+		if err != nil {
+			return err
+		}
+		return m.emit(l, func(w io.Writer) {
+			if l.Run == nil {
+				kv(w, "run", "none since the server started")
+				return
+			}
+			suggestionRunText(w, l.Run)
+		})
+	})
+}
+
+func suggestionsRunStop(m *mgmt, _ context.Context, args []string) int {
+	fs := m.flags("suggestions run-stop")
+	id, rc := m.parse(fs, args, true)
+	if rc != 0 {
+		return max(rc, 0)
+	}
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		r, err := c.StopSuggestionRun(ctx, id)
+		if err != nil {
+			return err
+		}
+		return m.emit(r, func(w io.Writer) { suggestionRunText(w, r) })
 	})
 }
 
