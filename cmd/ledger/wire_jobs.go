@@ -7,12 +7,15 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	"github.com/aurimasniekis/go-ledger/internal/domain/automatch"
+	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankimport"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/fx"
@@ -25,8 +28,21 @@ import (
 // age.
 const keptPerJob = 20
 
+// cleanUpEvery is how often old events and old job history are removed.
+const cleanUpEvery = time.Hour
+
+type actorKey struct{}
+
+// startedBy marks ctx as the work a person asked for by starting a job.
+func startedBy(ctx context.Context, by audit.Actor) context.Context {
+	return context.WithValue(ctx, actorKey{}, by)
+}
+
 // actorOf is who asked for the work in ctx; the server itself when nobody did.
 func actorOf(ctx context.Context) (audit.Actor, domjobs.Trigger) {
+	if by, ok := ctx.Value(actorKey{}).(audit.Actor); ok {
+		return by, domjobs.TriggerPerson
+	}
 	if p, ok := authz.FromContext(ctx); ok {
 		return audit.ActorOf(p), domjobs.TriggerPerson
 	}
@@ -208,4 +224,137 @@ func cleanUpLoop(ctx context.Context, every time.Duration, pass func(context.Con
 		pass(ctx)
 		t.Reset(every)
 	}
+}
+
+// passTimes remembers when a loop last made a pass, to say when the next one
+// is due.
+type passTimes struct {
+	last  atomic.Int64
+	every func() time.Duration
+}
+
+func (p *passTimes) passed() { p.last.Store(time.Now().UnixNano()) }
+
+func (p *passTimes) next() (time.Time, bool) {
+	at, every := p.last.Load(), p.every()
+	if at == 0 || every <= 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(0, at).Add(every), true
+}
+
+// jobControls is what a person may start, and when each job runs next.
+type jobControls struct {
+	runner   *jobs.Runner
+	banks    *bankconnect.Service
+	sched    *bankimport.Scheduler
+	matching recordedMatching
+	alerts   *alertRunner
+	rates    *ratesLive
+	enrich   *enrichLive
+	log      *slog.Logger
+	pulseOn  func() bool
+	// alertPass and cleanPass are the loops the server runs itself.
+	alertPass, cleanPass *passTimes
+}
+
+func (c jobControls) register() {
+	c.runner.Register(domjobs.BankRefresh, jobs.Control{
+		Start: c.refreshBanks,
+		Check: c.banksRefreshable,
+		Next: func() (at time.Time, ok bool) {
+			for _, s := range c.sched.Status() {
+				if !s.NextAttemptAt.IsZero() && (!ok || s.NextAttemptAt.Before(at)) {
+					at, ok = s.NextAttemptAt, true
+				}
+			}
+			return at, ok && c.sched.Enabled()
+		},
+	})
+	c.runner.Register(domjobs.PaymentMatching, jobs.Control{Start: func(ctx context.Context, by audit.Actor, _ string, _ int) {
+		if _, err := c.matching.Request(ctx, by); err != nil {
+			c.log.Warn("payment matching started by hand failed", "error", err.Error())
+		}
+	}})
+	c.runner.Register(domjobs.Alerts, jobs.Control{Next: c.alertPass.next, Start: func(ctx context.Context, by audit.Actor, _ string, _ int) {
+		_ = c.alerts.RunAs(ctx, domjobs.TriggerPerson, by)
+	}})
+	c.runner.Register(domjobs.ExchangeRates, jobs.Control{
+		Start: func(ctx context.Context, by audit.Actor, _ string, _ int) {
+			if j := c.rates.Job(); j != nil {
+				if _, err := j.Request(startedBy(ctx, by)); err != nil {
+					c.log.Warn("the exchange-rate refresh started by hand did not run", "error", err.Error())
+				}
+			}
+		},
+		Check: func(context.Context, string) error {
+			j := c.rates.Job()
+			if j == nil {
+				return jobs.ErrUnavailable
+			}
+			return j.Ready()
+		},
+		Next: func() (time.Time, bool) {
+			j := c.rates.Job()
+			if j == nil {
+				return time.Time{}, false
+			}
+			last := j.LastSuccess()
+			return last.Add(c.rates.Interval()), !last.IsZero()
+		},
+	})
+	c.runner.Register(domjobs.MerchantLookup, jobs.Control{Start: func(ctx context.Context, by audit.Actor, _ string, _ int) {
+		if err := enrichAs(ctx, c.runner, domjobs.TriggerPerson, by, c.enrich.Service(), c.log); err != nil {
+			c.log.Warn("the merchant lookup started by hand failed", "error", err.Error())
+		}
+	}})
+	c.runner.Register(domjobs.EventPublishing, jobs.Control{On: c.pulseOn})
+	c.runner.Register(domjobs.CleanUp, jobs.Control{Next: c.cleanPass.next})
+}
+
+// refreshBanks refreshes one connection, or every active one, for a person.
+func (c jobControls) refreshBanks(ctx context.Context, by audit.Actor, subject string, _ int) {
+	ctx = startedBy(ctx, by)
+	ids := []banking.ConnectionID{banking.ConnectionID(subject)}
+	if subject == "" {
+		ids = nil
+		views, err := c.banks.Snapshot(ctx)
+		if err != nil {
+			c.log.Warn("the bank connections could not be read", "error", err.Error())
+			return
+		}
+		for _, v := range views {
+			if v.Connection.Status == banking.ConnectionActive {
+				ids = append(ids, v.Connection.ID)
+			}
+		}
+	}
+	for _, id := range ids {
+		// A connection in its cool-down is left out; the run says the rest.
+		if _, err := c.banks.Refresh(ctx, by, id); err != nil {
+			c.log.Info("a bank refresh started by hand did not run", "connection_id", string(id), "error", err.Error())
+		}
+	}
+}
+
+// banksRefreshable refuses a start when no asked-for connection could be
+// refreshed now.
+func (c jobControls) banksRefreshable(ctx context.Context, subject string) error {
+	if subject != "" {
+		return c.banks.Refreshable(ctx, banking.ConnectionID(subject))
+	}
+	views, err := c.banks.Snapshot(ctx)
+	if err != nil {
+		return err
+	}
+	refused := jobs.ErrUnavailable
+	for _, v := range views {
+		if v.Connection.Status != banking.ConnectionActive {
+			continue
+		}
+		if refused = c.banks.Refreshable(ctx, v.Connection.ID); refused == nil {
+			return nil
+		}
+	}
+	return refused
 }

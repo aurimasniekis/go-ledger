@@ -8095,6 +8095,171 @@ paths:
                 $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
+  /jobs:
+    get:
+      operationId: listJobs
+      x-ledger-access: jobs:read
+      summary: List the background jobs
+      description: Every job Ledger runs, in a fixed order, with its last run and when it is next due.
+      tags: [jobs]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Job"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /jobs/{job}:
+    parameters:
+      - name: job
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/JobName"
+    get:
+      operationId: getJob
+      x-ledger-access: jobs:read
+      summary: Get a job
+      tags: [jobs]
+      responses:
+        "200":
+          description: The a job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Error"
+  /jobs/{job}/runs:
+    parameters:
+      - name: job
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/JobName"
+    get:
+      operationId: listJobRuns
+      x-ledger-access: jobs:read
+      summary: List the runs of a job
+      description: |
+        Newest first. Runs are kept for jobs.retention, and always the newest 20 of each job (and of each bank for the bank refresh).
+      tags: [jobs]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: subject
+          in: query
+          description: Only runs about this subject, such as one bank connection.
+          schema:
+            $ref: "#/components/schemas/ID"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobRun"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: startJob
+      x-ledger-access: jobs:write
+      summary: Start a job now
+      description: |
+        Starts the job in the background and returns it at once. It runs with the same code, locks and limits as a scheduled run, so a bank in its
+        refresh cool-down is refused. 409 job_running while it already runs, job_needs_count when the job needs count, job_not_startable for a job
+        nobody starts, job_unavailable when what it needs is off. Audited (job.run_requested).
+      tags: [jobs]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobStart"
+      responses:
+        "202":
+          description: The job was started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Error"
+  /job-runs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getJobRun
+      x-ledger-access: jobs:read
+      summary: Get a job run
+      tags: [jobs]
+      responses:
+        "200":
+          description: The a job run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobRun"
+        default:
+          $ref: "#/components/responses/Error"
+  /job-runs/{id}/lines:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: listJobRunLines
+      x-ledger-access: jobs:read
+      summary: List the log lines of a run
+      description: In the order they were logged, at most 500 a run. They are stored when the run ends.
+      tags: [jobs]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobRunLine"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
   /alerts:
     get:
       operationId: listAlerts
@@ -8226,6 +8391,8 @@ tags:
     description: The append-only audit log (administrative, read-only).
   - name: commitments
     description: Recurring commitment definitions.
+  - name: jobs
+    description: Background work, the history of its runs and starting a job by hand (administrators).
   - name: decisions
     description: Model suggestions to review (accept, correct, reject, revert) with the provider and model that said them, in-app alerts, and the consents to send data to a decision provider (administrators).
   - name: deferral-plans
@@ -11030,7 +11197,7 @@ components:
             maxLength: 256
     SettingsGroupName:
       type: string
-      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts]
+      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, jobs]
     SettingsApplyState:
       type: object
       required: [state]
@@ -11101,6 +11268,7 @@ components:
         - $ref: "#/components/schemas/SettingsMcp"
         - $ref: "#/components/schemas/SettingsLogging"
         - $ref: "#/components/schemas/SettingsAlerts"
+        - $ref: "#/components/schemas/SettingsJobs"
     SettingsPatch:
       type: object
       description: |
@@ -11589,6 +11757,132 @@ components:
             "interval":
               type: string
               description: "Configuration key `alerts.interval`. A duration with a unit, such as 30s or 6h."
+    SettingsJobs:
+      description: |
+        Runtime settings group `jobs` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "retention":
+              type: string
+              description: "Configuration key `jobs.retention`. A duration with a unit, such as 30s or 6h."
+    Job:
+      type: object
+      description: One piece of background work as it stands (ADR-0125).
+      required: [name, title, description, when, running, startable, can_start, needs_count, "on", last_run, last_looked_at, next_run_at]
+      properties:
+        name:
+          $ref: "#/components/schemas/JobName"
+        title:
+          type: string
+        description:
+          type: string
+          description: What the job does, in one sentence.
+        when:
+          type: string
+          description: When it runs by itself, in words.
+        running:
+          type: boolean
+        startable:
+          type: boolean
+          description: The job is one a person may start.
+        can_start:
+          type: boolean
+          description: It can be started in this installation now; false when what it needs is off or not set up.
+        needs_count:
+          type: boolean
+          description: Starting it needs count, the number of items the person accepted.
+        "on":
+          type: [boolean, "null"]
+          description: For a job that is a state rather than runs (event publishing), whether it is on; null for every other job.
+        last_run:
+          oneOf:
+            - $ref: "#/components/schemas/JobRun"
+            - type: "null"
+        last_looked_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the job last checked and found nothing to do, since the server started; such a check is not kept as a run.
+        next_run_at:
+          type: [string, "null"]
+          format: date-time
+          description: When it is next due by itself; null when that is not a known time.
+    JobName:
+      type: string
+      enum: [bank_refresh, assistant, sorting_rules, payment_matching, merchant_lookup, logos, exchange_rates, alerts, assistant_program, event_publishing, clean_up]
+    JobRun:
+      type: object
+      description: One run of a job. It holds counts, codes and Ledger ids only, never bank text, amounts or secrets.
+      required: [id, job, subject, trigger, state, counts, error_code, started_by, started_at, ended_at]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        job:
+          $ref: "#/components/schemas/JobName"
+        subject:
+          type: [string, "null"]
+          description: What the run was about when a job runs once per thing; for a bank refresh the bank connection's id.
+        trigger:
+          type: string
+          enum: [schedule, refresh, startup, person]
+        state:
+          type: string
+          enum: [running, succeeded, partial, failed, stopped, interrupted]
+          description: interrupted means the server ended while the run was going.
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+        error_code:
+          type: [string, "null"]
+        started_by:
+          type: object
+          required: [kind, user_id, via]
+          properties:
+            kind:
+              type: string
+              enum: [user, token, system]
+            user_id:
+              type: [string, "null"]
+            via:
+              type: string
+              enum: [session, token, mcp, system]
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+    JobRunLine:
+      type: object
+      description: One log line of a run, after the log redactor.
+      required: [seq, level, message, attrs, at]
+      properties:
+        seq:
+          type: integer
+        level:
+          type: string
+          enum: [debug, info, warn, error]
+        message:
+          type: string
+        attrs:
+          type: object
+          description: Counts, codes and Ledger ids only.
+          additionalProperties: true
+        at:
+          type: string
+          format: date-time
+    JobStart:
+      type: object
+      additionalProperties: false
+      properties:
+        subject:
+          $ref: "#/components/schemas/ID"
+        count:
+          type: integer
+          minimum: 1
+          description: The number of items the person accepted; required by a job with needs_count.
     CachedRate:
       type: object
       description: One cached exchange rate with its provenance, freshness and revision (FX2c, ADR-0048). One unit of base is worth value units of quote. The fields shared with ExchangeRate have the same meaning.
@@ -12880,6 +13174,10 @@ components:
             - review_inherited
             - transaction_not_booked
             - password_sign_in_disabled
+            - job_running
+            - job_needs_count
+            - job_not_startable
+            - job_unavailable
             - rates_refresh_unavailable
             - nothing_outstanding
             - deferral_plan_exists

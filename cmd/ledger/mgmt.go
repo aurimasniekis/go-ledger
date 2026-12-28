@@ -108,6 +108,12 @@ var mgmtVerbs = map[string]map[string]verb{
 		"override":       {"override <id> --status paid|unpaid --reason T [--version N]", occurrencesOverride},
 		"undo-override":  {"undo-override <id> [--version N]", occurrencesUndoOverride},
 	},
+	"jobs": {
+		"list": {"list [--limit N] [--cursor C] [--all]   (the background jobs; needs jobs:read)", jobsList},
+		"runs": {"runs <job> [--subject ID] [--limit N] [--cursor C] [--all]   (a job's runs, newest first)", jobsRuns},
+		"log":  {"log <run-id> [--limit N] [--cursor C] [--all]   (the log lines of a run)", jobsLog},
+		"run":  {"run <job> [--subject ID] [--count N]   (start a job now; needs jobs:write)", jobsRun},
+	},
 	"matching": {
 		"run": {"run   (run the automatic payment matching once; needs commitments:write)", matchingRun},
 	},

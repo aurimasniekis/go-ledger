@@ -5532,6 +5532,7 @@ Get one settings group: every member's effective value, where each value comes f
 - Needs `settings:read` when group is `alerts`
 - Needs `settings:read` when group is `auth`
 - Needs `settings:read` when group is `banking`
+- Needs `settings:read` when group is `jobs`
 - Needs `settings:read` when group is `logging`
 - Needs `settings:read` when group is `mcp`
 - Needs `integrations:read` when group is `merchant_enrichment`
@@ -5558,7 +5559,8 @@ Get one settings group: every member's effective value, where each value comes f
         "pulse",
         "mcp",
         "logging",
-        "alerts"
+        "alerts",
+        "jobs"
       ],
       "type": "string"
     }
@@ -6405,6 +6407,202 @@ Delete a rule. The suggestions it made stay and are dropped as stale by the next
   "required": [
     "id",
     "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_jobs`
+
+List the background jobs Ledger runs (bank refresh, assistant, sorting rules, payment matching, merchant lookup, logos, exchange rates, alerts, event publishing, clean-up): what each does, whether it runs now, how its last run ended and when it is next due. Jobs cannot be started through MCP.
+
+- Kind: read
+- Operation: `GET /api/v1/jobs`
+- Grant: `jobs:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_job`
+
+Get one background job with its last run.
+
+- Kind: read
+- Operation: `GET /api/v1/jobs/{job}`
+- Grant: `jobs:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "job": {
+      "description": "The job.",
+      "enum": [
+        "bank_refresh",
+        "assistant",
+        "sorting_rules",
+        "payment_matching",
+        "merchant_lookup",
+        "logos",
+        "exchange_rates",
+        "alerts",
+        "assistant_program",
+        "event_publishing",
+        "clean_up"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "job"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_job_runs`
+
+List a job's runs, newest first: trigger, start and end, state (running, succeeded, partial, failed, stopped or interrupted), counts and error code.
+
+- Kind: read
+- Operation: `GET /api/v1/jobs/{job}/runs`
+- Grant: `jobs:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "job": {
+      "description": "The job.",
+      "enum": [
+        "bank_refresh",
+        "assistant",
+        "sorting_rules",
+        "payment_matching",
+        "merchant_lookup",
+        "logos",
+        "exchange_rates",
+        "alerts",
+        "assistant_program",
+        "event_publishing",
+        "clean_up"
+      ],
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "subject": {
+      "description": "The bank connection, for the bank refresh identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "job"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_job_run`
+
+Get one run of a job: trigger, start and end, state, counts and error code.
+
+- Kind: read
+- Operation: `GET /api/v1/job-runs/{id}`
+- Grant: `jobs:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The job run identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_job_run_lines`
+
+Get the log lines of one run, in order. They hold counts, codes and Ledger ids only, never bank text, amounts or secrets; they are stored when the run ends.
+
+- Kind: read
+- Operation: `GET /api/v1/job-runs/{id}/lines`
+- Grant: `jobs:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The job run identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
   ],
   "type": "object"
 }

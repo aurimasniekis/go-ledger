@@ -210,6 +210,7 @@ const (
 	// A person returned a purpose's counting setting to its default (B8a).
 	// Details: previous (true or false, the setting that was removed).
 	AccountPurposeCountingReset Action = "account_purpose.counting_reset"
+	JobRunRequested             Action = "job.run_requested"    // a person started a background job (ADR-0125). Details: subject (a Ledger id), when given
 	PaymentMatchingRun          Action = "payment_matching.run" // Details: confirmed, suggested, dropped, skipped, rules_incomplete (true/false; counts only, no bank text)
 	// A person started a run of the category and label tasks over stored
 	// transactions (ADR-0120). The target is the run (target type
@@ -444,6 +445,7 @@ var Definitions = map[Action][]Field{
 	BankConnectionConnected:        {f("provider"), f("application"), f("reconnect", "true", "false")},
 	BankConnectionDisconnected:     {f("provider"), f("application"), f("session_not_ended", "true")},
 	BankRefreshRequested:           {f("provider"), f("application"), f("outcome", refreshOutcomes...)},
+	JobRunRequested:                {f("subject")},
 	BankSessionEndFailed:           {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled")},
 	BankStatusUpdateSkipped:        {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled"), f("status", "reconnect_required", "failed")},
 	BankConnectionPurged: {f("provider"), f("application"), f("by", "host", "api"), f("accounts"), f("balances"), f("transactions"), f("refresh_runs"),

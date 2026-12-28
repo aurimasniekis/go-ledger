@@ -235,6 +235,23 @@ func (j *RefreshJob) runCycle(ctx context.Context, failures int, trigger string)
 	return out, st
 }
 
+// Ready says why [RefreshJob.Request] would refuse now, without running.
+func (j *RefreshJob) Ready() error {
+	if j.Service == nil || j.Currencies == nil || j.CurrentTarget().IsZero() {
+		return ErrRefreshIdle
+	}
+	gap := j.ManualGap
+	if gap <= 0 {
+		gap = DefaultManualGap
+	}
+	j.st.mu.Lock()
+	defer j.st.mu.Unlock()
+	if since := j.now().Sub(j.st.lastManual); !j.st.lastManual.IsZero() && since < gap {
+		return &TooSoonError{RetryAfter: gap - since}
+	}
+	return nil
+}
+
 // Request runs one refresh now, for a person asking for it. It is bounded by
 // ctx (the caller sets a deadline), never overlaps another run
 // ([ErrRefreshInProgress]) and is limited to one per ManualGap

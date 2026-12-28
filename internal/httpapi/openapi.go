@@ -93,6 +93,7 @@ type Deps struct {
 	Suggestions       SuggestionReader
 	SuggestionActions SuggestionActions
 	Alerts            AlertStore
+	Jobs              *JobsDeps
 	// Attention counts what needs attention for GET /attention; nil in tests
 	// that never call it.
 	Attention AttentionSource
@@ -233,6 +234,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerCashFlow(s, d.Banking, d.CashFlow, todayFn)
 	registerBankApplications(s, d.BankApplications, d.Banking)
 	registerMatching(s, d.Matching)
+	registerJobs(s, d.Jobs)
 	registerSuggestionRuns(s, d.SuggestionRuns)
 	registerRates(s, d.RateCache, d.Now)
 	registerSettings(s, d.Settings)

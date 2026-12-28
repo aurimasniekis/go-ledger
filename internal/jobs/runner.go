@@ -30,6 +30,8 @@ type Control struct {
 	Check func(ctx context.Context, subject string) error
 	// Next is when the job runs next by itself, when that is known.
 	Next func() (time.Time, bool)
+	// On says whether a job that is a state rather than runs is on.
+	On func() bool
 }
 
 // Status is a job as it stands.
@@ -42,7 +44,9 @@ type Status struct {
 	NextRun    time.Time
 	// CanStart is false when a person cannot start the job here.
 	CanStart bool
-	LastRun  *Record
+	// On is nil for a job that is not a state.
+	On      *bool
+	LastRun *Record
 }
 
 type runKey struct {
@@ -251,6 +255,10 @@ func (r *Runner) Status(ctx context.Context, job domjobs.Name) (Status, error) {
 		s.Running = s.Running || k.job == job
 	}
 	r.mu.Unlock()
+	if c.On != nil {
+		on := c.On()
+		s.On = &on
+	}
 	if c.Next != nil {
 		if at, ok := c.Next(); ok {
 			s.NextRun = at

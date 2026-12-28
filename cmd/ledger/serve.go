@@ -574,6 +574,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		},
 		Lock: &decisionMu, Wait: &decisionWG, Context: enrichCtx, Meter: app, Log: log,
 	})
+	alertPass := &passTimes{every: func() time.Duration { return cfg.Alerts.Interval }}
+	cleanPass := &passTimes{every: func() time.Duration { return cleanUpEvery }}
+	jobControls{runner: runner, banks: connSvc, sched: sched, matching: matching, alerts: alertRun, rates: ratesLiveState,
+		enrich: enrichLiveState, log: log, pulseOn: pulse.Publishing, alertPass: alertPass, cleanPass: cleanPass}.register()
+	parts.jobs = &httpapi.JobsDeps{Runner: runner, Audit: recorder{db: db, w: auditLog}}
 	registerAPI(srv, auditLog, parts, zone.ZoneFunc(), nil)
 
 	// Metrics and health are unauthenticated. They go on a separate
@@ -622,7 +627,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	events := outbox.NewRetention(outbox.RetentionConfig{DB: db, Log: log, Meter: app, PublishingFunc: pulse.Publishing})
 	go func() {
 		defer close(retentionDone)
-		cleanUpLoop(rctx, time.Hour, func(ctx context.Context) {
+		cleanUpLoop(rctx, cleanUpEvery, func(ctx context.Context) {
+			cleanPass.passed()
 			cleanUp(ctx, runner, events, history, func() time.Duration { return settingsSvc.Snapshot().Config().Jobs.Retention }, time.Now)
 		})
 	}()
@@ -630,6 +636,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// time, not only after a refresh. In-app only unless alerts.channels says
 	// otherwise; stops with rctx and is waited for before the database closes.
 	alertsDone := make(chan struct{})
+	alertRun.onPass = alertPass.passed
 	go func() { defer close(alertsDone); alertRun.Loop(rctx, cfg.Alerts.Interval) }()
 	// Background refresh of bank connections (B6, ADR-0028). One engine is shared
 	// with every other trigger of a refresh (the connection API, B4), so one
@@ -789,6 +796,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Suggestions:         parts.suggestions,
 		SuggestionActions:   parts.suggestionTasks,
 		Alerts:              parts.alerts,
+		Jobs:                parts.jobs,
 		Attention:           attentionstore.New(parts.db),
 		Deferrals:           deferralsDep(parts.deferrals),
 		Banking:             parts.banking,

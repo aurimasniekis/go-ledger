@@ -72,6 +72,8 @@ type alertRunner struct {
 	now  func() time.Time
 	log  *slog.Logger
 	mu   sync.Mutex
+	// onPass is told of each scheduled pass of [alertRunner.Loop].
+	onPass func()
 	// runner records each pass.
 	runner domjobs.Runner
 	// done is told how a pass ended; nil discards.
@@ -149,6 +151,9 @@ func (r *alertRunner) Loop(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+		if r.onPass != nil {
+			r.onPass()
 		}
 		r.Run(ctx)
 		t.Reset(every)

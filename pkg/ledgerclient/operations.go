@@ -186,6 +186,13 @@ var (
 	opGetAlert              = operation{ID: "getAlert", Method: http.MethodGet, Path: "/alerts/{id}"}
 	opDismissAlert          = operation{ID: "dismissAlert", Method: http.MethodPost, Path: "/alerts/{id}/dismiss"}
 
+	opListJobs        = operation{ID: "listJobs", Method: http.MethodGet, Path: "/jobs", Query: []string{"limit", "cursor"}}
+	opGetJob          = operation{ID: "getJob", Method: http.MethodGet, Path: "/jobs/{job}"}
+	opListJobRuns     = operation{ID: "listJobRuns", Method: http.MethodGet, Path: "/jobs/{job}/runs", Query: []string{"limit", "cursor", "subject"}}
+	opStartJob        = operation{ID: "startJob", Method: http.MethodPost, Path: "/jobs/{job}/runs"}
+	opGetJobRun       = operation{ID: "getJobRun", Method: http.MethodGet, Path: "/job-runs/{id}"}
+	opListJobRunLines = operation{ID: "listJobRunLines", Method: http.MethodGet, Path: "/job-runs/{id}/lines", Query: []string{"limit", "cursor"}}
+
 	opListSettings         = operation{ID: "listSettings", Method: http.MethodGet, Path: "/settings"}
 	opGetDeploymentSetting = operation{ID: "getDeploymentSettings", Method: http.MethodGet, Path: "/settings/deployment"}
 	opGetSettingsGroup     = operation{ID: "getSettingsGroup", Method: http.MethodGet, Path: "/settings/{group}"}
@@ -235,4 +242,5 @@ var operations = []operation{
 	opGetCashFlow, opGetTransferMark, opSetTransferMark, opClearTransferMark,
 	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlerts, opGetAlert, opDismissAlert,
 	opListDecisionConsents, opGetDecisionConsent, opGrantDecisionConsent, opRevokeDecisionConsent,
+	opListJobs, opGetJob, opListJobRuns, opStartJob, opGetJobRun, opListJobRunLines,
 }
