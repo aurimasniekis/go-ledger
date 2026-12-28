@@ -157,10 +157,11 @@ type Line struct {
 	Usual *money.Money
 }
 
-// Day is the money out of one date.
+// Day is the money out of one date, and of the month through it.
 type Day struct {
-	Date calendar.Date
-	Out  money.Money
+	Date  calendar.Date
+	Out   money.Money
+	Total money.Money
 }
 
 // Previous is the month before a single month, to compare it with.
@@ -479,7 +480,7 @@ func days(by map[calendar.Date]money.Money, s cashflow.Span, zero money.Money) (
 		if sum, err = sum.Add(v); err != nil {
 			return nil, zero, err
 		}
-		out = append(out, Day{Date: d, Out: v})
+		out = append(out, Day{Date: d, Out: v, Total: sum})
 		if d, err = d.AddDays(1); err != nil {
 			return nil, zero, err
 		}
