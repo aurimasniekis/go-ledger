@@ -47,6 +47,11 @@ async function capture(page: Page, name: string, path: string) {
 async function fits(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: page.url() }).toBeLessThanOrEqual(390)
+  // And the narrowest screen with text at twice the size.
+  await page.setViewportSize({ width: 320, height: 844 })
+  const big = await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: page.url() + ' at 320 px, 200% text' }).toBeLessThanOrEqual(320)
+  await big.evaluate((e) => (e as Element).remove())
   await page.setViewportSize({ width: 1280, height: 720 })
 }
 

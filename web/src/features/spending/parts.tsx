@@ -2,7 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Amount } from '@/components/formatted'
+import { Money } from '@/components/money'
 import { SegmentedControl } from '@/components/segmented-control'
 import { Meter } from '@/components/charts'
 import { CategoryMark, MerchantMark } from '@/components/marks'
@@ -15,11 +15,11 @@ import type { GroupBy, Look, SpendingCurrency, SpendingLine } from './types'
 /** Previous and next month; never past `max`. */
 export function MonthNav({ month, max, onChange }: { month: string; max: string; onChange: (m: string) => void }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex max-w-full flex-wrap items-center gap-2">
       <Button variant="outline" size="icon" onClick={() => onChange(shiftMonth(month, -1))} aria-label={'Previous month, ' + monthLabel(shiftMonth(month, -1))}>
         <ChevronLeft aria-hidden className="size-4" />
       </Button>
-      <span className="min-w-28 text-center text-sm font-semibold" aria-live="polite">
+      <span className="min-w-28 text-center text-sm font-semibold max-sm:min-w-0" aria-live="polite">
         {monthLabel(month)}
       </span>
       <Button variant="outline" size="icon" disabled={month >= max} onClick={() => onChange(shiftMonth(month, 1))} aria-label={'Next month, ' + monthLabel(shiftMonth(month, 1))}>
@@ -78,15 +78,15 @@ export function LineList({ lines, by, month, from, sub = 'count', max }: { lines
   useGhost()
   const top = max ?? largest(lines)
   return (
-    <ul className="space-y-3">
+    <ul className="@container space-y-3">
       {lines.map((l) => {
         const look = lookOfLine(l)
         const note = sub === 'usual' ? usualText(l.change, formatAmount) : payments(l.count)
         const Arrow = l.change?.direction === 'more' ? ArrowUpRight : ArrowDownRight
         return (
-          <li key={look?.id ?? l.kind ?? 'none'} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3">
+          <li key={look?.id ?? l.kind ?? 'none'} className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <Mark look={look} by={by} />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 basis-24">
               <p className="flex flex-wrap items-baseline justify-between gap-x-2">
                 <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
                   <LineLink line={l} by={by} month={month} from={from}>
@@ -102,7 +102,7 @@ export function LineList({ lines, by, month, from, sub = 'count', max }: { lines
               </p>
               <Meter className="mt-1" value={size(l.money_out)} max={top} color={fillOf(look)} />
             </div>
-            <Amount amount={l.money_out.amount} currency={l.money_out.currency} className="justify-self-end text-sm font-semibold" />
+            <Money amount={l.money_out.amount} currency={l.money_out.currency} fit wrapCode className="ml-auto text-sm" />
           </li>
         )
       })}

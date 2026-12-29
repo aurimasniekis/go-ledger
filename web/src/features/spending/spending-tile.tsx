@@ -4,6 +4,7 @@ import { Section, cardLinkClass } from '@/components/card'
 import { Money } from '@/components/money'
 import { QueryState } from '@/components/query-state'
 import { formatAmount } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { useGhost } from '@/lib/ghost'
 import { useSpending } from './api'
 import { monthName } from './model'
@@ -17,7 +18,7 @@ export function SpendingTile({ month, className }: { month: string; className?: 
   return (
     <Section
       title={`Spent in ${monthName(month)} so far`}
-      className={className}
+      className={cn('min-w-0', className)}
       action={
         <Link to="/spending" className={cardLinkClass}>
           Spending
@@ -33,7 +34,7 @@ export function SpendingTile({ month, className }: { month: string; className?: 
               {data.currencies.map((cur) => (
                 <div key={cur.currency} className="space-y-3">
                   <div className="@container">
-                    <Money amount={cur.money_out.amount} currency={cur.currency} size="stat" />
+                    <Money amount={cur.money_out.amount} currency={cur.currency} size="tile" />
                     {cur.previous && (
                       <p className="text-xs text-muted-foreground">
                         {cur.previous.change.direction === 'same'

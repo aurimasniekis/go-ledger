@@ -55,7 +55,7 @@ function Totals({ page }: { page: BudgetPage }) {
                 <h2 className="text-xs font-medium text-muted-foreground">Spent of all budgets</h2>
                 <Money amount={t.used.amount} currency={t.currency} size="hero" />
               </div>
-              <dl className="flex gap-6">
+              <dl className="flex flex-wrap gap-x-6 gap-y-2">
                 <div>
                   <dt className="text-xs text-muted-foreground">Budgets together</dt>
                   <dd>
@@ -113,8 +113,8 @@ function Budgets({ month: asked, edit, add, today, grants, reporting }: BudgetsS
           const rows = [...page.items].sort((a, b) => share(b) - share(a))
           const panel = canWrite && (editing || add)
           return (
-            <div className="grid items-start gap-4 lg:grid-cols-12">
-              <div className={panel ? 'space-y-4 max-lg:order-2 lg:col-span-8' : 'space-y-4 lg:col-span-12'}>
+            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+              <div className={panel ? 'min-w-0 space-y-4 max-lg:order-2 lg:col-span-8' : 'min-w-0 space-y-4 lg:col-span-12'}>
                 <Totals page={page} />
                 {rows.length === 0 ? (
                   <EmptyState
@@ -148,7 +148,7 @@ function Budgets({ month: asked, edit, add, today, grants, reporting }: BudgetsS
                             {b.label && <span className="ml-1 text-xs font-normal text-muted-foreground">label</span>}
                           </p>
                           <BudgetMeter budget={b} className="col-span-3 max-xl:order-4 xl:col-span-1" />
-                          <p className="col-span-2 text-sm text-muted-foreground tabular-nums max-xl:order-5 xl:col-span-1 xl:justify-self-end">
+                          <p className="col-span-2 text-sm text-muted-foreground tabular-nums max-sm:col-span-3 max-xl:order-5 xl:col-span-1 xl:justify-self-end">
                             {b.amount ? (
                               <>
                                 {b.standing && <span className="font-semibold text-foreground">{formatAmount(b.standing.used.amount)} </span>}
@@ -159,7 +159,7 @@ function Budgets({ month: asked, edit, add, today, grants, reporting }: BudgetsS
                               'No amount this month'
                             )}
                           </p>
-                          <div className="max-xl:order-6 max-xl:justify-self-end">{b.standing && <StateChip standing={b.standing} />}</div>
+                          <div className="min-w-0 max-sm:col-span-3 max-xl:order-6 max-xl:justify-self-end">{b.standing && <StateChip standing={b.standing} />}</div>
                           {canWrite && (
                             <Button variant="ghost" size="icon" className="max-xl:order-3 max-xl:justify-self-end" aria-label={'Change the budget for ' + budgetName(b)} onClick={() => go({ edit: b.id })}>
                               <Pencil aria-hidden className="size-4" />

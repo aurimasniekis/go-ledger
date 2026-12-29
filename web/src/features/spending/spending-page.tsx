@@ -261,7 +261,7 @@ function Overview({ month: asked, currency, today, grants }: { month?: string; c
             <>
               <CurrencyPick currencies={data.currencies} value={cur.currency} onChange={(c) => go({ currency: c })} />
               <Caveats data={data} cur={cur} month={month} />
-              <div className="grid gap-4 lg:grid-cols-12">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <Hero data={data} cur={cur} month={month} current={current} />
                 <Section title="By category" className="lg:col-span-5" action={more('category', month, `All ${categories.length}`)}>
                   <LineList lines={categories.slice(0, TOP)} max={largest(categories)} by="category" month={month} sub="usual" />

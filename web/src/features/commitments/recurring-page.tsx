@@ -242,7 +242,7 @@ function Recurring({ group, currency, grants }: RecurringSearch & { grants: stri
           return (
             <>
               <CurrencyPick currencies={data.currencies} value={cur.currency} onChange={(c) => go({ currency: c })} />
-              <div className="grid items-start gap-4 lg:grid-cols-2">
+              <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
                 <Summary cur={cur} by={by} />
                 <Months cur={cur} />
               </div>

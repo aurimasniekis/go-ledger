@@ -129,7 +129,7 @@ function Group({ group, id, month: asked, from: askedFrom, today, grants }: { gr
                   </>
                 }
               />
-              <div className="grid gap-4 lg:grid-cols-12">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <div className="space-y-4 lg:col-span-8">
                   <Card className="p-4 sm:p-5">
                     <h2 className="text-xs font-medium text-muted-foreground">

@@ -158,7 +158,7 @@ test.describe('1440 CSS px wide: the rail', () => {
     await expect(rail).toHaveCount(1) // the tab bar is hidden from lg up
     await expect(rail.getByRole('link', { name: 'Settings' })).toBeVisible()
     const names = await rail.getByRole('link').evaluateAll((ls) => ls.map((l) => (l.getAttribute('aria-label') ?? l.textContent ?? '').replace(/, \d+ waiting$/, '').replace(/^Review\d+$/, 'Review')))
-    expect(names).toEqual(['Ledger, home', 'Home', 'Month', 'Outlook', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings'])
+    expect(names).toEqual(['Ledger, home', 'Home', 'Month', 'Outlook', 'Spending', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings'])
     await expect(rail.getByRole('link', { name: 'Review, 3 waiting' })).toBeVisible()
     await expect(rail.getByRole('link', { name: 'Month' })).toHaveAttribute('aria-current', 'page')
     // The rail is 88 px wide, 12 px from the edges; the content starts at 108 px.
