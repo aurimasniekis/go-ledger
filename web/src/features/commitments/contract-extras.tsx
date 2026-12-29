@@ -16,7 +16,7 @@ import type { ContractFigures } from '@/features/spending/types'
 export function ContractHeading({ id, figures }: { id: string; figures: ContractFigures | null }) {
   const me = useMe().data
   const org = useObjectOrganisation('commitment', id, holds(me?.grants, 'organisation:read')).data
-  const month = me?.reporting.today.slice(0, 7)
+  const month = me?.reporting?.today.slice(0, 7)
   const now = figures?.payments.filter((p) => p.month === month) ?? []
   const category = org?.category?.category
   return (

@@ -63,7 +63,7 @@ export function ContractPage({ id }: { id: string }) {
 
 function Loaded({ commitment, contract, canWrite }: { commitment: Commitment; contract: Contract | null; canWrite: boolean }) {
   const [editing, setEditing] = useState(false)
-  const today = useMe().data?.reporting.today
+  const today = useMe().data?.reporting?.today
   if (!commitment.end_date)
     return (
       <Card className="p-4 text-small sm:p-5">

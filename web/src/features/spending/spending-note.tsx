@@ -7,7 +7,7 @@ import { useBudgets, useSpending } from './api'
 
 /** What a category or label cost this month, and its budget, one line per currency; nothing when it has neither. */
 export function SpendingNote({ d }: { d: Definition }) {
-  const today = useMe().data?.reporting.today
+  const today = useMe().data?.reporting?.today
   return today && d.kind !== 'bucket' ? <Note d={d} group={d.kind} month={today.slice(0, 7)} /> : null
 }
 
