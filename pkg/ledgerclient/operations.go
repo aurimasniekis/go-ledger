@@ -189,6 +189,19 @@ var (
 	opAnswerAssistantQuestion  = operation{ID: "answerAssistantQuestion", Method: http.MethodPost, Path: "/transactions/{id}/question/answer"}
 
 	// Cash flow and own-transfer marks (task B6a, ADR-0088).
+	opGetSpending       = operation{ID: "getSpending", Method: http.MethodGet, Path: "/spending", Query: []string{"from", "to", "group_by", "account_id", "currency", "category_id", "label_id", "merchant_id"}}
+	opListBudgets       = operation{ID: "listBudgets", Method: http.MethodGet, Path: "/budgets", Query: []string{"limit", "cursor", "month"}}
+	opCreateBudget      = operation{ID: "createBudget", Method: http.MethodPost, Path: "/budgets"}
+	opGetBudget         = operation{ID: "getBudget", Method: http.MethodGet, Path: "/budgets/{id}"}
+	opUpdateBudget      = operation{ID: "updateBudget", Method: http.MethodPatch, Path: "/budgets/{id}"}
+	opDeleteBudget      = operation{ID: "deleteBudget", Method: http.MethodDelete, Path: "/budgets/{id}"}
+	opGetRecurringCosts = operation{ID: "getRecurringCosts", Method: http.MethodGet, Path: "/recurring-costs", Query: []string{"group_by"}}
+	opGetContract       = operation{ID: "getCommitmentContract", Method: http.MethodGet, Path: "/commitments/{id}/contract"}
+	opSetContract       = operation{ID: "setCommitmentContract", Method: http.MethodPut, Path: "/commitments/{id}/contract"}
+	opDeleteContract    = operation{ID: "deleteCommitmentContract", Method: http.MethodDelete, Path: "/commitments/{id}/contract"}
+	opListProposals     = operation{ID: "listCommitmentProposals", Method: http.MethodGet, Path: "/commitment-proposals", Query: []string{"limit", "cursor", "state"}}
+	opAcceptProposal    = operation{ID: "acceptCommitmentProposal", Method: http.MethodPost, Path: "/commitment-proposals/{id}/accept"}
+	opDismissProposal   = operation{ID: "dismissCommitmentProposal", Method: http.MethodPost, Path: "/commitment-proposals/{id}/dismiss"}
 	opGetCashFlow       = operation{ID: "getCashFlow", Method: http.MethodGet, Path: "/cash-flow", Query: []string{"month"}}
 	opGetTransferMark   = operation{ID: "getTransactionTransferMark", Method: http.MethodGet, Path: "/transactions/{id}/transfer-mark"}
 	opSetTransferMark   = operation{ID: "setTransactionTransferMark", Method: http.MethodPut, Path: "/transactions/{id}/transfer-mark", Query: []string{"removed_version"}}
@@ -277,5 +290,7 @@ var operations = []operation{
 	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlertKinds, opListAlerts, opGetAlert, opDismissAlert,
 	opListDecisionConsents, opGetDecisionConsent, opGrantDecisionConsent, opRevokeDecisionConsent,
 	opListJobs, opGetJob, opListJobRuns, opStartJob, opGetJobRun, opListJobRunLines,
+	opGetSpending, opListBudgets, opCreateBudget, opGetBudget, opUpdateBudget, opDeleteBudget, opGetRecurringCosts,
+	opGetContract, opSetContract, opDeleteContract, opListProposals, opAcceptProposal, opDismissProposal,
 	opListSortingRules, opCreateSortingRule, opPreviewSortingRules, opListSortingRuleProposals, opGetSortingRule, opUpdateSortingRule, opDeleteSortingRule, opPreviewSortingRun, opStartSortingRun, opListSortingRuns, opGetSortingRun, opListSortingRunChanges, opStopSortingRun, opUndoSortingRun, opListSortingResults, opGetAssistant, opGetAssistantConsent, opGrantAssistantConsent, opRevokeAssistantConsent, opListAssistantQuestions, opAnswerAssistantQuestion,
 }

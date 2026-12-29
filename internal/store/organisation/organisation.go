@@ -487,6 +487,21 @@ func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organ
 				return organisation.ErrHasChildren
 			}
 		}
+		// A budget keeps its category or label: the person removes it first
+		// (ADR-0124).
+		if k != organisation.KindBucket {
+			column := "category_id"
+			if k == organisation.KindLabel {
+				column = "label_id"
+			}
+			n, err := count(ctx, tx, "SELECT count(*) FROM budgets WHERE "+column+" = ?", id)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				return organisation.ErrHasBudget
+			}
+		}
 		var usedQ string
 		switch k {
 		case organisation.KindCategory:

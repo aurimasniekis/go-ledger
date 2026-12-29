@@ -424,7 +424,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	var decisionNow atomic.Pointer[decisiontasks.Setup]
 	// The rules and the assistant sort what is new after each enrichment pass.
 	parts.sorting = parts.sorting.WithZoneFunc(zone.ZoneFunc())
-	sorting, stopAssistant := wireAssistant(enrichCtx, runner, parts.sorting, settingsSvc, cfg.Database.Path, parts.matches.WithZoneFunc(zone.ZoneFunc()), facts, log)
+	sorting, stopAssistant := wireAssistant(enrichCtx, runner, parts.sorting, settingsSvc, cfg.Database.Path, parts.matches.WithZoneFunc(zone.ZoneFunc()), facts,
+		proposeCommitment(proposalService(db, auditLog, parts.commitments, time.Now), zone.ZoneFunc(), time.Now), log)
 	defer stopAssistant()
 	parts.sorter = sorting
 	alertRun.det.Assistant = alertAssistant{state: sorting, runs: parts.sorting}
@@ -832,6 +833,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Banking:             parts.banking,
 		BankFacts:           banks,
 		CashFlow:            cashFlowDep(parts.cashFlow),
+		Spending:            spendingDeps(parts.db, al, parts.commitments, now),
 		Matching:            matching,
 		Audit:               al,
 		Auth:                parts.auth,

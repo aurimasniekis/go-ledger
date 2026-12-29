@@ -33,6 +33,7 @@ import { LatestTransactions } from './latest-transactions'
 import { SavingsTile } from './savings-tile'
 import { MoneyFlowTile } from './money-flow-tile'
 import { PurposesCard } from './purposes-card'
+import { SpendingTile } from '@/features/spending/spending-tile'
 import { useCashFlow } from '@/features/cash-flow/api'
 
 /**
@@ -240,6 +241,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
         {canCommitments && <OutlookCard className="max-lg:order-7 lg:col-span-5 xl:col-span-10" query={outlook} reporting={reporting} showBalances={canBank} />}
         {canBank && canCommitments && <PurposesCard className="max-lg:order-8 lg:col-span-5 xl:col-span-10" query={outlook} reporting={reporting} />}
         {canBank && <LatestTransactions className="max-lg:order-9 lg:col-span-7 xl:col-span-14" query={latest} outlook={outlook.data} />}
+        {canBank && holds(grants, 'organisation:read') && <SpendingTile className="max-lg:order-6 lg:col-span-5 xl:col-span-10" month={month} />}
       </div>
       <GuardedSheet open={sheet !== null} onClose={() => setSheet(null)}>
         {sheet && (

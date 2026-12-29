@@ -37,6 +37,10 @@ The lists follow [`demo/tables.json`](../demo/tables.json), which names every ta
 | Bank connections, accounts, balances, transactions, refresh history | `bank_connections`, `bank_accounts`, `bank_balance_snapshots`, `bank_transactions`, `bank_account_sync`, `bank_refresh_runs`, `bank_account_purposes`, `transaction_transfer_marks` |
 | Commitments and their occurrences | `commitments`, `commitment_occurrences`, `commitment_occurrence_horizons`, `occurrence_status_overrides` |
 | Payments, matches and matching rules | `manual_payments`, `manual_payment_replacements`, `payment_matches`, `payment_match_events`, `payment_match_rules`, `matching_rules`, `matching_rule_runs` |
+| Budgets, contracts and proposed commitments | `budgets`, `budget_amounts`, `commitment_contracts`, `commitment_contract_amounts`, `commitment_proposals`, `commitment_proposal_transactions` |
+| Transaction details, fees and logos | `transaction_details`, `transaction_fee_links`, `merchant_logos` |
+| Sorting rules, runs and the assistant | `sorting_rules`, `sorting_rule_labels`, `sorting_runs`, `sorting_changes`, `sorting_created`, `assistant_consents`, `assistant_sessions`, `assistant_answers` |
+| Background job runs | `job_runs`, `job_run_lines` |
 | Delay plans | `deferral_plans`, `deferral_plan_events`, `deferral_plan_adjustments` |
 | Categories, labels, buckets | `categories`, `category_assignments`, `labels`, `label_assignments`, `buckets`, `bucket_members` |
 | Merchants | `merchants`, `merchant_aliases`, `merchant_enrichments`, `merchant_reviews` |

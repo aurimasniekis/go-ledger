@@ -56,9 +56,9 @@ describe('shell while signed in', () => {
     await open()
     await waitFor(() => expect(names(rail())).toContain('Settings'))
     expect(within(rail()).getAllByRole('link').map((l) => l.getAttribute('aria-label') ?? l.textContent)).toEqual([
-      'Ledger, home', 'Home', 'Month', 'Outlook', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings',
+      'Ledger, home', 'Home', 'Month', 'Outlook', 'Spending', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings',
     ])
-    expect(names(tabs())).toEqual(['Home', 'Accounts', 'Transactions', 'Month'])
+    expect(names(tabs())).toEqual(['Home', 'Spending', 'Transactions', 'Month'])
     expect(within(tabs()).getByRole('button', { name: 'More' })).toBeInTheDocument()
     // WCAG 2.5.3: the visible label is the accessible name.
     for (const l of within(rail()).getAllByRole('link').slice(1)) expect(l).not.toHaveAttribute('aria-label')
@@ -70,7 +70,7 @@ describe('shell while signed in', () => {
     await userEvent.click(within(tabs()).getByRole('button', { name: 'More' }))
     const sheet = await screen.findByRole('dialog', { name: 'More' })
     expect(within(sheet).getAllByRole('link').map((l) => l.textContent)).toEqual([
-      'Outlook', 'Commitments', 'Review', 'Settings',
+      'Outlook', 'Accounts', 'Commitments', 'Review', 'Settings',
       'Categories & labels', 'Merchants', 'Matching rules',
       'Security', 'Sessions', 'Your API tokens',
     ])

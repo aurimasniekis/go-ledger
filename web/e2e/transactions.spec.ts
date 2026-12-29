@@ -502,8 +502,8 @@ test.describe('phone', () => {
     // Leave from the top by the tab bar, then come back with Back: the feed's latest place was the top, not the old one.
     await page.evaluate(() => window.scrollTo(0, 0))
     await settled(page)
-    await page.locator('[data-shell="tabs"]').getByRole('link', { name: /Accounts/ }).click()
-    await expect(page).toHaveURL(/\/accounts/)
+    await page.locator('[data-shell="tabs"]').getByRole('link', { name: /Month/ }).click()
+    await expect(page).toHaveURL(/\/month/)
     await page.goBack()
     await expect(page).toHaveURL(/\/transactions(\?.*)?$/)
     await expect(page.getByTestId('tx-feed')).toBeVisible()

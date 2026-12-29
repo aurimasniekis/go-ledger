@@ -81,6 +81,7 @@ export default defineConfig({
           { text: 'The monthly view', link: '/guide/monthly-view' },
           { text: 'The outlook', link: '/guide/outlook' },
           { text: 'Commitments', link: '/guide/commitments' },
+          { text: 'Spending, budgets and contracts', link: '/guide/spending' },
           { text: 'Payment matches and corrections', link: '/guide/payment-matches' },
           { text: 'Accounts and transactions', link: '/guide/accounts-transactions' },
           { text: 'The assistant and sorting rules', link: '/guide/assistant' },

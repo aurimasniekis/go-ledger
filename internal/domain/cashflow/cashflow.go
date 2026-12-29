@@ -424,6 +424,11 @@ func Compute(m calendar.YearMonth, today calendar.Date, facts Facts, accounts []
 	return res, nil
 }
 
+// Counts reports whether the row counts as money moved: booked, still
+// reported, not superseded and not marked as an own transfer. It is the one
+// rule of what counts, shared with the spending figures (ADR-0124).
+func Counts(r Row) bool { return countable(r) && r.Mark != MarkOwnTransfer }
+
 func countable(r Row) bool {
 	return r.Status == banking.StatusBooked && !r.NoLongerReported && !r.Superseded
 }
@@ -473,6 +478,10 @@ func (f *Flow) add(m money.Money) error {
 	}
 	return err
 }
+
+// PossiblePairs returns the possible transfers among rows, as [Compute] finds
+// them: a suggestion only, never a reason to leave a row out.
+func PossiblePairs(rows []Row) []Pair { return pairs(rows) }
 
 // pairs finds the possible transfers among the countable, unmarked rows: an
 // outgoing row and an incoming one on another account, same currency and

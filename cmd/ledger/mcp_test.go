@@ -850,19 +850,34 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_bank_account_balances": func() (string, string, string) {
 			return "GET", "/bank-accounts/" + fakeID + "/balances", ""
 		},
-		"list_bank_transactions":   func() (string, string, string) { return "GET", "/transactions", "" },
-		"count_bank_transactions":  func() (string, string, string) { return "GET", "/transactions/counts", "" },
-		"get_bank_transaction":     func() (string, string, string) { return "GET", "/transactions/" + fakeID, "" },
-		"get_cash_flow":            func() (string, string, string) { return "GET", "/cash-flow", "" },
-		"list_sorting_rules":       func() (string, string, string) { return "GET", "/sorting-rules", "" },
-		"get_sorting_rule":         func() (string, string, string) { return "GET", "/sorting-rules/" + fakeID, "" },
-		"preview_sorting_rules":    func() (string, string, string) { return "POST", "/sorting-rules/preview", `{"rules":[]}` },
-		"create_sorting_rule":      func() (string, string, string) { return "POST", "/sorting-rules", `{"match":{},"set":{}}` },
-		"update_sorting_rule":      func() (string, string, string) { return "PATCH", "/sorting-rules/" + fakeID, `{"enabled":false}` },
-		"delete_sorting_rule":      func() (string, string, string) { return "DELETE", "/sorting-rules/" + fakeID, "" },
-		"list_sorting_runs":        func() (string, string, string) { return "GET", "/sorting-runs", "" },
-		"get_sorting_run":          func() (string, string, string) { return "GET", "/sorting-runs/" + fakeID, "" },
-		"list_sorting_run_changes": func() (string, string, string) { return "GET", "/sorting-runs/" + fakeID + "/changes", "" },
+		"list_bank_transactions":  func() (string, string, string) { return "GET", "/transactions", "" },
+		"count_bank_transactions": func() (string, string, string) { return "GET", "/transactions/counts", "" },
+		"get_bank_transaction":    func() (string, string, string) { return "GET", "/transactions/" + fakeID, "" },
+		"get_cash_flow":           func() (string, string, string) { return "GET", "/cash-flow", "" },
+		"get_spending":            func() (string, string, string) { return "GET", "/spending", "" },
+		"list_budgets":            func() (string, string, string) { return "GET", "/budgets", "" },
+		"create_budget": func() (string, string, string) {
+			return "POST", "/budgets", `{"category_id":"` + fakeID + `","amount":{"amount":"1.00","currency":"EUR"}}`
+		},
+		"set_budget":          func() (string, string, string) { return "PATCH", "/budgets/" + fakeID, `{"amount":null}` },
+		"delete_budget":       func() (string, string, string) { return "DELETE", "/budgets/" + fakeID, "" },
+		"get_recurring_costs": func() (string, string, string) { return "GET", "/recurring-costs", "" },
+		"get_commitment_contract": func() (string, string, string) {
+			return "GET", "/commitments/" + fakeID + "/contract", ""
+		},
+		"set_commitment_contract": func() (string, string, string) {
+			return "PUT", "/commitments/" + fakeID + "/contract", `{"kind":"loan"}`
+		},
+		"list_commitment_proposals": func() (string, string, string) { return "GET", "/commitment-proposals", "" },
+		"list_sorting_rules":        func() (string, string, string) { return "GET", "/sorting-rules", "" },
+		"get_sorting_rule":          func() (string, string, string) { return "GET", "/sorting-rules/" + fakeID, "" },
+		"preview_sorting_rules":     func() (string, string, string) { return "POST", "/sorting-rules/preview", `{"rules":[]}` },
+		"create_sorting_rule":       func() (string, string, string) { return "POST", "/sorting-rules", `{"match":{},"set":{}}` },
+		"update_sorting_rule":       func() (string, string, string) { return "PATCH", "/sorting-rules/" + fakeID, `{"enabled":false}` },
+		"delete_sorting_rule":       func() (string, string, string) { return "DELETE", "/sorting-rules/" + fakeID, "" },
+		"list_sorting_runs":         func() (string, string, string) { return "GET", "/sorting-runs", "" },
+		"get_sorting_run":           func() (string, string, string) { return "GET", "/sorting-runs/" + fakeID, "" },
+		"list_sorting_run_changes":  func() (string, string, string) { return "GET", "/sorting-runs/" + fakeID + "/changes", "" },
 		"get_transaction_transfer_mark": func() (string, string, string) {
 			return "GET", "/transactions/" + fakeID + "/transfer-mark", ""
 		},
@@ -949,7 +964,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 	// grant (403) and lets it through with it (the sample merchant simply does not exist).
 	for _, tl := range mcpserver.Tools() {
 		mg, ok := tl.ObjectGrants["merchant"]
-		if !ok {
+		if !ok || tl.ObjectGrantArg != "" {
 			continue
 		}
 		method, path, body := httpReq[tl.Name]()
@@ -1076,6 +1091,15 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"count_bank_transactions":             nil,
 		"get_bank_transaction":                {"id": fakeID},
 		"get_cash_flow":                       nil,
+		"get_spending":                        nil,
+		"list_budgets":                        nil,
+		"create_budget":                       {"category_id": fakeID, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}},
+		"set_budget":                          {"id": fakeID, "version": 1, "amount": nil},
+		"delete_budget":                       {"id": fakeID, "version": 1},
+		"get_recurring_costs":                 nil,
+		"get_commitment_contract":             {"id": fakeID},
+		"set_commitment_contract":             {"id": fakeID, "kind": "loan"},
+		"list_commitment_proposals":           nil,
 		"list_sorting_rules":                  nil,
 		"get_sorting_rule":                    {"id": fakeID},
 		"preview_sorting_rules":               {"rules": []any{map[string]any{"match": map[string]any{"words": "kiosk"}, "set": map[string]any{"title": "Kiosk"}}}},

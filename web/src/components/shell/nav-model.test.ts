@@ -10,7 +10,7 @@ const READ_ONLY = ['commitments:read', 'organisation:read']
 describe('navigation per role', () => {
   it('administrator: every area in the rail, Settings at the foot, every page in its area', () => {
     const areas = visibleAreas(ADMIN)
-    expect(areas.map((a) => a.label)).toEqual(['Home', 'Month', 'Outlook', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings'])
+    expect(areas.map((a) => a.label)).toEqual(['Home', 'Month', 'Outlook', 'Spending', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings'])
     expect(areas.find((a) => a.key === 'settings')!.foot).toBe(true)
     expect(areas.find((a) => a.key === 'review')!.visiblePages.map((p) => p.label)).toEqual(['Payment matches', 'Suggestions', 'Alerts'])
     expect(areas.find((a) => a.key === 'organise')!.visiblePages.map((p) => p.label)).toEqual(['Categories & labels', 'Merchants', 'Matching rules'])
@@ -18,8 +18,8 @@ describe('navigation per role', () => {
       'Settings', 'Currency and time zone', 'Account purposes', 'Bank refresh', 'Bank applications', 'Exchange rates', 'Assistant', 'Merchants and logos', 'Other model providers', 'Background jobs', 'Alerts', 'Event publishing',
       'Users', 'Roles', 'Sign-in', 'Single sign-on', 'API tokens', 'MCP access', 'Logging', 'Deployment',
     ])
-    expect(phoneTabs(areas).map((a) => a.label)).toEqual(['Home', 'Accounts', 'Transactions', 'Month'])
-    expect(moreAreas(areas).map((a) => a.label)).toEqual(['Outlook', 'Commitments', 'Review', 'Organise', 'Settings'])
+    expect(phoneTabs(areas).map((a) => a.label)).toEqual(['Home', 'Spending', 'Transactions', 'Month'])
+    expect(moreAreas(areas).map((a) => a.label)).toEqual(['Outlook', 'Accounts', 'Commitments', 'Review', 'Organise', 'Settings'])
   })
 
   it('read-only: no bank areas and no Settings at all; Organise leads to the one page it may read', () => {
@@ -43,6 +43,11 @@ describe('navigation per role', () => {
     ['/', 'home'],
     ['/month', 'month'],
     ['/outlook', 'outlook'],
+    ['/spending', 'spending'],
+    ['/spending/budgets', 'spending'],
+    ['/spending/recurring', 'spending'],
+    ['/spending/category/none', 'spending'],
+    ['/commitments/01JD3Y4C8V9M2Q7W5R6T0XZA01/contract', 'commitments'],
     ['/accounts', 'accounts'],
     ['/accounts/01JD3Y4C8V9M2Q7W5R6T0XZA01', 'accounts'],
     ['/connections', 'accounts'],
@@ -83,6 +88,7 @@ describe('document titles', () => {
     '/settings', '/settings/currency', '/settings/account-purposes', '/settings/bank-refresh', '/settings/bank-applications', '/settings/exchange-rates', '/settings/merchants', '/settings/assistant',
     '/settings/model-providers', '/settings/jobs', '/settings/alerts', '/settings/events', '/settings/users', '/settings/roles', '/settings/sign-in', '/settings/sso', '/settings/api-tokens',
     '/settings/mcp', '/settings/logging', '/settings/deployment',
+    '/spending', '/spending/budgets', '/spending/recurring', '/spending/by', '/spending/category/x', '/commitments/x/contract',
   ]
   it('every route has its own "<Page> - Ledger" title', () => {
     const titles = samples.map((p) => documentTitle(p))
