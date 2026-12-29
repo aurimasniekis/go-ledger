@@ -84,6 +84,14 @@ type Principal struct {
 	// Reporting is the reporting context: the effective zone, the reporting
 	// currency (nil when none is set) and today's date in that zone.
 	Reporting Reporting `json:"reporting"`
+	// Appearance is what every page needs to draw itself.
+	Appearance Appearance `json:"appearance"`
+}
+
+// Appearance is what a page needs to draw itself. Icons says whether a browser
+// may fetch icon drawings.
+type Appearance struct {
+	Icons bool `json:"icons"`
 }
 
 // Reporting is the reporting context of GET /me.

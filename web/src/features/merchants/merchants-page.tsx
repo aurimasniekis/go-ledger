@@ -14,6 +14,7 @@ import { AboutThis } from '@/components/about-this'
 import { Card } from '@/components/card'
 import { Chip } from '@/components/chips'
 import { Field } from '@/components/field'
+import { MerchantMark } from '@/components/marks'
 import { FormError } from '@/components/form-error'
 import { PageHeader } from '@/components/page-header'
 import { QueryState, UpdatedStamp } from '@/components/query-state'
@@ -22,6 +23,7 @@ import { useLoadAll } from '@/features/organisation/api'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { mayBeSaved, notConfirmedText, useSave } from '@/lib/saves'
 import { createMerchant, merchantsKey, useMerchants } from './api'
+import { MerchantSources } from './merchant-sources'
 import { merchantProblem } from './problems'
 import type { ListedMerchantRecord, MerchantRecord } from './types'
 
@@ -164,6 +166,7 @@ export function MerchantsPage() {
             </div>
           </section>
         </Card>
+        <MerchantSources />
       </div>
       <GuardedDialog open={adding} onClose={() => setAdding(false)}>
         <DialogContent title="Add a merchant" description="The display name becomes the merchant's first alias. Add more aliases on its page.">
@@ -237,8 +240,13 @@ function MerchantTable({ items, showArchived, redacted }: { items: ListedMerchan
           return (
             <tr key={m.id} data-merchant={m.id} className="h-13 align-middle hover:bg-muted/40">
               <td className="py-2 pr-3 pl-5">
-                <NameLink m={m} />
-                {state && <Badge>{state}</Badge>}
+                <span className="flex items-center gap-3">
+                  <MerchantMark merchant={{ name: m.display_name, logo_url: m.logo_url }} />
+                  <span className="min-w-0">
+                    <NameLink m={m} />
+                    {state && <Badge>{state}</Badge>}
+                  </span>
+                </span>
               </td>
               {!redacted && (
                 <>
@@ -274,7 +282,8 @@ function MerchantFeed({ items, redacted }: { items: ListedMerchantRecord[]; reda
         const state = stateOf(m)
         return (
           <li key={m.id} data-merchant={m.id} className="px-4 py-2.5">
-            <p className="text-small">
+            <p className="flex items-center gap-2 text-small">
+              <MerchantMark merchant={{ name: m.display_name, logo_url: m.logo_url }} size="sm" />
               <NameLink m={m} />
               {state && <Badge>{state}</Badge>}
             </p>

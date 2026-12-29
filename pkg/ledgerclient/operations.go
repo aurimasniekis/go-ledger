@@ -91,8 +91,8 @@ var (
 	opResetBankAccountPurposeCounting = operation{ID: "resetBankAccountPurposeCounting", Method: http.MethodDelete, Path: "/bank-account-purposes/{purpose}"}
 	opResetBankAccountPurpose         = operation{ID: "resetBankAccountPurpose", Method: http.MethodDelete, Path: "/bank-accounts/{id}/purpose"}
 	opListBankAccountBalances         = operation{ID: "listBankAccountBalances", Method: http.MethodGet, Path: "/bank-accounts/{id}/balances", Query: []string{"limit", "cursor", "order", "type", "obtained_at[gte]", "obtained_at[lt]"}}
-	opListTransactions                = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "merchant_id", "countable", "q"}}
-	opCountTransactions               = operation{ID: "countTransactions", Method: http.MethodGet, Path: "/transactions/counts", Query: []string{"account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "merchant_id", "countable", "q"}}
+	opListTransactions                = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "label_id", "kind", "reading", "origin", "counted", "merchant_id", "countable", "q"}}
+	opCountTransactions               = operation{ID: "countTransactions", Method: http.MethodGet, Path: "/transactions/counts", Query: []string{"account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "label_id", "kind", "reading", "origin", "counted", "merchant_id", "countable", "q"}}
 	opGetTransaction                  = operation{ID: "getTransaction", Method: http.MethodGet, Path: "/transactions/{id}"}
 	opListBankConns                   = operation{ID: "listBankConnections", Method: http.MethodGet, Path: "/bank-connections", Query: []string{"limit", "cursor"}}
 	opStartBankConn                   = operation{ID: "startBankConnection", Method: http.MethodPost, Path: "/bank-connections"}
@@ -194,6 +194,15 @@ var (
 	opSetTransferMark   = operation{ID: "setTransactionTransferMark", Method: http.MethodPut, Path: "/transactions/{id}/transfer-mark", Query: []string{"removed_version"}}
 	opClearTransferMark = operation{ID: "clearTransactionTransferMark", Method: http.MethodDelete, Path: "/transactions/{id}/transfer-mark"}
 
+	// How a transaction is shown and merchant logos (ADR-0121).
+	opSetTransactionDetail   = operation{ID: "setTransactionDetail", Method: http.MethodPut, Path: "/transactions/{id}/details/{field}"}
+	opResetTransactionDetail = operation{ID: "resetTransactionDetail", Method: http.MethodDelete, Path: "/transactions/{id}/details/{field}"}
+	opSetTransactionFeeOf    = operation{ID: "setTransactionFeeOf", Method: http.MethodPut, Path: "/transactions/{id}/fee-of"}
+	opResetTransactionFeeOf  = operation{ID: "resetTransactionFeeOf", Method: http.MethodDelete, Path: "/transactions/{id}/fee-of"}
+	opGetMerchantLogo        = operation{ID: "getMerchantLogo", Method: http.MethodGet, Path: "/merchants/{id}/logo", Query: []string{"v"}}
+	opDeleteMerchantLogo     = operation{ID: "deleteMerchantLogo", Method: http.MethodDelete, Path: "/merchants/{id}/logo"}
+	opRefreshMerchantLogo    = operation{ID: "refreshMerchantLogo", Method: http.MethodPost, Path: "/merchants/{id}/logo/refresh"}
+
 	// Decision tasks (task L6c, ADR-0065).
 	opListSuggestions       = operation{ID: "listSuggestions", Method: http.MethodGet, Path: "/suggestions", Query: []string{"limit", "cursor", "state", "task", "object_type", "object_id"}}
 	opGetSuggestion         = operation{ID: "getSuggestion", Method: http.MethodGet, Path: "/suggestions/{id}"}
@@ -254,6 +263,7 @@ var operations = []operation{
 	opListCategories, opCreateCategory, opGetCategory, opUpdateCategory, opArchiveCategory, opUnarchiveCategory, opDeleteCategory, opListLabels, opCreateLabel, opGetLabel, opUpdateLabel, opArchiveLabel, opUnarchiveLabel, opDeleteLabel, opListBuckets, opCreateBucket, opGetBucket, opUpdateBucket, opArchiveBucket, opUnarchiveBucket, opDeleteBucket, opListBucketMembers, opAddBucketMember, opRemoveBucketMember, opGetObjectOrg, opSetObjectCategory, opResetObjectCategory, opAddObjectLabel, opRemoveObjectLabel,
 	opListMerchants, opCreateMerchant, opGetMerchant, opUpdateMerchant, opDeleteMerchant, opArchiveMerchant, opUnarchiveMerchant, opAddMerchantAlias, opRemoveMerchantAlias, opMergeMerchants, opListMerchantSources,
 	opGetTransactionMerchant, opReviewTransactionMerchant, opClearTransactionMerchantReview,
+	opSetTransactionDetail, opResetTransactionDetail, opSetTransactionFeeOf, opResetTransactionFeeOf, opGetMerchantLogo, opDeleteMerchantLogo, opRefreshMerchantLogo,
 	opGetMonthSummary,
 	opGetCashFlow, opGetTransferMark, opSetTransferMark, opClearTransferMark,
 	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlerts, opGetAlert, opDismissAlert,

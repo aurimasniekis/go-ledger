@@ -136,7 +136,18 @@ const (
 	MerchantAliasAdded   Action = "merchant.alias_added"
 	MerchantAliasRemoved Action = "merchant.alias_removed"
 	MerchantMerged       Action = "merchant.merged"
+	// A person removed a merchant's logo, or asked to look for it again
+	// (ADR-0121). Details: via.
+	MerchantLogoRemoved   Action = "merchant.logo_removed"
+	MerchantLogoRequested Action = "merchant.logo_requested"
 
+	// Transaction details (ADR-0121). The target is the bank transaction whose
+	// title, branch or kind changed, or the fee whose payment did. Details:
+	// field (details only), change (set, none: "belongs to no payment", reset),
+	// origin and from (the origins of the new and the replaced value) and via;
+	// never the value, which comes from bank text.
+	TransactionDetailChanged  Action = "transaction.detail_changed"
+	TransactionFeeLinkChanged Action = "transaction.fee_link_changed"
 	// Organisation (O1, ADR-0053). A definition event targets the category,
 	// label or bucket (target type "category", "label" or "bucket"); details:
 	// kind, via and, as the action says, fields (the members changed, never
@@ -419,20 +430,26 @@ var Definitions = map[Action][]Field{
 	PaymentMatchUnconfirmed: matchFields(),
 	PaymentMatchUnrejected:  groupMatchFields(),
 
-	MerchantConfirmed:                merchantFields(),
-	MerchantCorrected:                merchantFields(),
-	MerchantRejected:                 merchantFields(),
-	MerchantReviewCleared:            merchantFields(),
-	TransactionTransferMarkSet:       {f("mark", transferMarks...), f("previous", append([]string{"none"}, transferMarks...)...), f("via", matchVias...)},
-	TransactionTransferMarkCleared:   {f("previous", transferMarks...), f("via", matchVias...)},
-	MerchantCreated:                  {f("via", matchVias...), f("origin", "user", "decision", "assistant")},
-	MerchantUpdated:                  {f("via", matchVias...), f("fields")},
-	MerchantArchived:                 {f("via", matchVias...)},
-	MerchantUnarchived:               {f("via", matchVias...)},
-	MerchantDeleted:                  {f("via", matchVias...), f("label_removals")},
-	MerchantAliasAdded:               {f("via", matchVias...)},
-	MerchantAliasRemoved:             {f("via", matchVias...)},
-	MerchantMerged:                   {f("via", matchVias...), f("merged_from"), f("aliases"), f("decisions"), f("categories"), f("labels"), f("kept"), f("enrichments"), f("replaced"), f("sorting_rules")},
+	MerchantConfirmed:              merchantFields(),
+	MerchantCorrected:              merchantFields(),
+	MerchantRejected:               merchantFields(),
+	MerchantReviewCleared:          merchantFields(),
+	TransactionTransferMarkSet:     {f("mark", transferMarks...), f("previous", append([]string{"none"}, transferMarks...)...), f("via", matchVias...)},
+	TransactionTransferMarkCleared: {f("previous", transferMarks...), f("via", matchVias...)},
+	MerchantCreated:                {f("via", matchVias...), f("origin", "user", "decision", "assistant")},
+	MerchantUpdated:                {f("via", matchVias...), f("fields")},
+	MerchantLogoRemoved:            {f("via", matchVias...)},
+	MerchantLogoRequested:          {f("via", matchVias...)},
+	MerchantArchived:               {f("via", matchVias...)},
+	MerchantUnarchived:             {f("via", matchVias...)},
+	MerchantDeleted:                {f("via", matchVias...), f("label_removals")},
+	MerchantAliasAdded:             {f("via", matchVias...)},
+	MerchantAliasRemoved:           {f("via", matchVias...)},
+	MerchantMerged:                 {f("via", matchVias...), f("merged_from"), f("aliases"), f("decisions"), f("categories"), f("labels"), f("kept"), f("enrichments"), f("replaced"), f("sorting_rules")},
+	TransactionDetailChanged: {f("field", "title", "branch", "kind"), f("change", "set", "reset"), f("origin", "user", "rule", "model"),
+		f("from", "none", "user", "rule", "model"), f("via", matchVias...)},
+	TransactionFeeLinkChanged: {f("change", "set", "none", "reset"), f("origin", "user", "rule", "model"),
+		f("from", "none", "user", "rule", "model"), f("via", matchVias...)},
 	OrganisationDefinitionCreated:    definitionFields(),
 	OrganisationDefinitionUpdated:    definitionFields(f("fields")),
 	OrganisationDefinitionArchived:   definitionFields(),

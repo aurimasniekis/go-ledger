@@ -18,8 +18,8 @@ const enrichment = (over: Partial<Enrichment> = {}): Enrichment => ({
   status: 'identified', name: 'Lidl', logo_ref: 'https://logos.example/lidl.png', source: 'curated', confidence_permille: 940, candidates: [], retrieved_at: '2026-11-21T10:00:00Z', last_failed_at: null, merchant_id: null, ...over,
 })
 const SOURCES: MerchantSource[] = [
-  { name: 'curated', kind: 'local', enabled: true, description: 'A built-in list', sends_off_machine: [], attribution: null, stores_logo_ref: false, retention_hours: null },
-  { name: 'remote-x', kind: 'remote', enabled: true, description: 'A remote lookup', sends_off_machine: ['counterparty name'], attribution: 'Merchant data by Example Logos', stores_logo_ref: false, retention_hours: 720 },
+  { name: 'curated', kind: 'local', enabled: true, description: 'A built-in list', sends_off_machine: [], attribution: null, stores_logo_ref: false, retention_hours: null, paused: null, paused_until: null },
+  { name: 'remote-x', kind: 'remote', enabled: true, description: 'A remote lookup', sends_off_machine: ['counterparty name'], attribution: 'Merchant data by Example Logos', stores_logo_ref: false, retention_hours: 720, paused: null, paused_until: null },
 ]
 const url = '/api/v1/transactions/tx-1/merchant'
 

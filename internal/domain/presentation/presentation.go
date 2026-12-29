@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
@@ -177,6 +178,30 @@ func (a Automatic) Validate() []commitments.FieldError {
 	return errs
 }
 
+// Reading is where the assistant stands with a transaction (ADR-0122).
+type Reading struct {
+	Outcome banking.TransactionReading
+	// Question is the open question to the person, or nil.
+	Question *Question
+}
+
+// Question is what the assistant asks a person about a transaction, with the
+// answers it offers.
+type Question struct {
+	Text    string
+	Options []Option
+}
+
+// Option is one offered answer: a category, a label, a kind or a text.
+type Option struct {
+	CategoryID string `json:"category_id"`
+	LabelID    string `json:"label_id"`
+	Kind       Kind   `json:"kind"`
+	Text       string `json:"text"`
+	// Name is the category's or label's name now, filled in on read.
+	Name string `json:"-"`
+}
+
 // AutomaticResult says what an automatic proposal changed. A proposed field
 // that is not in it was left as it is: a person's or a stronger origin's value
 // stands, or it had this value already.
@@ -209,6 +234,12 @@ type Store interface {
 	// Batch returns what is stored about each transaction in ids, by ID, in a
 	// fixed number of queries. A transaction with nothing stored is absent.
 	Batch(ctx context.Context, ids []string) (map[string]Details, error)
+	// Readings returns what the assistant made of each transaction in ids it has
+	// answered, in a fixed number of queries.
+	Readings(ctx context.Context, ids []string) (map[string]Reading, error)
+	// LogoVersions returns the version of the stored logo of each merchant in
+	// ids that has one.
+	LogoVersions(ctx context.Context, merchantIDs []string) (map[string]string, error)
 	// Set records the person's value of a field; Reset forgets the stored
 	// value, so that an automatic one may come again.
 	Set(ctx context.Context, actor audit.Actor, transactionID string, f Field, value string) (Details, error)

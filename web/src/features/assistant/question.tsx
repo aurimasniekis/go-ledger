@@ -7,17 +7,20 @@ import { TextWithAmounts } from '@/components/formatted'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/toast'
 import { ApiError } from '@/lib/api'
+import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { KIND_WORDS } from '@/features/bank-data/transactions-model'
+import type { BankTransaction, TxKind } from '@/features/bank-data/types'
 import { refreshSorted } from '@/features/sorting/api'
 import type { Looks } from '@/features/sorting/looks'
 import { useLooks } from '@/features/sorting/looks'
 import { useRememberNotice } from '@/features/sorting/remember'
-import { answerQuestion, useQuestions } from './api'
+import { answerQuestion } from './api'
 import type { Question, QuestionOption } from './types'
 
 /** The one-press answers to a question. Used on the Assistant page and at the transaction itself. */
-export function QuestionAnswers({ q, looks, canWrite, other = true }: { q: Question; looks: Looks; canWrite: boolean; other?: boolean }) {
+export function QuestionAnswers({ q, looks, canWrite, other = true, tabIndex }: { q: Pick<Question, 'options'> & { transaction: { id: string } }; looks: Looks; canWrite: boolean; other?: boolean; tabIndex?: number }) {
   const qc = useQueryClient()
   const toast = useToast()
   const online = useOnline()
@@ -44,6 +47,7 @@ export function QuestionAnswers({ q, looks, canWrite, other = true }: { q: Quest
         <button
           key={i}
           type="button"
+          tabIndex={tabIndex}
           disabled={!canWrite || !online || answer.isPending}
           onClick={() => {
             setChosen(i)
@@ -70,10 +74,41 @@ export function QuestionAnswers({ q, looks, canWrite, other = true }: { q: Quest
   )
 }
 
-/** The question about one transaction, where the transaction is shown. Nothing when there is none. */
-export function TransactionQuestion({ id, canRead, canWrite }: { id: string; canRead: boolean; canWrite: boolean }) {
-  const q = useQuestions(canRead).data?.find((x) => x.transaction.id === id)
+/** The question a transaction carries, as the answers need it. Its options stay in their order: an answer names a place in it. */
+function questionOf(t: BankTransaction) {
+  const q = t.presentation.question
+  if (!q) return null
+  const options = q.options.map((o): QuestionOption =>
+    o.category_id
+      ? { type: 'category', id: o.category_id, name: o.name ?? 'A category' }
+      : o.label_id
+        ? { type: 'label', id: o.label_id, name: o.name ?? 'a label' }
+        : o.kind
+          ? { type: 'kind', id: null, name: KIND_WORDS[o.kind as TxKind] ?? o.kind }
+          : { type: 'text', id: null, name: o.text ?? '' },
+  )
+  return { transaction: { id: t.id }, question: q.text, options }
+}
+
+/** The answers in a row of the list, under the question. Nothing for a person who may not answer. */
+export function RowAnswers({ t, tabIndex }: { t: BankTransaction; tabIndex?: number }) {
+  const q = questionOf(t)
   const looks = useLooks(!!q)
+  const canWrite = holds(useMe().data?.grants, 'sorting:write')
+  if (!q || !canWrite) return null
+  return (
+    // An answer is not a press on the row, which would open it.
+    <span className="block" data-testid="row-answers" onClick={(e) => e.stopPropagation()}>
+      <QuestionAnswers q={q} looks={looks} canWrite other={false} tabIndex={tabIndex} />
+    </span>
+  )
+}
+
+/** The question about one transaction, where the transaction is shown. Nothing when there is none. */
+export function TransactionQuestion({ t }: { t: BankTransaction }) {
+  const q = questionOf(t)
+  const looks = useLooks(!!q)
+  const canWrite = holds(useMe().data?.grants, 'sorting:write')
   if (!q) return null
   return (
     <section aria-label="A question about this transaction" className="space-y-2 rounded-xl border border-dashed border-status-upcoming p-3" data-testid="transaction-question">

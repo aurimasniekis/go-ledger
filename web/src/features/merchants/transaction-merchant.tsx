@@ -40,8 +40,8 @@ const WHY: Record<TransactionMerchant['state'], string> = {
 /**
  * The merchant of one bank transaction as a disclosure, read only when opened. A name is shown only when it may be: the
  * person confirmed or corrected it, or a source identified it with high confidence (the server says fallback otherwise, and
- * bank text is never put in its place). No logo is ever fetched: the reference is opaque, the page's content policy does
- * not allow remote images, and loading one would tell a third party about the transaction. The neutral icon is used.
+ * bank text is never put in its place). A source's logo reference is never fetched: loading one would tell a third party about
+ * the transaction. Logos come from Ledger itself (ADR-0121).
  * Hidden without merchants:read.
  */
 export function MerchantDisclosure({ transactionId, subject, inline }: { transactionId: string; subject: string; inline?: boolean }) {

@@ -29,6 +29,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/domain/fx"
+	"github.com/aurimasniekis/go-ledger/internal/domain/jobs"
 	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/health"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
@@ -320,7 +321,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	// Bearer API tokens are tried before the session cookie (ADR-0029); every
 	// state-changing token request is audited through the recorder.
-	srv := httpapi.New(cfg.HTTP, log, httpapi.WithMetrics(app), httpapi.WithUI(opsPathsGuard(cfg.HTTP.ManagementListen != "", uiHandler(ui))), httpapi.WithAuditRecorder(auditLog, nil),
+	srv := httpapi.New(cfg.HTTP, log, httpapi.WithMetrics(app), httpapi.WithUI(opsPathsGuard(cfg.HTTP.ManagementListen != "", uiHandler(ui, iconsOn(settingsSvc)))), httpapi.WithAuditRecorder(auditLog, nil),
 		httpapi.WithAuthenticators(httpapi.NewTokenAuth(parts.tokens), httpapi.NewSessionAuth(parts.auth)), httpapi.WithRecentAuth(parts.auth.Recent))
 	// Automatic payment matching (X2, ADR-0039): after every bank refresh that
 	// stored something, and on request through the API.
@@ -391,7 +392,10 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	enrichLiveState := newEnrichLive(enricher, merchantSources, parts.merchants, log)
 	defer bindEnrichment(settingsSvc, enrichLiveState, log)()
 	parts.enricher, parts.merchantSources = enricher, merchantSources
-	parts.merchantSourcesFunc = enrichLiveState.Sources
+	logosState := newLogosLive(parts.presentation, log, nil)
+	defer bindLogos(settingsSvc, logosState)()
+	parts.logos, parts.icons = logosState, iconsOn(settingsSvc)
+	parts.merchantSourcesFunc = logosState.withLogos(enrichLiveState.Sources)
 	var enrichRunning atomic.Bool
 	var enrichWG sync.WaitGroup
 	// Alert detectors (L6, ADR-0065): after a refresh and on a schedule.
@@ -410,6 +414,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	sorting, stopAssistant := wireAssistant(enrichCtx, parts.sorting, settingsSvc, cfg.Database.Path, parts.matches.WithZoneFunc(zone.ZoneFunc()), facts, log)
 	defer stopAssistant()
 	parts.sorter = sorting
+	parts.assistantOn = func() bool { return sorting.On(enrichCtx) }
 	engine := bankimport.New(facts, bankimport.Options{Log: log, Meter: app, AfterRefresh: func(refreshCtx context.Context, res bankimport.Result) {
 		// Questions to a model take seconds each and are never part of the
 		// import: they run in the background, one pass at a time. The passes
@@ -632,6 +637,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// The loop runs even while banking.refresh.enabled is false: it makes no
 	// pass then, and starts passing at its next poll when the setting is
 	// switched on.
+	logosDone := logosState.start(rctx, jobs.NewDirect(log)) // company logos (ADR-0121)
 	refreshDone := make(chan struct{})
 	go func() { defer close(refreshDone); sched.Run(rctx) }()
 	if sched.Enabled() {
@@ -671,6 +677,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	<-retentionDone // before the database closes
 	<-alertsDone
+	<-logosDone
 	// A refresh on request that outlived its request is waited for too (bounded,
 	// so a stuck provider cannot hold the shutdown): its audit entry needs the
 	// database.
@@ -773,6 +780,10 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Payments:            parts.payments,
 		Matches:             parts.matches,
 		Merchants:           parts.merchants,
+		Presentation:        parts.presentation,
+		AssistantOn:         parts.assistantOn,
+		Logos:               parts.logos,
+		IconsOn:             parts.icons,
 		MerchantSources:     parts.merchantSources,
 		MerchantSourcesFunc: parts.merchantSourcesFunc,
 		Organisation:        parts.organisation,

@@ -46,6 +46,25 @@
         "null"
       ]
     },
+    "appearance": {
+      "additionalProperties": false,
+      "properties": {
+        "icons": {
+          "default": true,
+          "description": "Show icons for categories and labels. Their drawings come from the public Iconify service, asked by your browser: it learns the names of the icons shown and your address, nothing about your money. false keeps the browser from contacting it (the page's content policy forbids it too) and tiles show a letter. A runtime setting (the appearance group of the settings API): it applies to the next page load.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_APPEARANCE_ICONS",
+          "x-ledger-flag": "appearance.icons"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
     "assistant": {
       "additionalProperties": false,
       "properties": {
@@ -1965,6 +1984,42 @@
                 "object",
                 "null"
               ]
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "logos": {
+          "additionalProperties": false,
+          "properties": {
+            "api_key": {
+              "description": "Secret key of your logo.dev account (it starts with sk_; a publishable pk_ key does not work). Secret: environment only, never in the YAML file and never a flag; it can also be written (never read) through the settings API, where it is sealed with the key-encryption key. Set this or api_key_file. Sent only to api.logo.dev and never logged.",
+              "not": {},
+              "writeOnly": true,
+              "x-ledger-env": "LEDGER_MERCHANTS_LOGOS_API_KEY",
+              "x-ledger-secret": true
+            },
+            "api_key_file": {
+              "default": "",
+              "description": "Path of a file with the logo.dev secret key (trailing newlines ignored). Alternative to the api_key variable. The file is read at startup and the key is never logged.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_MERCHANTS_LOGOS_API_KEY_FILE",
+              "x-ledger-flag": "merchants.logos.api_key_file"
+            },
+            "enabled": {
+              "default": false,
+              "description": "Get the logos of merchants that have a website from logo.dev. Off by default. Ledger's server asks for each website once (again after 90 days or on request), stores the picture and serves it itself, so the browser never contacts logo.dev. Only the website's name (shop.example) and your key are sent: never a transaction, an amount or a merchant's name. Needs api_key; without one nothing is asked.",
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_MERCHANTS_LOGOS_ENABLED",
+              "x-ledger-flag": "merchants.logos.enabled"
             }
           },
           "type": [

@@ -28,15 +28,19 @@ type MerchantAlias struct {
 // show and its aliases. MergedInto names the merchant it was merged into; a
 // merged merchant is archived.
 type MerchantRecord struct {
-	ID          string          `json:"id"`
-	DisplayName string          `json:"display_name"`
-	Aliases     []MerchantAlias `json:"aliases"`
-	Archived    bool            `json:"archived"`
-	ArchivedAt  *string         `json:"archived_at"`
-	MergedInto  *string         `json:"merged_into"`
-	Version     int64           `json:"version"`
-	CreatedAt   string          `json:"created_at"`
-	UpdatedAt   string          `json:"updated_at"`
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	// Domain is the merchant's website (shop.example), which its logo is
+	// looked up by; DomainOrigin who set it (user or model).
+	Domain       *string         `json:"domain"`
+	DomainOrigin *string         `json:"domain_origin"`
+	Aliases      []MerchantAlias `json:"aliases"`
+	Archived     bool            `json:"archived"`
+	ArchivedAt   *string         `json:"archived_at"`
+	MergedInto   *string         `json:"merged_into"`
+	Version      int64           `json:"version"`
+	CreatedAt    string          `json:"created_at"`
+	UpdatedAt    string          `json:"updated_at"`
 }
 
 // MerchantUsage is what uses a merchant record (ADR-0105). Decisions,
@@ -61,6 +65,8 @@ type MerchantOrganisationRef struct {
 // Labels empty without organisation:read (OrganisationRedacted says so).
 type ListedMerchantRecord struct {
 	MerchantRecord
+	// LogoURL is Ledger's own address of the stored logo; nil without one.
+	LogoURL              *string                   `json:"logo_url"`
 	Usage                MerchantUsage             `json:"usage"`
 	Category             *MerchantOrganisationRef  `json:"category"`
 	Labels               []MerchantOrganisationRef `json:"labels"`
@@ -173,6 +179,10 @@ type MerchantSource struct {
 	Attribution     *string  `json:"attribution"`
 	StoresLogoRef   bool     `json:"stores_logo_ref"`
 	RetentionHours  *int     `json:"retention_hours"`
+	// Paused is why the source is not asked now (out_of_credits,
+	// key_refused), or nil; PausedUntil when that ends by itself.
+	Paused      *string `json:"paused"`
+	PausedUntil *string `json:"paused_until"`
 }
 
 // ListMerchants returns one page of merchant records (needs merchants:read,
@@ -215,8 +225,8 @@ func (c *Client) GetMerchant(ctx context.Context, id string) (*ListedMerchantRec
 	return &m, nil
 }
 
-// UpdateMerchant renames the merchant whose current version is version (a
-// merge patch of display_name).
+// UpdateMerchant changes the merchant whose current version is version (a
+// merge patch of display_name and domain).
 func (c *Client) UpdateMerchant(ctx context.Context, id string, version int64, patch MergePatch) (*MerchantRecord, error) {
 	return c.merchantRecord(ctx, request{op: opUpdateMerchant, pathID: id, version: version, body: patch})
 }

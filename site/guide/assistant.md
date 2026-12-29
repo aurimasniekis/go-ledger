@@ -40,7 +40,7 @@ Account numbers and other long numbers are cut out first. Balances, your account
 
 ### Questions
 
-When it is not sure, it asks. A question has two to four answers and one press is enough, on the Assistant page or at the transaction. A category or label you choose this way is your own choice, so a rule may follow from it as above.
+When it is not sure, it asks. A question has two to four answers and one press is enough, on the Assistant page, in the list of transactions or at the transaction itself. A category or label you choose this way is your own choice, so a rule may follow from it as above.
 
 ### See and undo
 
@@ -56,7 +56,7 @@ There are limits for a session, a day and a month. At a limit the assistant stop
 
 ### When it does not read
 
-Without a key, without your agreement, at a limit or during an outage, everything else keeps working. Your rules still sort, other rows show a shortened bank text, and the Assistant page says why they wait and what to do. A refused key stops the assistant until you change its settings.
+Without a key, without your agreement, at a limit or during an outage, everything else keeps working. Your rules still sort, other rows show a shortened bank text, and the list of transactions and the Assistant page say why they wait. A refused key stops the assistant until you change its settings.
 
 While the assistant is on, the older [category and label suggestions](/guide/suggestions) pause, so no transaction is sent to two services.
 

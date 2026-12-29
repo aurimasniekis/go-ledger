@@ -34,6 +34,14 @@ type principalJSON struct {
 	// token, its owner's); null when the user has no password.
 	PasswordChangedAt *time.Time    `json:"password_changed_at"`
 	Reporting         reportingJSON `json:"reporting"`
+	// Appearance is what every page needs to draw itself.
+	Appearance appearanceJSON `json:"appearance"`
+}
+
+// appearanceJSON is the appearance settings group. Icons says whether the
+// browser may fetch icon drawings (ADR-0121).
+type appearanceJSON struct {
+	Icons bool `json:"icons"`
 }
 
 // reportingJSON is the reporting context every principal may read: the
@@ -62,7 +70,7 @@ type vocabularyJSON struct {
 	Roles     []roleJSON     `json:"roles"`
 }
 
-func registerAuthz(s *Server, st users.Store, zone calendar.ZoneFunc, currency func() money.Currency, now func() time.Time) {
+func registerAuthz(s *Server, st users.Store, zone calendar.ZoneFunc, currency func() money.Currency, iconsOn func() bool, now func() time.Time) {
 	if now == nil {
 		now = time.Now
 	}
@@ -100,6 +108,7 @@ func registerAuthz(s *Server, st users.Store, zone calendar.ZoneFunc, currency f
 			WriteError(w, r, Internal(err))
 			return
 		}
+		out.Appearance.Icons = iconsOn == nil || iconsOn()
 		out.Reporting = reportingJSON{Timezone: z.Name(), Today: today.String()}
 		if currency != nil {
 			if c := currency(); !c.IsZero() {

@@ -20,9 +20,10 @@ export interface Definition {
   kind: Kind
   name: string
   parent_id: string | null
-  /** How it looks (ADR-0121): a colour's name and an Iconify name. */
-  color?: string | null
-  icon?: string | null
+  /** One of the twelve colours; a bucket has none that shows. */
+  color: string
+  /** An Iconify name such as "mdi:basket", or null: the first letter stands in. */
+  icon: string | null
   archived: boolean
   archived_at: string | null
   version: number

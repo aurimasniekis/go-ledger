@@ -30,6 +30,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/outlook"
 	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
+	"github.com/aurimasniekis/go-ledger/internal/domain/presentation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/rules"
 	"github.com/aurimasniekis/go-ledger/internal/domain/tokens"
 	"github.com/aurimasniekis/go-ledger/internal/domain/users"
@@ -80,6 +81,14 @@ type Deps struct {
 	Matches matches.Store
 	// Merchants stores merchant enrichments and decisions (ADR-0051).
 	Merchants merchants.Store
+	// Presentation stores how transactions are shown (ADR-0121). AssistantOn
+	// says whether the assistant reads transactions (ADR-0122); nil means no.
+	Presentation presentation.Store
+	AssistantOn  func() bool
+	// Logos looks up, serves and removes merchant logos (ADR-0121).
+	Logos LogoService
+	// IconsOn is the appearance.icons setting, read per request; nil means on.
+	IconsOn func() bool
 	// MerchantSources describes the merchant-identification sources (ADR-0054).
 	MerchantSources []MerchantSourceInfo
 	// MerchantSourcesFunc, when set, replaces MerchantSources and is read per
@@ -197,7 +206,7 @@ func RegisterAPI(s *Server, d Deps) {
 	s.HandleAPI("GET "+APIPrefix+"/openapi.yaml", Public(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeDoc(w, "application/yaml", OpenAPIYAML())
 	}))
-	registerAuthz(s, d.Users, d.Zone, d.ReportingCurrency, d.Now)
+	registerAuthz(s, d.Users, d.Zone, d.ReportingCurrency, d.IconsOn, d.Now)
 	registerUsers(s, d.Users)
 	registerUserPassword(s, d.Auth)
 	registerSessions(s, d.Auth)
@@ -220,7 +229,8 @@ func RegisterAPI(s *Server, d Deps) {
 	registerPayments(s, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerMatches(s, sortAfterMatch(d.Matches, d.Sorter), d.Organisation)
 	registerMerchants(s, d.Merchants)
-	registerMerchantRecords(s, d.Merchants, d.Organisation)
+	registerMerchantRecords(s, d.Merchants, d.Organisation, d.Presentation)
+	registerLogos(s, d.Logos)
 	sources := d.MerchantSourcesFunc
 	if sources == nil {
 		static := d.MerchantSources
@@ -235,7 +245,9 @@ func RegisterAPI(s *Server, d Deps) {
 	registerDecisionConsents(s, d.Consents)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)
-	registerBankData(s, d.Banking, d.BankFacts, d.Organisation, d.Merchants, d.Now)
+	show := presenter{details: d.Presentation, org: d.Organisation, mer: d.Merchants, assistant: d.AssistantOn}
+	registerBankData(s, d.Banking, d.BankFacts, d.Organisation, d.Merchants, show, d.Now)
+	registerPresentation(s, show, d.BankFacts)
 	registerCashFlow(s, d.Banking, d.CashFlow, todayFn)
 	registerBankApplications(s, d.BankApplications, d.Banking)
 	registerMatching(s, d.Matching)

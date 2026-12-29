@@ -103,7 +103,7 @@ function OrganiseSample() {
           id="design-actions"
           name="Groceries"
           actions={[
-            { key: 'rename', label: 'Rename or move' },
+            { key: 'rename', label: 'Rename' },
             { key: 'archive', label: 'Archive' },
             { key: 'delete', label: 'Delete', destructive: true },
           ]}

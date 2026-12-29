@@ -109,12 +109,12 @@ func TestSettingsGroupsAreReadWithSources(t *testing.T) {
 		m := it.(map[string]any)
 		byGroup[m["group"].(string)] = m
 	}
-	for _, g := range []string{"reporting", "banking", "rates", "merchant_enrichment", "auth", "oidc", "pulse", "mcp", "logging", "alerts", "assistant", "learning"} {
+	for _, g := range []string{"reporting", "banking", "rates", "merchant_enrichment", "auth", "oidc", "pulse", "mcp", "logging", "alerts", "assistant", "learning", "appearance", "logos"} {
 		if byGroup[g] == nil {
 			t.Errorf("group %s is not listed", g)
 		}
 	}
-	if len(byGroup) != 12 || byGroup["decision_tasks.alerts"] != nil {
+	if len(byGroup) != 14 || byGroup["decision_tasks.alerts"] != nil {
 		t.Errorf("only singleton groups are listed: %v", byGroup)
 	}
 	if byGroup["mcp"]["pinned"] != true || byGroup["logging"]["pinned"] != false || byGroup["logging"]["version"] != float64(1) || byGroup["logging"]["updated_at"] != nil {

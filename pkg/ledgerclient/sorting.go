@@ -294,8 +294,8 @@ type AssistantOption struct {
 	Name string  `json:"name"`
 }
 
-// AssistantQuestion is an open question about a transaction.
-type AssistantQuestion struct {
+// OpenQuestion is an open question about a transaction.
+type OpenQuestion struct {
 	Transaction SortedTransaction `json:"transaction"`
 	Question    string            `json:"question"`
 	Options     []AssistantOption `json:"options"`
@@ -503,10 +503,10 @@ func (c *Client) RevokeAssistantConsent(ctx context.Context) (*AssistantTerms, e
 }
 
 // ListAssistantQuestions returns one page of open questions.
-func (c *Client) ListAssistantQuestions(ctx context.Context, o ListOptions) (Page[AssistantQuestion], error) {
+func (c *Client) ListAssistantQuestions(ctx context.Context, o ListOptions) (Page[OpenQuestion], error) {
 	q := url.Values{}
 	o.apply(q)
-	var p Page[AssistantQuestion]
+	var p Page[OpenQuestion]
 	err := c.do(ctx, request{op: opListAssistantQuestions, query: q}, &p)
 	return p, err
 }

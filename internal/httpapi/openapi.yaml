@@ -4382,12 +4382,14 @@ paths:
         unmatched; repeat for any; needs commitments:read, else 403), transfer
         (own_transfer or not_own_transfer: the person's mark; possible: one side of a
         possible transfer as the cash flow pairs them; repeat for any), category_id
-        (the effective category, a parent matching its children; repeat for any;
-        needs organisation:read, else 403), merchant_id (the transaction's resolved
+        (the effective category, a parent matching its children, or none; repeat for any;
+        needs organisation:read, else 403), label_id, origin (both need organisation:read), kind,
+        reading, counted (what the cash flow counts), merchant_id (the transaction's resolved
         merchant, as GET /transactions/{id}/merchant shows it; repeat for any; needs
-        merchants:read, else 403; ADR-0105) and q (text the description or the
-        counterparty contains, ignoring case; needs banking:read, else 403; never
-        logged). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
+        merchants:read, else 403; ADR-0105) and q (text the description, the
+        counterparty, the readable title or branch or, with merchants:read, the merchant's name
+        contains, ignoring case; needs banking:read, else 403; never
+        logged). presentation is how the transaction is shown (ADR-0121). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
         null unless the caller holds banking:read (bank_text_redacted says so), as in
         payment matches; the category is null unless the caller holds organisation:read
         (category_redacted says so). order=amount_asc or amount_desc sorts by currency
@@ -4415,7 +4417,12 @@ paths:
         - $ref: "#/components/parameters/TransactionDirection"
         - $ref: "#/components/parameters/TransactionMatchState"
         - $ref: "#/components/parameters/TransactionTransfer"
-        - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/TransactionCategory"
+        - $ref: "#/components/parameters/TransactionLabel"
+        - $ref: "#/components/parameters/TransactionKind"
+        - $ref: "#/components/parameters/TransactionReading"
+        - $ref: "#/components/parameters/TransactionOrigin"
+        - $ref: "#/components/parameters/TransactionCounted"
         - $ref: "#/components/parameters/TransactionMerchant"
         - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
@@ -4459,7 +4466,12 @@ paths:
         - $ref: "#/components/parameters/TransactionDirection"
         - $ref: "#/components/parameters/TransactionMatchState"
         - $ref: "#/components/parameters/TransactionTransfer"
-        - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/TransactionCategory"
+        - $ref: "#/components/parameters/TransactionLabel"
+        - $ref: "#/components/parameters/TransactionKind"
+        - $ref: "#/components/parameters/TransactionReading"
+        - $ref: "#/components/parameters/TransactionOrigin"
+        - $ref: "#/components/parameters/TransactionCounted"
         - $ref: "#/components/parameters/TransactionMerchant"
         - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
@@ -4491,6 +4503,221 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Transaction"
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions/{id}/details/{field}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+      - name: field
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [title, branch, kind]
+    put:
+      operationId: setTransactionDetail
+      x-ledger-access: organisation:write
+      summary: Set a transaction's title, branch or kind
+      description: |
+        Records the person's word for how a transaction is shown (ADR-0121). It is stored apart from the
+        bank's facts, which never change, and no rule or assistant replaces it. White space is collapsed.
+        Setting the same value again changes nothing. Needs banking:read as well, else 403. Audited
+        (transaction.detail_changed, never the value).
+      tags: [presentation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [value]
+              properties:
+                value:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                  description: The title or branch, or for kind one of the TransactionKind values.
+      responses:
+        "200":
+          description: The transaction as it is shown now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPresented"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetTransactionDetail
+      x-ledger-access: organisation:write
+      summary: Undo a transaction's title, branch or kind
+      description: |
+        Takes the stored value away. The last value a rule or the assistant had given comes back, if there
+        is one. Taking an automatic value away keeps the same run from writing it again. 404 when nothing is stored. Needs
+        banking:read as well, else 403. Audited (transaction.detail_changed).
+      tags: [presentation]
+      responses:
+        "200":
+          description: The transaction as it is shown now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPresented"
+        "409":
+          description: detail_inherited, the value was set on the pending transaction this one replaced; reset it there.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions/{id}/fee-of:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    put:
+      operationId: setTransactionFeeOf
+      x-ledger-access: organisation:write
+      summary: Say which payment a fee belongs to
+      description: |
+        Records the person's word that this transaction is a fee charged for another one, or with null that it
+        belongs to no payment. It moves no money and adds nothing up. The payment may be at another bank. Needs
+        banking:read as well, else 403. Audited (transaction.fee_link_changed).
+      tags: [presentation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [payment_id]
+              properties:
+                payment_id:
+                  oneOf:
+                    - $ref: "#/components/schemas/ID"
+                    - type: "null"
+      responses:
+        "200":
+          description: The transaction as it is shown now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPresented"
+        "409":
+          description: fee_of_fee, a fee has no fees of its own and a payment with fees is not a fee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetTransactionFeeOf
+      x-ledger-access: organisation:write
+      summary: Undo which payment a fee belongs to
+      description: As for a detail, the last link a rule or the assistant had made comes back if there is one. 404 when nothing is stored. Needs banking:read as well, else 403.
+      tags: [presentation]
+      responses:
+        "200":
+          description: The transaction as it is shown now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPresented"
+        "409":
+          description: detail_inherited, the link was set on the pending transaction this one replaced; reset it there.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /merchants/{id}/logo:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getMerchantLogo
+      x-ledger-access: merchants:read
+      summary: A merchant's logo
+      description: |
+        The stored picture (ADR-0121), a PNG Ledger decoded and encoded itself. Ledger's server got it from logo.dev; a
+        browser never contacts logo.dev. With v, the version in logo_url, it may be cached for good, privately. 404 without a logo.
+      tags: [merchants]
+      parameters:
+        - name: v
+          in: query
+          required: false
+          description: The picture's version, as in logo_url.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The picture.
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: The picture's own version, for If-None-Match.
+          content:
+            image/png:
+              schema:
+                type: string
+                contentMediaType: image/png
+        "304":
+          description: The picture has not changed (If-None-Match).
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteMerchantLogo
+      x-ledger-access: merchants:write
+      summary: Remove a merchant's logo
+      description: Takes the picture away. It is not looked up again unless the website changes or a person asks. Audited (merchant.logo_removed).
+      tags: [merchants]
+      responses:
+        "204":
+          description: Removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /merchants/{id}/logo/refresh:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: refreshMerchantLogo
+      x-ledger-access: merchants:write
+      summary: Look for a merchant's logo again
+      description: |
+        Asks logo.dev for the merchant's website now, also when the logo was removed. Only the website's name and the
+        operator's key are sent. 503 while logo.dev is still preparing it. Audited (merchant.logo_requested).
+      tags: [merchants]
+      responses:
+        "200":
+          description: What was found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantLogo"
+        "409":
+          description: logos_off, logos_paused (out of credits, or the key was refused) or merchant_no_domain.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
   /transactions/{id}/merchant:
@@ -4820,9 +5047,10 @@ paths:
     patch:
       operationId: updateMerchant
       x-ledger-access: merchants:write
-      summary: Rename a merchant
+      summary: Change a merchant
       description: |
-        A JSON Merge Patch (RFC 7396) of display_name. The id never changes, so every decision and
+        A JSON Merge Patch (RFC 7396) of display_name and domain, the merchant's website (a pasted address is cut
+        down to its host name; null takes it away). A new website gets the merchant a new logo while logos are on. The id never changes, so every decision and
         assignment follows the rename. The new name also becomes an alias unless the merchant has it
         already; when another merchant has it the rename is refused (409 merchant_alias_taken: merge
         the two instead). Requires the version in If-Match or the body; a stale version is a 409
@@ -4845,9 +5073,12 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 200
+                domain:
+                  type: [string, "null"]
+                  maxLength: 2000
       responses:
         "200":
-          description: The renamed merchant.
+          description: The changed merchant.
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
@@ -5406,6 +5637,7 @@ paths:
         banking: [redirect_url, "enable_banking.base_url"]
         rates: [base_url]
         merchant_enrichment: [enabled, url, api_key, country, timeout, attribution, store_logo_ref, retention]
+        logos: [enabled, api_key]
         auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name, creds, ca_pem]
@@ -5513,6 +5745,7 @@ paths:
         banking: [redirect_url, "enable_banking.base_url"]
         rates: [base_url]
         merchant_enrichment: [enabled, url, api_key, country, timeout, attribution, store_logo_ref, retention]
+        logos: [enabled, api_key]
         auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name, creds, ca_pem]
@@ -6669,6 +6902,11 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 80
+                color:
+                  description: Without one it gets the color the fewest others have.
+                  $ref: "#/components/schemas/PaletteColor"
+                icon:
+                  $ref: "#/components/schemas/IconName"
                 parent_id:
                   oneOf:
                     - $ref: "#/components/schemas/ID"
@@ -6721,9 +6959,9 @@ paths:
     patch:
       operationId: updateCategory
       x-ledger-access: organisation:write
-      summary: Rename or move a category
+      summary: Change or move a category
       description: |
-        A JSON Merge Patch (RFC 7396) of the writable members: name, and parent_id (null makes it a top-level category). The id never
+        A JSON Merge Patch (RFC 7396) of the writable members: name, color, icon (null for none) and parent_id (null makes it a top-level category). The id never
         changes, so every assignment follows a rename. An archived one may be
         renamed (that frees its name). The merged result is validated as a whole; a category with
         children cannot become a child. Requires the version in If-Match or the body;
@@ -6747,6 +6985,11 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 80
+                color:
+                  description: Its color.
+                  $ref: "#/components/schemas/PaletteColor"
+                icon:
+                  $ref: "#/components/schemas/IconName"
                 parent_id:
                   oneOf:
                     - $ref: "#/components/schemas/ID"
@@ -6946,6 +7189,11 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 80
+                color:
+                  description: Without one it gets the color the fewest others have.
+                  $ref: "#/components/schemas/PaletteColor"
+                icon:
+                  $ref: "#/components/schemas/IconName"
       responses:
         "201":
           description: The created label.
@@ -6994,9 +7242,9 @@ paths:
     patch:
       operationId: updateLabel
       x-ledger-access: organisation:write
-      summary: Rename a label
+      summary: Change a label
       description: |
-        A JSON Merge Patch (RFC 7396) of the writable members: name. The id never
+        A JSON Merge Patch (RFC 7396) of the writable members: name, color and icon (null for none). The id never
         changes, so every assignment follows a rename. An archived one may be
         renamed (that frees its name). The merged result is validated as a whole. Requires the version in If-Match or the body;
         a stale version is a 409 version_conflict with reconciliation. A patch that changes
@@ -7019,6 +7267,11 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 80
+                color:
+                  description: Its color.
+                  $ref: "#/components/schemas/PaletteColor"
+                icon:
+                  $ref: "#/components/schemas/IconName"
       responses:
         "200":
           description: The changed label.
@@ -8894,6 +9147,8 @@ tags:
     description: Money in and money out per currency per month from booked bank transactions, and the person's own-transfer marks.
   - name: bank-data
     description: Imported bank accounts, their balance snapshots and freshness, and bank transactions, read-only, with the bank text behind banking:read.
+  - name: presentation
+    description: How a bank transaction is shown (title, branch, kind and which payment a fee belongs to), kept apart from the bank's facts.
   - name: merchants
     description: Merchant identity of bank transactions, the enrichment, and confirming, correcting or rejecting it (administrators).
   - name: organisation
@@ -9008,13 +9263,60 @@ components:
       name: q
       in: query
       description: |
-        Only transactions whose description or counterparty contains this text, ignoring case and runs of white space (at most 200 bytes,
-        given once). Needs banking:read; without it the request is refused with 403. The text is bank text: it is never logged and error
+        Only transactions whose description, counterparty, readable title or branch contains this text, or with merchants:read whose
+        merchant's name does, ignoring case and runs of white space (at most 200 bytes, given once). Needs banking:read; without it the request is refused with 403. The text is bank text: it is never logged and error
         messages never repeat it.
       schema:
         type: string
         minLength: 1
         maxLength: 200
+    TransactionCategory:
+      name: category_id
+      in: query
+      required: false
+      description: |
+        Only transactions whose effective category is this one or one of its children, or with none those that have no category (repeat for any
+        of several). Combined with label_id, a transaction must satisfy both. Needs the organisation:read grant as well.
+      schema:
+        oneOf:
+          - $ref: "#/components/schemas/ID"
+          - type: string
+            const: none
+    TransactionLabel:
+      name: label_id
+      in: query
+      required: false
+      description: Only transactions carrying this label (repeat for any of several). Needs the organisation:read grant as well.
+      schema:
+        $ref: "#/components/schemas/ID"
+    TransactionKind:
+      name: kind
+      in: query
+      required: false
+      description: Only transactions of this kind (repeat for any of several). A transaction nobody and nothing gave a kind matches none.
+      schema:
+        $ref: "#/components/schemas/TransactionKind"
+    TransactionReading:
+      name: reading
+      in: query
+      required: false
+      description: Only transactions where the assistant stands like this (repeat for any of several; ADR-0122).
+      schema:
+        $ref: "#/components/schemas/TransactionReading"
+    TransactionOrigin:
+      name: origin
+      in: query
+      required: false
+      description: Only transactions with a title, branch, kind, category or label that came from here (repeat for any of several). Needs the organisation:read grant as well.
+      schema:
+        $ref: "#/components/schemas/AssignmentOrigin"
+    TransactionCounted:
+      name: counted
+      in: query
+      required: false
+      description: true lists what the cash flow counts, the countable transactions the person did not mark as their own transfer; false lists the others.
+      schema:
+        type: boolean
     CategoryFilter:
       name: category_id
       in: query
@@ -10861,7 +11163,7 @@ components:
     MerchantSource:
       type: object
       additionalProperties: false
-      required: [name, kind, enabled, description, sends_off_machine, attribution, stores_logo_ref, retention_hours]
+      required: [name, kind, enabled, description, sends_off_machine, attribution, stores_logo_ref, retention_hours, paused, paused_until]
       description: One merchant-identification source (task E2, ADR-0054).
       properties:
         name:
@@ -10888,18 +11190,33 @@ components:
         retention_hours:
           type: [integer, "null"]
           description: How long the source's answers are kept; null means until replaced. A person's decisions are never deleted.
+        paused:
+          type: [string, "null"]
+          enum: [out_of_credits, key_refused, null]
+          description: Why the source is not asked now, or null.
+        paused_until:
+          type: [string, "null"]
+          format: date-time
+          description: When the pause ends by itself; null when it needs a new key or there is none.
     MerchantRecord:
       type: object
       description: |
         A merchant record (task M1, ADR-0058): a stable id, the name to show and the alias names a
         transaction's merchant name resolves to it by. Decisions and organisation assignments refer to
         the id.
-      required: [id, display_name, aliases, archived, archived_at, merged_into, version, created_at, updated_at]
+      required: [id, display_name, domain, domain_origin, aliases, archived, archived_at, merged_into, version, created_at, updated_at]
       properties:
         id:
           $ref: "#/components/schemas/ID"
         display_name:
           type: string
+        domain:
+          type: [string, "null"]
+          description: The merchant's website (shop.example), which its logo is looked up by; null when unknown.
+        domain_origin:
+          type: [string, "null"]
+          enum: [user, model, null]
+          description: Who set the website.
         aliases:
           type: array
           description: Sorted by key.
@@ -10930,8 +11247,11 @@ components:
       allOf:
         - $ref: "#/components/schemas/MerchantRecord"
         - type: object
-          required: [usage, category, labels, organisation_redacted]
+          required: [logo_url, usage, category, labels, organisation_redacted]
           properties:
+            logo_url:
+              type: [string, "null"]
+              description: Ledger's own address of the stored logo, with its version; null without one.
             usage:
               $ref: "#/components/schemas/MerchantUsage"
             category:
@@ -10996,8 +11316,8 @@ components:
           description: The name as matched (Unicode NFC, white space collapsed, lower case); unique across merchants.
         origin:
           type: string
-          enum: [user, decision, upgrade]
-          description: user (added through this API), decision (a confirmation or correction named it) or upgrade (made from earlier data by migration 0030).
+          enum: [user, decision, upgrade, assistant]
+          description: user (added through this API), decision (a confirmation or correction named it), upgrade (made from earlier data by migration 0030) or assistant (the assistant named the merchant).
         created_at:
           type: string
           format: date-time
@@ -11692,7 +12012,7 @@ components:
             maxLength: 256
     SettingsGroupName:
       type: string
-      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, assistant, learning]
+      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, assistant, learning, appearance, logos]
     SettingsApplyState:
       type: object
       required: [state]
@@ -11765,6 +12085,8 @@ components:
         - $ref: "#/components/schemas/SettingsAlerts"
         - $ref: "#/components/schemas/SettingsAssistant"
         - $ref: "#/components/schemas/SettingsLearning"
+        - $ref: "#/components/schemas/SettingsAppearance"
+        - $ref: "#/components/schemas/SettingsLogos"
     SettingsPatch:
       type: object
       description: |
@@ -12009,6 +12331,49 @@ components:
             "timeout":
               type: string
               description: "Configuration key `rates.timeout`. A duration with a unit, such as 30s or 6h."
+    SettingsAppearance:
+      description: |
+        Runtime settings group `appearance` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only. Applied from the next page load.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "icons":
+              type: boolean
+              description: "Configuration key `appearance.icons`. While false the browser never contacts the icon service and tiles show a letter."
+    SettingsLogos:
+      description: |
+        Runtime settings group `logos` (grant integrations): company logos from logo.dev (ADR-0121), the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only. Applied live.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "enabled":
+              type: boolean
+              description: "Configuration key `merchants.logos.enabled`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            api_key:
+              type: string
+              description: "Configuration key `merchants.logos.api_key`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Write-only secret: a non-empty string (at most 64 KiB) sets it, sealed with the key-encryption key; null clears it; never returned. The secret key of a logo.dev account, sent only to logo.dev."
+              writeOnly: true
+            api_key_set:
+              type: boolean
+              readOnly: true
+              description: Whether a value exists, from any source.
+            api_key_set_at:
+              type: [string, "null"]
+              format: date-time
+              readOnly: true
+              description: When the value stored through the API was written; null for a configured value or none.
+            api_key_source:
+              type: string
+              enum: [api, environment, dotenv, file]
+              readOnly: true
+              description: Where the value comes from; absent when none is set. A configured value (environment, dotenv, file) pins the secret.
+            api_key_state:
+              type: string
+              enum: [ok, unreadable]
+              readOnly: true
+              description: Absent when none is set; unreadable when the stored value does not open with the configured key-encryption key (write it again, or run ledger settings reseal on the host).
     SettingsMerchantEnrichment:
       description: |
         Runtime settings group `merchant_enrichment` (grant integrations): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
@@ -12473,8 +12838,16 @@ components:
           format: date-time
     Principal:
       type: object
-      required: [kind, user_id, token_id, role, grants, username, display_name, password_changed_at, reporting]
+      required: [kind, user_id, token_id, role, grants, username, display_name, password_changed_at, reporting, appearance]
       properties:
+        appearance:
+          description: What every page needs to draw itself (the appearance settings group).
+          type: object
+          required: [icons]
+          properties:
+            icons:
+              description: Whether the browser may fetch icon drawings (ADR-0121).
+              type: boolean
         password_changed_at:
           description: UTC time the user's current password was set (for an API token, its owner's); null when the user has no password.
           type: [string, "null"]
@@ -12911,7 +13284,7 @@ components:
       description: |
         A category, label or bucket (decision D12, ADR-0053). Names are free text: never an identifier.
         A bucket groups commitments and accounts to slice the outlook and never holds or allocates money.
-      required: [id, kind, name, parent_id, archived, archived_at, version, created_at, updated_at]
+      required: [id, kind, name, parent_id, color, icon, archived, archived_at, version, created_at, updated_at]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -12925,6 +13298,13 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ID"
             - type: "null"
+        color:
+          description: The color it is shown in (ADR-0121); null for a bucket.
+          oneOf:
+            - $ref: "#/components/schemas/PaletteColor"
+            - type: "null"
+        icon:
+          $ref: "#/components/schemas/IconName"
         archived:
           type: boolean
         archived_at:
@@ -14398,13 +14778,160 @@ components:
         matches_redacted: {type: boolean, description: True when the caller lacks commitments:read, so suggested and unmatched are null.}
         own_transfer: {type: integer, minimum: 0, description: Marked own_transfer by the person.}
         possible_own_transfer: {type: integer, minimum: 0, description: One side of a possible transfer (a suggestion only).}
+    PaletteColor:
+      type: string
+      description: A color of the design system's palette. The name is stored; what it looks like depends on the theme.
+      enum: [slate, red, orange, amber, lime, green, teal, cyan, blue, indigo, violet, pink]
+    IconName:
+      type: [string, "null"]
+      maxLength: 100
+      pattern: "^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*$"
+      description: An Iconify icon as set:name, such as mdi:basket, or null. Only the name is stored.
+    TransactionKind:
+      type: string
+      enum: [purchase, refund, fee, cash, own_transfer, transfer, income, interest]
+    TransactionReading:
+      type: string
+      description: |
+        Where the assistant stands with a transaction (ADR-0122): waiting to be read, read, asked (it has an open question),
+        unsure, failed, or off while the assistant is off and has not read it.
+      enum: [waiting, read, asked, unsure, failed, "off"]
+    ShownText:
+      type: object
+      required: [value, origin, source, inherited]
+      properties:
+        value: {type: string}
+        origin:
+          type: string
+          enum: [user, rule, model, fallback]
+          description: Who gave it. fallback is a title made from the bank's text on read; nothing is stored.
+        source: {type: string, description: "The rule or session of an automatic origin, else empty."}
+        inherited: {type: boolean, description: True when it was set on the pending transaction this one replaced.}
+    TransactionPresentation:
+      type: object
+      description: |
+        How a transaction is shown (ADR-0121), kept apart from the bank's own members, with where each value came from. title, branch,
+        merchant and question derive from bank text and are null without banking:read and merchants:read (redacted says so); category
+        and labels are null and empty without organisation:read.
+      required: [redacted, title, branch, kind, merchant, category, labels, fee_of, fees, reading, question]
+      properties:
+        redacted: {type: boolean}
+        title:
+          oneOf:
+            - $ref: "#/components/schemas/ShownText"
+            - type: "null"
+        branch:
+          oneOf:
+            - $ref: "#/components/schemas/ShownText"
+            - type: "null"
+        kind:
+          description: What sort of payment it is, a TransactionKind value.
+          oneOf:
+            - $ref: "#/components/schemas/ShownText"
+            - type: "null"
+        merchant:
+          oneOf:
+            - type: object
+              required: [id, name, logo_url, origin, source]
+              properties:
+                id:
+                  description: Null for a name no merchant record has.
+                  oneOf:
+                    - $ref: "#/components/schemas/ID"
+                    - type: "null"
+                name: {type: string}
+                logo_url: {type: [string, "null"], description: Ledger's own address of the stored logo.}
+                origin: {type: string, enum: [user, model, lookup], description: lookup is a merchant source.}
+                source: {type: string}
+            - type: "null"
+        category:
+          oneOf:
+            - type: object
+              required: [id, name, parent_name, color, icon, origin, source, inherited]
+              properties:
+                id: {$ref: "#/components/schemas/ID"}
+                name: {type: string}
+                parent_name: {type: [string, "null"]}
+                color: {$ref: "#/components/schemas/PaletteColor"}
+                icon: {$ref: "#/components/schemas/IconName"}
+                origin: {$ref: "#/components/schemas/AssignmentOrigin"}
+                source: {type: string}
+                inherited: {type: boolean}
+            - type: "null"
+        labels:
+          type: array
+          items:
+            type: object
+            required: [id, name, color, icon, origin, source, inherited]
+            properties:
+              id: {$ref: "#/components/schemas/ID"}
+              name: {type: string}
+              color: {$ref: "#/components/schemas/PaletteColor"}
+              icon: {$ref: "#/components/schemas/IconName"}
+              origin: {$ref: "#/components/schemas/AssignmentOrigin"}
+              source: {type: string}
+              inherited: {type: boolean}
+        fee_of:
+          description: The payment this transaction is a fee of; null when nothing is known, id null when a person said it belongs to none.
+          oneOf:
+            - type: object
+              required: [id, origin, source, inherited]
+              properties:
+                id:
+                  oneOf:
+                    - $ref: "#/components/schemas/ID"
+                    - type: "null"
+                origin: {$ref: "#/components/schemas/AssignmentOrigin"}
+                source: {type: string}
+                inherited: {type: boolean}
+            - type: "null"
+        fees:
+          type: array
+          description: The transactions that are fees of this one.
+          items: {$ref: "#/components/schemas/ID"}
+        reading: {$ref: "#/components/schemas/TransactionReading"}
+        question:
+          description: The assistant's open question to the person, or null.
+          oneOf:
+            - type: object
+              required: [text, options]
+              properties:
+                text: {type: string}
+                options:
+                  type: array
+                  description: The offered answers, each a category, a label, a kind or a text.
+                  items:
+                    type: object
+                    properties:
+                      category_id: {$ref: "#/components/schemas/ID"}
+                      label_id: {$ref: "#/components/schemas/ID"}
+                      name: {type: string, description: The category's or label's name.}
+                      kind: {$ref: "#/components/schemas/TransactionKind"}
+                      text: {type: string}
+            - type: "null"
+    TransactionPresented:
+      type: object
+      required: [transaction_id, presentation]
+      properties:
+        transaction_id: {$ref: "#/components/schemas/ID"}
+        presentation: {$ref: "#/components/schemas/TransactionPresentation"}
+    MerchantLogo:
+      type: object
+      required: [merchant_id, status, domain, source, logo_url, checked_at]
+      properties:
+        merchant_id: {$ref: "#/components/schemas/ID"}
+        status: {type: string, enum: [stored, none, failed, removed], description: "none means logo.dev has no logo for the website."}
+        domain: {type: string}
+        source: {type: string}
+        logo_url: {type: [string, "null"]}
+        checked_at: {type: string, format: date-time}
     Transaction:
       type: object
       description: |
         A bank transaction as the provider reported it (ADR-0081), apart from
         everything the person decided about it. Raw provider payloads, the dedupe
         key and session references are never returned.
-      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, matches_redacted, transfer_mark, possible_own_transfer, category, category_redacted, links]
+      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, matches_redacted, transfer_mark, possible_own_transfer, category, category_redacted, presentation, links]
       properties:
         source: {type: string, enum: [bank]}
         id: {$ref: "#/components/schemas/ID"}
@@ -14499,6 +15026,8 @@ components:
                 name: {type: string}
             - type: "null"
         category_redacted: {type: boolean, description: True when the caller lacks organisation:read, so category is null.}
+        presentation:
+          $ref: "#/components/schemas/TransactionPresentation"
         links:
           type: object
           required: [self, payment_matches, merchant]

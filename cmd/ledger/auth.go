@@ -28,6 +28,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/users"
 	"github.com/aurimasniekis/go-ledger/internal/enrichment"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
+	"github.com/aurimasniekis/go-ledger/internal/logos"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	alertstore "github.com/aurimasniekis/go-ledger/internal/store/alerts"
 	authstore "github.com/aurimasniekis/go-ledger/internal/store/auth"
@@ -40,6 +41,7 @@ import (
 	merchantstore "github.com/aurimasniekis/go-ledger/internal/store/merchants"
 	organisationstore "github.com/aurimasniekis/go-ledger/internal/store/organisation"
 	paymentstore "github.com/aurimasniekis/go-ledger/internal/store/payments"
+	presentationstore "github.com/aurimasniekis/go-ledger/internal/store/presentation"
 	rulestore "github.com/aurimasniekis/go-ledger/internal/store/rules"
 	sortingstore "github.com/aurimasniekis/go-ledger/internal/store/sorting"
 	tokenstore "github.com/aurimasniekis/go-ledger/internal/store/tokens"
@@ -82,6 +84,13 @@ type apiParts struct {
 	// assistant, set by ledger serve (nil answers those routes with 503).
 	sorting *sortingstore.Store
 	sorter  httpapi.Sorter
+	// presentation keeps how transactions are shown, logos the merchants'
+	// logos and icons reads appearance.icons (ADR-0121). assistantOn says
+	// whether the assistant reads transactions; nil means it does not.
+	presentation *presentationstore.Store
+	logos        httpapi.LogoService
+	icons        func() bool
+	assistantOn  func() bool
 	// rules are the optional matching rules (X2b, ADR-0072).
 	rules *rulestore.Store
 	// suggestions, suggestionTasks and alerts serve the decision-task routes
@@ -164,7 +173,8 @@ func buildAPI(db *store.DB, al auditLog, c config.Auth, kek string, hasher auth.
 	sugg := decstore.New(db, al, now, nil)
 	sugg.UseCategoryResetter(org)
 	sugg.UseAssigner(org)
-	return apiParts{consents: decisions.NewConsentService(sugg), suggestions: sugg, suggestionTasks: decisiontasks.New(nil, sugg, org), alerts: alertstore.New(db, al, now, nil), users: us, commitments: commitmentstore.New(db, al, now, nil), payments: paymentstore.New(db, al, now, nil),
+	show := presentationstore.New(db, al, now)
+	return apiParts{presentation: show, logos: logos.NewService(show, now), consents: decisions.NewConsentService(sugg), suggestions: sugg, suggestionTasks: decisiontasks.New(nil, sugg, org), alerts: alertstore.New(db, al, now, nil), users: us, commitments: commitmentstore.New(db, al, now, nil), payments: paymentstore.New(db, al, now, nil),
 		matches: matchstore.New(db, al, now, nil), merchants: merchantstore.New(db, al, now), cashFlow: cashflowstore.New(db, al, now), organisation: org, sorting: sortingstore.New(db, al, now, nil), rules: rulestore.New(db, al, now, nil), deferrals: deferralstore.New(db, al, now, nil), auth: svc, db: db,
 		tokens: tokens.NewService(tokenstore.New(db, al), us, tokens.Options{Now: now})}, nil
 }

@@ -69,7 +69,7 @@ func TestOrganisationAPI(t *testing.T) {
 	if code, m, _ := admin.do("POST", "/api/v1/categories", `{"name":"Deep","parent_id":"`+rent["id"].(string)+`"}`); code != 400 || m["field"] != "parent_id" {
 		t.Errorf("third level: %d %v", code, m)
 	}
-	for name, body := range map[string]string{"no name": `{}`, "null name": `{"name":null}`, "name not a string": `{"name":5}`, "unknown": `{"name":"x","color":"red"}`,
+	for name, body := range map[string]string{"no name": `{}`, "null name": `{"name":null}`, "name not a string": `{"name":5}`, "unknown": `{"name":"x","shade":"red"}`, "unknown color": `{"name":"x","color":"beige"}`, "bad icon": `{"name":"x","icon":"basket"}`,
 		"long": `{"name":"` + strings.Repeat("x", 81) + `"}`, "bad parent": `{"name":"x","parent_id":"nope"}`, "parent not a string": `{"name":"x","parent_id":5}`} {
 		if code, _, _ := admin.do("POST", "/api/v1/categories", body); code != 400 {
 			t.Errorf("%s: %d, want 400", name, code)

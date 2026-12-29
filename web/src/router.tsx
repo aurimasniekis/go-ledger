@@ -32,6 +32,8 @@ import { ConnectionsPage } from '@/features/banking/connections-page'
 import { ConsentCallbackPage } from '@/features/banking/callback-page'
 import { AccountsPage } from '@/features/bank-data/accounts-page'
 import { AccountDetailPage } from '@/features/bank-data/account-detail'
+import { withoutRefusedIds } from '@/features/bank-data/address-ids'
+import { KIND_WORDS } from '@/features/bank-data/transactions-model'
 import { TransactionsPage } from '@/features/bank-data/transactions-page'
 import { BankReadGate } from '@/features/bank-data/bank-read-gate'
 import { isIsoDate } from '@/lib/format'
@@ -189,7 +191,9 @@ const transactionsRoute = createRoute({
     ...(oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) ? { match: oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) } : {}),
     ...(oneOf(s.direction, ['in', 'out'] as const) ? { direction: oneOf(s.direction, ['in', 'out'] as const) } : {}),
     ...(oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) ? { transfer: oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) } : {}),
-    ...(isULID(s.category) ? { category: s.category } : {}),
+    ...withoutRefusedIds({ ...(typeof s.category === 'string' ? { category: s.category } : {}), ...(typeof s.label === 'string' ? { label: s.label } : {}) }),
+    ...(typeof s.type === 'string' && s.type in KIND_WORDS ? { type: s.type as TxSearch['type'] } : {}),
+    ...(oneOf(s.origin, ['user', 'rule', 'model'] as const) ? { origin: oneOf(s.origin, ['user', 'rule', 'model'] as const) } : {}),
     // A merchant record's "Open in Transactions" link (ADR-0105): the merchant's transactions, a filter chip the person can clear.
     ...(isULID(s.merchant_id) ? { merchant_id: s.merchant_id } : {}),
     ...(typeof s.q === 'string' && s.q.trim() ? { q: s.q.trim().slice(0, 200) } : {}),
@@ -200,7 +204,7 @@ const transactionsRoute = createRoute({
     const params = useParams({ strict: false }) as { id?: string }
     const search = transactionsRoute.useSearch()
     return (
-      <BankReadGate title="Transactions" description="Exactly as each bank reported them, in their own currency." hidden="Transactions are not shown.">
+      <BankReadGate title="Transactions" description="Each payment by what it was. What the bank wrote stays in each transaction." hidden="Transactions are not shown.">
         <TransactionsPage search={search} id={params.id} />
       </BankReadGate>
     )

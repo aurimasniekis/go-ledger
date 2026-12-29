@@ -7,7 +7,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CountWord } from '@/components/count'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
+import { Merge, PenLine, Store, Tags } from 'lucide-react'
 import { ApiError, NetworkError, splitErrors } from '@/lib/api'
 import { GuardedDialog, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { holds, useMe } from '@/lib/auth'
@@ -21,7 +21,7 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { Mono } from '@/components/mono'
 import { QueryState, UpdatedStamp } from '@/components/query-state'
-import { Chip } from '@/components/chips'
+import { CategoryChip, LabelChip } from '@/components/marks'
 import { useAllDefinitions, useLoadAll, useObjectOrganisation } from '@/features/organisation/api'
 import { OrganiseDisclosure } from '@/features/organisation/organise-panel'
 import { addAlias, archiveMerchant, deleteMerchant, getMerchant, mergeMerchants, merchantKey, merchantsKey, removeAlias, renameMerchant, useMerchant, useMerchants } from './api'
@@ -29,6 +29,7 @@ import { Badge } from './merchants-page'
 import { isConflict, merchantProblem, Unconfirmed } from './problems'
 import type { ListedMerchantRecord, MergeResult, MerchantRecord, MerchantUsage } from './types'
 import { MerchantTransactions } from './merchant-transactions'
+import { MerchantWebsite } from './merchant-website'
 import { ActionsMenu, type MenuAction } from '@/components/actions-menu'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Section } from '@/components/card'
@@ -327,6 +328,7 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <Aliases key={m.id} m={m} canWrite={canWrite && !merged} save={alias.tracked} pending={pending} onAdd={(name) => alias.mutateAsync({ add: name })} onRemove={(a) => alias.mutate({ remove: a.id, name: a.name })} />
           {!merged && (
+            <div className="min-w-0 space-y-4">
             <Section title="Category and labels" icon={Tags}>
               <p className="mb-3 text-small text-muted-foreground">
                 Assigned to this merchant record, so they survive a rename or a new alias. A category or label you choose here is your own word; automatic assignment never changes it.
@@ -341,6 +343,8 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
                 locked={m.archived ? 'This merchant is archived: assignments can be read but not changed. Unarchive it to change them.' : undefined}
               />
             </Section>
+            <MerchantWebsite m={m} canWrite={canWrite} onSaved={accepted} />
+            </div>
           )}
           <MerchantTransactions m={m} />
         </div>
@@ -476,11 +480,10 @@ function OrganisationChips({ m }: { m: MerchantRecord }) {
       <dt className="pt-0.5 text-muted-foreground @max-[18rem]:col-span-full">Category</dt>
       <dd className="flex flex-wrap gap-1.5 @max-[18rem]:col-span-full">
         {a.category && cat ? (
-          <Chip icon={FolderTree} className="h-auto min-h-6 whitespace-normal [overflow-wrap:anywhere]">
-            {parent ? `${parent.name} › ${cat.name}` : cat.name}
+          <CategoryChip category={{ ...cat, name: parent ? `${parent.name} › ${cat.name}` : cat.name }}>
             {cat.archived && <span className="font-normal"> · archived</span>}
             {auto(a.category.origin)}
-          </Chip>
+          </CategoryChip>
         ) : (
           <span className="pt-0.5 text-muted-foreground">{a.category ? 'No category (you chose none)' : 'No category'}</span>
         )}
@@ -493,11 +496,9 @@ function OrganisationChips({ m }: { m: MerchantRecord }) {
           <ul className="flex flex-wrap gap-1.5" aria-label="Labels">
             {a.labels.map((l) => (
               <li key={l.label.id}>
-                <Chip icon={Tag} className="h-auto min-h-6 whitespace-normal [overflow-wrap:anywhere]">
-                  {l.label.name}
-                  {l.label.archived && <span className="font-normal"> · archived</span>}
-                  {auto(l.origin)}
-                </Chip>
+                <LabelChip label={l.label} />
+                {l.label.archived && <span className="text-xs text-muted-foreground"> · archived</span>}
+                {auto(l.origin) && <span className="text-xs text-muted-foreground">{auto(l.origin)}</span>}
               </li>
             ))}
           </ul>

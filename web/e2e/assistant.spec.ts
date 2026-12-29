@@ -88,11 +88,14 @@ async function stub(page: Page, o: Opts = {}) {
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } }))
   await page.route('**/api/v1/me', (r) => json(r, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', username: 'alice', display_name: 'Alice', reporting: { zone: 'UTC', timezone: 'UTC', currency: 'EUR', today: '2026-12-21' }, grants: o.grants ?? ALL }))
   await page.route('**/api/v1/attention', (r) => json(r, { as_of: '2026-12-21', matches: { suggested: 0, needs_review: 0, to_review: 0 }, suggestions_pending: 0, assistant_questions: s.questions.length, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null }))
+  await page.route('**/api/v1/bank-accounts*', (r) =>
+    list(r, [{ id: 'a1', name: 'Everyday', product: null, currency: 'EUR', identifier_hint: '4821', no_longer_reported: false, transactions_through: '2026-12-21', provider_account_type: 'CACC', purpose: 'day_to_day', purpose_source: 'provider', default_purpose: 'day_to_day', purpose_version: null,
+      freshness: { state: 'fresh', stale: false, last_success_at: now, last_attempt_at: now, last_error: null, notice_code: null }, balances: [], connection_id: 'k1', provider: 'enable_banking', connection_status: 'active', institution: { id: 'i1', name: 'Example Bank', country: 'EE' }, first_seen_at: now, last_seen_at: now, as_of: now }]))
   await page.route('**/api/v1/categories*', (r) => list(r, CATS))
   await page.route('**/api/v1/labels*', (r) => list(r, LABELS))
   await page.route('**/api/v1/assistant', (r) =>
     json(r, { enabled: true, reason: s.agreed ? 'ready' : 'no_consent', until: null, model: 'claude-opus-5-6', credential: 'api_key', key_set: true, token_set: false, after_refresh: true, program: { version: '2.1.346', state: 'ready' },
-      waiting: { new: 0, old: 214 }, usage: { today: 12, daily_limit: 300, month: 52, monthly_cost: '1.84', monthly_cost_limit: '10' }, run: s.runs[0], ...o.assistant }))
+      waiting: { new: 1, old: 214 }, usage: { today: 12, daily_limit: 300, month: 52, monthly_cost: '1.84', monthly_cost_limit: '10' }, run: s.runs[0], ...o.assistant }))
   await page.route('**/api/v1/assistant/questions*', (r) => list(r, s.questions))
   await page.route('**/api/v1/assistant/consent', (r) => {
     if (r.request().method() === 'POST') {
@@ -159,13 +162,32 @@ async function stub(page: Page, o: Opts = {}) {
   })
   await page.route('**/api/v1/settings/assistant', (r) => json(r, GROUP))
   await page.route('**/api/v1/settings/learning', (r) => json(r, { version: 1, updated_at: null, mode: 'automatic', sources: { mode: 'default' }, pinned: [], apply_state: { state: 'applied' } }))
-  // One transaction with its question and its category.
-  await page.route(/\/api\/v1\/transactions\/q2$/, (r) =>
-    json(r, { source: 'bank', id: 'q2', account_id: 'a1', connection_id: 'k1', booking_status: 'booked', provider_status: 'BOOK', amount: eur('-4.30'), instructed_amount: null, date: '2026-12-19', booking_date: '2026-12-19', value_date: null, transaction_date: null,
-      description: 'CARD 4417 KIOSK 9 TALLINN', counterparty: 'KIOSK 9', bank_text_redacted: false, countable: true, superseded_by: null,
+  // The transactions with a question, and one that waits, as the list and the panel show them.
+  const mine = { origin: 'user', source: '', inherited: false }
+  const listed = (q: ReturnType<typeof QUESTIONS>[number]) => {
+    const { id, amount, date, text, title, merchant_id, merchant_name } = q.transaction
+    const open = s.questions.some((x) => x.transaction.id === id)
+    const own = id === 'q2' && s.own ? CATS.find((c) => c.id === s.own)! : null
+    return {
+      source: 'bank', id, account_id: 'a1', connection_id: 'k1', booking_status: 'booked', provider_status: 'BOOK', amount, instructed_amount: null, date, booking_date: date, value_date: null, transaction_date: null,
+      description: text, counterparty: null, bank_text_redacted: false, countable: true, superseded_by: null,
       provenance: { provider: 'enable_banking', connection_id: 'k1', account_id: 'a1', key_kind: 'entry_reference', entry_reference: 'ref', provider_transaction_id: null, imported_at: now },
       freshness: { state: 'fresh', stale: false, account_last_success_at: now, last_seen_at: now, reported: true, no_longer_reported_at: null }, match_state: 'unmatched', matches: [], matches_redacted: false, transfer_mark: null, possible_own_transfer: false,
-      category: s.own ? { id: s.own, name: CATS.find((c) => c.id === s.own)!.name } : null, category_redacted: false, links: { self: '', payment_matches: '', merchant: '' } }))
+      category: own && { id: own.id, name: own.name }, category_redacted: false, links: { self: '', payment_matches: '', merchant: '' },
+      presentation: {
+        redacted: false, title: { value: title ?? merchant_name ?? text, origin: 'model', source: '', inherited: false }, branch: null, kind: null,
+        merchant: merchant_id ? { id: merchant_id, name: merchant_name, logo_url: null, origin: 'model', source: '', inherited: false } : null,
+        category: own && { id: own.id, name: own.name, parent_name: null, color: own.color, icon: null, ...mine }, labels: [], fee_of: null, fees: [], reading: id === 'waits' ? 'waiting' : open ? 'asked' : 'read',
+        question: open ? { text: q.question, options: q.options.map((o) => (o.type === 'category' ? { category_id: o.id, name: o.name } : o.type === 'label' ? { label_id: o.id, name: o.name } : o.type === 'kind' ? { kind: o.id ?? 'refund' } : { text: o.name })) } : null,
+      },
+    }
+  }
+  const third = QUESTIONS()[2]!
+  const WAITS = { ...third, transaction: { ...third.transaction, id: 'waits', text: 'ORNVIK STUDIO 44', merchant_id: null, merchant_name: null, title: 'Ornvik Studio 44' } }
+  const rows = () => [WAITS, ...QUESTIONS()].map(listed).sort((a, b) => b.date.localeCompare(a.date))
+  await page.route(/\/api\/v1\/transactions(\?.*)?$/, (r) => list(r, rows()))
+  await page.route(/\/api\/v1\/transactions\/counts/, (r) => json(r, { total: 4, pending: 0, suggested: 0, unmatched: 4, matches_redacted: false, own_transfer: 0, possible_own_transfer: 0 }))
+  await page.route(/\/api\/v1\/transactions\/(q\d|waits)$/, (r) => json(r, rows().find((x) => r.request().url().endsWith('/' + x.id))))
   await page.route('**/api/v1/transactions/q2/*', (r) => (r.request().url().endsWith('/answer') ? r.fallback() : json(r, { code: 'not_found', message: 'none', request_id: 'r' }, 404)))
   const organised = () => ({ object_type: 'transaction', object_id: 'q2', category: s.own ? { category: CATS.find((c) => c.id === s.own), origin: 'user', source: null, by: { kind: 'user', user_id: 'u1', via: 'session' }, at: now, inherited: false } : null, labels: [], removed_labels: [], buckets: [] })
   await page.route(/\/api\/v1\/organisation\/transaction\/q2(\/category)?$/, (r) => {
@@ -233,6 +255,10 @@ for (const [size, viewport] of [['1440', { width: 1440, height: 900 }], ['390', 
       await page.goto('/admin/settings/learning')
       await expect(page.getByLabel('After you set a category')).toHaveValue('automatic')
       await look('settings-learning')
+      await page.goto('/transactions')
+      await expect(page.getByTestId('row-answers')).toHaveCount(3)
+      await expect(page.getByTestId('sorted-notice')).toContainText('45 of 52 sorted without you this month. 3 need your answer. 1 waits for the next bank refresh.')
+      await look('transactions')
       await page.goto('/transactions/q2')
       await expect(page.getByTestId('transaction-question')).toBeVisible()
       await look('transaction')
@@ -257,7 +283,7 @@ test.describe('desktop', () => {
     expect(s.writes).toEqual(['answer q2 Snacks and drinks'])
     await expect(page.getByRole('heading', { name: '2 questions for you' })).toBeVisible()
     await page.goto('/transactions/q2')
-    await expect(page.getByRole('heading', { name: 'Your changes' })).toBeVisible()
+    await expect(page.getByTestId('transaction-panel')).toBeVisible()
     await expect(page.getByTestId('transaction-question')).toHaveCount(0)
   })
 
@@ -271,17 +297,31 @@ test.describe('desktop', () => {
     await expect(questions(page).locator('[data-question]')).toHaveCount(2)
   })
 
+  for (const width of [1440, 390])
+    test(`at ${width} a question is answered in its row, without opening it, and is gone there and on the page`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      const s = await stub(page)
+      await page.goto('/transactions')
+      const row = page.locator('[data-transaction-id=q2]')
+      await expect(row).toContainText('It sells drinks, and tram tickets too.')
+      await expect(page.locator('[data-transaction-id=waits]')).toContainText('Waiting for the assistant')
+      await row.getByRole('button', { name: 'Public transport' }).click()
+      await expect(toast(page, 'Kiosk 9 is Public transport from now on')).toBeVisible()
+      await expect(row.getByTestId('row-answers')).toHaveCount(0)
+      expect(new URL(page.url()).pathname).toBe('/transactions')
+      expect(s.writes).toEqual(['answer q2 Public transport'])
+      await expect(page.getByTestId('sorted-notice')).toContainText('2 need your answer')
+      await page.goto('/assistant')
+      await expect(questions(page).locator('[data-question]')).toHaveCount(2)
+    })
+
   test('a corrected category says what it means for later payments; Only this one takes the rule back, Undo both', async ({ page }) => {
     const s = await stub(page)
     await page.goto('/transactions/q2')
     const choose = async () => {
-      await page.getByRole('button', { name: /Change the category/ }).click()
-      const sheet = page.getByRole('dialog', { name: 'Organise' })
-      await sheet.getByRole('combobox', { name: /^Category for/ }).selectOption('snacks')
-      await sheet.getByRole('button', { name: 'Set category' }).click()
+      await page.getByTestId('transaction-panel').locator('[data-edit=category]').click()
+      await page.locator('li[role=option]').filter({ hasText: 'Snacks and drinks' }).click()
       await expect(toast(page, 'Kiosk 9 is Snacks and drinks from now on')).toBeVisible()
-      await sheet.getByRole('button', { name: 'Close', exact: true }).click()
-      await expect(sheet).toHaveCount(0)
     }
     await choose()
     await toast(page, 'from now on').getByRole('button', { name: 'Only this one' }).click()

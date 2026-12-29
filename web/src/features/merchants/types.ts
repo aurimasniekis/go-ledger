@@ -16,6 +16,9 @@ export interface MerchantAlias {
 export interface MerchantRecord {
   id: string
   display_name: string
+  /** Its website ("shop.example"), which its logo is looked up by; null when unknown. */
+  domain: string | null
+  domain_origin: 'user' | 'model' | null
   aliases: MerchantAlias[]
   archived: boolean
   archived_at: string | null
@@ -48,6 +51,8 @@ export interface NamedRef {
  * organisation:read the category is null, the labels empty and organisation_redacted true. Writes answer without them.
  */
 export interface ListedMerchantRecord extends MerchantRecord {
+  /** Ledger's own address of the stored logo. */
+  logo_url: string | null
   usage: MerchantUsage
   category: NamedRef | null
   labels: NamedRef[]
@@ -114,4 +119,18 @@ export interface MerchantSource {
   attribution: string | null
   stores_logo_ref: boolean
   retention_hours: number | null
+  /** Why it is not asked now, or null. */
+  paused: 'out_of_credits' | 'key_refused' | null
+  /** When the pause ends by itself. */
+  paused_until: string | null
+}
+
+/** What became of the last look for a merchant's logo. */
+export interface MerchantLogo {
+  merchant_id: string
+  status: 'stored' | 'none' | 'failed' | 'removed'
+  domain: string
+  source: string
+  logo_url: string | null
+  checked_at: string
 }

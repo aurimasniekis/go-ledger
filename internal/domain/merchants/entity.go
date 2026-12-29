@@ -26,6 +26,10 @@ const EntityTargetType = "merchant"
 type Entity struct {
 	ID          string
 	DisplayName string
+	// Domain is the merchant's website ("shop.example"), which its logo is
+	// looked up by (ADR-0121); empty when unknown. DomainOrigin says who set it.
+	Domain       string
+	DomainOrigin DomainOrigin
 	// Aliases are the names that resolve to this merchant, sorted by key.
 	Aliases []Alias
 	// MergedInto is the merchant this one was merged into, empty unless it
@@ -41,6 +45,21 @@ type Entity struct {
 
 // Archived reports whether the merchant is archived (merged ones are too).
 func (e Entity) Archived() bool { return e.ArchivedAt != nil }
+
+// DomainOrigin says who set a merchant's website.
+type DomainOrigin string
+
+// Domain origins.
+const (
+	DomainUser  DomainOrigin = "user"
+	DomainModel DomainOrigin = "model" // the assistant (ADR-0122)
+)
+
+// EntityChange is a change to a merchant's own fields; a nil member stays as it
+// is. An empty Domain takes the website away.
+type EntityChange struct {
+	DisplayName, Domain *string
+}
 
 // AliasOrigin says how an alias came to be.
 type AliasOrigin string
@@ -168,6 +187,9 @@ type EntityStore interface {
 	// RenameEntity changes the display name and adds it as an alias when no
 	// merchant has it yet (ErrAliasTaken when another merchant has it).
 	RenameEntity(ctx context.Context, actor audit.Actor, id string, expected int64, displayName string) (Entity, error)
+	// UpdateEntity changes the display name (as RenameEntity does), the website
+	// or both, in one step.
+	UpdateEntity(ctx context.Context, actor audit.Actor, id string, expected int64, change EntityChange) (Entity, error)
 	SetEntityArchived(ctx context.Context, actor audit.Actor, id string, expected int64, archived bool) (Entity, error)
 	// DeleteEntity removes a merchant nothing refers to (ErrInUse otherwise).
 	DeleteEntity(ctx context.Context, actor audit.Actor, id string, expected int64) error
@@ -186,6 +208,13 @@ type EntityStore interface {
 	// (what the transaction's merchant read shows, see [Resolve]) is one of
 	// ids, sorted. An id of no merchant selects nothing.
 	TransactionIDs(ctx context.Context, ids []string) ([]banking.TransactionID, error)
+	// Resolved returns the resolved merchant of each transaction in ids (what
+	// [Store.Get] returns, without the records behind it), in a fixed number of
+	// queries. A transaction with nothing to show is absent.
+	Resolved(ctx context.Context, ids []banking.TransactionID) (map[banking.TransactionID]Merchant, error)
+	// Named returns the merchants whose name or spelling contains text,
+	// compared as [banking.SearchKey].
+	Named(ctx context.Context, text string) ([]string, error)
 }
 
 // Usage is what refers to a merchant record (ADR-0105): its "used by".

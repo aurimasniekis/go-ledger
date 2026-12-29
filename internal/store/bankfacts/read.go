@@ -126,10 +126,66 @@ func transactionWhere(q banking.TransactionListQuery, possible map[banking.Trans
 	}
 	if q.Search != "" {
 		key := banking.SearchKey(q.Search)
-		where = append(where, "(instr(ledger_search_key(bank_transactions.raw_description), ?) > 0 OR instr(ledger_search_key(bank_transactions.counterparty_name), ?) > 0)")
-		args = append(args, key, key)
+		found, err := idsList(q.SearchIDs)
+		if err != nil {
+			return nil, nil, err
+		}
+		where = append(where, "(instr(ledger_search_key(bank_transactions.raw_description), ?) > 0 OR instr(ledger_search_key(bank_transactions.counterparty_name), ?) > 0"+
+			" OR EXISTS (SELECT 1 FROM transaction_details d WHERE d.transaction_id IN "+selfAndPending+" AND d.field IN ('title', 'branch') AND instr(ledger_search_key(d.value), ?) > 0)"+
+			" OR bank_transactions.id IN (SELECT value FROM json_each(?)))")
+		args = append(args, key, key, key, found)
+	}
+	if len(q.NotIDs) > 0 {
+		list, err := idsList(q.NotIDs)
+		if err != nil {
+			return nil, nil, err
+		}
+		where = append(where, "bank_transactions.id NOT IN (SELECT value FROM json_each(?))")
+		args = append(args, list)
+	}
+	inList("("+kindSQL+")", q.Kinds, &where, &args)
+	if len(q.Origins) > 0 {
+		in := " IN (" + placeholders(len(q.Origins)) + ")"
+		var alts []string
+		for _, src := range []string{"transaction_details o WHERE", "category_assignments o WHERE", "label_assignments o WHERE o.removed = 0 AND"} {
+			alts = append(alts, "EXISTS (SELECT 1 FROM "+src+" o.transaction_id IN "+selfAndPending+" AND o.origin"+in+")")
+			for _, o := range q.Origins {
+				args = append(args, o)
+			}
+		}
+		where = append(where, "("+strings.Join(alts, " OR ")+")")
+	}
+	inList(readingSQL, q.Readings, &where, &args)
+	if q.Counted != nil {
+		counted := countableWhere + " AND NOT EXISTS (SELECT 1 FROM transaction_transfer_marks tm WHERE tm.transaction_id = bank_transactions.id AND tm.mark = 'own_transfer')"
+		if *q.Counted {
+			where = append(where, counted)
+		} else {
+			where = append(where, "NOT ("+counted+")")
+		}
 	}
 	return where, args, nil
+}
+
+// selfAndPending is the transaction and the pending rows it superseded, whose
+// details and assignments it inherits.
+const selfAndPending = "(SELECT bank_transactions.id UNION ALL SELECT p.id FROM bank_transactions p WHERE p.superseded_by = bank_transactions.id)"
+
+// kindSQL is the kind that holds for a transaction: the strongest origin's
+// (organisation.CanReplace), of equal ones the transaction's own. A chain of
+// more than one superseded row does not occur in practice; the item itself
+// (the presentation store) follows it further.
+const kindSQL = "SELECT d.value FROM transaction_details d WHERE d.field = 'kind' AND d.transaction_id IN " + selfAndPending +
+	" ORDER BY CASE d.origin WHEN 'user' THEN 0 WHEN 'rule' THEN 1 ELSE 2 END, d.transaction_id <> bank_transactions.id LIMIT 1"
+
+// readingSQL is what the assistant made of a transaction. A question that was
+// answered is read.
+const readingSQL = "coalesce((SELECT CASE WHEN a.outcome = 'asked' AND a.resolved_at IS NOT NULL THEN 'read' ELSE a.outcome END FROM assistant_answers a WHERE a.transaction_id = bank_transactions.id), 'waiting')"
+
+// idsList is a JSON array of ids for json_each.
+func idsList(ids []banking.TransactionID) (string, error) {
+	b, err := json.Marshal(append([]banking.TransactionID{}, ids...))
+	return string(b), err
 }
 
 // idsJSON is a JSON array of the IDs in set, for json_each: one bound

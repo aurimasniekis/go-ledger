@@ -174,6 +174,9 @@ var registry = func() []Group {
 				"allow.titles", "allow.categories", "allow.new_labels", "allow.merchants", "allow.commitments",
 				"limits.batch", "limits.turns", "limits.session_time", "limits.session_cost", "limits.daily", "limits.monthly_cost")),
 		group("learning", Singleton, GrantSettings, "learning", plain("mode")),
+		// Readable transactions (ADR-0121).
+		group("appearance", Singleton, GrantSettings, "appearance", plain("icons")),
+		group("logos", Singleton, GrantIntegrations, "merchants.logos", sensitive("enabled"), []memberSpec{secret("api_key")}),
 	}
 	// The single sign-on client credentials: a change stamps the group, so the
 	// usable-OIDC check can ask for a sign-in after it (point 19a).

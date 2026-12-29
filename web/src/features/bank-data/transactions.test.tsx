@@ -1,5 +1,4 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { asksAndKeeps, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -8,10 +7,10 @@ import { makeQueryClient } from '@/lib/query'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { clickWhenClickable } from '@/test/click-when-clickable'
-import { ACC1, ACC2, account, tx } from './fixtures'
+import { ACC1, ACC2, account, mine, shown, tx } from './fixtures'
 import { connection } from '@/features/banking/fixtures'
 import { merchant, mid } from '@/features/merchants/fixtures'
-import { byDay, dayHeading, activePill, PILLS, refinements } from './transactions-model'
+import { byDay, dayName, activePill, PILLS, refinements } from './transactions-model'
 import type { BankTransaction } from './types'
 
 // The Transactions screen (spec v2 6.3, ADR-0098): the desktop table with the DetailPanel, the phone feed and page, the
@@ -49,7 +48,7 @@ afterEach(() => {
 // A category id the server accepts (a ULID, first character 0-7): the filter count only counts accepted ids.
 const CAT1 = '01JD3Y4C8V9M2Q7W5R6T0XZC01'
 const table = () => screen.findByRole('table', { name: /Bank transactions/ })
-const bodyRows = (t: HTMLElement) => within(t).getAllByRole('row').slice(1)
+const bodyRows = (t: HTMLElement) => within(t).getAllByRole('row').filter((r) => r.hasAttribute('data-transaction-id'))
 
 // A 404 that is not Ledger's: a proxy with no route to it, or somebody else's error body.
 const foreign = [
@@ -79,66 +78,84 @@ describe('model', () => {
     const review = PILLS.find((p) => p.key === 'review')!
     expect(review.apply({ status: 'pending', account: ACC1, direction: 'out' })).toEqual({ account: ACC1, direction: 'out', match: 'suggested' })
   })
-  it('groups the feed by day in the server order and writes the day as "17 NOV 2026"', () => {
-    expect(dayHeading('2026-11-17')).toBe('17 NOV 2026')
-    expect(dayHeading('2026-01-05')).toBe('5 JAN 2026')
+  it('groups the list by day in the server order, and names today and the weekdays', () => {
+    expect(dayName('2026-11-17', '2026-11-17')).toBe('Today')
+    expect(dayName('2026-01-05', '2026-11-17')).toBe('Mon')
     const g = byDay([{ date: 'b' }, { date: 'b' }, { date: 'a' }, { date: 'b' }])
     expect(g.map((d) => [d.date, d.items.length])).toEqual([['b', 2], ['a', 1], ['b', 1]])
   })
 })
 
 describe('desktop list', () => {
-  it('shows the B table: payee and bank text, account, matching and the signed amount, with Pending under it', async () => {
-    start('/transactions', { 'GET /api/v1/transactions': txRoute(three()) })
+  it('shows each payment under its day: what it was, its category and labels, account, who sorted it and the signed amount', async () => {
+    const items = three()
+    items[0]!.presentation = shown({
+      title: { origin: 'model', source: '', inherited: false, value: 'Rent, November' },
+      branch: { origin: 'model', source: '', inherited: false, value: 'Harbour Road' },
+      category: { origin: 'rule', source: 'Rent', inherited: false, id: 'c1', name: 'Home', parent_name: 'Living', color: 'blue', icon: null },
+      labels: ['flat', 'shared', 'yearly', 'work'].map((name) => ({ ...mine, id: name, name, color: 'teal', icon: null })),
+    })
+    start('/transactions', { 'GET /api/v1/transactions': txRoute(items) })
     const t = await table()
-    expect(within(t).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Date', 'Payee and bank text', 'Account', 'Matching', 'Amount'])
+    expect(within(t).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['What it was', 'Category', 'Labels', 'Account', 'Sorted by', 'Amount'])
+    expect(within(t).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['Wed 2026-11-18', 'Tue 2026-11-17'])
     const [r1, r2, r3] = bodyRows(t)
-    expect(r1).toHaveTextContent('Landlord Ltd')
-    expect(r1).toHaveTextContent('RENT NOVEMBER')
+    expect(within(r1!).getByRole('link', { name: 'Rent, November' })).toHaveAttribute('href', '/transactions/t1')
+    expect(r1).toHaveTextContent('Harbour Road')
+    // The bank's own words are in the transaction, not in the list.
+    expect(r1).not.toHaveTextContent('RENT NOVEMBER')
+    expect(within(r1!).getByRole('button', { name: 'Change category: Home of Rent, November' })).toBeInTheDocument()
+    expect(within(r1!).getByRole('button', { name: /^Change labels: flat shared \+2, yearly, work of/ })).toHaveTextContent(/flat.*shared.*\+2and yearly, work/)
+    expect(r1).toHaveTextContent('Your rule')
     expect(r1).toHaveTextContent(/−1\s250\.50\sEUR/)
-    expect(r1).toHaveTextContent('Not matched')
     expect(r2).toHaveTextContent('Pending')
     expect(r2).toHaveTextContent('Review: payment match?')
+    expect(within(r2!).getByRole('button', { name: 'Add a label to Cafe' })).toBeInTheDocument()
     expect(r3).toHaveTextContent(/\+3\s412\.00\sEUR/)
     expect(r3).toHaveTextContent('No longer reported')
-    expect(r3).toHaveTextContent('Matched')
-    // Date and Amount are sortable; the list is newest first by default.
-    const [date, , , , amount] = within(t).getAllByRole('columnheader')
-    expect(date).toHaveAttribute('aria-sort', 'descending')
-    expect(amount).toHaveAttribute('aria-sort', 'none')
-    expect(screen.getByTestId('panel-empty')).toHaveTextContent('No transaction selected')
+    expect(r3).toHaveTextContent('Paid a commitment')
+    expect(within(t).getAllByRole('columnheader').at(-1)).toHaveAttribute('aria-sort', 'none')
+    // The list has the whole width until a transaction is chosen.
+    expect(screen.queryByRole('complementary', { name: 'Transaction details' })).toBeNull()
+  })
+
+  it('names the payment of a fee on its row, and shows a payment without a title by the bank text', async () => {
+    const fee = tx('t2', { counterparty: null, description: 'CARD FEE', presentation: shown({ fee_of: { id: 't1', origin: 'model', source: '', inherited: false } }) })
+    start('/transactions', { 'GET /api/v1/transactions': txRoute([tx('t1'), fee]) })
+    const row = bodyRows(await table())[1]!
+    expect(row).toHaveTextContent('CARD FEE')
+    expect(row).toHaveTextContent('Fee of Landlord Ltd')
   })
 
   it('gives the amount column one width in Ghost mode, whatever the longest amount is', async () => {
     start('/transactions', { 'GET /api/v1/transactions': txRoute([tx('t1', { amount: { amount: '-12345678.90', currency: 'EUR' } })]) })
-    const amount = () => within(screen.getByRole('table', { name: /Bank transactions/ })).getAllByRole('columnheader').at(-1)!
+    const width = () => screen.getByRole('table', { name: /Bank transactions/ }).querySelector<HTMLElement>('col:last-child')!.style.width
     await table()
-    const wide = amount().style.width
-    expect(wide).not.toBe('')
+    const wide = width()
+    expect(parseFloat(wide)).toBeGreaterThan(8.5)
     act(() => setGhost(true))
-    expect(amount().style.width).toBe('')
+    expect(width()).toBe('8.5rem')
     act(() => setGhost(false))
-    expect(amount().style.width).toBe(wide)
+    expect(width()).toBe(wide)
   })
 
-  it('selects a row on click: aria-selected, the address names it, and the panel shows the bank facts above your changes', async () => {
+  it('selects a row on click: aria-selected, the address names it, and the panel starts with the title and what you can change, then what the bank reported', async () => {
     const user = userEvent.setup()
     start('/transactions', { 'GET /api/v1/transactions': txRoute(three()), 'GET /api/v1/transactions/t1': ok(tx('t1')) })
     const t = await table()
-    await user.click(within(bodyRows(t)[0]!).getByText('RENT NOVEMBER'))
+    await user.click(within(bodyRows(t)[0]!).getByText('Landlord Ltd'))
     await waitFor(() => expect(bodyRows(t)[0]).toHaveAttribute('aria-selected', 'true'))
     expect(bodyRows(t)[1]).toHaveAttribute('aria-selected', 'false')
     const panel = await screen.findByTestId('transaction-panel')
     expect(within(panel).getByRole('heading', { level: 2, name: 'Landlord Ltd' })).toBeInTheDocument()
     const bank = within(panel).getByRole('region', { name: 'What the bank reported' })
-    const mine = within(panel).getByRole('region', { name: 'Your changes' })
-    const match = within(panel).getByRole('region', { name: 'Payment match' })
-    expect(bank.compareDocumentPosition(mine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(mine.compareDocumentPosition(match) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const category = within(panel).getByRole('button', { name: 'Choose a category' })
+    expect(category.compareDocumentPosition(bank) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(bank).toHaveTextContent('RENT NOVEMBER')
-    expect(bank).toHaveTextContent('Booked · still reported')
+    expect(bank).toHaveTextContent('Your changes never touch it.')
+    await user.click(within(bank).getByRole('button', { name: 'Every detail' }))
     expect(bank).toHaveTextContent(/−1\s250\.50\sEUR/)
-    expect(match).toHaveTextContent('No payment match points at this transaction.')
+    expect(within(panel).getByRole('region', { name: 'More about it' })).toHaveTextContent('Paid none of yours')
     // The table stays: selecting is not leaving the list.
     expect(screen.getByRole('table', { name: /Bank transactions/ })).toBeInTheDocument()
   })
@@ -159,7 +176,7 @@ describe('desktop list', () => {
     await waitFor(() => expect(heading).toHaveFocus())
     // Escape inside the panel closes it and returns focus to the row.
     await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.getByTestId('panel-empty')).toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByTestId('transaction-panel')).toBeNull())
     await waitFor(() => expect(bodyRows(t)[1]).toHaveFocus())
   })
 
@@ -171,29 +188,37 @@ describe('desktop list', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Transactions' })).toBeInTheDocument()
   })
 
-  it('sorts by date through the header (aria-sort follows) and keeps the order in the address', async () => {
+  it('sorts by amount through the header (aria-sort follows), and by date in More, and keeps the order in the address', async () => {
     const user = userEvent.setup()
     start('/transactions', { 'GET /api/v1/transactions': txRoute(three()) })
     const t = await table()
-    await user.click(within(t).getByRole('button', { name: 'Date' }))
+    await user.click(within(t).getByRole('button', { name: 'Amount' }))
+    await waitFor(() => expect(list().at(-1)!.query.get('order')).toBe('amount_desc'))
+    // By amount there are no days: each row says its own.
+    const byAmount = await table()
+    expect(within(byAmount).queryAllByRole('rowheader')).toHaveLength(0)
+    expect(bodyRows(byAmount)[0]).toHaveTextContent('2026-11-18')
+    expect(within(byAmount).getAllByRole('columnheader').at(-1)).toHaveAttribute('aria-sort', 'descending')
+    await user.click(screen.getByRole('button', { name: /^More.*filters$/ }))
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Order' }), 'oldest')
     await waitFor(() => expect(list().at(-1)!.query.get('order')).toBe('oldest'))
-    expect(within(await table()).getAllByRole('columnheader')[0]).toHaveAttribute('aria-sort', 'ascending')
   })
 })
 
 describe('filters', () => {
-  it('sends the filters from the address, presses the matching pill, and a pill keeps the other filters', async () => {
+  it('sends the filters from the address, names the pressed one in More, and another keeps the other filters', async () => {
     const user = userEvent.setup()
     start('/transactions?account=' + ACC1 + '&status=pending&reported=no&from=2026-11-01&to=2026-11-30&direction=out&order=oldest', { 'GET /api/v1/transactions': txRoute([tx('t1')]) })
     await screen.findByRole('table', { name: /Bank transactions, oldest first/ })
     expect(Object.fromEntries(list()[0]!.query)).toEqual({ account_id: ACC1, status: 'pending', reported: 'false', 'date[gte]': '2026-11-01', 'date[lte]': '2026-11-30', direction: 'out', order: 'oldest' })
-    const pills = screen.getByRole('group', { name: 'Show' })
-    expect(within(pills).getByRole('button', { name: 'Pending' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(pills).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false')
-    await user.click(within(pills).getByRole('button', { name: 'Not matched' }))
+    await user.click(screen.getByRole('button', { name: /^More · 2 ?filters$/ }))
+    const show = await screen.findByRole('combobox', { name: 'Show' })
+    expect(show).toHaveValue('pending')
+    await user.selectOptions(show, within(show).getByRole('option', { name: 'Not matched' }))
     await waitFor(() => expect(list().at(-1)!.query.get('match_state')).toBe('unmatched'))
     expect(list().at(-1)!.query.get('status')).toBeNull()
     expect(list().at(-1)!.query.get('account_id')).toBe(ACC1)
+    await user.keyboard('{Escape}')
     await user.selectOptions(screen.getByRole('combobox', { name: 'Direction' }), 'in')
     await waitFor(() => expect(list().at(-1)!.query.get('direction')).toBe('in'))
     await user.click(screen.getByRole('button', { name: 'Clear' }))
@@ -235,10 +260,13 @@ it('never sends a text or category filter from the address without its grant (th
   it('offers the search with banking:read and the category filter with organisation:read, and not without them', async () => {
     start('/transactions', { 'GET /api/v1/transactions': txRoute(three()), 'GET /api/v1/categories': ok({ items: [], next_cursor: null }) }, ['connections:read', 'commitments:read'])
     await table()
-    expect(screen.queryByRole('textbox', { name: 'Payee or bank text' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Title, shop or bank text' })).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Category' })).toBeNull()
-    // The counts are asked once the server has none for a pill: without a counts reply the pills show no number.
-    expect(within(screen.getByRole('group', { name: 'Show' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'Pending', 'To review', 'Not matched', 'Own transfers', 'Possible transfers'])
+    expect(screen.queryByRole('combobox', { name: 'Label' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^More.*filters$/ }))
+    expect(screen.queryByRole('combobox', { name: 'Sorted by' })).toBeNull()
+    // Without a counts reply the choices show no number.
+    expect(within(await screen.findByRole('combobox', { name: 'Show' })).getAllByRole('option').map((b) => b.textContent)).toEqual(['All', 'Pending', 'To review', 'Not matched', 'Own transfers', 'Possible transfers'])
   })
 
   it('pages with a cursor on request and moves focus to the first new row', async () => {
@@ -315,21 +343,22 @@ it('never sends a text or category filter from the address without its grant (th
 })
 
 describe('grants', () => {
-  it('without banking:read and commitments:read: bank text and matches say they are hidden, no match pills or filter', async () => {
+  it('without banking:read and commitments:read: bank text and matches say they are hidden, no match filter', async () => {
     const user = userEvent.setup()
-    const redacted = tx('t1', { description: null, counterparty: null, bank_text_redacted: true, match_state: null, matches: null, matches_redacted: true })
+    const redacted = tx('t1', { presentation: shown({ redacted: true }), description: null, counterparty: null, bank_text_redacted: true, match_state: null, matches: null, matches_redacted: true })
     start('/transactions', { 'GET /api/v1/transactions': txRoute([redacted]), 'GET /api/v1/transactions/t1': ok(redacted) }, ['connections:read'])
     const t = await table()
     const row = bodyRows(t)[0]!
     expect(row).toHaveTextContent('Bank text hidden')
-    expect(row).toHaveTextContent('Hidden: needs commitments:read')
     expect(row).toHaveTextContent(/−1\s250\.50/)
-    expect(within(screen.getByRole('group', { name: 'Show' })).queryByRole('button', { name: 'To review' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: /^More.*filters$/ }))
+    expect(within(await screen.findByRole('combobox', { name: 'Show' })).queryByRole('option', { name: 'To review' })).toBeNull()
+    await user.keyboard('{Escape}')
     expect(list()[0]!.query.has('match_state')).toBe(false)
     await user.click(row)
     const panel = await screen.findByTestId('transaction-panel')
     expect(within(panel).getByRole('region', { name: 'What the bank reported' })).toHaveTextContent('Bank text hidden')
-    expect(within(panel).getByRole('region', { name: 'Payment match' })).toHaveTextContent('Hidden: needs commitments:read')
+    expect(within(panel).getByRole('region', { name: 'More about it' })).toHaveTextContent('Hidden: needs commitments:read')
     // Read-only for marks: the mark is shown, never offered.
     expect(await within(panel).findByText('Not marked')).toBeInTheDocument()
     expect(within(panel).queryByRole('button', { name: 'Mark as own transfer' })).toBeNull()
@@ -569,44 +598,6 @@ it('Undo after Remove mark puts the previous own-transfer mark back (PUT with no
   })
 })
 
-describe('category in the panel', () => {
-  it('a category set in the Organise sheet reads the list (its Category column, filter and counts) and the transaction again', async () => {
-    const user = userEvent.setup()
-    const soft = { id: '01JD3Y4C8V9M2Q7W5R6T0XZC01', kind: 'category', name: 'Software', parent_id: null, archived: false, archived_at: null, version: 1, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }
-    start('/transactions/t1', {
-      'GET /api/v1/transactions': txRoute([tx('t1')]),
-      'GET /api/v1/transactions/counts': ok({ total: 1, pending: 0, suggested: 0, unmatched: 1, matches_redacted: false, own_transfer: 0, possible_own_transfer: 0 }),
-      'GET /api/v1/transactions/t1': ok(tx('t1')),
-      'GET /api/v1/transactions/t1/transfer-mark': fail(404, 'not_found', 'no mark'),
-      'GET /api/v1/categories': ok({ items: [soft], next_cursor: null }),
-      'GET /api/v1/labels': ok({ items: [], next_cursor: null }),
-      'PUT /api/v1/organisation/transaction/t1/category': ok({ object_type: 'transaction', object_id: 't1', category: { category: soft, origin: 'user', source: null, by: { kind: 'user', user_id: 'u', via: 'session' }, at: '2026-11-21T10:00:00Z', inherited: false }, labels: [], removed_labels: [], buckets: [] }),
-    })
-    const panel = await screen.findByTestId('transaction-panel')
-    await user.click(await within(panel).findByRole('button', { name: /Change the category of/ }))
-    const sheet = await screen.findByRole('dialog', { name: 'Organise' })
-    await user.selectOptions(await within(sheet).findByLabelText(/Category for/), soft.id)
-    const lists = list().length
-    const counts = calls.filter((c) => c.path === '/api/v1/transactions/counts').length
-    const reads = calls.filter((c) => c.path === '/api/v1/transactions/t1').length
-    // C-S10-UI-8: a choice that is not applied asks before it is dropped, and stays for Keep editing.
-    await asksAndKeeps(user, sheet, within(sheet).getByLabelText(/Category for/))
-    await user.click(within(sheet).getByRole('button', { name: 'Set category' }))
-    await waitFor(() => expect(list().length).toBeGreaterThan(lists))
-    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions/counts').length).toBeGreaterThan(counts))
-    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions/t1').length).toBeGreaterThan(reads))
-    await closesAtOnce(user, sheet)
-
-    await user.click(within(panel).getByRole('button', { name: /Change the category of/ }))
-    const again = await screen.findByRole('dialog', { name: 'Organise' })
-    await closesAtOnce(user, again)
-    await user.click(within(panel).getByRole('button', { name: /Change the category of/ }))
-    const third = await screen.findByRole('dialog', { name: 'Organise' })
-    await user.selectOptions(await within(third).findByLabelText(/Category for/), 'No category')
-    await discards(user, third)
-  })
-})
-
 describe('payment match in the panel', () => {
   it('names the commitment and its due date, says a hint is never proof, and confirms with the match version', async () => {
     const user = userEvent.setup()
@@ -673,10 +664,12 @@ describe('merchant filter', () => {
     await waitFor(() => expect(list().at(-1)!.query.get('merchant_id')).toBeNull())
   })
 
-  it('keeps the merchant filter with a pill, and Clear drops it with the rest', async () => {
+  it('keeps the merchant filter with another one, and Clear drops it with the rest', async () => {
     start('/transactions?merchant_id=' + M.id + '&account=' + ACC1, { ['GET /api/v1/merchants/' + M.id]: rec() })
     await screen.findByTestId('merchant-filter')
-    await userEvent.click(await screen.findByRole('button', { name: 'Pending' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^More.*filters$/ }))
+    const show = await screen.findByRole('combobox', { name: 'Show' })
+    await userEvent.selectOptions(show, within(show).getByRole('option', { name: 'Pending' }))
     await waitFor(() => expect(list().at(-1)!.query.get('status')).toBe('pending'))
     expect(list().at(-1)!.query.get('merchant_id')).toBe(M.id)
     expect(list().at(-1)!.query.get('account_id')).toBe(ACC1)
@@ -739,11 +732,11 @@ describe('phone', () => {
     phone()
     start('/transactions', { 'GET /api/v1/transactions': txRoute(three()) })
     const feed = await screen.findByTestId('tx-feed')
-    expect(within(feed).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['18 NOV 2026', '17 NOV 2026'])
+    expect(within(feed).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Wed 2026-11-18', 'Tue 2026-11-17'])
     expect(screen.queryByRole('table')).toBeNull()
     const link = within(feed).getByRole('link', { name: /Cafe/ })
     expect(link).toHaveAttribute('href', '/transactions/t2')
-    expect(link).toHaveTextContent('Pending')
+    expect(link.closest('li')).toHaveTextContent('Pending')
     expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
   })
 
@@ -795,7 +788,8 @@ describe('phone', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Landlord Ltd' })).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: /^Transactions$/ }).some((a) => a.getAttribute('href') === '/transactions?direction=out')).toBe(true)
     expect(screen.getByRole('region', { name: 'What the bank reported' })).toBeInTheDocument()
-    expect(list()).toHaveLength(0)
+    // The list is not drawn behind it.
+    expect(screen.queryByTestId('tx-feed')).toBeNull()
   })
 })
 

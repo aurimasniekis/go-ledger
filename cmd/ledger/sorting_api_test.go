@@ -341,12 +341,25 @@ func TestAssistantAPI(t *testing.T) {
 	if run["state"] != "finished" || len(open) != 3 {
 		t.Fatalf("the questions: %v %v", run, open)
 	}
+	// The list carries the same question with its answers in the same order, and says who waits.
+	shown := func(name string) obj {
+		return asMap(t, r.want(200, "GET", "/transactions/"+r.ids[name], nil)["presentation"])
+	}
+	asked := shown("COFFEE KIOSK")
+	q := asMap(t, asked["question"])
+	opts := asList(t, q["options"])
+	if asked["reading"] != "asked" || q["text"] != "What was this?" || len(opts) != 2 || asMap(t, opts[0])["category_id"] != food || asMap(t, opts[0])["name"] != "Food" || asMap(t, opts[1])["text"] != "Something else" {
+		t.Errorf("the question at the transaction: %v", asked)
+	}
 	answer := "/transactions/" + r.ids["COFFEE KIOSK"] + "/question/answer"
 	r.refused(400, "validation_failed", "POST", answer, obj{"option": 2})
 	if m := r.want(200, "POST", answer, obj{"option": 0}); asMap(t, m["option"])["id"] != food || r.category("COFFEE KIOSK") != food {
 		t.Errorf("answer: %v", m)
 	}
 	r.refused(409, "question_answered", "POST", answer, obj{"option": 0})
+	if p := shown("COFFEE KIOSK"); p["question"] != nil || p["reading"] != "read" {
+		t.Errorf("the answered question is still shown: %v", p)
+	}
 	// The category that a person picks elsewhere closes a question too.
 	r.want(200, "PUT", "/organisation/transaction/"+r.ids["COFFEE KIOSK 2"]+"/category", obj{"category_id": food})
 	if open = r.items("/api/v1/assistant/questions"); len(open) != 1 {
