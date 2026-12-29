@@ -17,10 +17,10 @@ import { monthLabel, shiftMonth } from '@/features/month/month'
 import { BudgetRow } from '@/features/budgets/budget-row'
 import { useBudgets, useSpending } from './api'
 import { daysIn, fillOf, KIND_NAMES, largest, lineName, lookOfLine, monthName, shortMonth, size } from './model'
-import { CurrencyPick, LineList, MonthNav, SpendingTabs } from './parts'
+import { CameBack, CurrencyPick, LineList, MonthNav, SpendingTabs } from './parts'
 import type { Budget, GroupBy, Spending, SpendingCurrency, SpendingLine } from './types'
 
-export const SPENDING_WORDS = 'Worked out from your transactions. Money moved between your own accounts is not spending and is left out.'
+export const SPENDING_WORDS = 'Worked out from your transactions. Money you marked as moved between your own accounts is left out.'
 
 const TOP = 8
 
@@ -55,6 +55,7 @@ function Hero({ data, cur, month, current }: { data: Spending; cur: SpendingCurr
       <div className="@container">
         <Money amount={cur.money_out.amount} currency={cur.currency} size="hero" />
       </div>
+      <CameBack money={cur.money_back} />
       {prev && (
         <p data-testid="month-change" className="mt-1 inline-flex items-center gap-1 rounded-chip bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
           {prev.change.direction !== 'same' && <Arrow aria-hidden className="size-3.5" />}
@@ -139,6 +140,7 @@ export function SetApart({ cur }: { cur: SpendingCurrency }) {
   if (cur.set_apart.length === 0) return null
   return (
     <ul data-testid="set-apart" className="mt-3 space-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
+      <li>Set apart, and part of the total:</li>
       {cur.set_apart.map((l: SpendingLine) => (
         <li key={l.kind} className="flex flex-wrap justify-between gap-2">
           <span>{KIND_NAMES[l.kind!] ?? l.kind}</span>

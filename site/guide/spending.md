@@ -1,6 +1,6 @@
 # Spending, budgets and contracts
 
-**Spending** shows where the money went, from your imported transactions. Money moved between your own accounts is not spending and is left out; cash withdrawals are set apart, because what the cash bought is not known. Currencies are never added together.
+**Spending** shows where the money went, from your imported transactions. Money you marked as moved between your own accounts is left out. Cash withdrawals, and payments read as moves between your own accounts that you have not marked, are set apart: they are lines of their own and part of the total. Currencies are never added together.
 
 ## The overview
 
@@ -8,9 +8,9 @@ The month's money out, compared with the month before up to the same day, then t
 
 - **No category** is a line of its own, so the lines and what is set apart add up to the month's money out.
 - **Labels overlap.** A payment can carry several, so lines by label do not add up to a total and are never drawn as parts of a whole.
-- **A line opens its payments**, the ones it counted and no others, and its twelve months. The twelve months can be stacked by category or by merchant.
+- **A line opens its payments**, the ones it counted and no others, and its twelve months. A line beside a category, label or merchant stays within it. The twelve months can be stacked by category or by merchant.
 - A payment's panel shows the contract it is part of, and the page of categories and labels shows what each cost this month.
-- Money back (a refund) is shown separately and is not taken off what you spent.
+- Money back (a refund) is shown separately, as "came back", and is not taken off what you spent. A budget's "used" does take it off.
 - The page says when bank data is old or does not reach back far enough.
 
 In **Ghost mode** no amount is shown, on chart axes and in their text either.
@@ -26,7 +26,7 @@ A change applies from the month you are looking at; earlier months keep their am
 
 ## Recurring costs
 
-What your recorded [commitments](/guide/commitments) come to in an average month and over the next twelve months, grouped by category, label, bucket or kind. It is a forecast from their schedules, not a record of payments. It also lists the next three payments to fall due and what they come to.
+What your recorded [commitments](/guide/commitments) come to in an average month and over the next twelve months, grouped by category, label, bucket or kind. It is a forecast from their schedules, not a record of payments. It also lists the next three payments to fall due, across all of them, and what they come to.
 
 ## Seen in your transactions
 

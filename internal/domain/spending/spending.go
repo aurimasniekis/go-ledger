@@ -382,7 +382,9 @@ func Compute(in Input) (Result, error) {
 		}
 		prevSpan = cashflow.Span{From: prev.First(), To: prev.Last()}
 		sameDay = prevSpan.To
-		if res.Through.Before(q.To.Last()) {
+		// The month of today is compared to the same day, on its last day
+		// too: a longer month before may still have days after it.
+		if q.To == in.Today.YearMonth() {
 			if sameDay, err = calendar.ClampedDate(prev.Year(), prev.Month(), res.Through.Day()); err != nil {
 				return Result{}, err
 			}

@@ -79,6 +79,16 @@ type RecurringCurrency struct {
 	Month    money.Money
 	Months   []RecurringMonth
 	Groups   []RecurringGroup
+	// Upcoming is every payment scheduled from today to the end of the
+	// span, soonest first within each commitment, in no order between them.
+	Upcoming []Upcoming
+}
+
+// Upcoming is one scheduled payment that has not fallen due before today.
+type Upcoming struct {
+	CommitmentID string
+	Date         calendar.Date
+	Amount       money.Money
 }
 
 // Recurring is the recurring costs as of today.
@@ -140,8 +150,11 @@ func ComputeRecurring(cs []Commitment, overlapping bool, today calendar.Date) (R
 			if cost.Year, err = cost.Year.Add(d.Amount); err != nil {
 				return Recurring{}, err
 			}
-			if cost.Next.IsZero() && !d.DueDate.Before(today) {
-				cost.Next = d.DueDate
+			if !d.DueDate.Before(today) {
+				if cost.Next.IsZero() {
+					cost.Next = d.DueDate
+				}
+				b.cur.Upcoming = append(b.cur.Upcoming, Upcoming{CommitmentID: c.ID, Date: d.DueDate, Amount: d.Amount})
 			}
 			m := &b.cur.Months[i]
 			if everyMonth {

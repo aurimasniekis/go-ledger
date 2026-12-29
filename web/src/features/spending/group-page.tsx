@@ -21,11 +21,12 @@ import { useAllDefinitions } from '@/features/organisation/api'
 import { BudgetRow } from '@/features/budgets/budget-row'
 import { useBudgets, useSpending, type Narrow } from './api'
 import { daysIn, fillOf, lookOfLine, monthName, NONE_NAMES, payments, shortMonth, size } from './model'
-import { LineList, Mark, MonthNav } from './parts'
+import { CameBack, LineList, Mark, MonthNav } from './parts'
 import { useMonth } from './spending-page'
-import type { GroupBy, Look } from './types'
+import type { GroupBy, Look, Spending } from './types'
 
-export interface GroupSearch {
+/** `category_id`, `label_id`, `merchant_id`: what the line that led here was already narrowed to. */
+export interface GroupSearch extends Narrow {
   month?: string
   from?: string
   /** The currency of the line that led here; currencies are never added together. */
@@ -38,16 +39,29 @@ export function GroupPage(props: { group: GroupBy; id: string } & GroupSearch) {
   return <Group {...props} today={me.data.reporting.today} grants={me.data.grants} />
 }
 
+const NARROWED: [GroupBy, keyof Narrow, string, string][] = [
+  ['category', 'category_id', 'in', 'with no category'],
+  ['label', 'label_id', 'labelled', 'with no label'],
+  ['merchant', 'merchant_id', 'at', 'with no merchant'],
+]
+
+/** Says what else the page is narrowed to, by name, with the way to the whole group. */
+function Within({ by, words, none, id, from, to, narrow }: { by: GroupBy; words: string; none: string; id: string; from: string; to: string; narrow: Narrow }) {
+  const data = useSpending(from, to, by, id !== 'none', narrow).data
+  const line = data?.currencies.flatMap((c) => c.lines).find((l) => lookOfLine(l)?.id === id)
+  return <>{id === 'none' ? none : `${words} ${(line && lookOfLine(line)?.name) ?? '…'}`}</>
+}
+
 /** The payments behind a line: the transaction list narrowed to the group and the months, only what counts. */
-function Payments({ group, id, from, to, currency, count }: { group: GroupBy; id: string; from: string; to: string; currency?: string; count: number }) {
+function Payments({ narrow, from, to, currency, count }: { narrow: Narrow; from: string; to: string; currency?: string; count: number }) {
   const list = usePagedList<BankTransaction>([...bankDataKey, 'transactions', 'spending'], '/api/v1/transactions', {
-    [`${group}_id`]: id,
+    ...narrow,
     'date[gte]': from + '-01',
     'date[lte]': `${to}-${String(daysIn(to)).padStart(2, '0')}`,
     // What the line counted: what the cash flow counts, in one currency, and by category or merchant without the
     // payments set apart (cash and own transfers).
     counted: 'true',
-    set_apart: group === 'label' ? undefined : 'false',
+    set_apart: narrow.category_id || narrow.merchant_id ? 'false' : undefined,
     currency,
   })
   return (
@@ -93,12 +107,18 @@ function Payments({ group, id, from, to, currency, count }: { group: GroupBy; id
   )
 }
 
-function Group({ group, id, month: asked, from: askedFrom, currency: askedCurrency, today, grants }: { group: GroupBy; id: string; today: string; grants: string[] } & GroupSearch) {
+/** The lines of the currency shown, never of another. */
+const linesOf = (data: Spending | undefined, currency: string | undefined) => data?.currencies.find((c) => c.currency === currency)?.lines ?? []
+
+function Group({ group, id, month: asked, from: askedFrom, currency: askedCurrency, category_id, label_id, merchant_id, today, grants }: { group: GroupBy; id: string; today: string; grants: string[] } & GroupSearch) {
   useGhost()
   const navigate = useNavigate()
   const { month, max, current } = useMonth(asked, today)
   const from = askedFrom && askedFrom < month ? askedFrom : month
-  const narrow: Narrow = { [`${group}_id`]: id }
+  // What the line that led here was narrowed to; the page's own group is its own.
+  const within: Narrow = Object.fromEntries(Object.entries({ category_id, label_id, merchant_id }).filter(([k, v]) => v && k !== `${group}_id`))
+  const narrow: Narrow = { ...within, [`${group}_id`]: id }
+  const narrowed = NARROWED.filter(([, key]) => within[key])
   const year = useSpending(shiftMonth(month, -11), month, group, true, narrow)
   const span = useSpending(from, month, group, true, narrow)
   const canMerchants = holds(grants, 'merchants:read')
@@ -106,7 +126,7 @@ function Group({ group, id, month: asked, from: askedFrom, currency: askedCurren
   const labels = useSpending(from, month, 'label', group !== 'label', narrow)
   const budgets = useBudgets(month, group !== 'merchant')
   const definitions = useAllDefinitions(group === 'label' ? 'label' : 'category', undefined, group !== 'merchant')
-  const go = (m: string) => void navigate({ to: '/spending/$group/$id', params: { group, id }, search: { month: m }, replace: true })
+  const go = (m: string) => void navigate({ to: '/spending/$group/$id', params: { group, id }, search: { month: m, ...within }, replace: true })
   const spanText = from === month ? monthName(month) : `${monthLabel(from)} to ${monthLabel(month)}`
 
   return (
@@ -148,6 +168,21 @@ function Group({ group, id, month: asked, from: askedFrom, currency: askedCurren
                   </>
                 }
               />
+              {narrowed.length > 0 && (
+                <p data-testid="narrowed" className="text-small text-muted-foreground">
+                  Only the payments{' '}
+                  {narrowed.map(([by, key, words, none], i) => (
+                    <span key={key}>
+                      {i > 0 && ' and '}
+                      <Within by={by} words={words} none={none} id={within[key]!} from={from} to={month} narrow={narrow} />
+                    </span>
+                  ))}
+                  .{' '}
+                  <Link to="/spending/$group/$id" params={{ group, id }} search={{ month }} className="font-medium text-link underline">
+                    Show all of them
+                  </Link>
+                </p>
+              )}
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <div className="space-y-4 lg:col-span-8">
                   <Card className="p-4 sm:p-5">
@@ -160,6 +195,7 @@ function Group({ group, id, month: asked, from: askedFrom, currency: askedCurren
                         <div className="flex flex-wrap items-end justify-between gap-2">
                           <div className="@container min-w-0 flex-1">
                             {inSpan ? <Money amount={inSpan.money_out.amount} currency={cur.currency} size="hero" /> : <p className="text-sm">Nothing spent.</p>}
+                            {inSpan && <CameBack money={inSpan.money_back} />}
                           </div>
                           {inSpan?.average && (
                             <p className="text-small text-muted-foreground">
@@ -189,10 +225,10 @@ function Group({ group, id, month: asked, from: askedFrom, currency: askedCurren
                       <p className="mt-1 text-small text-muted-foreground">Nothing spent here in the twelve months to {monthLabel(month)}.</p>
                     )}
                   </Card>
-                  <Payments group={group} id={id} from={from} to={month} currency={cur?.currency} count={inSpan?.count ?? 0} />
+                  <Payments narrow={narrow} from={from} to={month} currency={cur?.currency} count={inSpan?.count ?? 0} />
                 </div>
                 <div className="space-y-4 lg:col-span-4">
-                  {group !== 'merchant' && id !== 'none' && budgets.data && (
+                  {group !== 'merchant' && id !== 'none' && narrowed.length === 0 && budgets.data && (
                     <Section
                       title="Budget"
                       action={
@@ -205,19 +241,19 @@ function Group({ group, id, month: asked, from: askedFrom, currency: askedCurren
                       {budget ? <BudgetRow budget={budget} /> : <p className="text-small text-muted-foreground">No budget here. One says how much you want to spend in a month.</p>}
                     </Section>
                   )}
-                  {(group === 'merchant' || canMerchants) && (
+                  {(group === 'merchant' || canMerchants) && !within[group === 'merchant' ? 'category_id' : 'merchant_id'] && (
                     <Section title={group === 'merchant' ? 'In which categories' : 'Where'}>
-                      {second.data?.currencies[0]?.lines.length ? (
-                        <LineList lines={second.data.currencies[0].lines.filter((l) => !l.parent_id).slice(0, 8)} by={group === 'merchant' ? 'category' : 'merchant'} month={month} from={from} />
+                      {linesOf(second.data, cur?.currency).length ? (
+                        <LineList lines={linesOf(second.data, cur?.currency).filter((l) => !l.parent_id).slice(0, 8)} by={group === 'merchant' ? 'category' : 'merchant'} month={month} from={from} within={narrow} />
                       ) : (
                         <p className="text-small text-muted-foreground">Nothing to show for these months.</p>
                       )}
                     </Section>
                   )}
-                  {group !== 'label' && (
+                  {group !== 'label' && !within.label_id && (
                     <Section title="With which labels">
-                      {labels.data?.currencies[0]?.lines.length ? (
-                        <LineList lines={labels.data.currencies[0].lines.slice(0, 8)} by="label" month={month} from={from} />
+                      {linesOf(labels.data, cur?.currency).length ? (
+                        <LineList lines={linesOf(labels.data, cur?.currency).slice(0, 8)} by="label" month={month} from={from} within={narrow} />
                       ) : (
                         <p className="text-small text-muted-foreground">None of these payments carries a label.</p>
                       )}
@@ -228,7 +264,7 @@ function Group({ group, id, month: asked, from: askedFrom, currency: askedCurren
                       <ul className="space-y-1 text-small">
                         {(span.data?.currencies ?? []).filter((c) => c.currency !== cur?.currency).map((c) => (
                           <li key={c.currency}>
-                            <Link to="/spending/$group/$id" params={{ group, id }} search={{ month, currency: c.currency }} className="hover:underline">
+                            <Link to="/spending/$group/$id" params={{ group, id }} search={{ month, currency: c.currency, ...within }} className="hover:underline">
                               <Amount amount={c.money_out.amount} currency={c.currency} />
                             </Link>
                           </li>

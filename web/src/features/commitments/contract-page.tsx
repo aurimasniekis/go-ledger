@@ -24,7 +24,7 @@ import { cn } from '@/lib/utils'
 import { CONTRACT_KINDS } from '@/features/spending/contract-note'
 import { AlertSettingLink } from '@/features/spending/alert-link'
 import { contractKey, deleteContract, recurringPrefix, setContract, useContract, useInvalidate } from '@/features/spending/api'
-import type { Contract, ContractFigures, ContractKind, ContractPayment, Money as MoneyValue } from '@/features/spending/types'
+import type { Contract, ContractFigures, ContractKind, ContractPayment, ContractPaymentStatus, Money as MoneyValue } from '@/features/spending/types'
 import { useCommitment } from './api'
 import { ContractHeading, daysUntil, PaidOn } from './contract-extras'
 import type { Commitment } from './types'
@@ -96,11 +96,15 @@ function Loaded({ commitment, contract, canWrite }: { commitment: Commitment; co
         )}
         <Section title="When it ends">
           <p className="text-small">
-            The last payment is on <DateText value={commitment.end_date} />.
+            {figures?.payments.length ? (
+              <>
+                The last payment is on <DateText value={figures.payments.at(-1)!.date} />.
+              </>
+            ) : null}
             {contract.final && (
               <>
                 {' '}
-                A closing or buy-out payment of <Amount amount={contract.final.amount} currency={contract.final.currency} className="font-semibold" /> is part of it.
+                A closing or buy-out payment of <Amount amount={contract.final.amount} currency={contract.final.currency} className="font-semibold" /> comes on top of what is still to pay.
               </>
             )}
           </p>
@@ -161,9 +165,9 @@ function Standing({ figures: f, contract, start, end }: { figures: ContractFigur
         <div>
           <p className="text-xs text-muted-foreground">Time left</p>
           <p className="text-heading font-semibold">{timeLeft(f.months_left, f.days_left)}</p>
-          {end && (
+          {f.payments.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              last payment <DateText value={end} />
+              last payment <DateText value={f.payments.at(-1)!.date} />
             </p>
           )}
         </div>
@@ -191,14 +195,17 @@ function Standing({ figures: f, contract, start, end }: { figures: ContractFigur
   )
 }
 
-const WORD: Record<string, string> = { paid: 'Paid', partially_paid: 'Partly paid', overdue: 'Overdue', due: 'Due', upcoming: 'To come', unrecorded: 'No record', skipped: 'Skipped' }
+const WORD: Record<ContractPaymentStatus, string> = { paid: 'Paid', paid_before: 'Paid before Ledger', open: 'No record', to_come: 'To come' }
+
+/** An open payment with something recorded against it is partly paid, not without a record. */
+const wordOf = (p: ContractPayment) => (p.status === 'open' && Number(p.outstanding.amount) < Number(p.amount.amount) ? 'Partly paid' : WORD[p.status])
 
 /** Every payment as a year by month grid; a month with two shows both. */
 function Calendar({ payments, next }: { payments: ContractPayment[]; next: ContractPayment | null }) {
   const years = [...new Set(payments.map((p) => p.month.slice(0, 4)))]
   return (
     <Section title="Every payment">
-      <p className="mb-2 text-xs text-muted-foreground">A tick is paid, the outlined number is the next one, a plain number is still to come; ! needs attention.</p>
+      <p className="mb-2 text-xs text-muted-foreground">A tick is paid, the outlined number is the next one, a plain number is still to come; ! has passed and is not paid in full.</p>
       <div className="relative overflow-x-auto">
         <table className="w-full min-w-[32rem] border-separate border-spacing-1 text-label">
           <caption className="sr-only">Every payment of the contract by year and month</caption>
@@ -230,20 +237,22 @@ function Calendar({ payments, next }: { payments: ContractPayment[]; next: Contr
                         .filter((p) => p.month === month)
                         .map((p) => {
                           const isNext = next?.number === p.number
-                          const late = p.status === 'overdue' || p.status === 'partially_paid' || p.status === 'unrecorded'
+                          const late = p.status === 'open'
+                          const paid = p.status === 'paid' || p.status === 'paid_before'
+                          const word = isNext ? 'Next' : wordOf(p)
                           return (
                             <span
                               key={p.number}
                               data-status={isNext ? 'next' : p.status}
-                              title={`Payment ${p.number}, ${p.date}: ${isNext ? 'Next' : (WORD[p.status] ?? p.status)}`}
+                              title={`Payment ${p.number}, ${p.date}: ${word}`}
                               className={cn(
                                 'grid h-8 place-items-center rounded-lg border',
-                                p.status === 'paid' ? 'border-primary bg-primary text-primary-foreground' : isNext ? 'border-2 border-primary font-semibold' : late ? 'border-status-overdue text-status-overdue' : 'border-border text-muted-foreground',
+                                paid ? 'border-primary bg-primary text-primary-foreground' : isNext ? 'border-2 border-primary font-semibold' : late ? 'border-status-overdue text-status-overdue' : 'border-border text-muted-foreground',
                               )}
                             >
-                              <span aria-hidden>{p.status === 'paid' ? <Check className="size-3.5" /> : late ? `${p.number} !` : p.number}</span>
+                              <span aria-hidden>{paid ? <Check className="size-3.5" /> : late ? `${p.number} !` : p.number}</span>
                               <span className="sr-only">
-                                Payment {p.number}: {isNext ? 'Next' : (WORD[p.status] ?? p.status)}
+                                Payment {p.number}: {word}
                               </span>
                             </span>
                           )

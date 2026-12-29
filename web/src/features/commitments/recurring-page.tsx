@@ -86,7 +86,7 @@ function Summary({ cur, by }: { cur: Currency; by: RecurringGroupBy }) {
           </h3>
           <ul className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
             {next.items.map((c) => (
-              <li key={c.commitment_id} className="text-sm">
+              <li key={c.commitment_id + c.date} className="text-sm">
                 <span className="block font-medium">{c.name}</span>
                 <DateText value={c.date} className="text-xs text-muted-foreground" />
               </li>

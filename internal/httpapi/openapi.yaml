@@ -10041,7 +10041,7 @@ components:
         average_month: { $ref: "#/components/schemas/Money" }
         months: { type: array, items: { $ref: "#/components/schemas/RecurringMonth" } }
         groups: { type: array, items: { $ref: "#/components/schemas/RecurringGroup" } }
-        upcoming: { description: The next payments to fall due, at most one of a commitment, and their total; null when nothing falls due any more., oneOf: [{ $ref: "#/components/schemas/RecurringUpcoming" }, { type: "null" }] }
+        upcoming: { description: The next three payments to fall due, of all commitments together (one commitment can be listed more than once), and their total; null when nothing falls due any more., oneOf: [{ $ref: "#/components/schemas/RecurringUpcoming" }, { type: "null" }] }
     RecurringUpcoming:
       type: object
       additionalProperties: false
