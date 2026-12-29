@@ -49,9 +49,9 @@ export interface CashFlowCurrency {
   weekly: CashFlowWeek[]
   /** compare_to's weeks, the same way. */
   previous_weekly: CashFlowWeek[]
-  /** Transactions the person marked own_transfer: left out of money_in and money_out. */
-  own_transfers_excluded: CashFlowFlow
-  /** Transactions in a possible own-transfer pair: a suggestion only, so they still count. */
+  /** Own transfers left out of money_in and money_out; by_assistant is the part the assistant's kind left out. */
+  own_transfers_excluded: CashFlowFlow & { by_assistant?: CashFlowFlow }
+  /** Transactions that may be own transfers: a suggestion only, so they still count. */
   possible_own_transfers: CashFlowFlow & { pairs: { amount: Money; out: CashFlowPairSide; in: CashFlowPairSide }[] }
   /** Transactions of the period that do not count, by reason (pending is never counted). */
   excluded: { pending: number; cancelled: number; other: number; superseded: number; no_longer_reported: number }

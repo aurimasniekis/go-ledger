@@ -44,7 +44,11 @@ func (s Service) Propose(ctx context.Context, sg Suggestion, today calendar.Date
 	if name == "" || utf8.RuneCountInString(name) > MaxName || !slices.Contains([]Looks{LooksSubscription, LooksService, LooksContract}, sg.Looks) {
 		return Proposal{}, ErrSuggestion
 	}
-	all, err := s.payments(ctx, today)
+	cs, err := s.commitments(ctx)
+	if err != nil {
+		return Proposal{}, err
+	}
+	all, paid, err := s.payments(ctx, today, cs)
 	if err != nil {
 		return Proposal{}, err
 	}
@@ -63,12 +67,8 @@ func (s Service) Propose(ctx context.Context, sg Suggestion, today calendar.Date
 	if !ok {
 		return Proposal{}, ErrNotASeries
 	}
-	cs, err := s.commitments(ctx)
-	if err != nil {
-		return Proposal{}, err
-	}
 	series.Name, series.Looks = name, sg.Looks
-	if covered(series, cs, today) {
+	if sharesPayment(series, paid) || covered(series, cs, today) {
 		return Proposal{}, ErrCovered
 	}
 	stored, err := s.Store.List(ctx)

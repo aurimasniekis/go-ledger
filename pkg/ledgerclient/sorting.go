@@ -248,10 +248,11 @@ type AssistantProgram struct {
 }
 
 // AssistantWaiting counts transactions nobody read: New came since the
-// consent, Old ones wait for a run.
+// consent, Old ones wait for a run, Tried ones were read and not settled.
 type AssistantWaiting struct {
-	New int `json:"new"`
-	Old int `json:"old"`
+	New   int `json:"new"`
+	Old   int `json:"old"`
+	Tried int `json:"tried"`
 }
 
 // AssistantUsage is what was read and what it cost, in US dollars as Claude

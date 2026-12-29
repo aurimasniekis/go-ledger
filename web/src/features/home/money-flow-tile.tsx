@@ -179,7 +179,12 @@ export function FlowTileView({ kind, caption, compareLabel, compareWords, compar
             {notes.map((n) => (
               <div key={n.key} data-testid={'flow-' + kind + '-note-' + n.key}>
                 <p><TextWithAmounts text={n.text} /></p>
-                {n.links && (
+                {n.see && (
+                  <Link to="/transactions" search={n.see.search} className="text-link underline underline-offset-4">
+                    {n.see.label}
+                  </Link>
+                )}
+                {n.links && n.links.length > 0 && (
                   <ul className="mt-0.5 space-y-0.5">
                     {n.links.map((l) => (
                       <li key={l.id}>

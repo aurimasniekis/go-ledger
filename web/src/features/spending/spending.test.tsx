@@ -128,10 +128,28 @@ describe('what a page says about its figures', () => {
     expect(note).toHaveTextContent('10.00 EUR came back')
   })
 
-  it('leaves out only money marked as moved between own accounts', async () => {
+  it('says how much was left out as own transfers, by whom, and links to those payments', async () => {
+    const left = (out: string, ai: string) => ({ money_out: money(out), money_back: money('0'), count: 1, by_assistant: { money_out: money(ai), money_back: money('0'), count: 1 } })
+    installApi(
+      routes({
+        'GET /api/v1/spending': (req) => {
+          const res = spending(req)
+          const body = res.json as { currencies: Record<string, unknown>[] }
+          body.currencies = body.currencies.map((c) => ({ ...c, own_transfers_left_out: left('500.00', '500.00') }))
+          return res
+        },
+      }),
+    )
+    renderApp('/spending?month=2026-11')
+    const note = await screen.findByTestId('left-out')
+    expect(note).toHaveTextContent('500.00 EUR moved between your own accounts is left out, by the assistant.')
+    expect(within(note).getByRole('link', { name: 'See them' })).toHaveAttribute('href', '/transactions?transfer=left_out&from=2026-11-01&to=2026-11-28')
+  })
+
+  it('says that moves between own accounts are left out', async () => {
     installApi(routes())
     renderApp('/spending/by?month=2026-11')
-    expect(await screen.findByText(/Money you marked as moved between your own accounts is left out/)).toBeInTheDocument()
+    expect(await screen.findByText(/Money moved between your own accounts is left out/)).toBeInTheDocument()
   })
 })
 

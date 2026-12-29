@@ -52,7 +52,7 @@ function Totals({ page }: { page: BudgetPage }) {
         return (
           <Card key={t.currency} className="p-4 sm:p-5">
             <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="@container min-w-0 flex-1">
+              <div className="@container min-w-0 flex-1 max-sm:basis-full">
                 <h2 className="text-xs font-medium text-muted-foreground">Spent of all budgets</h2>
                 <Money amount={t.used.amount} currency={t.currency} size="hero" />
               </div>

@@ -53,7 +53,7 @@ function Meta({ t, items, account, date, className }: { t: BankTransaction; item
   const link = t.matches?.find((m) => m.state === t.match_state)
   if (t.match_state === 'suggested') parts.push(<span className="font-semibold text-status-upcoming group-aria-selected/row:text-secondary-foreground">Review: {link?.commitment_name ?? 'payment match'}?</span>)
   if (t.match_state === 'confirmed') parts.push('Paid ' + (link?.commitment_name ?? 'a commitment'))
-  if (t.transfer_mark?.mark === 'own_transfer') parts.push('Own transfer')
+  if (t.transfer_mark?.mark === 'own_transfer' || t.own_transfer_left_out) parts.push('Own transfer')
   else if (t.possible_own_transfer && t.transfer_mark?.mark !== 'not_own_transfer') parts.push('Possible own transfer?')
   if (branch) parts.push(branch.value)
   if (!t.freshness.reported) parts.push('No longer reported')

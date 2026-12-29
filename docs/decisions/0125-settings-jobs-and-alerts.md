@@ -98,6 +98,10 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
     merchant. Without it the alert is listed with its kind, its state and neutral words that name the grant, without
     facts and without a model's wording, on every route and so in the command line and MCP. An event never has them.
     Alerts about a bank connection or a job hold only dates, counts and codes.
+13. Each alert is served with a `subject`: what it is about, by name (the commitment, shop, budget, bank, account or
+    job), with its logo or icon, under the same grants as above (a bank's or an account's name needs
+    `connections:read`). It is read when the alert is, never stored with it, and is in no event. The page shows these
+    names and links, one row per alert, grouped by kind, and never an identifier or a field name (2026-12-29).
 
 ### Navigation
 

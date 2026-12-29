@@ -120,9 +120,10 @@ mark and need `connections:write`. Rules a client must keep:
 
 - Amounts are never converted or added across currencies, and the cash flow is never money that is safe to spend: show its
   `notice`.
-- Own transfers are not recognised automatically (`transfer_detection.automatic` is `false`). `possible_own_transfers` are
-  suggestions that still count; mark a transaction only on the person's instruction, never because of a pair, a similar
-  amount or similar text.
+- A transfer between the person's own accounts is left out when the person marked it, or when its kind says own transfer
+  **and** the other side is found in another of their accounts (`transfer_detection.automatic` is `true`).
+  `possible_own_transfers` have only one of the two proofs and still count; mark a transaction only on the person's
+  instruction, never because of a pair, a similar amount or similar text.
 - Read `coverage` before comparing figures: stale accounts and a history that starts after the month or comparison start
   make a figure incomplete.
 
@@ -2853,7 +2854,7 @@ List the stored balance observations of one account, newest first unless order i
 
 ### `list_bank_transactions`
 
-List imported bank transactions, newest first by date (booking date, else value date, else transaction date) unless order is oldest or an amount order (amount_asc or amount_desc), one page at a time. Each shows the exact source amount and currency as the bank reported it (signed, negative is money out, never converted), the provider's identifiers and status, its provenance (provider, connection, account, import time), its freshness (the account's, when an import last saw it, and whether it is still reported), and, with commitments:read, the payment matches that refer to it (match_state: confirmed, suggested or unmatched; both null with matches_redacted true without it, and the match_state filter is then refused with 403). A match only links; whether a transaction paid a commitment is the match's decision, never inferred from similar text or amounts. Pending, cancelled, superseded and no-longer-reported transactions are kept as facts but are not countable. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read. transfer_mark is the person's own-transfer mark (null when unmarked); possible_own_transfer is only the cash flow's pairing suggestion, never a mark. category is the effective category, null with category_redacted true without organisation:read. Each match names its commitment (commitment_id, commitment_name) and the occurrence's due_date. order amount_asc or amount_desc sorts by currency, then by the signed amount within it: amounts of different currencies are never compared, and never add them up across currencies. presentation is how the transaction is shown (title, branch, kind, merchant, category with color and icon, labels, fees), each value with its origin: user, rule, model, or fallback for a title made from the bank's text; it is a reading, never a bank fact. count_bank_transactions counts what the same filters select.
+List imported bank transactions, newest first by date (booking date, else value date, else transaction date) unless order is oldest or an amount order (amount_asc or amount_desc), one page at a time. Each shows the exact source amount and currency as the bank reported it (signed, negative is money out, never converted), the provider's identifiers and status, its provenance (provider, connection, account, import time), its freshness (the account's, when an import last saw it, and whether it is still reported), and, with commitments:read, the payment matches that refer to it (match_state: confirmed, suggested or unmatched; both null with matches_redacted true without it, and the match_state filter is then refused with 403). A match only links; whether a transaction paid a commitment is the match's decision, never inferred from similar text or amounts. Pending, cancelled, superseded and no-longer-reported transactions are kept as facts but are not countable. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read. transfer_mark is the person's own-transfer mark (null when unmarked); own_transfer_left_out says who left it out of the money figures as a move between own accounts (mark, person or assistant; null when it counts); possible_own_transfer is only a suggestion for one that still counts, never a mark. category is the effective category, null with category_redacted true without organisation:read. Each match names its commitment (commitment_id, commitment_name) and the occurrence's due_date. order amount_asc or amount_desc sorts by currency, then by the signed amount within it: amounts of different currencies are never compared, and never add them up across currencies. presentation is how the transaction is shown (title, branch, kind, merchant, category with color and icon, labels, fees), each value with its origin: user, rule, model, or fallback for a title made from the bank's text; it is a reading, never a bank fact. count_bank_transactions counts what the same filters select.
 
 - Kind: read
 - Operation: `GET /api/v1/transactions`
@@ -2887,7 +2888,7 @@ List imported bank transactions, newest first by date (booking date, else value 
       "type": "boolean"
     },
     "counted": {
-      "description": "true lists what the cash flow counts: countable transactions the person did not mark as their own transfer; false lists the others.",
+      "description": "true lists what the cash flow counts: countable transactions that are not left out as a move between own accounts; false lists the others.",
       "type": "boolean"
     },
     "currency": {
@@ -3021,7 +3022,7 @@ List imported bank transactions, newest first by date (booking date, else value 
       "type": "boolean"
     },
     "set_apart": {
-      "description": "true lists cash and payments read as own transfers, which spending by category or merchant sets apart; false lists the others.",
+      "description": "true lists cash payments, which spending by category or merchant sets apart; false lists the others.",
       "type": "boolean"
     },
     "status": {
@@ -3038,12 +3039,13 @@ List imported bank transactions, newest first by date (booking date, else value 
       "type": "array"
     },
     "transfer": {
-      "description": "own_transfer or not_own_transfer: the person's mark; possible: one side of a possible transfer as the cash flow pairs them (a suggestion only).",
+      "description": "own_transfer or not_own_transfer: the person's mark; left_out: left out as a move between own accounts; possible: still counted but may be one (a suggestion only).",
       "items": {
         "enum": [
           "own_transfer",
           "not_own_transfer",
-          "possible"
+          "possible",
+          "left_out"
         ],
         "type": "string"
       },
@@ -3058,7 +3060,7 @@ List imported bank transactions, newest first by date (booking date, else value 
 
 ### `count_bank_transactions`
 
-Count the imported bank transactions the list_bank_transactions filters select: total, pending (booking status), suggested and unmatched (match state; null with matches_redacted true without commitments:read), own_transfer (marked by the person) and possible_own_transfer (the cash flow's pairing suggestion, not a mark). The counts equal what walking the list with the same filters returns. Counts only: no amounts, so nothing is added across currencies.
+Count the imported bank transactions the list_bank_transactions filters select: total, pending (booking status), suggested and unmatched (match state; null with matches_redacted true without commitments:read), own_transfer (marked by the person), own_transfer_left_out (left out as a move between own accounts, by a mark or by the two proofs) and possible_own_transfer (still counted, a suggestion, not a mark). The counts equal what walking the list with the same filters returns. Counts only: no amounts, so nothing is added across currencies.
 
 - Kind: read
 - Operation: `GET /api/v1/transactions/counts`
@@ -3092,7 +3094,7 @@ Count the imported bank transactions the list_bank_transactions filters select: 
       "type": "boolean"
     },
     "counted": {
-      "description": "true lists what the cash flow counts: countable transactions the person did not mark as their own transfer; false lists the others.",
+      "description": "true lists what the cash flow counts: countable transactions that are not left out as a move between own accounts; false lists the others.",
       "type": "boolean"
     },
     "currency": {
@@ -3206,7 +3208,7 @@ Count the imported bank transactions the list_bank_transactions filters select: 
       "type": "boolean"
     },
     "set_apart": {
-      "description": "true lists cash and payments read as own transfers, which spending by category or merchant sets apart; false lists the others.",
+      "description": "true lists cash payments, which spending by category or merchant sets apart; false lists the others.",
       "type": "boolean"
     },
     "status": {
@@ -3223,12 +3225,13 @@ Count the imported bank transactions the list_bank_transactions filters select: 
       "type": "array"
     },
     "transfer": {
-      "description": "own_transfer or not_own_transfer: the person's mark; possible: one side of a possible transfer as the cash flow pairs them (a suggestion only).",
+      "description": "own_transfer or not_own_transfer: the person's mark; left_out: left out as a move between own accounts; possible: still counted but may be one (a suggestion only).",
       "items": {
         "enum": [
           "own_transfer",
           "not_own_transfer",
-          "possible"
+          "possible",
+          "left_out"
         ],
         "type": "string"
       },
@@ -3465,7 +3468,7 @@ Remove the person's counting setting of a purpose, so it counts as its default a
 
 ### `get_cash_flow`
 
-Money in and money out of one month per currency, from the booked bank transactions as imported: exact source amounts, never converted and never added across currencies. The current month (the default) counts through today and is compared with the same days of the previous month (compare_to, 'vs same point last month'); a completed month is compared with the whole previous month. The weekly and previous_weekly fields split the same two spans into Monday-start weeks, cut at the span's ends, each with exact money in, money out and count that add up to the currency's totals. Pending, cancelled, superseded and no-longer-reported transactions do not count and are counted in excluded. Transfers between the person's own accounts are NOT recognised automatically (transfer_detection.automatic is false): only transactions the person marked own_transfer are left out (own_transfers_excluded). possible_own_transfers lists pairs that look like one; they still count until the person marks them. Read coverage before relying on a figure: stale accounts and accounts whose imported history starts after the month or comparison start make it incomplete. Never present it as money that is safe to spend; show notice with it.
+Money in and money out of one month per currency, from the booked bank transactions as imported: exact source amounts, never converted and never added across currencies. The current month (the default) counts through today and is compared with the same days of the previous month (compare_to, 'vs same point last month'); a completed month is compared with the whole previous month. The weekly and previous_weekly fields split the same two spans into Monday-start weeks, cut at the span's ends, each with exact money in, money out and count that add up to the currency's totals. Pending, cancelled, superseded and no-longer-reported transactions do not count and are counted in excluded. A transfer between the person's own accounts is left out (own_transfers_excluded, by_assistant the part the assistant's kind left out) when the person marked it, or when its kind (assistant's or person's) says own transfer and the other side is found in another of their accounts; the person's not_own_transfer mark keeps it counted. possible_own_transfers are those with only one of the two proofs; they still count. Read coverage before relying on a figure: stale accounts and accounts whose imported history starts after the month or comparison start make it incomplete. Never present it as money that is safe to spend; show notice with it.
 
 - Kind: read
 - Operation: `GET /api/v1/cash-flow`
@@ -3563,7 +3566,7 @@ Record the person's decision that a booked bank transaction moved money between 
 
 ### `clear_transaction_transfer_mark`
 
-Remove the person's own-transfer mark, so the transaction counts as the bank reported it again. The mark cannot be restored except by marking again. Confirm with the person first. Use it only on the person's instruction: a possible transfer pair, a similar amount or a similar text proves nothing.
+Remove the person's own-transfer mark, so the usual rule applies to the transaction again: it counts, unless its kind says own transfer and its other side is found (get_cash_flow). The mark cannot be restored except by marking again. Confirm with the person first. Use it only on the person's instruction: a possible transfer pair, a similar amount or a similar text proves nothing.
 
 - Kind: destructive
 - Operation: `DELETE /api/v1/transactions/{id}/transfer-mark`
@@ -3598,7 +3601,7 @@ Remove the person's own-transfer mark, so the transaction counts as the bank rep
 
 ### `set_transaction_detail`
 
-Set the title, branch or kind a bank transaction is shown with. The bank's description, counterparty and amount never change. kind is one of purchase, refund, fee, cash, own_transfer, transfer, income or interest; it moves no amount and is no own-transfer mark. Last write wins. Also needs banking:read: the server refuses without it. Use it only on the person's instruction: what it sets counts as the person's own word, and no rule or assistant replaces it.
+Set the title, branch or kind a bank transaction is shown with. The bank's description, counterparty and amount never change. kind is one of purchase, refund, fee, cash, own_transfer, transfer, income or interest; it changes no amount and records no own-transfer mark, but own_transfer takes this payment and its other side out of money in, money out, spending and budgets when that side is found in another of the person's accounts (get_cash_flow). Last write wins. Also needs banking:read: the server refuses without it. Use it only on the person's instruction: what it sets counts as the person's own word, and no rule or assistant replaces it.
 
 - Kind: write
 - Operation: `PUT /api/v1/transactions/{id}/details/{field}`
@@ -5771,7 +5774,7 @@ List every kind of alert with when it is raised and when it goes away, its setti
 
 ### `list_alerts`
 
-List the alerts Ledger raised itself (list_alert_kinds says what each kind means), oldest first, one page at a time. state says whether an alert is open, dismissed (a person closed it) or resolved (the condition stopped holding). message is Ledger's own text; model_text is optional extra wording from a model, labelled with its provider and model, never a replacement. Amounts, balances and names need the grant that shows them elsewhere (organisation:read for a budget, connections:read for an account or transaction, commitments:read for a commitment or occurrence, banking:read for a proposal or merchant); without it facts is empty and message is neutral.
+List the alerts Ledger raised itself (list_alert_kinds says what each kind means), oldest first, one page at a time. state says whether an alert is open, dismissed (a person closed it) or resolved (the condition stopped holding). message is Ledger's own text; subject names what it is about (a commitment, shop, budget, bank, account or job), null without the grant for the name; model_text is optional extra wording from a model, labelled with its provider and model, never a replacement. Amounts, balances and names need the grant that shows them elsewhere (organisation:read for a budget, connections:read for an account or transaction, commitments:read for a commitment or occurrence, banking:read for a proposal or merchant); without it facts is empty and message is neutral.
 
 - Kind: read
 - Operation: `GET /api/v1/alerts`
@@ -7809,7 +7812,7 @@ List every value a run wrote, with the one it replaced, by transaction and field
 
 ### `get_spending`
 
-What was spent over whole months from the booked bank transactions, per currency, by category, label or merchant: exact amounts, never converted or added across currencies. It counts what get_cash_flow counts. Cash withdrawals and moves between own accounts are set_apart, not spent in a shop. A parent category includes its children. By label the lines overlap and add up to no total. Transfers that nobody recognised still count (possible_own_transfers). Read coverage before relying on a figure, and never present it as money that is safe to spend. Needs organisation:read as well.
+What was spent over whole months from the booked bank transactions, per currency, by category, label or merchant: exact amounts, never converted or added across currencies. It counts what get_cash_flow counts. Cash withdrawals are set_apart, not spent in a shop. Moves between own accounts are in no line and no total: own_transfers_left_out says how much, and how much of it by the assistant. A payment is left out when the person marked it, or when its kind (assistant's or person's) says own transfer and the other side is found in another of their accounts. A parent category includes its children. By label the lines overlap and add up to no total. Payments with only one of those two proofs still count (possible_own_transfers). Read coverage before relying on a figure, and never present it as money that is safe to spend. Needs organisation:read as well.
 
 - Kind: read
 - Operation: `GET /api/v1/spending`

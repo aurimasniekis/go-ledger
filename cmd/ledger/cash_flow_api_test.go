@@ -45,7 +45,7 @@ func TestCashFlowAPI(t *testing.T) {
 	if p, c := asMap(t, cf["period"]), asMap(t, cf["compare_to"]); p["from"] != "2026-11-01" || p["to"] != "2026-11-21" || c["from"] != "2026-10-01" || c["to"] != "2026-10-21" {
 		t.Errorf("spans: %v %v", p, c)
 	}
-	if td := asMap(t, cf["transfer_detection"]); td["automatic"] != false || !strings.Contains(td["note"].(string), "not recognised automatically") {
+	if td := asMap(t, cf["transfer_detection"]); td["automatic"] != true || !strings.Contains(td["note"].(string), "only when both hold") {
 		t.Errorf("transfer detection: %v", td)
 	}
 	if !strings.Contains(cf["notice"].(string), "never a statement of money that is safe to spend") {

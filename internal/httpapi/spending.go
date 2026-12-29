@@ -194,6 +194,23 @@ type spendingPreviousJSON struct {
 	Days      []spendingDayJSON  `json:"days"`
 }
 
+// spendingOwnJSON is what was left out as own transfers, with the part of it
+// the assistant's kind left out.
+type spendingOwnJSON struct {
+	spendingLeftJSON
+	ByAssistant spendingLeftJSON `json:"by_assistant"`
+}
+
+type spendingLeftJSON struct {
+	MoneyOut  money.Money `json:"money_out"`
+	MoneyBack money.Money `json:"money_back"`
+	Count     int         `json:"count"`
+}
+
+func toLeftJSON(a spending.Amounts) spendingLeftJSON {
+	return spendingLeftJSON{MoneyOut: a.Out, MoneyBack: a.Back, Count: a.Count}
+}
+
 type spendingCurrencyJSON struct {
 	Currency money.Currency `json:"currency"`
 	amountsJSON
@@ -202,6 +219,7 @@ type spendingCurrencyJSON struct {
 	Uncategorised        spendingLineJSON      `json:"uncategorised"`
 	SetApart             []spendingLineJSON    `json:"set_apart"`
 	PossibleOwnTransfers int                   `json:"possible_own_transfers"`
+	OwnTransfersLeftOut  spendingOwnJSON       `json:"own_transfers_left_out"`
 	Days                 []spendingDayJSON     `json:"days,omitempty"`
 	Previous             *spendingPreviousJSON `json:"previous,omitempty"`
 }
@@ -385,7 +403,8 @@ func spendingBody(ctx context.Context, query spending.Service, banks *bankconnec
 	for _, c := range res.Currencies {
 		cj := spendingCurrencyJSON{Currency: c.Currency, amountsJSON: toAmountsJSON(c.Total), Months: toMonthsJSON(c.Months),
 			Lines: make([]spendingLineJSON, len(c.Lines)), Uncategorised: toLineJSON(c.None), SetApart: []spendingLineJSON{},
-			PossibleOwnTransfers: c.PossibleOwnTransfers}
+			PossibleOwnTransfers: c.PossibleOwnTransfers,
+			OwnTransfersLeftOut:  spendingOwnJSON{spendingLeftJSON: toLeftJSON(c.LeftOut), ByAssistant: toLeftJSON(c.LeftOutByAssistant)}}
 		for i, l := range c.Lines {
 			lj := toLineJSON(l)
 			switch q.GroupBy {

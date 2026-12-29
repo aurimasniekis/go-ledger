@@ -25,7 +25,7 @@ const SNACKS = def('category', 'C01', 'Snacks', { color: 'amber' })
 const shop = { id: '01JD3Y4C8V9M2Q7W5R6T0XZM01', name: 'Kiosk 9', logo_url: null, origin: 'model' as const, source: '', inherited: false }
 const asked = () => tx('t1', { presentation: shown({ merchant: shop, reading: 'asked', question: { text: 'Drinks, or a ticket?', options: [{ category_id: SNACKS.id, name: 'Snacks' }, { kind: 'refund' }, { text: 'Neither' }] } }) })
 const page = (items: unknown[]) => ok({ items, next_cursor: null })
-const assistant = (over = {}) => ({ enabled: true, reason: 'ready', until: null, model: 'm', credential: 'api_key', key_set: true, token_set: false, after_refresh: true, program: { version: null, state: 'ready' }, waiting: { new: 0, old: 0 }, usage: { today: 0, daily_limit: 1, month: 0, monthly_cost: '0', monthly_cost_limit: '1' }, run: null, ...over })
+const assistant = (over = {}) => ({ enabled: true, reason: 'ready', until: null, model: 'm', credential: 'api_key', key_set: true, token_set: false, after_refresh: true, program: { version: null, state: 'ready' }, waiting: { new: 0, old: 0, tried: 0 }, usage: { today: 0, daily_limit: 1, month: 0, monthly_cost: '0', monthly_cost_limit: '1' }, run: null, ...over })
 
 const GRANTS = [...ALL_GRANTS, 'sorting:read', 'sorting:write']
 

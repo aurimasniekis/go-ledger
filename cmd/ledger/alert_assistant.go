@@ -63,7 +63,7 @@ func (a alertAssistant) Stop(ctx context.Context) (alerts.AssistantStop, error) 
 	// A limit reached by the last run that finished leaves what came after it
 	// unread without any run that was stopped.
 	now := assistant.Code(st.Reason)
-	if out.Reason == "" && (now == assistant.CodeLimitDaily || now == assistant.CodeLimitMonthly) && st.Waiting.New > 0 {
+	if out.Reason == "" && (now == assistant.CodeLimitDaily || now == assistant.CodeLimitMonthly) && st.Waiting.New+st.Waiting.Tried > 0 {
 		out.Reason = string(st.Reason)
 	}
 	out.Stopped = out.Reason != ""

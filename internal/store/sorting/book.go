@@ -109,9 +109,23 @@ func (s *Store) Waiting(ctx context.Context, since *time.Time, from *calendar.Da
 		if err != nil {
 			return err
 		}
+		list, err := jsonIDs(ids)
+		if err != nil {
+			return err
+		}
+		tried, err := texts(ctx, tx, "SELECT transaction_id FROM assistant_answers WHERE transaction_id IN (SELECT value FROM json_each(?))", list)
+		if err != nil {
+			return err
+		}
+		again := map[string]bool{}
+		for _, id := range tried {
+			again[id] = true
+		}
 		out = sorting.Waiting{}
 		for _, id := range ids {
-			if since != nil && !imported[id].Before(*since) {
+			if again[id] {
+				out.Tried++
+			} else if since != nil && !imported[id].Before(*since) {
 				out.New++
 			} else {
 				out.Old++

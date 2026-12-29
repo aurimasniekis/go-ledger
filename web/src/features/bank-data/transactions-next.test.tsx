@@ -13,7 +13,7 @@ import type { BankTransaction } from './types'
 
 let calls: Req[]
 const txRoute = (items: BankTransaction[]): Reply => ok({ items, next_cursor: null })
-const counts = { total: 48, pending: 1, suggested: 1, unmatched: 38, matches_redacted: false, own_transfer: 2, possible_own_transfer: 1 }
+const counts = { total: 48, pending: 1, suggested: 1, unmatched: 38, matches_redacted: false, own_transfer: 2, possible_own_transfer: 1, own_transfer_left_out: 3 }
 const rows = () => [
   tx('t1', { transfer_mark: { mark: 'own_transfer', version: 2, by: { kind: 'user', user_id: 'u', via: 'session' }, decided_at: '2026-11-17T10:00:00Z' }, possible_own_transfer: false, category: { id: 'c1', name: 'Transfer' }, category_redacted: false, presentation: shown({ category: { ...mine, id: 'c1', name: 'Transfer', parent_name: null, color: 'slate', icon: null } }) }),
   tx('t2', { possible_own_transfer: true, transfer_mark: null, category: null, category_redacted: false }),
@@ -49,7 +49,7 @@ describe('with the transactions list API of ADR-0099', () => {
     start('/transactions?status=pending&order=oldest&direction=out')
     await userEvent.click(await screen.findByRole('button', { name: /^More.*filters$/ }))
     const show = await screen.findByRole('combobox', { name: 'Show' })
-    await waitFor(() => expect(within(show).getAllByRole('option').map((b) => b.textContent)).toEqual(['All (48)', 'Pending (1)', 'To review (1)', 'Not matched (38)', 'Own transfers (2)', 'Possible transfers (1)']))
+    await waitFor(() => expect(within(show).getAllByRole('option').map((b) => b.textContent)).toEqual(['All (48)', 'Pending (1)', 'To review (1)', 'Not matched (38)', 'Own transfers (3)', 'Possible transfers (1)']))
     expect(show).toHaveValue('pending')
     const c = calls.find((x) => x.path === '/api/v1/transactions/counts')!
     expect(Object.fromEntries(c.query)).toEqual({ direction: 'out' })
@@ -62,7 +62,7 @@ describe('with the transactions list API of ADR-0099', () => {
     await user.click(await screen.findByRole('button', { name: /^More.*filters$/ }))
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Show' }), await screen.findByRole('option', { name: /Own transfers/ }))
     await user.keyboard('{Escape}')
-    await waitFor(() => expect(list().at(-1)!.query.get('transfer')).toBe('own_transfer'))
+    await waitFor(() => expect(list().at(-1)!.query.get('transfer')).toBe('left_out'))
     await user.type(screen.getByRole('textbox', { name: 'Title, shop or bank text' }), 'hosting{Enter}')
     await waitFor(() => expect(list().at(-1)!.query.get('q')).toBe('hosting'))
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Category' }), 'Software')

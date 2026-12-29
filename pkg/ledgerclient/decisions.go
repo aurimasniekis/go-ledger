@@ -194,11 +194,24 @@ type Alert struct {
 	ObjectID   string            `json:"object_id"`
 	Facts      map[string]string `json:"facts"`
 	Message    string            `json:"message"`
-	ModelText  *AlertModelText   `json:"model_text"`
-	State      string            `json:"state"`
-	CreatedAt  string            `json:"created_at"`
-	ClosedAt   *string           `json:"closed_at"`
-	Version    int64             `json:"version"`
+	// Subject names what the alert is about; nil when there is nothing to
+	// name or the caller may not be told.
+	Subject   *AlertSubject   `json:"subject"`
+	ModelText *AlertModelText `json:"model_text"`
+	State     string          `json:"state"`
+	CreatedAt string          `json:"created_at"`
+	ClosedAt  *string         `json:"closed_at"`
+	Version   int64           `json:"version"`
+}
+
+// AlertSubject names what an alert is about.
+type AlertSubject struct {
+	Name         string  `json:"name"`
+	CommitmentID string  `json:"commitment_id,omitempty"`
+	EveryMonths  int     `json:"every_months,omitempty"`
+	LogoURL      *string `json:"logo_url,omitempty"`
+	Icon         string  `json:"icon,omitempty"`
+	Color        string  `json:"color,omitempty"`
 }
 
 // AlertFilter filters ListAlerts; empty fields match everything.

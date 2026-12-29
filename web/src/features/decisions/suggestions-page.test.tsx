@@ -283,7 +283,7 @@ describe('suggestions review', () => {
 describe('alerts', () => {
   it('lists an open alert with Ledger\'s message, exact facts and labelled model wording, and dismisses it', async () => {
     const user = userEvent.setup()
-    alerts = [alert('a', { model_text: { text: 'Worth checking the landlord.', provider: 'testprov', model: 'test-model', label: 'Test', provenance: 'worded by testprov/test-model' } })]
+    alerts = [alert('a', { subject: { name: 'Rent', commitment_id: 'c-a' }, model_text: { text: 'Worth checking the landlord.', provider: 'testprov', model: 'test-model', label: 'Test', provenance: 'worded by testprov/test-model' } })]
     extra['POST /api/v1/alerts/al-a/dismiss'] = () => {
       alerts = [alert('a', { state: 'dismissed', closed_at: '2026-11-22T10:00:00Z' })]
       return ok(alerts[0])
@@ -292,9 +292,12 @@ describe('alerts', () => {
     start('/alerts')
     const card = await screen.findByRole('article', { name: /Overdue with no matched payment/ })
     expect(card).toHaveTextContent('Rent is 4 days overdue')
-    expect(card).toHaveTextContent('120.00 EUR')
-    // The facts read as words, not as a key/value table (design review R1).
-    expect(within(card).getByTestId('alert-facts')).toHaveTextContent('amount: 120.00 EUR · 4 days overdue')
+    // No raw field names, record types or identifiers: the thing is named and linked.
+    expect(card).not.toHaveTextContent(/amount:|days_overdue|c-a/)
+    expect(within(card).getByRole('link', { name: 'Rent' })).toHaveAttribute('href', '/commitments/c-a')
+    expect(within(card).getByRole('link', { name: 'Open the commitment' })).toHaveAttribute('href', '/commitments/c-a')
+    expect(screen.getByTestId('dismiss-note')).toHaveTextContent('Dismissing is final')
+    expect(card).not.toHaveTextContent('Dismissing is final')
     // The h1 names the Review segment.
     expect(screen.getByRole('heading', { level: 1, name: 'Alerts' })).toBeInTheDocument()
     expect(within(card).getByTestId('model-text')).toHaveTextContent('worded by testprov/test-model')
@@ -304,23 +307,45 @@ describe('alerts', () => {
     expect(await screen.findByText('Dismissed', { selector: 'span' })).toBeInTheDocument()
   })
 
-  it('hides the figures of an alert\'s details in Ghost mode, but not an identifier or a day count', async () => {
-    setGhost(true)
-    alerts = [alert('a', { facts: { old_amount: '120', occurrence_id: '01JD3Y4C8V9M2Q7W5R6T0XZA02', days_overdue: '4' } })]
+  it('names each thing in words, with its mark and what can be done, grouped by kind', async () => {
+    alerts = [
+      alert('a', { kind: 'recurring_found', object_type: 'merchant', object_id: 'm-1', subject: { name: 'Northwind Gym', every_months: 1, logo_url: '/api/v1/merchants/m-1/logo?v=1' }, message: 'A series of payments of 29.00 EUR looks like a commitment.', facts: { proposal_id: '01JD3Y4C8V9M2Q7W5R6T0XZA02' } }),
+      alert('b', { object_type: 'occurrence', object_id: 'o-1', subject: { name: 'Rent', commitment_id: 'c-a' }, facts: { due_date: '2026-11-03' } }),
+      alert('c', { kind: 'budget_over', object_type: 'budget', object_id: 'bu-1', subject: { name: 'Eating out' }, message: '139.50 EUR of the 25.00 EUR budget is used.' }),
+    ]
     start('/alerts')
-    const facts = within(await screen.findByRole('article', { name: /Overdue with no matched payment/ })).getByTestId('alert-facts')
-    expect(facts).toHaveTextContent('occurrence id: 01JD3Y4C8V9M2Q7W5R6T0XZA02 · 4 days overdue')
-    expect(facts).not.toHaveTextContent('120')
-    act(() => setGhost(false))
+    const shop = await screen.findByRole('article', { name: /New recurring cost found:\s*Northwind Gym/ })
+    expect(shop).toHaveTextContent('Every month. A series of payments of 29.00 EUR')
+    expect(within(shop).getByRole('link', { name: 'Make a commitment' })).toHaveAttribute('href', '/commitments/new?proposal=01JD3Y4C8V9M2Q7W5R6T0XZA02')
+    expect(shop).not.toHaveTextContent('01JD3Y4C8V9M2Q7W5R6T0XZA02')
+    const rent = screen.getByRole('article', { name: /Overdue with no matched payment:\s*Rent/ })
+    expect(within(rent).getByRole('link', { name: 'Record a payment' })).toHaveAttribute('href', '/month?month=2026-11')
+    const budget = screen.getByRole('article', { name: /Budget over:\s*Eating out/ })
+    expect(within(budget).getByRole('link', { name: 'Eating out' })).toHaveAttribute('href', '/spending/budgets?edit=bu-1')
+    // Kinds stand under headings, in one order whatever the order raised.
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent).filter((t) => t !== 'How alerts work')).toEqual(['Overdue with no matched payment', 'Budget over', 'New recurring cost found'])
   })
 
-  it('names a budget by what it is for, and leaves out the facts its message already says', async () => {
-    alerts = [alert('a', { kind: 'budget_over', object_type: 'budget', object_id: 'bu-1', message: '139.50 EUR of the 25.00 EUR budget is used.', facts: { used_amount: '139.50', limit_amount: '25.00' } })]
-    extra['GET /api/v1/budgets/bu-1'] = ok({ id: 'bu-1', category: { id: 'cat-groc', name: 'Eating out' }, label: null })
+  it('does not say a recurring cost that closed stopped being true', async () => {
+    const user = userEvent.setup()
+    alerts = [
+      alert('a', { kind: 'recurring_found', object_type: 'merchant', object_id: 'm-1', state: 'resolved', closed_at: '2026-11-22T10:00:00Z' }),
+      alert('b', { state: 'resolved', closed_at: '2026-11-22T10:00:00Z' }),
+    ]
     start('/alerts')
-    const card = await screen.findByRole('article', { name: /Budget over/ })
-    expect(await within(card).findByRole('link', { name: 'Eating out budget' })).toHaveAttribute('href', '/spending/budgets?edit=bu-1')
-    expect(within(card).queryByTestId('alert-facts')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Closed' }))
+    const cost = await screen.findByRole('article', { name: /New recurring cost found/ })
+    expect(within(cost).getByText('Resolved')).toBeInTheDocument()
+    expect(cost).not.toHaveTextContent('no longer true')
+    expect(screen.getByRole('article', { name: /Overdue/ })).toHaveTextContent('Resolved: no longer true')
+  })
+
+  it('hides the figures of an alert in Ghost mode', async () => {
+    setGhost(true)
+    alerts = [alert('a', { message: '139.50 EUR is outstanding.' })]
+    start('/alerts')
+    expect(await screen.findByRole('article', { name: /Overdue with no matched payment/ })).not.toHaveTextContent('139.50')
+    act(() => setGhost(false))
   })
 
   it('keeps a dismissed alert in its place, with its result, so a second press cannot dismiss the next one', async () => {

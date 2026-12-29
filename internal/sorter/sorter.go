@@ -305,7 +305,7 @@ func (s *Service) Count(ctx context.Context, kind sorting.RunKind, scope sorting
 		return sorting.Count{}, err
 	}
 	u, err := s.o.Store.Usage(ctx)
-	n := w.New + w.Old
+	n := w.New + w.Old + w.Tried
 	return sorting.Count{Transactions: n, Today: min(n, max(0, set.Limits.Daily-u.Today))}, err
 }
 

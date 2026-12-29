@@ -247,7 +247,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerSorting(s, d.Sorting, d.Sorter, todayFn)
 	registerAssistant(s, d.Sorting, d.Sorter)
 	registerRules(s, d.Rules)
-	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts, d.BankFacts)
+	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts, d.BankFacts, d)
 	registerAlertKinds(s, d.AlertKinds, d.Alerts)
 	registerDecisionConsents(s, d.Consents)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)

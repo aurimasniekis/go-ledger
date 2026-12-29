@@ -12,7 +12,7 @@ export function TxMark({ t, size = 'md', className }: { t: BankTransaction; size
   const { merchant, category, kind, reading } = t.presentation
   if (merchant) return <MerchantMark merchant={merchant} category={category} size={size} className={className} />
   if (category?.icon) return <CategoryMark category={{ name: payee(t), color: category.color, icon: category.icon }} size={size} className={className} />
-  const Icon = t.transfer_mark?.mark === 'own_transfer' ? ArrowLeftRight : kind ? KIND_ICON[kind.value] : reading === 'waiting' && !category ? Hourglass : undefined
+  const Icon = t.transfer_mark?.mark === 'own_transfer' || t.own_transfer_left_out ? ArrowLeftRight : kind ? KIND_ICON[kind.value] : reading === 'waiting' && !category ? Hourglass : undefined
   return (
     <span aria-hidden data-mark="letters" className={cn('grid shrink-0 place-items-center bg-secondary font-semibold text-secondary-foreground', TILE[size], className)}>
       {Icon ? <Icon className="size-1/2" /> : payeeInitials(t)}

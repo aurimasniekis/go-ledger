@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
@@ -51,29 +52,8 @@ const placingDate = "coalesce(t.booking_date, t.value_date, t.transaction_date)"
 func (s *Store) Facts(ctx context.Context, from, to calendar.Date) (cashflow.Facts, error) {
 	out := cashflow.Facts{Earliest: map[banking.AccountID]calendar.Date{}}
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT t.id, t.account_id, t.booking_status, t.source_amount, t.source_currency, "+placingDate+","+
-			" t.no_longer_reported_at IS NOT NULL, t.superseded_by IS NOT NULL, coalesce(m.mark, '')"+
-			" FROM bank_transactions t LEFT JOIN transaction_transfer_marks m ON m.transaction_id = t.id"+
-			" WHERE "+placingDate+" >= ? AND "+placingDate+" <= ? ORDER BY "+placingDate+", t.id", from.String(), to.String())
-		if err != nil {
-			return fmt.Errorf("cashflow: read transactions: %w", err)
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var r cashflow.Row
-			var amt sqlvalue.Amount
-			var cur sqlvalue.Currency
-			var date sqlvalue.Date
-			if err := rows.Scan(&r.ID, &r.AccountID, &r.Status, &amt, &cur, &date, &r.NoLongerReported, &r.Superseded, &r.Mark); err != nil {
-				return fmt.Errorf("cashflow: read transaction: %w", err)
-			}
-			if r.Amount, err = sqlvalue.Money(amt, cur); err != nil {
-				return err
-			}
-			r.Date = date.Date
-			out.Rows = append(out.Rows, r)
-		}
-		if err := rows.Err(); err != nil {
+		var err error
+		if out.Rows, err = Rows(ctx, tx, from, to); err != nil {
 			return err
 		}
 		first, err := tx.QueryContext(ctx, "SELECT t.account_id, min("+placingDate+") FROM bank_transactions t GROUP BY t.account_id")
@@ -92,6 +72,55 @@ func (s *Store) Facts(ctx context.Context, from, to calendar.Date) (cashflow.Fac
 		return first.Err()
 	})
 	return out, err
+}
+
+// kindOfSQL is one column of the kind of payment that holds for t: the
+// strongest origin's (organisation.CanReplace), of equal ones its own, else
+// that of the pending row it superseded, whose details it inherits.
+func kindOfSQL(column string) string {
+	return "coalesce((SELECT d." + column + " FROM transaction_details d WHERE d.field = 'kind' AND d.transaction_id IN" +
+		" (SELECT t.id UNION ALL SELECT p.id FROM bank_transactions p WHERE p.superseded_by = t.id)" +
+		" ORDER BY CASE d.origin WHEN 'user' THEN 0 WHEN 'rule' THEN 1 ELSE 2 END, d.transaction_id <> t.id LIMIT 1), '')"
+}
+
+// Rows reads the transactions placed from from through to (a zero end is
+// unbounded) as the one rule of what counts needs them ([cashflow.FindTransfers]).
+// Every figure and list that applies the rule reads through it.
+func Rows(ctx context.Context, tx *sql.Tx, from, to calendar.Date) ([]cashflow.Row, error) {
+	where := []string{"1"}
+	var args []any
+	if !from.IsZero() {
+		where = append(where, placingDate+" >= ?")
+		args = append(args, from.String())
+	}
+	if !to.IsZero() {
+		where = append(where, placingDate+" <= ?")
+		args = append(args, to.String())
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT t.id, t.account_id, t.booking_status, t.source_amount, t.source_currency, "+placingDate+","+
+		" t.no_longer_reported_at IS NOT NULL, t.superseded_by IS NOT NULL, coalesce(m.mark, ''), "+kindOfSQL("value")+", "+kindOfSQL("origin")+
+		" FROM bank_transactions t LEFT JOIN transaction_transfer_marks m ON m.transaction_id = t.id"+
+		" WHERE "+strings.Join(where, " AND ")+" ORDER BY "+placingDate+", t.id", args...)
+	if err != nil {
+		return nil, fmt.Errorf("cashflow: read transactions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []cashflow.Row
+	for rows.Next() {
+		var r cashflow.Row
+		var amt sqlvalue.Amount
+		var cur sqlvalue.Currency
+		var date sqlvalue.Date
+		if err := rows.Scan(&r.ID, &r.AccountID, &r.Status, &amt, &cur, &date, &r.NoLongerReported, &r.Superseded, &r.Mark, &r.Kind, &r.KindOrigin); err != nil {
+			return nil, fmt.Errorf("cashflow: read transaction: %w", err)
+		}
+		if r.Amount, err = sqlvalue.Money(amt, cur); err != nil {
+			return nil, err
+		}
+		r.Date = date.Date
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 func transactionStatus(ctx context.Context, tx *sql.Tx, id banking.TransactionID) (banking.BookingStatus, error) {

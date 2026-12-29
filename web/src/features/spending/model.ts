@@ -4,7 +4,7 @@ import { TONES } from '@/lib/tones'
 import { MONTH_NAMES } from '@/lib/format'
 import type { Change, GroupBy, Look, Money, SpendingLine } from './types'
 
-export const KIND_NAMES: Record<string, string> = { cash: 'Cash withdrawn', own_transfer: 'Moved between own accounts' }
+export const KIND_NAMES: Record<string, string> = { cash: 'Cash withdrawn' }
 
 export const NONE_NAMES: Record<GroupBy, string> = { category: 'No category', label: 'No label', merchant: 'No merchant' }
 
@@ -36,6 +36,9 @@ export function usualText(change: Change | null, shown: (amount: string) => stri
   if (change.direction === 'same') return 'as usual'
   return `${shown(change.amount.amount)} ${change.direction} than usual`
 }
+
+/** A month before the first imported transaction: nothing is known of it, so nothing is shown, not 0.00. */
+export const beforeData = (month: string, historyFrom: string | null | undefined) => !!historyFrom && month < historyFrom.slice(0, 7)
 
 /** The largest money out of the lines, for bars against the largest. */
 export const largest = (lines: SpendingLine[]) => Math.max(0, ...lines.map((l) => size(l.money_out)))

@@ -154,8 +154,11 @@ type BankTransaction struct {
 	// the type's comment.
 	TransferMark        *BankTransactionTransferMark `json:"transfer_mark"`
 	PossibleOwnTransfer bool                         `json:"possible_own_transfer"`
-	Category            *BankTransactionCategory     `json:"category"`
-	CategoryRedacted    bool                         `json:"category_redacted"`
+	// OwnTransferLeftOut is "mark", "person" or "assistant", nil when the
+	// transaction is not left out as an own transfer.
+	OwnTransferLeftOut *string                  `json:"own_transfer_left_out"`
+	Category           *BankTransactionCategory `json:"category"`
+	CategoryRedacted   bool                     `json:"category_redacted"`
 	// Presentation is how the transaction is shown, apart from the bank's own
 	// members.
 	Presentation TransactionPresentation `json:"presentation"`
@@ -173,6 +176,7 @@ type BankTransactionCounts struct {
 	MatchesRedacted     bool `json:"matches_redacted"`
 	OwnTransfer         int  `json:"own_transfer"`
 	PossibleOwnTransfer int  `json:"possible_own_transfer"`
+	OwnTransferLeftOut  int  `json:"own_transfer_left_out"`
 }
 
 func addBool(q url.Values, key string, v *bool) {
@@ -424,7 +428,7 @@ type BankTransactionFilter struct {
 	Origins []string
 	// Counted keeps what the cash flow counts (true) or the others (false).
 	Counted *bool
-	// SetApart keeps cash and payments read as own transfers (true) or the others (false).
+	// SetApart keeps cash payments (true) or the others (false).
 	SetApart *bool
 	// Currency keeps the amounts in this currency.
 	Currency string

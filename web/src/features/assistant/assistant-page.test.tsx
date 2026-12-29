@@ -29,7 +29,7 @@ it('says whether a rule or the assistant had sorted it, what counts, and an answ
     ...signedIn(undefined, [...ALL_GRANTS, 'sorting:read', 'sorting:write']),
     'GET /api/v1/categories': page([GIFTS, FOOD]),
     'GET /api/v1/labels': page([]),
-    'GET /api/v1/assistant': ok({ enabled: true, reason: 'ready', until: null, model: 'm', credential: 'api_key', key_set: true, token_set: false, after_refresh: true, program: { version: null, state: 'ready' }, waiting: { new: 0, old: 0 }, usage: { today: 40, daily_limit: 400, month: 275, monthly_cost: '1.50', monthly_cost_limit: '10' }, run: null }),
+    'GET /api/v1/assistant': ok({ enabled: true, reason: 'ready', until: null, model: 'm', credential: 'api_key', key_set: true, token_set: false, after_refresh: true, program: { version: null, state: 'ready' }, waiting: { new: 0, old: 0, tried: 0 }, usage: { today: 40, daily_limit: 400, month: 275, monthly_cost: '1.50', monthly_cost_limit: '10' }, run: null }),
     'GET /api/v1/assistant/questions': () => page(open),
     'GET /api/v1/sorting-results': ok({ month: '2026-12', counts: { transactions: 52, rules: 0, assistant: 0, person: 3, asked: 1 }, items: [changed('a', 'rule'), changed('b', 'assistant'), changed('c', null)], next_cursor: null }),
     'GET /api/v1/sorting-rules': page([]),

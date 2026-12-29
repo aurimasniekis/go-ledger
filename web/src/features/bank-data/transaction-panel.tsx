@@ -38,6 +38,8 @@ import { ContractSlot, RememberSlot } from './slots'
 import { KIND_WORDS, payee } from './transactions-model'
 import type { EditField, Editing } from './tx-editor'
 import { TxMark } from './tx-mark'
+import { useRules } from '@/features/sorting/api'
+import { ruleName } from '@/features/sorting/rule-words'
 import type { BankAccountEntry, BankTransaction, TransactionMatchLink, TransferMark, TransferMarkValue, TxKind } from './types'
 
 /** Said wherever bank text would be: the session may see amounts and dates (bank facts) but not the bank's own words. */
@@ -67,9 +69,15 @@ export function matchStateLabel(state: string): string {
 /** Everything a transfer mark changes: this transaction, the lists and their counts (Home's latest too), and money in and out. */
 const MARK_KEYS = [[...bankDataKey, 'transactions'], [...cashFlowPrefix]]
 
+/** Why Ledger left an unmarked payment out: the two proofs, and whose word the kind was. */
+const RECOGNISED_WORDS = {
+  person: 'Left out: you say it is one, and its other side is in another of your accounts.',
+  assistant: 'Left out: the assistant reads it as one, and its other side is in another of your accounts.',
+}
+
 const MARK_WORDS: Record<TransferMarkValue, { chip: string; done: string; effect: string }> = {
-  own_transfer: { chip: 'Own transfer', done: 'Marked as own transfer', effect: 'Left out of money in and money out. The bank’s record is unchanged.' },
-  not_own_transfer: { chip: 'Not a transfer', done: 'Marked as not a transfer', effect: 'Counted in money in and money out, and no longer offered as a possible transfer.' },
+  own_transfer: { chip: 'Own transfer', done: 'Marked as own transfer', effect: 'Left out of money in, money out and spending. The bank’s record is unchanged.' },
+  not_own_transfer: { chip: 'Not a transfer', done: 'Marked as not a transfer', effect: 'Counted in money in, money out and spending, and no longer offered as a possible transfer.' },
 }
 
 type MarkVars = { next: TransferMarkValue | null; version: number | null; previous: TransferMarkValue | null }
@@ -175,23 +183,25 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
   const writable = canWrite && t.booking_status === 'booked'
   // "Not a transfer" answers the cash flow's pairing suggestion; a mark is reversed only by Remove mark (one way back, so
   // the marked row stays one line and never offers two equal-looking undos).
-  const offerNot = saved === null && !!t.possible_own_transfer
+  const recognised = saved === null && !pending && t.own_transfer_left_out && t.own_transfer_left_out !== 'mark' ? t.own_transfer_left_out : null
+  const offerNot = saved === null && (!!t.possible_own_transfer || !!recognised)
   return (
     <div className="space-y-1" data-testid="transfer-mark">
       {/* One line: the state, then its actions. The actions follow the saved mark, so the one pressed stays in place showing Saving… */}
       <p className="flex flex-wrap items-center gap-x-2">
         {/* Unmarked with an action offered, the action is the visible value (as in the render) so the row stays one line; the state is still read out. */}
-        {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : <span className={cn('text-small text-muted-foreground', writable && !pending && 'sr-only')}>Not marked</span>}
+        {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : recognised ? <span className="text-small font-medium">Own transfer</span> : <span className={cn('text-small text-muted-foreground', writable && !pending && 'sr-only')}>Not marked</span>}
         {pending && (
           <span role="status" className="text-label font-semibold text-muted-foreground">
             Not confirmed yet
           </span>
         )}
-        {writable && saved === null && action('own_transfer', 'Mark as own transfer')}
+        {writable && saved === null && !recognised && action('own_transfer', 'Mark as own transfer')}
         {writable && offerNot && action('not_own_transfer', 'Not a transfer')}
         {/* "Remove" (read out as "Remove mark"): the chip and its one way back fit beside the term on a 360 px phone. */}
         {writable && saved && action(null, 'Remove', 'Remove mark')}
       </p>
+      {recognised && <p className="text-label text-muted-foreground">{RECOGNISED_WORDS[recognised]}</p>}
       {canWrite && t.booking_status !== 'booked' && <p className="text-label text-muted-foreground">Only a booked transaction can be marked.</p>}
       {canWrite && !online && (
         <p id={hintId} className="flex items-center gap-1 text-label text-muted-foreground">
@@ -249,6 +259,29 @@ function useMatchSubject(link: TransactionMatchLink) {
     commitmentId: link.commitment_id ?? occ.data?.commitment_id,
     due: link.due_date ?? occ.data?.due_date,
   }
+}
+
+/** The commitment it paid comes first, then what is still asked; what was turned down or taken back is folded away. */
+function MatchList({ matches, canWrite }: { matches: TransactionMatchLink[]; canWrite: boolean }) {
+  const ended = (m: TransactionMatchLink) => m.state === 'rejected' || m.state === 'reversed'
+  const live = matches.filter((m) => !ended(m)).sort((a, b) => Number(b.state === 'confirmed') - Number(a.state === 'confirmed'))
+  const past = matches.filter(ended)
+  const block = (m: TransactionMatchLink) => <MatchBlock key={m.id} link={m} canWrite={canWrite} />
+  // With nothing else to show, the ended ones stand open: folding them would leave an empty box.
+  if (live.length === 0) return <>{past.map(block)}</>
+  return (
+    <>
+      {live.map(block)}
+      {past.length > 0 && (
+        <details>
+          <summary className="min-h-11 cursor-pointer py-2 text-small text-muted-foreground">
+            {past.length === 1 ? '1 earlier suggestion, not used' : past.length + ' earlier suggestions, not used'}
+          </summary>
+          <div className="space-y-4 pt-2">{past.map(block)}</div>
+        </details>
+      )}
+    </>
+  )
 }
 
 /**
@@ -485,7 +518,7 @@ export function TransactionPanel({
     onClick: (e: MouseEvent<HTMLButtonElement>) => onEdit({ id: t.id, field, from: e.currentTarget }),
   })
   // A mark, or a question about one, stands with the values above; else marking it is one of the rarer actions below.
-  const asked = !!t.transfer_mark || !!t.possible_own_transfer
+  const asked = !!t.transfer_mark || !!t.possible_own_transfer || !!t.own_transfer_left_out
   const transfer = (
     <Line term="Own transfer">
       <TransferMarkControl t={t} canWrite={holds(grants, 'connections:write')} />
@@ -578,9 +611,7 @@ export function TransactionPanel({
               Commitment
             </SectionTitle>
             <div className="space-y-4 rounded-xl border border-dashed border-status-upcoming p-3">
-              {t.matches.map((m) => (
-                <MatchBlock key={m.id} link={m} canWrite={holds(grants, 'commitments:write')} />
-              ))}
+              <MatchList matches={t.matches} canWrite={holds(grants, 'commitments:write')} />
             </div>
           </section>
         )}
@@ -716,7 +747,7 @@ function MerchantSourceLine({ t, canWrite }: { t: BankTransaction; canWrite: boo
   const region = useId()
   return (
     <Line term="Merchant">
-      {m && <span className="text-small text-muted-foreground">{m.origin === 'user' ? 'Chosen by you' : 'Named by ' + giver(m)}</span>}
+      {m && <span className="text-small text-muted-foreground">{m.origin === 'user' ? 'Chosen by you' : 'Named by ' + giver({ origin: m.origin, source: m.source }, () => '')}</span>}
       <button type="button" aria-expanded={open} aria-controls={region} onClick={() => setOpen(!open)} className={QUIET_LINK}>
         {open ? 'Hide how it was found' : 'How it was found'}
       </button>
@@ -793,8 +824,28 @@ function FeeLines({ t, canWrite, opener }: { t: BankTransaction; canWrite: boole
 }
 
 const LOOKUP = 'a merchant source'
-/** "your rule Fuel at Voltra", "the assistant": who gave an automatic value. */
-const giver = (v: { origin: string; source: string }) => (v.origin === 'rule' ? 'your rule' + (v.source ? ' “' + v.source + '”' : '') : v.origin === 'lookup' ? LOOKUP : 'the assistant')
+/** An automatic value of origin "rule" came from a sorting rule ("rule:<id>") or from the commitment it paid ("commitment:<id>"). */
+const commitmentOf = (v: { source: string }) => (v.source.startsWith('commitment:') ? v.source.slice('commitment:'.length) : undefined)
+
+/** "your rule Voltra, under 15.00 EUR", "your commitment Rent", "the assistant": who gave an automatic value, never by an identifier. */
+function giver(v: { origin: string; source: string }, names: Names) {
+  if (v.origin !== 'rule') return v.origin === 'lookup' ? LOOKUP : 'the assistant'
+  const name = names(v)
+  return (commitmentOf(v) ? 'your commitment' : 'your rule') + (name ? ' ' + name : '')
+}
+type Names = (v: { source: string }) => string
+
+/** The rule in words, or the commitment's name, behind a value; read only when one on screen came from either; "" while unknown. */
+function useSourceNames(values: { origin: string; source: string }[]): Names {
+  const rules = useRules(values.some((v) => v.origin === 'rule' && v.source.startsWith('rule:'))).data
+  const id = values.map(commitmentOf).find((x) => x !== undefined)
+  const commitment = useCommitmentName(id).data
+  return (v) => {
+    if (commitmentOf(v)) return commitmentOf(v) === id ? (commitment ?? '') : ''
+    const r = rules?.find((x) => 'rule:' + x.id === v.source)
+    return r ? ruleName(r, r.merchant_name) : ''
+  }
+}
 
 /**
  * Where the values that Ledger set come from, each with its Undo: a value taken back is not set again by itself. What a
@@ -815,15 +866,16 @@ function HowSorted({ t, canWrite, edits }: { t: BankTransaction; canWrite: boole
   ]
   const auto = all.filter((x) => x.v && x.v.origin !== 'user' && x.v.origin !== 'fallback')
   const own = all.filter((x) => x.v?.origin === 'user')
-  if (auto.length === 0 && own.length === 0) return null
+  const names = useSourceNames(auto.map((x) => x.v!))
   const lower = (what: string) => what.charAt(0).toLowerCase() + what.slice(1)
+  if (auto.length === 0 && own.length === 0) return null
   const lead = p.category?.origin
   // One line per giver, then what it set: a rule often sets five values. The heading has named the first already.
   const givers = new Map<string, typeof auto>()
   for (const x of auto) {
     const v = x.v!
     const said = v.origin === lead && !v.inherited
-    const from = said ? (v.source ? '“' + v.source + '”' : '') : 'Set by ' + giver(v) + (v.inherited ? ', from the pending entry' : '')
+    const from = said ? (v.origin === 'rule' ? names(v) : '') : 'Set by ' + giver(v, names) + (v.inherited ? ', from the pending entry' : '')
     givers.set(from, [...(givers.get(from) ?? []), x])
   }
   const Icon = lead === 'rule' ? Workflow : auto.length > 0 && lead !== 'user' ? Sparkles : PenLine
@@ -831,7 +883,7 @@ function HowSorted({ t, canWrite, edits }: { t: BankTransaction; canWrite: boole
     <div className="flex items-start gap-2.5 rounded-xl bg-manual-bg p-3 text-small" data-testid="how-sorted">
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-manual" />
       <div className="min-w-0 flex-1 space-y-1.5">
-        <p className="font-semibold">{lead === 'rule' ? 'Sorted by your rule' : lead === 'model' ? 'Sorted by the assistant' : lead === 'user' ? 'Sorted by you' : auto.length > 0 ? 'Filled in for you' : 'Changed by you'}</p>
+        <p className="font-semibold">{lead === 'rule' ? (commitmentOf(p.category!) ? 'Sorted by your commitment' : 'Sorted by your rule') : lead === 'model' ? 'Sorted by the assistant' : lead === 'user' ? 'Sorted by you' : auto.length > 0 ? 'Filled in for you' : 'Changed by you'}</p>
         {[...givers].map(([from, values]) => (
           <div key={from}>
             {from && <p className="[overflow-wrap:anywhere]">{from}</p>}

@@ -12,6 +12,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	cashflowstore "github.com/aurimasniekis/go-ledger/internal/store/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/store/sqlvalue"
 )
 
@@ -55,9 +56,9 @@ func CountableSQL(alias string) string {
 var countableWhere = CountableSQL("bank_transactions")
 
 // transactionWhere builds the WHERE terms of q's filters (not its cursor).
-// possible is the set [banking.TransferPossible] selects; it is only read
-// when q asks for it.
-func transactionWhere(q banking.TransactionListQuery, possible map[banking.TransactionID]bool) (where []string, args []any, err error) {
+// transfers is what the own-transfer rule says; it is only read when q needs
+// it ([needsTransfers]).
+func transactionWhere(q banking.TransactionListQuery, transfers cashflow.Transfers) (where []string, args []any, err error) {
 	if len(q.IDs) > 0 {
 		// One bound parameter however many IDs a category or merchant
 		// filter selected.
@@ -111,8 +112,11 @@ func transactionWhere(q banking.TransactionListQuery, possible map[banking.Trans
 			case banking.TransferOwn, banking.TransferNotOwn:
 				alts = append(alts, "EXISTS (SELECT 1 FROM transaction_transfer_marks tm WHERE tm.transaction_id = bank_transactions.id AND tm.mark = ?)")
 				args = append(args, string(f))
-			case banking.TransferPossible:
-				ids, err := idsJSON(possible)
+			case banking.TransferPossible, banking.TransferLeftOut:
+				ids, err := transferIDs(transfers.Check)
+				if f == banking.TransferLeftOut {
+					ids, err = transferIDs(transfers.LeftOut)
+				}
 				if err != nil {
 					return nil, nil, err
 				}
@@ -157,7 +161,12 @@ func transactionWhere(q banking.TransactionListQuery, possible map[banking.Trans
 	}
 	inList(readingSQL, q.Readings, &where, &args)
 	if q.Counted != nil {
-		counted := countableWhere + " AND NOT EXISTS (SELECT 1 FROM transaction_transfer_marks tm WHERE tm.transaction_id = bank_transactions.id AND tm.mark = 'own_transfer')"
+		ids, err := transferIDs(transfers.LeftOut)
+		if err != nil {
+			return nil, nil, err
+		}
+		counted := countableWhere + " AND bank_transactions.id NOT IN (SELECT value FROM json_each(?))"
+		args = append(args, ids)
 		if *q.Counted {
 			where = append(where, counted)
 		} else {
@@ -165,7 +174,7 @@ func transactionWhere(q banking.TransactionListQuery, possible map[banking.Trans
 		}
 	}
 	if q.SetApart != nil {
-		apart := "coalesce((" + kindSQL + "), '') IN ('cash', 'own_transfer')"
+		apart := "coalesce((" + kindSQL + "), '') = 'cash'"
 		if !*q.SetApart {
 			apart = "NOT " + apart
 		}
@@ -199,86 +208,50 @@ func idsList(ids []banking.TransactionID) (string, error) {
 	return string(b), err
 }
 
-// idsJSON is a JSON array of the IDs in set, for json_each: one bound
-// parameter however many IDs there are.
-func idsJSON(set map[banking.TransactionID]bool) (string, error) {
-	ids := make([]string, 0, len(set))
-	for id, in := range set {
-		if in {
-			ids = append(ids, string(id))
-		}
-	}
-	slices.Sort(ids)
-	b, err := json.Marshal(ids)
-	return string(b), err
+// needsTransfers reports whether q filters by what the own-transfer rule says.
+func needsTransfers(q banking.TransactionListQuery) bool {
+	return q.Counted != nil || slices.Contains(q.Transfers, banking.TransferPossible) || slices.Contains(q.Transfers, banking.TransferLeftOut)
 }
 
-// wantsPossible reports whether q filters by the possible-transfer suggestion.
-func wantsPossible(q banking.TransactionListQuery) bool {
-	return slices.Contains(q.Transfers, banking.TransferPossible)
-}
-
-// possibleTx returns the transactions placed from from through to (a zero end
-// is unbounded) that are one side of a possible transfer, from the rows of
-// [cashflow.PairSpan] of that span: the cash flow's pairing, so a list, its
-// counts and the cash flow agree.
-func possibleTx(ctx context.Context, tx *sql.Tx, from, to calendar.Date) (map[banking.TransactionID]bool, error) {
+// transfersTx applies the one rule of own transfers ([cashflow.FindTransfers])
+// to the transactions placed from from through to (a zero end is unbounded),
+// from the rows of [cashflow.PairSpan] of that span, so a list, its counts and
+// the figures agree. Rows outside from..to are decided from too few of their
+// neighbours; every caller only asks about rows inside it.
+func transfersTx(ctx context.Context, tx *sql.Tx, from, to calendar.Date) (cashflow.Transfers, error) {
 	span, err := cashflow.PairSpan(cashflow.Span{From: from, To: to})
 	if err != nil {
-		return nil, err
+		return cashflow.Transfers{}, err
 	}
-	// Only countable, unmarked rows can pair; the others are left out here.
-	where := []string{CountableSQL("bank_transactions"), "NOT EXISTS (SELECT 1 FROM transaction_transfer_marks tm WHERE tm.transaction_id = bank_transactions.id)"}
-	var args []any
-	if !span.From.IsZero() {
-		where = append(where, placingDate+" >= ?")
-		args = append(args, span.From.String())
-	}
-	if !span.To.IsZero() {
-		where = append(where, placingDate+" <= ?")
-		args = append(args, span.To.String())
-	}
-	rows, err := tx.QueryContext(ctx, "SELECT bank_transactions.id, bank_transactions.account_id, bank_transactions.source_amount, bank_transactions.source_currency, "+placingDate+
-		" FROM bank_transactions WHERE "+strings.Join(where, " AND "), args...)
+	rows, err := cashflowstore.Rows(ctx, tx, span.From, span.To)
 	if err != nil {
-		return nil, fmt.Errorf("bankfacts: read possible transfers: %w", err)
+		return cashflow.Transfers{}, err
 	}
-	defer func() { _ = rows.Close() }()
-	var facts []cashflow.Row
-	for rows.Next() {
-		r := cashflow.Row{Status: banking.StatusBooked}
-		var amt sqlvalue.Amount
-		var cur sqlvalue.Currency
-		var date sqlvalue.Date
-		if err := rows.Scan(&r.ID, &r.AccountID, &amt, &cur, &date); err != nil {
-			return nil, fmt.Errorf("bankfacts: read possible transfer: %w", err)
-		}
-		if r.Amount, err = sqlvalue.Money(amt, cur); err != nil {
-			return nil, err
-		}
-		r.Date = date.Date
-		facts = append(facts, r)
+	return cashflow.FindTransfers(rows), nil
+}
+
+// transferIDs is a JSON array of the IDs of a set, for json_each.
+func transferIDs[V any](set map[banking.TransactionID]V) (string, error) {
+	ids := make([]banking.TransactionID, 0, len(set))
+	for id := range set {
+		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	// The set may name rows outside from..to (decided from too few of their
-	// neighbours); every caller only asks about rows inside it.
-	return cashflow.PossibleTransfers(facts), nil
+	slices.Sort(ids)
+	return idsList(ids)
 }
 
 // ListTransactions implements [banking.Reader].
 func (s *Store) ListTransactions(ctx context.Context, q banking.TransactionListQuery) ([]banking.TransactionRecord, error) {
 	var out []banking.TransactionRecord
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		var possible map[banking.TransactionID]bool
-		if wantsPossible(q) {
+		var transfers cashflow.Transfers
+		if needsTransfers(q) {
 			var err error
-			if possible, err = possibleTx(ctx, tx, q.From, q.To); err != nil {
+			if transfers, err = transfersTx(ctx, tx, q.From, q.To); err != nil {
 				return err
 			}
 		}
-		where, args, err := transactionWhere(q, possible)
+		where, args, err := transactionWhere(q, transfers)
 		if err != nil {
 			return err
 		}
@@ -340,15 +313,18 @@ func (s *Store) ListTransactions(ctx context.Context, q banking.TransactionListQ
 		if err := transferMarksTx(ctx, tx, out); err != nil {
 			return err
 		}
-		return possibleFlagsTx(ctx, tx, out, possible)
+		var known *cashflow.Transfers
+		if needsTransfers(q) {
+			known = &transfers
+		}
+		return transferFlagsTx(ctx, tx, out, known)
 	})
 	return out, err
 }
 
-// possibleFlagsTx sets PossibleOwnTransfer on the records. known is a set
-// already read for a span covering them, or nil to read one for the span of
-// the records' dates.
-func possibleFlagsTx(ctx context.Context, tx *sql.Tx, recs []banking.TransactionRecord, known map[banking.TransactionID]bool) error {
+// transferFlagsTx sets PossibleOwnTransfer and LeftOutBy on the records.
+// known covers them, or is nil to apply the rule to the span of their dates.
+func transferFlagsTx(ctx context.Context, tx *sql.Tx, recs []banking.TransactionRecord, known *cashflow.Transfers) error {
 	if len(recs) == 0 {
 		return nil
 	}
@@ -361,13 +337,15 @@ func possibleFlagsTx(ctx context.Context, tx *sql.Tx, recs []banking.Transaction
 				to = d
 			}
 		}
-		var err error
-		if known, err = possibleTx(ctx, tx, from, to); err != nil {
+		t, err := transfersTx(ctx, tx, from, to)
+		if err != nil {
 			return err
 		}
+		known = &t
 	}
 	for i := range recs {
-		recs[i].PossibleOwnTransfer = known[recs[i].ID]
+		recs[i].PossibleOwnTransfer = known.Check[recs[i].ID]
+		recs[i].LeftOutBy = string(known.LeftOut[recs[i].ID])
 	}
 	return nil
 }
@@ -406,27 +384,32 @@ func transferMarksTx(ctx context.Context, tx *sql.Tx, recs []banking.Transaction
 func (s *Store) CountTransactions(ctx context.Context, q banking.TransactionListQuery) (banking.TransactionCounts, error) {
 	var c banking.TransactionCounts
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		// The possible set is needed for its own count whatever the filters.
-		possible, err := possibleTx(ctx, tx, q.From, q.To)
+		// The rule is needed for its own counts whatever the filters.
+		transfers, err := transfersTx(ctx, tx, q.From, q.To)
 		if err != nil {
 			return err
 		}
-		where, args, err := transactionWhere(q, possible)
+		where, args, err := transactionWhere(q, transfers)
 		if err != nil {
 			return err
 		}
-		ids, err := idsJSON(possible)
+		possible, err := transferIDs(transfers.Check)
+		if err != nil {
+			return err
+		}
+		left, err := transferIDs(transfers.LeftOut)
 		if err != nil {
 			return err
 		}
 		query := "SELECT count(*), coalesce(sum(bank_transactions.booking_status = 'pending'), 0), " +
 			"coalesce(sum((" + matchStateSQL + ") = 'suggested'), 0), coalesce(sum((" + matchStateSQL + ") = 'unmatched'), 0), " +
 			"coalesce(sum(EXISTS (SELECT 1 FROM transaction_transfer_marks tm WHERE tm.transaction_id = bank_transactions.id AND tm.mark = 'own_transfer')), 0), " +
+			"coalesce(sum(bank_transactions.id IN (SELECT value FROM json_each(?))), 0), " +
 			"coalesce(sum(bank_transactions.id IN (SELECT value FROM json_each(?))), 0) FROM bank_transactions"
 		if len(where) > 0 {
 			query += " WHERE " + strings.Join(where, " AND ")
 		}
-		err = tx.QueryRowContext(ctx, query, append([]any{ids}, args...)...).Scan(&c.Total, &c.Pending, &c.Suggested, &c.Unmatched, &c.OwnTransfer, &c.PossibleOwnTransfer)
+		err = tx.QueryRowContext(ctx, query, append([]any{possible, left}, args...)...).Scan(&c.Total, &c.Pending, &c.Suggested, &c.Unmatched, &c.OwnTransfer, &c.PossibleOwnTransfer, &c.LeftOut)
 		if err != nil {
 			return fmt.Errorf("bankfacts: count transactions: %w", err)
 		}

@@ -689,24 +689,23 @@ describe('Home', () => {
       expect(within(notes).getByTestId('flow-' + kind + '-note-booked')).toBeInTheDocument()
     }
     for (const [tile, kind, side] of [[moneyIn, 'in', 't-in'], [moneyOut, 'out', 't-out']] as const) {
-      expect(within(tile).getByTestId('flow-' + kind + '-note-marked')).toHaveTextContent('250.00 EUR marked as own transfers left out')
+      expect(within(tile).getByTestId('flow-' + kind + '-note-left-out')).toHaveTextContent('Own transfers left out: 250.00 EUR by you')
       const possible = within(tile).getByTestId('flow-' + kind + '-note-possible')
-      expect(possible).toHaveTextContent('May include transfers between your accounts: 1 possible, 100.00 EUR')
+      expect(possible).toHaveTextContent('Still counted, may be own transfers: 100.00 EUR')
       expect(within(possible).getByRole('link', { name: 'Check the 100.00 EUR transfer, 16 Nov' })).toHaveAttribute('href', '/transactions/' + side)
     }
     // No change chip, percentage or difference anywhere in the tiles.
     for (const t of [moneyIn, moneyOut]) expect(t.textContent).not.toMatch(/%|vs |\bnet\b|\+\s?\d|−/)
   })
 
-  it('says transfers count until marked when nothing is marked, and names a completed month', async () => {
+  it('says nothing about transfers when there are none, and names a completed month', async () => {
     const cf = homeCashFlow({ partial_month: false, month: '2026-10', period: { from: '2026-10-01', to: '2026-10-31' }, compare_to: { from: '2026-09-01', to: '2026-09-30' },
       currencies: [flowCurrency('EUR', { money_in: { amount: '10.00', currency: 'EUR' } })] })
     calls = installApi(routes({ 'GET /api/v1/cash-flow': ok(cf) }))
     renderApp('/')
     const moneyIn = await screen.findByRole('region', { name: /^Money in/ })
     expect(await within(moneyIn).findByTestId('flow-in-note-booked')).toHaveTextContent(/^Booked only$/)
-    expect(within(moneyIn).getByTestId('flow-in-note-transfers')).toHaveTextContent('May include transfers between your accounts until you mark them')
-    expect(within(screen.getByRole('region', { name: /^Money out/ })).getByTestId('flow-out-note-transfers')).toBeInTheDocument()
+    expect(within(moneyIn).queryByTestId('flow-in-note-possible')).toBeNull()
     expect(within(moneyIn).getByText('all accounts · October')).toBeInTheDocument()
     expect(within(moneyIn).getByTestId('flow-in-compare')).toHaveTextContent(/^Previous month \(September\): /)
     // One currency: no further row, so no rule between the figure and the notes.

@@ -48,10 +48,12 @@ type programJSON struct {
 }
 
 // waitingJSON counts what the assistant has not read: new ones came since the
-// consent, old ones wait for a person.
+// consent, old ones wait for a person. Tried ones it read before and could not
+// settle; they are in neither.
 type waitingJSON struct {
-	New int `json:"new"`
-	Old int `json:"old"`
+	New   int `json:"new"`
+	Old   int `json:"old"`
+	Tried int `json:"tried"`
 }
 
 // usageJSON is the use so far. Costs are decimal US dollars as the program
@@ -137,7 +139,7 @@ func registerAssistant(s *Server, st SortingStore, run Sorter) {
 		}
 		out := assistantJSON{Enabled: a.Enabled, Reason: a.Reason, Until: a.Until, Model: a.Model, Credential: a.Credential, KeySet: a.KeySet, TokenSet: a.TokenSet, AfterRefresh: a.AfterRefresh,
 			Program: programJSON{Version: strPtr(a.ProgramVersion), State: "missing"},
-			Waiting: waitingJSON{New: a.Waiting.New, Old: a.Waiting.Old},
+			Waiting: waitingJSON{New: a.Waiting.New, Old: a.Waiting.Old, Tried: a.Waiting.Tried},
 			Usage: usageJSON{Today: a.Usage.Today, DailyLimit: a.DailyLimit, Month: a.Usage.Month,
 				MonthlyCost: sorting.Dollars(a.Usage.MonthlyMicro), MonthlyCostLimit: sorting.Dollars(a.MonthlyLimitMicro)}}
 		switch {

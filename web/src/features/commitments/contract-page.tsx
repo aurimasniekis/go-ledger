@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, useLayoutEffect, useRef } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Check, Pencil } from 'lucide-react'
 import { AmountInput } from '@/components/amount-input'
@@ -200,18 +200,34 @@ const WORD: Record<ContractPaymentStatus, string> = { paid: 'Paid', paid_before:
 /** An open payment with something recorded against it is partly paid, not without a record. */
 const wordOf = (p: ContractPayment) => (p.status === 'open' && Number(p.outstanding.amount) < Number(p.amount.amount) ? 'Partly paid' : WORD[p.status])
 
+/** The year stays in sight when the grid is moved sideways, as on a phone. */
+const YEAR_COLUMN = 'sticky left-0 z-10 bg-surface pr-1'
+
 /** Every payment as a year by month grid; a month with two shows both. */
 function Calendar({ payments, next }: { payments: ContractPayment[]; next: ContractPayment | null }) {
   const years = [...new Set(payments.map((p) => p.month.slice(0, 4)))]
+  // Where the contract stands now: its latest payment that is not still to come, else the next one.
+  const present = [...payments].reverse().find((p) => p.status !== 'to_come') ?? next
+  const box = useRef<HTMLDivElement>(null)
+  // A grid wider than a phone opens with that payment in sight, not at January.
+  useLayoutEffect(() => {
+    const el = box.current
+    const cell = el?.querySelector('[data-present]')
+    if (!el || !cell || el.scrollWidth <= el.clientWidth) return
+    const at = cell.getBoundingClientRect()
+    // Centred in what the year column leaves free.
+    const years = el.querySelector('tbody th')?.getBoundingClientRect().width ?? 0
+    el.scrollLeft += at.left - el.getBoundingClientRect().left - years - (el.clientWidth - years - at.width) / 2
+  }, [present?.number])
   return (
     <Section title="Every payment">
       <p className="mb-2 text-xs text-muted-foreground">A tick is paid, the outlined number is the next one, a plain number is still to come; ! has passed and is not paid in full.</p>
-      <div className="relative overflow-x-auto">
+      <div ref={box} className="relative overflow-x-auto">
         <table className="w-full min-w-[32rem] border-separate border-spacing-1 text-label">
           <caption className="sr-only">Every payment of the contract by year and month</caption>
           <thead>
             <tr>
-              <th scope="col">
+              <th scope="col" className={YEAR_COLUMN}>
                 <span className="sr-only">Year</span>
               </th>
               {MONTH_NAMES.map((m) => (
@@ -226,7 +242,7 @@ function Calendar({ payments, next }: { payments: ContractPayment[]; next: Contr
           <tbody>
             {years.map((y) => (
               <tr key={y}>
-                <th scope="row" className="text-left font-semibold">
+                <th scope="row" className={cn(YEAR_COLUMN, 'text-left font-semibold')}>
                   {y}
                 </th>
                 {MONTH_NAMES.map((name, i) => {
@@ -244,6 +260,7 @@ function Calendar({ payments, next }: { payments: ContractPayment[]; next: Contr
                             <span
                               key={p.number}
                               data-status={isNext ? 'next' : p.status}
+                              data-present={present?.number === p.number || undefined}
                               title={`Payment ${p.number}, ${p.date}: ${word}`}
                               className={cn(
                                 'grid h-8 place-items-center rounded-lg border',

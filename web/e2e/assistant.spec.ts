@@ -186,7 +186,7 @@ async function stub(page: Page, o: Opts = {}) {
   const WAITS = { ...third, transaction: { ...third.transaction, id: 'waits', text: 'ORNVIK STUDIO 44', merchant_id: null, merchant_name: null, title: 'Ornvik Studio 44' } }
   const rows = () => [WAITS, ...QUESTIONS()].map(listed).sort((a, b) => b.date.localeCompare(a.date))
   await page.route(/\/api\/v1\/transactions(\?.*)?$/, (r) => list(r, rows()))
-  await page.route(/\/api\/v1\/transactions\/counts/, (r) => json(r, { total: 4, pending: 0, suggested: 0, unmatched: 4, matches_redacted: false, own_transfer: 0, possible_own_transfer: 0 }))
+  await page.route(/\/api\/v1\/transactions\/counts/, (r) => json(r, { total: 4, pending: 0, suggested: 0, unmatched: 4, matches_redacted: false, own_transfer: 0, own_transfer_left_out: 0, possible_own_transfer: 0 }))
   await page.route(/\/api\/v1\/transactions\/(q\d|waits)$/, (r) => json(r, rows().find((x) => r.request().url().endsWith('/' + x.id))))
   await page.route('**/api/v1/transactions/q2/*', (r) => (r.request().url().endsWith('/answer') ? r.fallback() : json(r, { code: 'not_found', message: 'none', request_id: 'r' }, 404)))
   const organised = () => ({ object_type: 'transaction', object_id: 'q2', category: s.own ? { category: CATS.find((c) => c.id === s.own), origin: 'user', source: null, by: { kind: 'user', user_id: 'u1', via: 'session' }, at: now, inherited: false } : null, labels: [], removed_labels: [], buckets: [] })

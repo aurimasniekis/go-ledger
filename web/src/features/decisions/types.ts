@@ -108,6 +108,8 @@ export interface Alert {
   facts: Record<string, string>
   /** Ledger's own wording of the facts. */
   message: string
+  /** What it is about, named; null when there is nothing to name or it may not be told. */
+  subject?: { name: string; commitment_id?: string; every_months?: number; logo_url?: string; icon?: string; color?: string } | null
   /** Optional extra wording from a model, never a replacement for message. */
   model_text: (ModelRef & { text: string; provenance: string }) | null
   state: AlertState

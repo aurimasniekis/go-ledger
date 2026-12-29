@@ -79,7 +79,7 @@ function Breakdown({ group = 'category', month: asked, range = 1, currency, toda
           const cur = data.currencies.find((c) => c.currency === currency) ?? data.currencies[0]
           if (!cur) return <NothingSpent data={data} month={month} />
           const lines = group === 'category' ? families(cur.lines) : cur.lines.map((top) => ({ top, children: [] as SpendingLine[] }))
-          const none = cur.uncategorised.count > 0 && group === 'category' ? cur.uncategorised : null
+          const none = (size(cur.uncategorised.money_out) > 0 || size(cur.uncategorised.money_back) > 0) && group === 'category' ? cur.uncategorised : null
           const top = largest([...cur.lines, ...(none ? [none] : [])])
           return (
             <>

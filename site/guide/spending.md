@@ -1,6 +1,6 @@
 # Spending, budgets and contracts
 
-**Spending** shows where the money went, from your imported transactions. Money you marked as moved between your own accounts is left out. Cash withdrawals, and payments read as moves between your own accounts that you have not marked, are set apart: they are lines of their own and part of the total. Currencies are never added together.
+**Spending** shows where the money went, from your imported transactions. [Money moved between your own accounts](/guide/accounts-transactions#own-transfers) is left out, and the page says how much, whether you or the assistant said so, with a link to those payments. Cash withdrawals are set apart: a line of their own and part of the total. Currencies are never added together.
 
 ## The overview
 
@@ -10,7 +10,7 @@ The month's money out, compared with the month before up to the same day, then t
 - **Labels overlap.** A payment can carry several, so lines by label do not add up to a total and are never drawn as parts of a whole.
 - **A line opens its payments**, the ones it counted and no others, and its twelve months. A line beside a category, label or merchant stays within it. The twelve months can be stacked by category or by merchant.
 - A payment's panel shows the contract it is part of, and the page of categories and labels shows what each cost this month.
-- Money back (a refund) is shown separately, as "came back", and is not taken off what you spent. A budget's "used" does take it off.
+- A refund is shown separately, as "came back", and is not taken off what you spent. A budget's "used" does take it off. Only a payment whose type is **refund** counts as one: a salary or another receipt does not, and neither does a refund that nothing has typed as such.
 - The page says when bank data is old or does not reach back far enough.
 
 In **Ghost mode** no amount is shown, on chart axes and in their text either.
@@ -32,7 +32,7 @@ What your recorded [commitments](/guide/commitments) come to in an average month
 
 ## Seen in your transactions
 
-At least three payments to one payee, of nearly the same amount and a month or more apart, are offered as a commitment. **Weekly series are not proposed.** Nothing is created until you save it:
+At least three payments to one payee, of nearly the same amount and a month or more apart, are offered as a commitment. **Weekly series are not proposed.** Own transfers are not, and a series is no longer offered once a commitment stands for it: one of a similar amount under the payee's name, or, under any name, one that at least one of its payments is confirmed to have paid. Two costs of the same amount stay two proposals. Nothing is created until you save it:
 
 - **Add as recurring** fills in the commitment form, which you check and save.
 - **It has an end** does the same and then opens the contract.

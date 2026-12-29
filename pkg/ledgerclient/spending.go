@@ -67,17 +67,33 @@ type SpendingPrevious struct {
 	Days      []SpendingDay  `json:"days"`
 }
 
+// SpendingLeft is money left out as moves between own accounts.
+type SpendingLeft struct {
+	MoneyOut  Money `json:"money_out"`
+	MoneyBack Money `json:"money_back"`
+	Count     int   `json:"count"`
+}
+
+// SpendingOwnTransfers is what was left out as own transfers; ByAssistant is
+// the part of it the assistant's kind of payment left out.
+type SpendingOwnTransfers struct {
+	SpendingLeft
+	ByAssistant SpendingLeft `json:"by_assistant"`
+}
+
 // SpendingCurrency is the spending of one currency.
 type SpendingCurrency struct {
 	Currency string `json:"currency"`
 	SpendingAmounts
-	Months               []SpendingMonth   `json:"months"`
-	Lines                []SpendingLine    `json:"lines"`
-	Uncategorised        SpendingLine      `json:"uncategorised"`
-	SetApart             []SpendingLine    `json:"set_apart"`
-	PossibleOwnTransfers int               `json:"possible_own_transfers"`
-	Days                 []SpendingDay     `json:"days,omitempty"`
-	Previous             *SpendingPrevious `json:"previous,omitempty"`
+	Months               []SpendingMonth `json:"months"`
+	Lines                []SpendingLine  `json:"lines"`
+	Uncategorised        SpendingLine    `json:"uncategorised"`
+	SetApart             []SpendingLine  `json:"set_apart"`
+	PossibleOwnTransfers int             `json:"possible_own_transfers"`
+	// OwnTransfersLeftOut are in no line and not in the total.
+	OwnTransfersLeftOut SpendingOwnTransfers `json:"own_transfers_left_out"`
+	Days                []SpendingDay        `json:"days,omitempty"`
+	Previous            *SpendingPrevious    `json:"previous,omitempty"`
 }
 
 // SpendingCoverage says how complete the figures can be.

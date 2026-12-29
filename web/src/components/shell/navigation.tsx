@@ -397,7 +397,8 @@ export function AreaNav() {
       el.removeEventListener('scroll', update)
       window.removeEventListener('resize', update)
     }
-  }, [pathname, pageKey])
+    // The counts arrive after the row and widen it: the current page is brought into view again.
+  }, [pathname, pageKey, attention])
   if (!area || !pages) return null
   return (
     <nav

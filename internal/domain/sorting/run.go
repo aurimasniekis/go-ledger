@@ -221,7 +221,9 @@ type Usage struct {
 
 // Waiting is how many transactions the assistant has not read: New came since
 // the consent and are read by themselves, Old only when a person starts it.
-type Waiting struct{ New, Old int }
+// Tried are those it read before and could not settle: they wait for another
+// try, whenever they came, and are in neither New nor Old.
+type Waiting struct{ New, Old, Tried int }
 
 // Question is something the assistant asked the person about a transaction.
 type Question struct {

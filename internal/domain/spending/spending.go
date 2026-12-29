@@ -2,7 +2,8 @@
 // (ADR-0124): per currency, by category, label or merchant, for whole months.
 // It counts what the cash flow counts ([cashflow.Counts]) on the same placing
 // date, so for a month and currency the category lines, "no category" and the
-// lines set apart add up to the cash flow's money out. Nothing is converted and
+// line set apart add up to the cash flow's money out. Own transfers are left
+// out by the cash flow's rule ([cashflow.FindTransfers]). Nothing is converted and
 // currencies are never added together.
 package spending
 
@@ -15,10 +16,11 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+	"github.com/aurimasniekis/go-ledger/internal/domain/presentation"
 )
 
 // Notice is what every presentation of spending should show with it.
-const Notice = "Worked out from booked transactions, per currency; nothing is converted. Money marked as moved between your own accounts is left out. " +
+const Notice = "Worked out from booked transactions, per currency; nothing is converted. Money moved between your own accounts is left out when you marked it, or when its kind says so and its other side is in another of your accounts. " +
 	"It is a record of what was spent, never a statement of money that is safe to spend."
 
 // MaxMonths is the longest span of one request.
@@ -40,14 +42,12 @@ const (
 // Valid reports whether g is a known grouping.
 func (g GroupBy) Valid() bool { return g == ByCategory || g == ByLabel || g == ByMerchant }
 
-// Kinds of payment that are lines of their own, never spending in a shop.
-const (
-	KindCash        = "cash"
-	KindOwnTransfer = "own_transfer"
-)
+// KindCash is the kind of payment that is a line of its own, never spending in
+// a shop.
+const KindCash = "cash"
 
 // SetApartKinds lists the kinds that are set apart, in the order of the lines.
-func SetApartKinds() []string { return []string{KindCash, KindOwnTransfer} }
+func SetApartKinds() []string { return []string{KindCash} }
 
 var (
 	// ErrSpan: the months are not an ordered span of at most [MaxMonths].
@@ -279,9 +279,12 @@ type Currency struct {
 	// SetApart are cash and own transfers, not part of any line or of None
 	// when grouping by category or merchant; empty when grouping by label.
 	SetApart []Line
-	// PossibleOwnTransfers counts the transactions of the span in a possible
-	// transfer pair; they are still counted.
+	// PossibleOwnTransfers counts the transactions of the span that may be own
+	// transfers ([cashflow.Transfers.Check]); they are still counted.
 	PossibleOwnTransfers int
+	// LeftOut are the own transfers of the span, not in Total or any line;
+	// LeftOutByAssistant are those of them the assistant's kind left out.
+	LeftOut, LeftOutByAssistant Amounts
 	// Days and Previous are set for a span of one month.
 	Days     []Day
 	Previous *Previous
@@ -322,7 +325,9 @@ func (b *builder) line(key string) *Line {
 
 func (b *builder) amounts() Amounts { return Amounts{Out: b.zero, Back: b.zero} }
 
-func (a *Amounts) add(m money.Money) error {
+// add counts one transaction. Money out is added to Out; of money in, only a
+// refund comes back: a salary or another receipt is neither.
+func (a *Amounts) add(m money.Money, refund bool) error {
 	a.Count++
 	var err error
 	switch m.Sign() {
@@ -330,24 +335,27 @@ func (a *Amounts) add(m money.Money) error {
 		a.Payments++
 		a.Out, err = a.Out.Add(m.Abs())
 	case 1:
-		a.Back, err = a.Back.Add(m)
+		if refund {
+			a.Back, err = a.Back.Add(m)
+		}
 	}
 	return err
 }
 
-func (l *Line) add(month int, m money.Money) error {
-	if err := l.Amounts.add(m); err != nil {
+func (l *Line) add(month int, m money.Money, refund bool) error {
+	if err := l.Amounts.add(m, refund); err != nil {
 		return err
 	}
-	return l.Months[month].add(m)
+	return l.Months[month].add(m, refund)
 }
 
 type currencyBuild struct {
 	builder
-	total, none *Line
-	lines       map[string]*Line
-	apart       map[string]*Line
-	days, prior map[calendar.Date]money.Money
+	total, none  *Line
+	left, leftAI Amounts
+	lines        map[string]*Line
+	apart        map[string]*Line
+	days, prior  map[calendar.Date]money.Money
 }
 
 // Compute derives the spending the query selects.
@@ -422,16 +430,36 @@ func Compute(in Input) (Result, error) {
 		cb := &currencyBuild{builder: builder{months: months, index: index, cur: c, zero: zero},
 			lines: map[string]*Line{}, apart: map[string]*Line{}, days: map[calendar.Date]money.Money{}, prior: map[calendar.Date]money.Money{}}
 		cb.total, cb.none = cb.line(""), cb.line("")
+		cb.left, cb.leftAI = cb.amounts(), cb.amounts()
 		by[c.Code()] = cb
 		return cb, nil
 	}
-	rows := make([]cashflow.Row, 0, len(in.Facts.Rows))
+	// The rule reads every account: the other side of a transfer may be on
+	// one the query leaves out.
+	transfers := cashflow.FindTransfers(in.Facts.Rows)
+	paired := map[string]int{}
 	for _, r := range in.Facts.Rows {
 		if !selected(r.AccountID) || !q.Currency.IsZero() && r.Amount.Currency() != q.Currency {
 			continue
 		}
-		rows = append(rows, r)
-		if !cashflow.Counts(r) || !q.keeps(in.Info[r.ID], in.Parents) {
+		if transfers.Check[r.ID] && span.Contains(r.Date) {
+			paired[r.Amount.Currency().Code()]++
+		}
+		if by := transfers.LeftOut[r.ID]; by != "" && span.Contains(r.Date) && transferKeeps(q, in.Info[r.ID], in.Parents) {
+			cb, err := get(r.Amount.Currency())
+			if err != nil {
+				return Result{}, err
+			}
+			if err := cb.left.add(r.Amount, true); err != nil {
+				return Result{}, err
+			}
+			if by == cashflow.LeftByAssistant {
+				if err := cb.leftAI.add(r.Amount, true); err != nil {
+					return Result{}, err
+				}
+			}
+		}
+		if !transfers.Counts(r) || !q.keeps(in.Info[r.ID], in.Parents) {
 			continue
 		}
 		inSpan := span.Contains(r.Date)
@@ -460,24 +488,25 @@ func Compute(in Input) (Result, error) {
 			continue
 		}
 		m := index[r.Date.YearMonth()]
-		if err := cb.total.add(m, r.Amount); err != nil {
+		info := in.Info[r.ID]
+		refund := info.Kind == string(presentation.KindRefund)
+		if err := cb.total.add(m, r.Amount, refund); err != nil {
 			return Result{}, err
 		}
-		info := in.Info[r.ID]
 		if q.GroupBy != ByLabel && slices.Contains(SetApartKinds(), info.Kind) {
 			l := cb.apart[info.Kind]
 			if l == nil {
 				l = cb.line(info.Kind)
 				cb.apart[info.Kind] = l
 			}
-			if err := l.add(m, r.Amount); err != nil {
+			if err := l.add(m, r.Amount, refund); err != nil {
 				return Result{}, err
 			}
 			continue
 		}
 		keys := keysOf(q.GroupBy, info, in.Parents)
 		if len(keys) == 0 {
-			if err := cb.none.add(m, r.Amount); err != nil {
+			if err := cb.none.add(m, r.Amount, refund); err != nil {
 				return Result{}, err
 			}
 		}
@@ -490,16 +519,8 @@ func Compute(in Input) (Result, error) {
 				}
 				cb.lines[k] = l
 			}
-			if err := l.add(m, r.Amount); err != nil {
+			if err := l.add(m, r.Amount, refund); err != nil {
 				return Result{}, err
-			}
-		}
-	}
-	paired := map[string]int{}
-	for _, p := range cashflow.PossiblePairs(rows) {
-		for _, side := range []cashflow.PairSide{p.Out, p.In} {
-			if span.Contains(side.Date) {
-				paired[p.Amount.Currency().Code()]++
 			}
 		}
 	}
@@ -523,12 +544,16 @@ func Compute(in Input) (Result, error) {
 	}
 	for code, cb := range by {
 		// A currency seen only in the month before has nothing to show.
-		if cb.total.Count == 0 && len(cb.prior) == 0 {
+		if cb.total.Count == 0 && len(cb.prior) == 0 && cb.left.Count == 0 {
 			continue
 		}
 		c := Currency{Currency: cb.cur, Total: cb.total.Amounts, Months: cb.total.Months, Lines: make([]Line, 0, len(cb.lines)),
-			None: finish(cb.none), SetApart: []Line{}, PossibleOwnTransfers: paired[code]}
+			None: finish(cb.none), SetApart: []Line{}, PossibleOwnTransfers: paired[code], LeftOut: cb.left, LeftOutByAssistant: cb.leftAI}
 		for _, l := range cb.lines {
+			// A group of receipts only spent nothing and got nothing back.
+			if l.Out.IsZero() && l.Back.IsZero() {
+				continue
+			}
 			c.Lines = append(c.Lines, finish(l))
 		}
 		slices.SortFunc(c.Lines, func(a, b Line) int {
@@ -561,6 +586,13 @@ func Compute(in Input) (Result, error) {
 	}
 	slices.SortFunc(res.Currencies, func(a, b Currency) int { return strings.Compare(a.Currency.Code(), b.Currency.Code()) })
 	return res, nil
+}
+
+// transferKeeps says whether a narrowed query says what was left out of it: a
+// left-out payment is in no group's figures, so only the whole and a group it
+// would have been in name it.
+func transferKeeps(q Query, info Info, parents map[string]string) bool {
+	return !q.narrowed() || q.keeps(info, parents)
 }
 
 // days lists every date of the span with its money out, and their sum.

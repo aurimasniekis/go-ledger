@@ -20,7 +20,7 @@ import { AskDialog } from './ask-dialog'
 import { RunPanel } from './run-panel'
 import { WhyEmpty } from './why-empty'
 import { SuggestionCard, type Names } from './suggestion-card'
-import { AlertCard } from './alert-card'
+import { AlertCard, KIND } from './alert-card'
 import type { Alert, Suggestion } from './types'
 
 type View = 'review' | 'decided' | 'alerts' | 'closed-alerts'
@@ -87,7 +87,12 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
     const places = keepPlaces(settled && queue.settled ? queue.places : [], q.data, queue.saved)
     if (settled !== queue.settled || !samePlaces(places, queue.places)) setQueue({ ...queue, settled, places })
   }
-  const places = queue.view === view ? queue.places : []
+  const shown = queue.view === view ? queue.places : []
+  // Several kinds of alert stand under their kind; a card keeps its place within it.
+  const order = Object.keys(KIND)
+  const kindOf = (p: Place<Item>) => (p.item as Alert).kind
+  const grouped = isAlerts && new Set(shown.map(kindOf)).size > 1
+  const places = grouped ? [...shown].sort((a, b) => order.indexOf(kindOf(a)) - order.indexOf(kindOf(b))) : shown
   const onAnswered = useCallback((s: Item) => setQueue((c) => ({ ...c, settled: true, saved: { ...c.saved, [s.id]: s } })), [])
   const list = useRef<HTMLUListElement>(null)
   useKeepPlace(list, view)
@@ -218,6 +223,11 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
             The run that was asking is gone: Ledger restarted, so how it ended is not known. Nothing continues by itself.
           </p>
         )}
+        {view === 'alerts' && places.length > 0 && grants && (
+          <p className="text-small text-muted-foreground" data-testid="dismiss-note">
+            {holds(grants, 'decisions:write') ? 'Dismissing is final: it cannot be undone from here. A dismissed alert stays under Closed.' : 'Dismissing needs the decisions write grant.'}
+          </p>
+        )}
         {current_run && !isAlerts && <RunPanel key={current_run.id} run={current_run} grants={grants} offline={offline} />}
         <QueryState query={q} label={isAlerts ? 'alerts' : 'suggestions'}>
           {() =>
@@ -228,11 +238,12 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
             ) : (
               <>
                 <ul ref={list} className="space-y-3" aria-label={isAlerts ? (view === 'alerts' ? 'Open alerts' : 'Closed alerts') : view === 'review' ? 'Suggestions to review' : 'Decided suggestions'}>
-                  {places.map((p) => (
+                  {places.map((p, i) => (
                     <li key={p.id} data-place="">
+                      {grouped && (i === 0 || kindOf(places[i - 1]!) !== kindOf(p)) && <h2 className="mb-2 text-small font-semibold text-muted-foreground">{KIND[kindOf(p)]}</h2>}
                       <HeldHeight className="flex flex-col">
                         {isAlerts ? (
-                          <AlertCard alert={p.item as Alert} gone={p.gone} grants={grants} offline={offline} onAnswered={onAnswered} />
+                          <AlertCard alert={p.item as Alert} grouped={grouped} gone={p.gone} grants={grants} offline={offline} onAnswered={onAnswered} />
                         ) : (
                           <SuggestionCard suggestion={p.item as Suggestion} gone={p.gone} names={names} grants={grants} offline={offline} onAnswered={onAnswered} />
                         )}
@@ -267,7 +278,7 @@ function HowItWorks({ alerts }: { alerts: boolean }) {
     ? [
         [Bell, "An alert is Ledger's own notice about your data, worded from its facts."],
         [Bot, 'Wording a model adds is labelled with its provider and model and never replaces the message.'],
-        [BellOff, 'An alert closes by itself once it is no longer true. Dismissing is final; it stays in Closed.'],
+        [BellOff, 'An alert closes by itself once it no longer applies.'],
       ]
     : [
         [Sparkles, "A suggestion is a model's proposal: nothing is assigned until you accept it or give your own answer."],

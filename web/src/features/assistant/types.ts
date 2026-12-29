@@ -13,7 +13,7 @@ export interface Assistant {
   after_refresh: boolean
   program: { version: string | null; state: string }
   /** Transactions nobody read: new ones came since the consent, old ones wait for a run. */
-  waiting: { new: number; old: number }
+  waiting: { new: number; old: number; tried?: number }
   /** Transactions sent, repeats counted. Costs are US dollars, as Claude Code reports them; a session without a report counts as its maximum. */
   usage: { today: number; daily_limit: number; month: number; monthly_cost: string; monthly_cost_limit: string }
   run: SortingRun | null
