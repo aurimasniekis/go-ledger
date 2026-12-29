@@ -216,7 +216,8 @@ describe('the seed', () => {
 
   it('queues nothing to be sent anywhere', () => {
     assert.deepEqual(sql(demo.database, 'SELECT * FROM outbox'), [])
-    assert.deepEqual(sql(demo.database, "SELECT kind, state FROM alerts WHERE state <> 'open'"), [])
+    // A recurring payment found before the seed records its commitment closes again, as it would for a person.
+    assert.deepEqual(sql(demo.database, "SELECT kind, state FROM alerts WHERE state <> 'open' AND NOT (kind = 'recurring_found' AND state = 'resolved')"), [])
   })
 
   it('refuses to run a second time', async () => {
