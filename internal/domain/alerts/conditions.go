@@ -298,13 +298,33 @@ func (d *Detector) contracts(ctx context.Context, today calendar.Date, set Setti
 	return nil
 }
 
+// stopped says why the assistant stopped, by the code of the reason.
+var stopped = map[string]string{
+	"credential_refused": "The assistant stopped: Anthropic refused its credential.",
+	"billing":            "The assistant stopped: Anthropic refused for a billing reason, such as no credit.",
+	"rate_limited":       "The assistant stopped: Anthropic's rate limit was reached. It goes on by itself.",
+	"limit_daily":        "The assistant stopped: its daily limit of transactions was reached. It goes on the next day.",
+	"limit_monthly_cost": "The assistant stopped: its monthly cost limit was reached.",
+}
+
+// AssistantStopped is the condition for an assistant its provider or a limit
+// stopped.
+func AssistantStopped(stop AssistantStop) (Condition, bool) {
+	msg, ok := stopped[stop.Reason]
+	if !ok {
+		msg = "The assistant stopped."
+	}
+	return Condition{Kind: KindAssistantStopped, ObjectType: ObjectJob, ObjectID: "assistant", Key: "assistant_stopped:" + stop.Since,
+		Facts: map[string]string{"reason": stop.Reason}, Message: msg}, stop.Stopped
+}
+
 func (d *Detector) assistant(ctx context.Context, _ calendar.Date, _ Settings, f found) error {
 	stop, err := d.Assistant.Stop(ctx)
-	if err != nil || !stop.Stopped {
+	if err != nil {
 		return err
 	}
-	f.add(KindAssistantStopped, Condition{Kind: KindAssistantStopped, ObjectType: ObjectJob, ObjectID: "assistant", Key: "assistant_stopped:" + stop.Since,
-		Facts: map[string]string{"reason": stop.Reason}, Message: "The assistant stopped: its token was refused or a limit was reached."}, true)
+	cond, ok := AssistantStopped(stop)
+	f.add(KindAssistantStopped, cond, ok)
 	return nil
 }
 

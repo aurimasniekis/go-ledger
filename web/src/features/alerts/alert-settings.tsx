@@ -63,26 +63,35 @@ const SELECT =
   'mx-1 h-11 rounded-lg border border-border-control bg-surface px-2 text-small font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60 lg:h-8'
 
 function Value({ k, disabled, save }: { k: AlertKindState; disabled: boolean; save: (patch: Record<string, unknown>) => void }) {
-  const [typed, setTyped] = useState<string | null>(null)
+  const [typed, setTyped] = useState<{ amount?: string; currency?: string }>({})
   if (k.unit === 'amount') {
-    const amount = typed ?? k.amount ?? ''
+    const amount = typed.amount ?? k.amount ?? ''
+    const currency = typed.currency ?? k.currency ?? ''
+    // The two are one value: they are saved together, when both are left.
     const done = () => {
-      if (typed !== null && typed.trim() !== k.amount) save({ amount: typed.trim() })
-      setTyped(null)
+      const next = { amount: amount.trim(), currency: currency.trim().toUpperCase() }
+      if (next.amount !== (k.amount ?? '') || next.currency !== (k.currency ?? '')) save(next)
+      setTyped({})
     }
     return (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && done()} onKeyDown={(e) => e.key === 'Enter' && done()}>
         <AmountInput
           as={Input}
           aria-label={`${k.title}: amount`}
           className="mx-1 inline-block h-11 w-28 text-right font-semibold lg:h-8"
           disabled={disabled}
           value={amount}
-          onChange={(e) => setTyped(e.target.value)}
-          onBlur={done}
-          onKeyDown={(e) => e.key === 'Enter' && done()}
+          onChange={(e) => setTyped({ ...typed, amount: e.target.value })}
         />
-        {k.currency}
+        <Input
+          aria-label={`${k.title}: currency`}
+          className="mr-1 inline-block h-11 w-16 px-2 text-center font-semibold uppercase lg:h-8"
+          maxLength={3}
+          autoComplete="off"
+          disabled={disabled}
+          value={currency}
+          onChange={(e) => setTyped({ ...typed, currency: e.target.value })}
+        />
       </span>
     )
   }

@@ -16,6 +16,7 @@ type Job struct {
 	Startable   bool       `json:"startable"`
 	CanStart    bool       `json:"can_start"`
 	NeedsCount  bool       `json:"needs_count"`
+	NeedsGrants []string   `json:"needs_grants"`
 	On          *bool      `json:"on"`
 	LastRun     *JobRun    `json:"last_run"`
 	LastLooked  *time.Time `json:"last_looked_at"`

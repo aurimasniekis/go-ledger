@@ -155,9 +155,14 @@ func newAlertRunner(cfg config.Alerts, db *store.DB, aw store.AuditWriter, ob *o
 	return r
 }
 
-// Run does one pass after a bank refresh or on the schedule.
+// Run does one pass on the schedule.
 func (r *alertRunner) Run(ctx context.Context) {
 	_ = r.RunAs(ctx, domjobs.TriggerSchedule, audit.System)
+}
+
+// AfterRefresh does one pass after a bank refresh.
+func (r *alertRunner) AfterRefresh(ctx context.Context) {
+	_ = r.RunAs(ctx, domjobs.TriggerRefresh, audit.System)
 }
 
 // RunAs does one pass as a run of the alerts job; it logs and never panics the

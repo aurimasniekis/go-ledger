@@ -5771,7 +5771,7 @@ List every kind of alert with when it is raised and when it goes away, its setti
 
 ### `list_alerts`
 
-List the alerts Ledger raised itself (list_alert_kinds says what each kind means), oldest first, one page at a time. state says whether an alert is open, dismissed (a person closed it) or resolved (the condition stopped holding). message is Ledger's own text; model_text is optional extra wording from a model, labelled with its provider and model, never a replacement.
+List the alerts Ledger raised itself (list_alert_kinds says what each kind means), oldest first, one page at a time. state says whether an alert is open, dismissed (a person closed it) or resolved (the condition stopped holding). message is Ledger's own text; model_text is optional extra wording from a model, labelled with its provider and model, never a replacement. Amounts, balances and names need the grant that shows them elsewhere (organisation:read for a budget, connections:read for an account or transaction, commitments:read for a commitment or occurrence, banking:read for a proposal or merchant); without it facts is empty and message is neutral.
 
 - Kind: read
 - Operation: `GET /api/v1/alerts`
@@ -5856,7 +5856,7 @@ List the alerts Ledger raised itself (list_alert_kinds says what each kind means
 
 ### `get_alert`
 
-Get one alert with its exact facts (amounts as decimal text with their currency), message, optional model_text and state.
+Get one alert with its exact facts (amounts as decimal text with their currency), message, optional model_text and state. Amounts, balances and names need the grant that shows them elsewhere (organisation:read for a budget, connections:read for an account or transaction, commitments:read for a commitment or occurrence, banking:read for a proposal or merchant); without it facts is empty and message is neutral.
 
 - Kind: read
 - Operation: `GET /api/v1/alerts/{id}`

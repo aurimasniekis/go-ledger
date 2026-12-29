@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,5 +50,21 @@ func TestRun(t *testing.T) {
 				t.Errorf("stderr = %q, want it to contain %q", errOut.String(), tt.wantErr)
 			}
 		})
+	}
+}
+
+// Every management command is one the program knows and names in its help.
+func TestRunKnowsEveryManagementCommand(t *testing.T) {
+	var help bytes.Buffer
+	usage(&help)
+	for name := range mgmtVerbs {
+		var out, errOut bytes.Buffer
+		run([]string{name, "--help"}, &out, &errOut)
+		if strings.Contains(errOut.String(), "unknown command") {
+			t.Errorf("ledger %s: %s", name, errOut.String())
+		}
+		if !slices.Contains(strings.FieldsFunc(help.String(), func(r rune) bool { return strings.ContainsRune(" ,\n()", r) }), name) {
+			t.Errorf("the help does not name %s", name)
+		}
 	}
 }

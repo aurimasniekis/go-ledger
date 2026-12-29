@@ -51,9 +51,9 @@ A model may also propose which of several commitments a payment belongs to. That
 
 ## Alerts
 
-Alerts have their own page under **Review** (**Payment matches · Suggestions · Alerts**). They are Ledger's own notices, worded from the facts. A model may add wording, which is labelled as such. You can dismiss an alert (a dismissal cannot be undone from the screen, and the same situation is not raised again) or fix its cause, which closes it at the next check. Checks run after each bank refresh that stored something and every `alerts.interval` (one hour).
+Alerts have their own page under **Review** (**Payment matches · Suggestions · Alerts**). They are Ledger's own notices, worded from the facts. A model may add wording, which is labelled as such. You can dismiss an alert (a dismissal cannot be undone from the screen, and the same situation is not raised again) or fix its cause, which closes it at the next check. While it is open, each check brings its figures up to date. Checks run after each bank refresh that stored something and every `alerts.interval` (one hour).
 
-**Settings › Alerts** shows each kind as one sentence with its limit in it, a switch, whether it is also sent to Pulse, when it was checked and how many are open. **The assistant stopped** is raised when the provider refuses the key or the token, or a limit is reached, and goes away when a later run finishes or the assistant is switched off. Switching a kind off resolves its open alerts at the next check.
+**Settings › Alerts** shows each kind as one sentence with its limit in it, a switch, whether it is also sent to Pulse, when it was checked and how many are open. **The assistant stopped** is raised when the provider refuses the key, the token or the billing, or a limit is reached. It says which, and goes away when a later run finishes or the assistant is switched off. Switching a kind off resolves its open alerts at the next check.
 
 | Kind | Raised when | Default |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ Alerts have their own page under **Review** (**Payment matches · Suggestions ·
 | Unusually large payment | a payment is more than 3 times what is usual at that shop, after 5 earlier ones | off |
 | New recurring cost found | a series of payments looks like a commitment | on |
 | Contract ends soon | a contract ends within 60 days | on |
-| The assistant stopped | its token is refused or a limit is reached | on |
+| The assistant stopped | its credential or billing is refused, or a limit is reached | on |
 | Low balance | an everyday account falls below 200 EUR; accounts in another currency are not checked | off |
 | Charged twice | the same shop takes the same amount twice within 2 days | off |
 | A job keeps failing | a job fails 3 times in a row, for one bank or as a whole | on |

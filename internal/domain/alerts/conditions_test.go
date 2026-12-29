@@ -318,3 +318,19 @@ func TestDueSoonBounds(t *testing.T) {
 		t.Error("a paid occurrence is not due")
 	}
 }
+
+// The alert says which reason stopped the assistant, and never one that did not.
+func TestAssistantStoppedSaysWhy(t *testing.T) {
+	seen := map[string]string{}
+	for reason, words := range map[string]string{"credential_refused": "credential", "billing": "billing", "rate_limited": "rate limit",
+		"limit_daily": "daily limit", "limit_monthly_cost": "monthly cost limit"} {
+		c, ok := alerts.AssistantStopped(alerts.AssistantStop{Stopped: true, Reason: reason})
+		if !ok || !strings.Contains(c.Message, words) || seen[c.Message] != "" {
+			t.Errorf("%s: %q (as %s)", reason, c.Message, seen[c.Message])
+		}
+		seen[c.Message] = reason
+	}
+	if c, _ := alerts.AssistantStopped(alerts.AssistantStop{Stopped: true, Reason: "new"}); c.Message != "The assistant stopped." {
+		t.Errorf("an unknown reason: %q", c.Message)
+	}
+}

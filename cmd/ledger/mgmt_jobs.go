@@ -32,14 +32,16 @@ func jobLastText(j ledgerclient.Job) string {
 	switch {
 	case j.Running:
 		return "running"
-	case j.On != nil && *j.On:
-		return "on"
-	case j.On != nil:
+	case j.On != nil && !*j.On:
 		return "off"
-	case j.LastRun == nil:
-		return "-"
+	case j.LastRun != nil:
+		return j.LastRun.State + " " + timeText(&j.LastRun.StartedAt)
+	case j.LastLooked != nil:
+		return "nothing to do " + timeText(j.LastLooked)
+	case j.On != nil:
+		return "on"
 	}
-	return j.LastRun.State + " " + timeText(&j.LastRun.StartedAt)
+	return "-"
 }
 
 func jobsList(m *mgmt, _ context.Context, args []string) int {

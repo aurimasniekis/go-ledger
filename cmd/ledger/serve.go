@@ -460,7 +460,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		}
 		// Alert detectors judge the data after matching, so a payment the
 		// refresh just brought in is not reported as unmatched (ADR-0065).
-		alertRun.Run(refreshCtx)
+		alertRun.AfterRefresh(refreshCtx)
 		// Merchant identification is presentation only and runs after the
 		// import is stored; its failure never affects the import (E2).
 		// It runs in the background under the application's context, bounded

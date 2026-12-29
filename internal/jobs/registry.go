@@ -4,6 +4,7 @@
 package jobs
 
 import (
+	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	domjobs "github.com/aurimasniekis/go-ledger/internal/domain/jobs"
 )
 
@@ -19,23 +20,34 @@ type Definition struct {
 	// NeedsCount says that starting it needs the number of items the person
 	// accepted, because the run may cost money or change many records.
 	NeedsCount bool
+	// Grants are what starting it needs besides jobs:write: the grants of the
+	// route that does the same work.
+	Grants []authz.Grant
+}
+
+func writes(rs ...authz.Resource) []authz.Grant {
+	gs := make([]authz.Grant, len(rs))
+	for i, r := range rs {
+		gs[i] = authz.G(r, authz.ActionWrite)
+	}
+	return gs
 }
 
 var definitions = []Definition{
 	{Name: domjobs.BankRefresh, Title: "Bank refresh", Sentence: "Fetches balances and transactions from each bank.",
-		When: "On the refresh interval, for each bank", Startable: true},
+		When: "On the refresh interval, for each bank", Startable: true, Grants: writes(authz.ResourceConnections)},
 	{Name: domjobs.Assistant, Title: "Assistant", Sentence: "Names, categories and merchants for new transactions.",
-		When: "After a bank refresh that stored new transactions", Startable: true, NeedsCount: true},
+		When: "After a bank refresh that stored new transactions", Startable: true, NeedsCount: true, Grants: writes(authz.ResourceSorting, authz.ResourceIntegrations)},
 	{Name: domjobs.SortingRules, Title: "Sorting rules", Sentence: "Applies your sorting rules to new transactions.",
-		When: "After a bank refresh", Startable: true, NeedsCount: true},
+		When: "After a bank refresh", Startable: true, NeedsCount: true, Grants: writes(authz.ResourceSorting)},
 	{Name: domjobs.PaymentMatching, Title: "Payment matching", Sentence: "Finds the payments that settle your commitments.",
-		When: "After a bank refresh", Startable: true},
+		When: "After a bank refresh", Startable: true, Grants: writes(authz.ResourceCommitments)},
 	{Name: domjobs.MerchantLookup, Title: "Merchant lookup", Sentence: "Works out who a transaction was with.",
-		When: "After a bank refresh and at start", Startable: true},
+		When: "After a bank refresh and at start", Startable: true, Grants: writes(authz.ResourceMerchants)},
 	{Name: domjobs.Logos, Title: "Logos", Sentence: "Fetches the logos of your merchants.",
-		When: "Every few minutes, for merchants without one", Startable: true},
+		When: "Every few minutes, for merchants without one", Startable: true, Grants: writes(authz.ResourceMerchants)},
 	{Name: domjobs.ExchangeRates, Title: "Exchange rates", Sentence: "Fetches today's reference rates.",
-		When: "On the rates interval", Startable: true},
+		When: "On the rates interval", Startable: true, Grants: writes(authz.ResourceRates)},
 	{Name: domjobs.Alerts, Title: "Alerts", Sentence: "Checks every alert and raises or clears what it finds.",
 		When: "After a bank refresh and on the alert interval", Startable: true},
 	{Name: domjobs.AssistantProgram, Title: "Assistant program download", Sentence: "Fetches the program the assistant runs.",

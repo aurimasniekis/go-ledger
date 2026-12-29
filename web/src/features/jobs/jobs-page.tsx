@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 import { useConnections } from '@/features/banking/api'
 import { SettingsGroupSection } from '@/features/settings/group-page'
 import { jobsKey, startJob, useJobLines, useJobRuns, useJobs, type Job, type JobRun, type RunState } from './api'
-import { outcome, startedBy, STATE_WORDS, took, whyNotRun } from './words'
+import { lastRan, nextRun, outcome, startedBy, STATE_WORDS, took, whyNotRun } from './words'
 
 const ICON: Record<string, LucideIcon> = {
   bank_refresh: Landmark,
@@ -74,7 +74,7 @@ function RunNow({ job, primary }: { job: Job; primary?: boolean }) {
   const online = useOnline()
   const start = useSave({ what: `The start of ${job.title}`, mutationFn: () => startJob(job.name), onSettled: () => qc.invalidateQueries({ queryKey: jobsKey }) })
   if (!holds(me.data?.grants, 'jobs:write') || !job.startable) return null
-  const why = whyNotRun(job)
+  const why = whyNotRun(job, me.data?.grants)
   return (
     <div className="flex flex-col items-end gap-1">
       <Button variant={primary ? 'default' : 'outline'} size="sm" className="min-h-11 lg:min-h-9" disabled={!!why || !online || start.isPending} title={why || undefined} onClick={() => start.mutate()}>
@@ -94,7 +94,7 @@ function RunNow({ job, primary }: { job: Job; primary?: boolean }) {
 function JobRow({ job, selected }: { job: Job; selected: boolean }) {
   const runs = useJobRuns(job.name, job.running).data ?? []
   const last = job.last_run
-  const why = whyNotRun(job)
+  const next = nextRun(job)
   return (
     <li className={cn('flex items-start gap-3 border-t border-border px-4 py-3 first:border-t-0 sm:items-center', selected && 'bg-secondary')}>
       <IconBox icon={ICON[job.name] ?? ListChecks} />
@@ -103,13 +103,17 @@ function JobRow({ job, selected }: { job: Job; selected: boolean }) {
           <Link to="/settings/jobs" search={{ job: job.name }} aria-current={selected ? 'true' : undefined} activeOptions={{ exact: true, includeSearch: true }} className="flex min-h-11 items-center font-semibold underline-offset-4 hover:underline lg:min-h-6">
             {job.title}
           </Link>
-          {job.running ? <Badge state="running" /> : job.on === false ? <Badge state="stopped" words="Off" /> : last && <Badge state={last.state} />}
+          {job.running ? <Badge state="running" /> : job.on === false && !job.can_start ? <Badge state="stopped" words="Off" /> : last && <Badge state={last.state} />}
         </h2>
-        <p className="text-small text-muted-foreground">{job.on === false ? why : last ? outcome(last) : job.description}</p>
+        <p className="text-small text-muted-foreground">{last ? outcome(last) : job.description}</p>
         <p className="text-xs text-muted-foreground">
-          {last ? `${formatInstantUtc(last.started_at)}, ${took(last)}` : 'Not run yet'}
-          {' · '}
-          <span className="font-semibold text-foreground">next: {job.next_run_at ? formatInstantUtc(job.next_run_at) : job.on === false ? 'not planned' : job.when.toLowerCase()}</span>
+          {lastRan(job)}
+          {next && (
+            <>
+              {' · '}
+              <span className="font-semibold text-foreground">{job.on === false ? next : `next: ${job.next_run_at ? next : next.toLowerCase()}`}</span>
+            </>
+          )}
         </p>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
@@ -208,14 +212,14 @@ function RunPanel({ job, runId }: { job: Job; runId: string | undefined }) {
                 <RunNow job={job} primary />
               </div>
               {!run ? (
-                <p className="border-t border-border p-4 text-small text-muted-foreground">No run is stored yet. It runs: {job.when.toLowerCase()}.</p>
+                <p className="border-t border-border p-4 text-small text-muted-foreground">{[lastRan(job), nextRun(job)].filter(Boolean).join('. ')}.</p>
               ) : (
                 <>
                   <dl className="grid grid-cols-2 gap-3 px-4 pb-3 sm:grid-cols-4">
                     <Fact label="Started">{formatInstantUtc(run.started_at)}</Fact>
                     <Fact label="Took">{took(run)}</Fact>
                     <Fact label="Started by">{startedBy(run)}</Fact>
-                    <Fact label="Next">{job.next_run_at ? formatInstantUtc(job.next_run_at) : job.when}</Fact>
+                    <Fact label="Next">{nextRun(job)}</Fact>
                   </dl>
                   <p className="flex flex-wrap items-center gap-2 px-4 pb-3 text-small">
                     <Badge state={run.state} />

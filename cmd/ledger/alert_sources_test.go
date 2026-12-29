@@ -8,6 +8,7 @@ import (
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/alerts"
+	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/auth"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/jobs"
@@ -15,6 +16,21 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	jobstore "github.com/aurimasniekis/go-ledger/internal/store/jobs"
 )
+
+// The pass after a bank refresh is kept as one that followed a refresh.
+func TestAlertPassAfterARefresh(t *testing.T) {
+	f := newAPIFixture(t)
+	r := newAlertRunner(config.Alerts{}, f.db, store.NewAuditLog(f.db), nil, mustParts(t, f.db, store.NewAuditLog(f.db)), bankfacts.New(f.db, nil), calendar.FixedZone(calendar.MustLoadZone("UTC")), nil, nil)
+	r.runner = f.runner
+	if _, _, err := r.det.Store.Raise(context.Background(), audit.System, alerts.Condition{Kind: alerts.KindBudgetOver, ObjectType: alerts.ObjectBudget, ObjectID: "b", Key: "k", Message: "gone"}); err != nil {
+		t.Fatal(err)
+	}
+	r.AfterRefresh(context.Background())
+	runs := f.jobCall(t, "GET", "/jobs/alerts/runs", "", 200)["items"].([]any)
+	if len(runs) != 1 || runs[0].(map[string]any)["trigger"] != "refresh" {
+		t.Errorf("%v", runs)
+	}
+}
 
 // Every read of the detectors runs against the real stores, and the ones that
 // read the tables of other features find what is there.

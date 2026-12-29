@@ -9,7 +9,7 @@ export interface JobRun {
   job: string
   /** What the run was about, such as a bank connection; null for a job as a whole. */
   subject: string | null
-  trigger: 'schedule' | 'refresh' | 'person' | 'start'
+  trigger: 'schedule' | 'refresh' | 'person' | 'startup'
   state: RunState
   counts: Record<string, number>
   error_code: string | null
@@ -27,6 +27,9 @@ export interface Job {
   startable: boolean
   can_start: boolean
   needs_count: boolean
+  /** What starting it needs besides jobs:write. */
+  needs_grants: string[]
+  /** Whether it is switched on; null for a job that cannot be switched off. */
   on: boolean | null
   last_run: JobRun | null
   last_looked_at: string | null

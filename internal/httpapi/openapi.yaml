@@ -8519,7 +8519,8 @@ paths:
       description: |
         Starts the job in the background and returns it at once. It runs with the same code, locks and limits as a scheduled run, so a bank in its
         refresh cool-down is refused. 409 job_running while it already runs, job_needs_count when the job needs count, job_not_startable for a job
-        nobody starts, job_unavailable when what it needs is off. Audited (job.run_requested).
+        nobody starts, job_unavailable when what it needs is off. Besides jobs:write it needs the grants of the route that does the same work
+        (needs_grants of the job); without one it is 403. Audited (job.run_requested).
       tags: [jobs]
       requestBody:
         required: false
@@ -8626,6 +8627,10 @@ paths:
         Alerts Ledger raised itself (ADR-0065, ADR-0125); GET /alert-kinds says when each kind is raised and when it goes away. Oldest first (ID order, which is creation order within one Ledger process). state shows whether an alert is open, dismissed (a person closed it
         and it stays closed) or resolved (the condition stopped holding). message is Ledger's own wording of the facts; model_text is
         optional extra wording a model wrote, labelled with its provider and model, never a replacement.
+        An open alert follows its situation: facts and message are as of the last check. Amounts, balances and names are shown only with
+        the grant that shows them elsewhere: organisation:read for a budget, connections:read for an account or a transaction,
+        commitments:read for a commitment or an occurrence, banking:read for a proposal or a merchant. Without it facts is empty,
+        model_text is null and message says in neutral words which grant is missing; this holds for every route that answers an alert.
       tags: [decisions]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -13784,7 +13789,7 @@ components:
     Job:
       type: object
       description: One piece of background work as it stands (ADR-0125).
-      required: [name, title, description, when, running, startable, can_start, needs_count, "on", last_run, last_looked_at, next_run_at]
+      required: [name, title, description, when, running, startable, can_start, needs_count, needs_grants, "on", last_run, last_looked_at, next_run_at]
       properties:
         name:
           $ref: "#/components/schemas/JobName"
@@ -13807,9 +13812,14 @@ components:
         needs_count:
           type: boolean
           description: Starting it needs count, the number of items the person accepted.
+        needs_grants:
+          type: array
+          description: The grants that starting it needs besides jobs:write, those of the route that does the same work.
+          items:
+            type: string
         "on":
           type: [boolean, "null"]
-          description: For a job that is a state rather than runs (event publishing), whether it is on; null for every other job.
+          description: Whether the job is switched on; off, it does not run by itself. null for a job that cannot be switched off.
         last_run:
           oneOf:
             - $ref: "#/components/schemas/JobRun"
@@ -15839,7 +15849,7 @@ components:
           type: string
         facts:
           type: object
-          description: Exact values as text, with their currencies (a currency change is shown as itself, never converted).
+          description: Exact values as text, with their currencies (a currency change is shown as itself, never converted). Empty without the grant of what the alert is about (see listAlerts).
           additionalProperties:
             type: string
         message:

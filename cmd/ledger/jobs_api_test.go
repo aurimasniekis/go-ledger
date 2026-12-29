@@ -3,13 +3,21 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/bankimport"
 	domjobs "github.com/aurimasniekis/go-ledger/internal/domain/jobs"
 	"github.com/aurimasniekis/go-ledger/internal/jobs"
+	"github.com/aurimasniekis/go-ledger/internal/store"
+	presentationstore "github.com/aurimasniekis/go-ledger/internal/store/presentation"
 )
 
 func (f *apiFixture) jobCall(t *testing.T, method, path, body string, want int) map[string]any {
@@ -107,5 +115,118 @@ func TestJobsAPI(t *testing.T) {
 	}
 	if audited != 1 || !strings.Contains(f.log.String(), `"job.run_requested"`) {
 		t.Errorf("%d starts audited, want the one that started", audited)
+	}
+}
+
+// Starting a job needs jobs:write and the grants of the route that does the same
+// work: with jobs:write alone, or without any one of them, nothing starts.
+func TestRunNowNeedsTheGrantsOfTheWork(t *testing.T) {
+	want := map[domjobs.Name][]string{
+		domjobs.BankRefresh:     {"connections:write"},
+		domjobs.SortingRules:    {"sorting:write"},
+		domjobs.Assistant:       {"sorting:write", "integrations:write"},
+		domjobs.PaymentMatching: {"commitments:write"},
+		domjobs.MerchantLookup:  {"merchants:write"},
+		domjobs.Logos:           {"merchants:write"},
+		domjobs.ExchangeRates:   {"rates:write"},
+		domjobs.Alerts:          {},
+	}
+	f := newAPIFixture(t)
+	for _, d := range jobs.Definitions() {
+		if !d.Startable {
+			continue
+		}
+		grants, ok := want[d.Name]
+		if !ok {
+			t.Errorf("%s has no grants in this table", d.Name)
+			continue
+		}
+		started := make(chan bool, 5)
+		f.runner.Register(d.Name, jobs.Control{Start: func(context.Context, audit.Actor, string, int) { started <- true }})
+		start := func(gs ...string) int {
+			body := ""
+			if d.NeedsCount {
+				body = `{"count":1}`
+			}
+			return f.do("POST", "/api/v1/jobs/"+string(d.Name)+"/runs", body,
+				map[string]string{"X-Test-User": f.ids["alice"], "X-Test-Token-Grants": strings.Join(append(gs, "jobs:write"), ",")}).Code
+		}
+		for i := range grants {
+			if code := start(slices.Delete(slices.Clone(grants), i, i+1)...); code != 403 {
+				t.Errorf("%s without %s: %d", d.Name, grants[i], code)
+			}
+		}
+		if code := start(slices.Clone(grants)...); code != 202 {
+			t.Errorf("%s with its grants: %d", d.Name, code)
+			continue
+		}
+		<-started
+		if got := f.jobCall(t, "GET", "/jobs/"+string(d.Name), "", 200)["needs_grants"]; fmt.Sprint(got) != fmt.Sprint(grants) {
+			t.Errorf("%s says it needs %v, want %v", d.Name, got, grants)
+		}
+	}
+}
+
+// A bank that was not asked is a failed run with its reason when a person asked
+// for it, and no run on the schedule.
+func TestABankThatWasNotAsked(t *testing.T) {
+	f := newAPIFixture(t)
+	b := importFakeBank(t, f)
+	at := b.now
+	engine := recordedEngine{Engine: bankimport.New(b.facts, bankimport.Options{Now: func() time.Time { return at }, RunLease: time.Hour}), runner: f.runner}
+	if _, err := b.facts.StartRefresh(t.Context(), b.conn.ID, at, 0); err != nil {
+		t.Fatal(err)
+	}
+	last := func() map[string]any {
+		runs := f.jobCall(t, "GET", "/jobs/bank_refresh/runs", "", 200)["items"].([]any)
+		if len(runs) == 0 {
+			return nil
+		}
+		return runs[0].(map[string]any)
+	}
+	if _, err := engine.Refresh(t.Context(), b.conn.ID, b.p); !errors.Is(err, bankimport.ErrRefreshInProgress) {
+		t.Fatal(err)
+	}
+	if r := last(); r != nil {
+		t.Errorf("on the schedule: %v", r)
+	}
+	by := startedBy(t.Context(), audit.Actor{Kind: audit.ActorUser, UserID: f.ids["alice"]})
+	if _, err := engine.Refresh(by, b.conn.ID, b.p); !errors.Is(err, bankimport.ErrRefreshInProgress) {
+		t.Fatal(err)
+	}
+	if r := last(); r["state"] != "failed" || r["error_code"] != "refresh_in_progress" {
+		t.Errorf("already refreshing: %v", r)
+	}
+	disconnectFake(t, b)
+	if _, err := engine.Refresh(by, b.conn.ID, b.p); !errors.Is(err, bankimport.ErrNotRefreshable) {
+		t.Fatal(err)
+	}
+	if r := last(); r["state"] != "failed" || r["error_code"] != "not_refreshable" {
+		t.Errorf("not connected: %v", r)
+	}
+}
+
+// A job that is switched off says so and plans nothing. Rates and logos cannot
+// be started then; a bank refresh can.
+func TestJobsThatAreSwitchedOff(t *testing.T) {
+	r := newBankingRig(t, map[string]string{"LEDGER_BANKING_REFRESH_ENABLED": "false"}, nil)
+	importFakeBank(t, r.apiFixture)
+	jobControls{runner: r.runner, banks: r.connections, sched: r.sched, rates: bindRatesFixture(t, r.apiFixture),
+		logos: newLogosLive(presentationstore.New(r.db, store.NewAuditLog(r.db), nil), slog.New(slog.DiscardHandler), nil),
+		log:   slog.New(slog.DiscardHandler), pulseOn: func() bool { return false }}.register()
+	for job, canStart := range map[string]bool{"bank_refresh": true, "exchange_rates": false, "logos": false, "event_publishing": false} {
+		j := r.jobCall(t, "GET", "/jobs/"+job, "", 200)
+		if j["on"] != false || j["can_start"] != canStart || j["next_run_at"] != nil {
+			t.Errorf("%s: on %v, can_start %v, next %v", job, j["on"], j["can_start"], j["next_run_at"])
+		}
+	}
+	for _, job := range []string{"exchange_rates", "logos"} {
+		if got := errorCode(r.jobCall(t, "POST", "/jobs/"+job+"/runs", "", 409)); got != "job_unavailable" {
+			t.Errorf("starting %s: %v", job, got)
+		}
+	}
+	r.sched.SetEnabled(true)
+	if j := r.jobCall(t, "GET", "/jobs/bank_refresh", "", 200); j["on"] != true {
+		t.Errorf("switched on: %v", j)
 	}
 }

@@ -40,7 +40,14 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
 5. Runs are kept 30 days (`jobs.retention`), and always the last 20 of a job and subject. A run found open at start is
    `interrupted`.
 6. "Run now" starts the same code as the schedule, under the same locks and limits: a bank's cool-down, the assistant's
-   consent. A second start is refused (409 `job_running`). Every start is audited.
+   consent. A second start is refused (409 `job_running`). Every start is audited. It needs `jobs:write` and the grants of
+   the route that does the same work, so that a token gets no further this way than on that route: `connections:write` for
+   bank refresh, `sorting:write` for the sorting rules, with `integrations:write` for the assistant,
+   `commitments:write` for payment matching, `merchants:write` for merchant lookup and logos, `rates:write` for
+   exchange rates. The alert check has no other route.
+   A bank that was not asked, because an earlier refresh still counts as running or it is not connected, is a failed
+   run with that reason when a person asked, and no run on the schedule.
+   A job that can be switched off (bank refresh, exchange rates, logos, event publishing) says so.
 7. A failure to store a run never stops the work.
 
    | Job | Runs | Run now |
@@ -73,7 +80,7 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
    | unusual_payment | a payment is far above what is usual at that shop (5 earlier ones at least) | times (3), off |
    | recurring_found | a series looks like a commitment | on |
    | contract_ending | a contract ends soon | days (60), on |
-   | assistant_stopped | the assistant's token is refused or a limit is reached | on |
+   | assistant_stopped | the assistant's credential or billing is refused, or a limit is reached | on |
    | low_balance | an everyday account (purpose `day_to_day`) falls below an amount | amount (200 EUR), off |
    | charged_twice | the same shop took the same amount twice within some days | days (2), off |
    | job_failing | a job failed several times in a row, for one bank or as a whole | times (3), on |
@@ -82,12 +89,19 @@ metrics, so nobody can see whether it ran. Nothing says when an alert is raised,
    kind are the keyed groups `alert_kinds.<kind>`: `enabled`, `pulse` and the one value. For low_balance that is an
    amount with its currency; an account in another currency is not checked, and the page says so. The old keys
    `alerts.channels` and `alerts.consent_horizon_days` still work as the default of the new ones.
-10. Switching a kind off resolves its open alerts at the next check. Dismissing works as before.
+10. Switching a kind off resolves its open alerts at the next check. Dismissing works as before. Each check brings the
+    facts and the message of an open alert up to date; that is not a new alert and nothing is sent again.
 11. Alerts get their own page and address, `/alerts`, under Review. `/suggestions?tab=alerts` leads there.
+12. The alert routes need `decisions:read`. A token sees amounts, balances and names in an alert only with the grant that
+    shows them elsewhere (decided by control, 2026-12-29): `organisation:read` for a budget, `connections:read` for an
+    account or a transaction, `commitments:read` for a commitment or an occurrence, `banking:read` for a proposal or its
+    merchant. Without it the alert is listed with its kind, its state and neutral words that name the grant, without
+    facts and without a model's wording, on every route and so in the command line and MCP. An event never has them.
+    Alerts about a bank connection or a job hold only dates, counts and codes.
 
 ### Navigation
 
-12. Main navigation: Home, Month, Outlook, Spending, Accounts, Transactions, Commitments, Review, Organise, and
+13. Main navigation: Home, Month, Outlook, Spending, Accounts, Transactions, Commitments, Review, Organise, and
     Settings. On a phone the bar has Home, Spending, Transactions, Month and More. Review has Assistant, Payment matches
     and Alerts. Assistant takes the place of Suggestions: with the assistant off it shows the waiting suggestions of the
     decision tasks.

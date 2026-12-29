@@ -106,6 +106,7 @@ describe('attentionChips (W0)', () => {
     expect(attentionChips(none, [{ id: 'c1', name: 'North Bank' }])).toEqual([])
     expect(attentionChips(homeAttention({ alerts_open: [{ kind: 'duplicate_payment', count: 3 }] })).at(-1)!.text).toBe('3 duplicate payment alerts')
     expect(attentionChips(homeAttention({ alerts_open: [{ kind: 'budget_near', count: 2 }] })).at(-1)!.text).toBe('Budget nearly used: 2 alerts')
+    expect(attentionChips(homeAttention({ alerts_open: [{ kind: 'budget_near', count: 2 }] })).at(-1)!.to).toBe('/alerts')
   })
 })
 

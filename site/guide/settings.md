@@ -18,7 +18,7 @@ Each setting shows its effective value and where it comes from.
 
 **Settings › Background jobs** lists what Ledger does on its own: bank refresh, sorting rules, the assistant and the download of its program, payment matching, merchant and logo lookup, exchange rates, the alert checks, event publishing, clean-up and others. Each job says what it did last, when it runs next, and how its last runs went. Choose one to read a run: when it started, how long it took, who or what started it, and its log. Log lines hold counts and codes, never a shop name, an amount or bank text.
 
-**Run now** starts a job where that makes sense, and needs the `jobs:write` grant. Where it is off, the page says why: the job runs by itself, it is switched off, or what it needs is not set up. A run that was going when Ledger stopped is shown as **Interrupted**.
+**Run now** starts a job where that makes sense, and needs the `jobs:write` grant and the one its work needs elsewhere, such as `connections:write` for a bank refresh. Where it is off, the page says why: the job runs by itself, it is switched off, or what it needs is not set up. A run that was going when Ledger stopped is shown as **Interrupted**.
 
 Runs are kept for 30 days (`jobs.retention`), and the newest 20 of each job, for one bank or as a whole, are always kept. The same is in the API (`/api/v1/jobs`), the command line (`ledger jobs`) and the MCP tools, which can read but not start.
 

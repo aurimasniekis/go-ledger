@@ -277,9 +277,9 @@ const programPause = time.Hour
 func (s *Service) read(ctx context.Context, jr *jobs.Run, run sorting.Run, set config.Assistant, since *time.Time, from *calendar.Date) error {
 	program, release, err := s.o.Program.Acquire(ctx, set.ProgramPath)
 	if err != nil {
-		s.end(ctx, run, sorting.RunFailed, string(assistant.CodeProgramMissing))
+		ended := s.end(ctx, run, sorting.RunFailed, string(assistant.CodeProgramMissing))
 		if ctx.Err() != nil {
-			return nil
+			return ended
 		}
 		s.setHalt(halt{code: assistant.CodeProgramMissing, until: s.o.Now().Add(programPause)})
 		return err
@@ -299,22 +299,20 @@ func (s *Service) read(ctx context.Context, jr *jobs.Run, run sorting.Run, set c
 	jr.Count("unsure", res.Unsure)
 	switch {
 	case ctx.Err() != nil, errors.Is(err, sorting.ErrNotRunning):
-		s.end(ctx, run, sorting.RunInterrupted, "")
-		return nil
+		return s.end(ctx, run, sorting.RunInterrupted, "")
 	case errors.Is(err, sorting.ErrNoConsent):
-		s.end(ctx, run, sorting.RunStopped, stopConsent)
-		return nil
+		return s.end(ctx, run, sorting.RunStopped, stopConsent)
 	case err != nil:
-		s.end(ctx, run, sorting.RunFailed, "error")
+		_ = s.end(ctx, run, sorting.RunFailed, "error")
 		return err
 	case res.Stop == assistant.CodeOK:
-		s.end(ctx, run, sorting.RunFinished, "")
+		err = s.end(ctx, run, sorting.RunFinished, "")
 	default:
-		s.end(ctx, run, sorting.RunStopped, string(res.Stop))
+		err = s.end(ctx, run, sorting.RunStopped, string(res.Stop))
 		if res.Stop.Blocked() || !res.Until.IsZero() {
 			s.setHalt(halt{code: res.Stop, until: res.Until})
 		}
 	}
 	jr.Log().Info("the assistant read transactions", "run", run.ID, "asked", res.Asked, "read", res.Read, "unsure", res.Unsure, "stopped_by", string(res.Stop))
-	return nil
+	return err
 }

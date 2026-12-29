@@ -186,7 +186,29 @@ type alertJSON struct {
 	Version   int64        `json:"version"`
 }
 
-func toAlertJSON(a alerts.Alert) alertJSON {
+// alertGrants is, by what an alert is about, the grant that shows its amounts,
+// balances and names elsewhere. The zero grant: it says none of them.
+var alertGrants = map[alerts.ObjectType]authz.Grant{
+	alerts.ObjectBudget:         grantOrganisationRead,
+	alerts.ObjectBankAccount:    grantConnectionsRead,
+	alerts.ObjectTransaction:    grantConnectionsRead,
+	alerts.ObjectCommitment:     grantCommitmentsRead,
+	alerts.ObjectOccurrence:     grantCommitmentsRead,
+	alerts.ObjectProposal:       grantBankingRead,
+	alerts.ObjectMerchant:       grantBankingRead, // a proposal of a known merchant
+	alerts.ObjectBankConnection: {},
+	alerts.ObjectJob:            {},
+}
+
+// toAlertJSON is the alert as the caller may see it: without the grant of what
+// it is about, its kind and state in neutral words (ADR-0125).
+func toAlertJSON(ctx context.Context, a alerts.Alert) alertJSON {
+	p, _ := authz.FromContext(ctx)
+	if g, ok := alertGrants[a.ObjectType]; !ok || g != (authz.Grant{}) && !p.Allows(g) {
+		info, _ := alerts.Lookup(a.Kind)
+		a.Facts, a.Wording = nil, nil
+		a.Message = info.Title + ": the details need the " + g.String() + " grant."
+	}
 	out := alertJSON{ID: a.ID, Kind: a.Kind, ObjectType: a.ObjectType, ObjectID: a.ObjectID, Facts: a.Facts, Message: a.Message,
 		State: a.State, CreatedAt: a.CreatedAt, ClosedAt: a.ClosedAt, Version: a.Version}
 	if out.Facts == nil {
@@ -486,7 +508,7 @@ func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al
 		}
 		out := make([]alertJSON, len(items))
 		for i, a := range items {
-			out[i] = toAlertJSON(a)
+			out[i] = toAlertJSON(r.Context(), a)
 		}
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(a alertJSON) string { return a.ID }))
 	}))
@@ -498,7 +520,7 @@ func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al
 			return
 		}
 		SetVersion(w, a.Version)
-		WriteJSON(w, http.StatusOK, toAlertJSON(a))
+		WriteJSON(w, http.StatusOK, toAlertJSON(r.Context(), a))
 	}))
 
 	s.HandleAPI("POST "+aitem+"/dismiss", Requires(grantDecisionsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -508,7 +530,7 @@ func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al
 			return
 		}
 		SetVersion(w, a.Version)
-		WriteJSON(w, http.StatusOK, toAlertJSON(a))
+		WriteJSON(w, http.StatusOK, toAlertJSON(r.Context(), a))
 	}))
 }
 

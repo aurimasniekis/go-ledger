@@ -65,7 +65,7 @@ func (e recordedEngine) Refresh(ctx context.Context, id banking.ConnectionID, p 
 	by, trigger := actorOf(ctx)
 	err := e.runner.Run(ctx, domjobs.BankRefresh, string(id), trigger, by, func(ctx context.Context, run *domjobs.Run) error {
 		res, rerr = e.Engine.Refresh(ctx, id, p)
-		return recordRefresh(ctx, run, res, rerr)
+		return recordRefresh(ctx, run, trigger, res, rerr)
 	})
 	if errors.Is(err, domjobs.ErrRunning) {
 		return bankimport.Result{}, bankimport.ErrRefreshInProgress
@@ -73,14 +73,25 @@ func (e recordedEngine) Refresh(ctx context.Context, id banking.ConnectionID, p 
 	return res, rerr
 }
 
-func recordRefresh(ctx context.Context, run *domjobs.Run, res bankimport.Result, err error) error {
+func recordRefresh(ctx context.Context, run *domjobs.Run, trigger domjobs.Trigger, res bankimport.Result, err error) error {
 	if res.Run.ID == "" {
-		// Nothing started: there is no run to keep.
-		if errors.Is(err, bankimport.ErrRefreshInProgress) || errors.Is(err, bankimport.ErrNotRefreshable) {
-			run.Idle()
-			return nil
+		// Nothing started. A person who asked is told why; the schedule has no
+		// run to keep.
+		var code string
+		switch {
+		case errors.Is(err, bankimport.ErrRefreshInProgress):
+			code = "refresh_in_progress"
+		case errors.Is(err, bankimport.ErrNotRefreshable):
+			code = "not_refreshable"
+		default:
+			return err
 		}
-		return err
+		if trigger == domjobs.TriggerPerson {
+			run.Log().WarnContext(ctx, "the bank was not asked", "code", code)
+			return jobs.Fail(code, err)
+		}
+		run.Idle()
+		return nil
 	}
 	c := res.Run.RefreshCounts
 	run.Count("accounts", c.AccountsSucceeded)
@@ -267,13 +278,14 @@ func (c jobControls) register() {
 	c.runner.Register(domjobs.BankRefresh, jobs.Control{
 		Start: c.refreshBanks,
 		Check: c.banksRefreshable,
+		On:    c.sched.Enabled,
 		Next: func() (at time.Time, ok bool) {
 			for _, s := range c.sched.Status() {
 				if !s.NextAttemptAt.IsZero() && (!ok || s.NextAttemptAt.Before(at)) {
 					at, ok = s.NextAttemptAt, true
 				}
 			}
-			return at, ok && c.sched.Enabled()
+			return at, ok
 		},
 	})
 	c.runner.Register(domjobs.SortingRules, jobs.Control{Check: c.sortable(sorting.RunRules), Start: c.sort(sorting.RunRules)})
@@ -284,6 +296,8 @@ func (c jobControls) register() {
 				c.log.Warn("the logo lookup started by hand failed", "error", err.Error())
 			}
 		},
+		On:      func() bool { return c.logos.State().Enabled },
+		NeedsOn: true,
 		Check: func(context.Context, string) error {
 			if !c.logos.State().Enabled {
 				return jobs.ErrUnavailable
@@ -314,6 +328,12 @@ func (c jobControls) register() {
 			}
 			return j.Ready()
 		},
+		// Without a reporting currency there is nothing to fetch rates to.
+		On: func() bool {
+			j := c.rates.Job()
+			return j != nil && !j.CurrentTarget().IsZero()
+		},
+		NeedsOn: true,
 		Next: func() (time.Time, bool) {
 			j := c.rates.Job()
 			if j == nil {

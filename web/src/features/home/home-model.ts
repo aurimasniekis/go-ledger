@@ -290,7 +290,7 @@ export interface AttentionChip {
   text: string
   /** An amount shown after the text with the shared Money component ("4 overdue · 1 279.45 EUR"), grouped like every amount. */
   amount?: Money
-  to: '/matches' | '/month' | '/connections' | '/transactions' | '/suggestions'
+  to: '/matches' | '/month' | '/connections' | '/transactions' | '/suggestions' | '/alerts'
   search?: Record<string, string>
   /** An instant shown after the text as relative time ("North Bank: fetched 3 days ago"). */
   since?: string
@@ -375,7 +375,7 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
     out.push({ key: 'suggestions', kind: 'suggestions', tone: 'neutral', to: '/suggestions', text: `${plural(a.suggestions_pending, 'suggestion')} to review` })
   }
   for (const al of a.alerts_open ?? []) {
-    if (al.count > 0) out.push({ key: 'alert-' + al.kind, kind: 'alert', tone: 'neutral', to: '/suggestions', text: alertLine(al.kind, al.count) })
+    if (al.count > 0) out.push({ key: 'alert-' + al.kind, kind: 'alert', tone: 'neutral', to: '/alerts', text: alertLine(al.kind, al.count) })
   }
   return out
 }

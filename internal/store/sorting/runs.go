@@ -85,6 +85,8 @@ func (s *Store) StartRun(ctx context.Context, actor audit.Actor, kind sorting.Ru
 			return err
 		}
 		out, err = runTx(ctx, tx, id)
+		// The table does not keep the token, and what the run writes names it.
+		out.StartedBy.TokenID = actor.TokenID
 		return err
 	})
 	return out, err

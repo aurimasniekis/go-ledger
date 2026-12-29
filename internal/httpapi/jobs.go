@@ -77,6 +77,7 @@ type jobJSON struct {
 	Startable    bool         `json:"startable"`
 	CanStart     bool         `json:"can_start"`
 	NeedsCount   bool         `json:"needs_count"`
+	NeedsGrants  []string     `json:"needs_grants"`
 	On           *bool        `json:"on"`
 	LastRun      *jobRunJSON  `json:"last_run"`
 	LastLookedAt *time.Time   `json:"last_looked_at"`
@@ -117,7 +118,7 @@ func toJobRunJSON(r jobs.Record) jobRunJSON {
 
 func toJobJSON(s jobs.Status) jobJSON {
 	out := jobJSON{Name: s.Name, Title: s.Title, Description: s.Sentence, When: s.When, Running: s.Running, Startable: s.Startable, CanStart: s.CanStart,
-		NeedsCount: s.NeedsCount, On: s.On, LastLookedAt: optionalTime(s.LastLooked), NextRunAt: optionalTime(s.NextRun)}
+		NeedsCount: s.NeedsCount, NeedsGrants: authz.Grants(s.Grants).Strings(), On: s.On, LastLookedAt: optionalTime(s.LastLooked), NextRunAt: optionalTime(s.NextRun)}
 	if s.LastRun != nil {
 		r := toJobRunJSON(*s.LastRun)
 		out.LastRun = &r
@@ -230,12 +231,17 @@ func registerJobs(s *Server, d *JobsDeps) {
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(r jobRunJSON) string { return r.ID }))
 	})
 	handle("POST "+item+"/runs", Requires(grantJobsWrite), func(w http.ResponseWriter, r *http.Request) {
+		job := domjobs.Name(r.PathValue("job"))
+		def, _ := jobs.Lookup(job)
+		if err := needs(r, "starting this job", def.Grants...); err != nil {
+			WriteError(w, r, err)
+			return
+		}
 		subject, count, err := decodeJobStart(r)
 		if err != nil {
 			WriteError(w, r, err)
 			return
 		}
-		job := domjobs.Name(r.PathValue("job"))
 		if err := d.Runner.Start(r.Context(), job, subject, count, matchActor(r)); err != nil {
 			WriteError(w, r, jobError(err))
 			return
