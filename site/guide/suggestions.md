@@ -53,7 +53,7 @@ A model may also propose which of several commitments a payment belongs to. That
 
 Alerts have their own page under **Review** (**Payment matches · Suggestions · Alerts**). They are Ledger's own notices, worded from the facts. A model may add wording, which is labelled as such. You can dismiss an alert (a dismissal cannot be undone from the screen, and the same situation is not raised again) or fix its cause, which closes it at the next check. Checks run after each bank refresh that stored something and every `alerts.interval` (one hour).
 
-**Settings › Alerts** shows each kind as one sentence with its limit in it, a switch, whether it is also sent to Pulse, when it was checked and how many are open. Switching a kind off resolves its open alerts at the next check.
+**Settings › Alerts** shows each kind as one sentence with its limit in it, a switch, whether it is also sent to Pulse, when it was checked and how many are open. **The assistant stopped** is raised when the provider refuses the key or the token, or a limit is reached, and goes away when a later run finishes or the assistant is switched off. Switching a kind off resolves its open alerts at the next check.
 
 | Kind | Raised when | Default |
 | --- | --- | --- |

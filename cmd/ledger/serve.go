@@ -427,6 +427,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	sorting, stopAssistant := wireAssistant(enrichCtx, runner, parts.sorting, settingsSvc, cfg.Database.Path, parts.matches.WithZoneFunc(zone.ZoneFunc()), facts, log)
 	defer stopAssistant()
 	parts.sorter = sorting
+	alertRun.det.Assistant = alertAssistant{state: sorting, runs: parts.sorting}
 	parts.assistantOn = func() bool { return sorting.On(enrichCtx) }
 	engine := bankimport.New(facts, bankimport.Options{Log: log, Meter: app, AfterRefresh: func(refreshCtx context.Context, res bankimport.Result) {
 		// Questions to a model take seconds each and are never part of the
@@ -594,7 +595,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	alertPass := &passTimes{every: func() time.Duration { return cfg.Alerts.Interval }}
 	cleanPass := &passTimes{every: func() time.Duration { return cleanUpEvery }}
 	jobControls{runner: runner, banks: connSvc, sched: sched, matching: matching, alerts: alertRun, rates: ratesLiveState,
-		enrich: enrichLiveState, log: log, pulseOn: pulse.Publishing, alertPass: alertPass, cleanPass: cleanPass}.register()
+		enrich: enrichLiveState, sorter: sorting, logos: logosState, log: log, pulseOn: pulse.Publishing, alertPass: alertPass, cleanPass: cleanPass}.register()
 	parts.jobs = &httpapi.JobsDeps{Runner: runner, Audit: recorder{db: db, w: auditLog}}
 	parts.alertKinds = alertKinds{run: alertRun, pass: alertPass}
 	registerAPI(srv, auditLog, parts, zone.ZoneFunc(), nil)

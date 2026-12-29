@@ -16,7 +16,7 @@ If you sort the same merchant in a second way, Ledger does not guess. It offers 
 
 All rules are under **Review › Assistant › What it learned from you**. There you can change one, switch it off, delete it or write a new one, also for words in the bank's text. Deleting a rule leaves what it sorted as it is. Two rules that would give the same payment different categories are refused, so the order never matters. A category, label or merchant that a rule uses cannot be deleted until the rule is changed.
 
-**Settings › Learning from your choices** decides whether Ledger makes a rule and tells you, only offers one, or does neither.
+**After you set a category**, under **Settings › Assistant**, decides whether Ledger makes a rule and tells you, only offers one, or does neither.
 
 ## The assistant
 

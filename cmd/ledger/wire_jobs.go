@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/assistant"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	"github.com/aurimasniekis/go-ledger/internal/domain/automatch"
@@ -20,8 +21,10 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/fx"
 	domjobs "github.com/aurimasniekis/go-ledger/internal/domain/jobs"
+	"github.com/aurimasniekis/go-ledger/internal/domain/sorting"
 	"github.com/aurimasniekis/go-ledger/internal/jobs"
 	"github.com/aurimasniekis/go-ledger/internal/outbox"
+	"github.com/aurimasniekis/go-ledger/internal/sorter"
 )
 
 // keptPerJob is how many runs of each job and subject are kept whatever their
@@ -252,6 +255,8 @@ type jobControls struct {
 	alerts   *alertRunner
 	rates    *ratesLive
 	enrich   *enrichLive
+	sorter   *sorter.Service
+	logos    *logosLive
 	log      *slog.Logger
 	pulseOn  func() bool
 	// alertPass and cleanPass are the loops the server runs itself.
@@ -269,6 +274,21 @@ func (c jobControls) register() {
 				}
 			}
 			return at, ok && c.sched.Enabled()
+		},
+	})
+	c.runner.Register(domjobs.SortingRules, jobs.Control{Check: c.sortable(sorting.RunRules), Start: c.sort(sorting.RunRules)})
+	c.runner.Register(domjobs.Assistant, jobs.Control{Check: c.sortable(sorting.RunAssistant), Start: c.sort(sorting.RunAssistant)})
+	c.runner.Register(domjobs.Logos, jobs.Control{
+		Start: func(ctx context.Context, by audit.Actor, _ string, _ int) {
+			if err := c.runner.Run(ctx, domjobs.Logos, "", domjobs.TriggerPerson, by, c.logos.Run); err != nil {
+				c.log.Warn("the logo lookup started by hand failed", "error", err.Error())
+			}
+		},
+		Check: func(context.Context, string) error {
+			if !c.logos.State().Enabled {
+				return jobs.ErrUnavailable
+			}
+			return nil
 		},
 	})
 	c.runner.Register(domjobs.PaymentMatching, jobs.Control{Start: func(ctx context.Context, by audit.Actor, _ string, _ int) {
@@ -310,6 +330,43 @@ func (c jobControls) register() {
 	}})
 	c.runner.Register(domjobs.EventPublishing, jobs.Control{On: c.pulseOn})
 	c.runner.Register(domjobs.CleanUp, jobs.Control{Next: c.cleanPass.next})
+}
+
+// sortable says whether a run of sorting can be started now: there is
+// something to sort and, for the assistant, nothing a person has to do first.
+func (c jobControls) sortable(kind sorting.RunKind) func(context.Context, string) error {
+	return func(ctx context.Context, _ string) error {
+		if kind == sorting.RunAssistant {
+			st, err := c.sorter.State(ctx)
+			if err != nil {
+				return err
+			}
+			switch assistant.Code(st.Reason) {
+			case assistant.Code(sorting.ReasonReady), assistant.CodeRateLimited, assistant.CodeUnavailable,
+				assistant.CodeBilling, assistant.CodeProgramMissing, assistant.CodeProgramFailed:
+			default:
+				return jobs.ErrUnavailable
+			}
+		}
+		n, err := c.sorter.Count(ctx, kind, sorting.Scope{})
+		if err != nil {
+			return err
+		}
+		if n.Transactions == 0 {
+			return jobs.ErrUnavailable
+		}
+		return nil
+	}
+}
+
+// sort starts a run over at most the number of transactions the person
+// accepted.
+func (c jobControls) sort(kind sorting.RunKind) func(context.Context, audit.Actor, string, int) {
+	return func(ctx context.Context, by audit.Actor, _ string, count int) {
+		if _, err := c.sorter.Start(ctx, by, kind, sorting.Scope{}, count); err != nil {
+			c.log.Info("sorting started by hand did not run", "kind", string(kind), "error", err.Error())
+		}
+	}
 }
 
 // refreshBanks refreshes one connection, or every active one, for a person.

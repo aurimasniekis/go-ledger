@@ -106,7 +106,7 @@ var infos = []Info{
 	{Kind: KindJobFailing, Group: GroupBanks, Title: "A job keeps failing", Raised: "When a job fails {value} in a row, for one bank or as a whole.",
 		Cleared: "Goes away when it next succeeds.", Unit: UnitTimes, Default: 3, Min: 1, Max: 20, On: true},
 	{Kind: KindAssistantStopped, Group: GroupBanks, Title: "The assistant stopped", Raised: "When the assistant's token is refused or a limit is reached.",
-		Cleared: "Goes away when a later run finishes.", On: true},
+		Cleared: "Goes away when a later run finishes, or when the assistant is switched off.", On: true},
 }
 
 // Infos lists the kinds in the order they are shown.

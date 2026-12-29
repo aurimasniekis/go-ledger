@@ -33,7 +33,7 @@ var definitions = []Definition{
 	{Name: domjobs.MerchantLookup, Title: "Merchant lookup", Sentence: "Works out who a transaction was with.",
 		When: "After a bank refresh and at start", Startable: true},
 	{Name: domjobs.Logos, Title: "Logos", Sentence: "Fetches the logos of your merchants.",
-		When: "After a bank refresh and at start", Startable: true},
+		When: "Every few minutes, for merchants without one", Startable: true},
 	{Name: domjobs.ExchangeRates, Title: "Exchange rates", Sentence: "Fetches today's reference rates.",
 		When: "On the rates interval", Startable: true},
 	{Name: domjobs.Alerts, Title: "Alerts", Sentence: "Checks every alert and raises or clears what it finds.",

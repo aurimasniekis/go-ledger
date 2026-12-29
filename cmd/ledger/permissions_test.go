@@ -43,6 +43,7 @@ import (
 	jobstore "github.com/aurimasniekis/go-ledger/internal/store/jobs"
 	matchstore "github.com/aurimasniekis/go-ledger/internal/store/matches"
 	paymentstore "github.com/aurimasniekis/go-ledger/internal/store/payments"
+	sortingstore "github.com/aurimasniekis/go-ledger/internal/store/sorting"
 	userstore "github.com/aurimasniekis/go-ledger/internal/store/users"
 )
 
@@ -317,13 +318,14 @@ func matrixAccess(a httpapi.Access) string {
 // separated) makes the request an API token of that user with those grants.
 type apiFixture struct {
 	// sorter runs the rules and the assistant, whose sessions are assistant's.
-	sorter    *sorter.Service
-	assistant *standInAssistant
-	srv       *httpapi.Server
-	users     *userstore.Store
-	auth      *auth.Service
-	log       *bytes.Buffer
-	ids       map[string]string // subject name -> user ID
+	sorter       *sorter.Service
+	assistant    *standInAssistant
+	sortingStore *sortingstore.Store
+	srv          *httpapi.Server
+	users        *userstore.Store
+	auth         *auth.Service
+	log          *bytes.Buffer
+	ids          map[string]string // subject name -> user ID
 	// now is the API's clock (zero: the real time); zone the reporting zone.
 	now  time.Time
 	zone calendar.Zone
@@ -456,9 +458,10 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	// no program is fetched or started.
 	f.assistant = &standInAssistant{}
 	base, stopSorter := context.WithCancel(ctx)
-	f.sorter = sorter.New(base, sorter.Options{Store: parts.sorting, Program: f.assistant, Jobs: f.runner, Log: log, Now: clock,
+	f.sorter = sorter.New(base, sorter.Options{Store: parts.sorting, Program: f.assistant, Jobs: assistantRuns{Runner: f.runner, runs: parts.sorting}, Log: log, Now: clock,
 		Settings: func() sorter.Settings { return sorterSettings(f.settings.Snapshot()) }, Read: f.assistant.Read})
 	parts.sorter = f.sorter
+	f.sortingStore = parts.sorting
 	t.Cleanup(func() { stopSorter(); f.sorter.Wait() })
 	t.Cleanup(f.settings.Subscribe(func(ctx context.Context, _ *settings.Snapshot) error { f.sorter.SettingsChanged(ctx); return nil }, "assistant"))
 	f.bankApps = bankapps.New(bankapps.Options{Store: bankappsstore.New(db, al, clock), KEK: f.settings.Snapshot().Config().KEK.Value, Redact: red.Add,

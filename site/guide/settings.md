@@ -2,7 +2,7 @@
 
 ## Settings
 
-**Settings** is one list beside the page, in five groups: **Money and banks** (currency and time zone, account purposes, bank refresh, bank applications, exchange rates), **Sorting** (merchants and logos, model providers), **What Ledger does** ([background jobs](#background-jobs), [alerts](/guide/suggestions#alerts), event publishing), **People and access** (users, roles, sign-in, single sign-on, API tokens, MCP access) and **This installation** (logging, deployment). You see the pages your role allows. On a phone the list is a page of its own, and each page has a way back to it. Addresses from earlier versions lead to the new ones.
+**Settings** is one list beside the page, in five groups: **Money and banks** (currency and time zone, account purposes, bank refresh, bank applications, exchange rates), **Sorting** (assistant, merchants and logos, model providers), **What Ledger does** ([background jobs](#background-jobs), [alerts](/guide/suggestions#alerts), event publishing), **People and access** (users, roles, sign-in, single sign-on, API tokens, MCP access) and **This installation** (logging, deployment). You see the pages your role allows. On a phone the list is a page of its own, and each page has a way back to it. Addresses from earlier versions lead to the new ones.
 
 Each setting shows its effective value and where it comes from.
 
@@ -16,7 +16,7 @@ Each setting shows its effective value and where it comes from.
 
 ## Background jobs
 
-**Settings › Background jobs** lists what Ledger does on its own: bank refresh, payment matching, merchant lookup, exchange rates, the alert checks, event publishing, clean-up and others. Each job says what it did last, when it runs next, and how its last runs went. Choose one to read a run: when it started, how long it took, who or what started it, and its log. Log lines hold counts and codes, never a shop name, an amount or bank text.
+**Settings › Background jobs** lists what Ledger does on its own: bank refresh, sorting rules, the assistant and the download of its program, payment matching, merchant and logo lookup, exchange rates, the alert checks, event publishing, clean-up and others. Each job says what it did last, when it runs next, and how its last runs went. Choose one to read a run: when it started, how long it took, who or what started it, and its log. Log lines hold counts and codes, never a shop name, an amount or bank text.
 
 **Run now** starts a job where that makes sense, and needs the `jobs:write` grant. Where it is off, the page says why: the job runs by itself, it is switched off, or what it needs is not set up. A run that was going when Ledger stopped is shown as **Interrupted**.
 
