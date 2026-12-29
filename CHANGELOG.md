@@ -12,6 +12,13 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 - **Colours and icons for categories and labels**: twelve colours for both themes and icons from Iconify, which the browser fetches by name; `appearance.icons` turns that off.
 - **Company logos** from logo.dev for merchants with a website, off by default and only with your own key (`logos`). The server asks and keeps the logo; the browser never contacts logo.dev.
 - This adds a migration, which runs at the first start.
+- **An assistant that names and sorts your transactions** (web, API, CLI, MCP), optional and off by default: it reads new transactions after a bank refresh and writes a title, the merchant, a category and labels beside the bank's text, which never changes. It asks when it is unsure, with answers of one press. It runs Claude Code on your server with your own Anthropic API key (or your own token, set on the server) and only with Ledger's own tools; nothing is sent before you agree to the list of what is sent. Limits per session, day and month stop it, and every run can be undone. While it is on, the older category and label suggestion tasks pause ([guide](site/guide/assistant.md), [ADR-0122](docs/decisions/0122-assistant.md)).
+- **Sorting rules that learn from your corrections**: setting a category on a payment of a known merchant makes a rule for later payments, with a notice to undo it, keep it to that one payment or make it depend on the amount. The editor shows what a rule would change before it is saved. Rules work without the assistant ([ADR-0123](docs/decisions/0123-learning-from-corrections.md)).
+
+### Changed
+
+- **The container image is based on `distroless/base-nossl`** instead of `distroless/static`, because Claude Code needs glibc. It still has no shell and runs as non-root.
+- **A category, label or merchant that a sorting rule uses cannot be deleted** until the rule is changed; the answer names the rules.
 
 ### Fixed
 

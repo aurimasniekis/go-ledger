@@ -37,7 +37,7 @@ export interface Suggestion {
 }
 
 /** Why a task can or cannot be run now (ADR-0120). A run uses the same words, and more, for why it ended. */
-export type RunTaskState = 'ready' | 'task_off' | 'unavailable' | 'no_consent' | 'no_candidates' | 'too_many_candidates' | 'monthly_limit'
+export type RunTaskState = 'ready' | 'task_off' | 'paused' | 'unavailable' | 'no_consent' | 'no_candidates' | 'too_many_candidates' | 'monthly_limit'
 export type RunStopReason = Exclude<RunTaskState, 'ready'> | 'completed' | 'stopped' | 'settings_changed' | 'provider_failing' | 'interrupted' | 'error'
 /** Transactions nothing is sent for, counted by reason. */
 export type RunSkipped = Partial<Record<string, number>>

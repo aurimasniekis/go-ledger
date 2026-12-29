@@ -34,6 +34,7 @@ import { readFreshness } from '@/lib/freshness'
 import { useReportingZone } from '@/lib/reporting-zone'
 import type { FreshnessState } from '@/features/banking/types'
 import { fetchOf, SEVERITY } from '@/features/home/home-model'
+import { SortedNotice } from '@/features/assistant/list-notice'
 import { useTransactionEdits, type TransactionEdits } from './edits'
 import { FreshnessBadge } from './freshness'
 import { PURPOSE_ORDER, purposeLabel } from './purposes'
@@ -933,6 +934,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
         <div className="@container min-w-0 space-y-3">
           {/* Above the list it describes; the DetailPanel says its own account's freshness, so the panel starts level with the list. */}
           {accounts.data && <FreshnessSummary accounts={accounts.data} scope={search.account} complete={!accounts.hasNextPage} />}
+          <SortedNotice />
           {/* Without /me no filter of the address can be applied (each needs a grant), so there is no list to show. */}
           {!me.data ? <Unread query={me} label="transactions" /> : <Listed query={list}>
             {(items) =>

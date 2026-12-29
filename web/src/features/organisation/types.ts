@@ -1,3 +1,5 @@
+import type { Remembered } from '@/features/sorting/types'
+
 // The organisation API (task O1/O2, ADR-0053): categories (two levels), labels and buckets, and what is assigned to an
 // object. internal/httpapi/openapi.yaml is the contract.
 
@@ -67,6 +69,8 @@ export interface ObjectAssignments {
   labels: LabelAssignment[]
   removed_labels: LabelAssignment[]
   buckets: Definition[]
+  /** What Ledger made of a category that a person set on a transaction (ADR-0123); only in the answer to that write. */
+  remembered?: Remembered | null
 }
 export interface BucketMember {
   object_type: 'commitment' | 'account'

@@ -95,6 +95,8 @@ const DeploymentSettingsPage = lazyPage(() => import('@/features/settings/settin
 const PurposesSettingsPage = lazyPage(() => import('@/features/settings/purposes-page').then((m) => m.PurposesSettingsPage), { title: 'Purposes', back: SETTINGS_BACK })
 const SettingsGroupPage = lazyPage(() => import('@/features/settings/group-page').then((m) => m.SettingsGroupRoutePage), { title: 'Settings group', back: SETTINGS_BACK })
 const BankApplicationsPage = lazyPage(() => import('@/features/bank-applications/bank-applications-page').then((m) => m.BankApplicationsPage), { title: 'Bank applications', back: SETTINGS_BACK })
+const AssistantPage = lazyPage(() => import('@/features/assistant/assistant-page').then((m) => m.AssistantPage), { title: 'Assistant' })
+const SortingRulesPage = lazyPage(() => import('@/features/assistant/rules-page').then((m) => m.SortingRulesPage), { title: 'Sorting rules', back: { to: '/assistant', label: 'Assistant' } })
 const RulesPage = lazyPage(() => import('@/features/rules/rules-page').then((m) => m.RulesPage), { title: 'Matching rules' })
 const NewRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.NewRulePage), { title: 'New matching rule', back: RULES_BACK })
 const EditRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.EditRuleRoutePage), { title: 'Matching rule', back: RULES_BACK })
@@ -286,6 +288,8 @@ const routeTree = rootRoute.addChildren([
     monthRoute,
     matchesRoute,
     suggestionsRoute,
+    child('/assistant', AssistantPage),
+    child('/assistant/rules', SortingRulesPage),
     connectionsRoute,
     connectionsCallbackRoute,
     child('/accounts', AccountsPage),

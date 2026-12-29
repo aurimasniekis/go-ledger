@@ -109,12 +109,12 @@ func TestSettingsGroupsAreReadWithSources(t *testing.T) {
 		m := it.(map[string]any)
 		byGroup[m["group"].(string)] = m
 	}
-	for _, g := range []string{"reporting", "banking", "rates", "merchant_enrichment", "auth", "oidc", "pulse", "mcp", "logging", "alerts", "appearance", "logos"} {
+	for _, g := range []string{"reporting", "banking", "rates", "merchant_enrichment", "auth", "oidc", "pulse", "mcp", "logging", "alerts", "assistant", "learning", "appearance", "logos"} {
 		if byGroup[g] == nil {
 			t.Errorf("group %s is not listed", g)
 		}
 	}
-	if len(byGroup) != 12 || byGroup["decision_tasks.alerts"] != nil {
+	if len(byGroup) != 14 || byGroup["decision_tasks.alerts"] != nil {
 		t.Errorf("only singleton groups are listed: %v", byGroup)
 	}
 	if byGroup["mcp"]["pinned"] != true || byGroup["logging"]["pinned"] != false || byGroup["logging"]["version"] != float64(1) || byGroup["logging"]["updated_at"] != nil {
@@ -172,7 +172,7 @@ func TestSettingsGrantsAreEnforced(t *testing.T) {
 	if code, _, _ := f.settingsCall("DELETE", "/api/v1/settings/logging", "", "1", ro); code != 403 {
 		t.Errorf("settings:read DELETE: %d, want 403", code)
 	}
-	for _, g := range []string{"pulse", "merchant_enrichment"} {
+	for _, g := range []string{"pulse", "merchant_enrichment", "assistant"} {
 		if code, body, _ := f.settingsCall("GET", "/api/v1/settings/"+g, "", "", ro); code != 403 || body["code"] != "forbidden" || !strings.Contains(body["message"].(string), "integrations:read") {
 			t.Errorf("settings:read GET %s: %d %v, want 403 naming integrations:read", g, code, body)
 		}
@@ -185,7 +185,7 @@ func TestSettingsGrantsAreEnforced(t *testing.T) {
 	}
 	_, list, _ := f.settingsCall("GET", "/api/v1/settings", "", "", ro)
 	for _, it := range list["items"].([]any) {
-		if g := it.(map[string]any)["group"]; g == "pulse" || g == "merchant_enrichment" {
+		if g := it.(map[string]any)["group"]; g == "pulse" || g == "merchant_enrichment" || g == "assistant" {
 			t.Errorf("the list shows %v to a caller without integrations:read", g)
 		}
 	}

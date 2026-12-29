@@ -185,10 +185,11 @@ func (p presenter) present(ctx context.Context, who authz.Principal, ts []bankin
 			}
 		}
 	}
+	waits := p.assistantOn()
 	for i, id := range txIDs {
 		d, a := details[string(id)], assigned[string(id)]
 		v := presentationJSON{Redacted: !text, Kind: shownText(d.Kind), Labels: []shownLabelJSON{}, Fees: append([]string{}, d.Fees...), Reading: banking.ReadingOff}
-		if p.assistantOn() {
+		if waits {
 			v.Reading = banking.ReadingWaiting
 		}
 		r, read := readings[string(id)]

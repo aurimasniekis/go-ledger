@@ -11,6 +11,7 @@ The home screen, the navigation badges and the match queue need to say how many 
 1. **`GET /api/v1/attention`** returns exact server-side counts. Each member is computed only when the caller holds the grant it needs and is `null` (not 0) otherwise, so a client can tell "cannot see" from "nothing":
    - `matches` (commitments:read): `suggested` (awaiting a decision) and `needs_review` (open matches, suggested or confirmed, whose transaction is no longer reported, was superseded, or is neither booked nor pending);
    - `suggestions_pending` and `alerts_open` per kind (decisions:read);
+   - `assistant_questions` (sorting:read): the assistant's open questions (ADR-0122);
    - `connections` (connections:read): `needs_action` (status reconnect_required or failed) and `consent_expiring`;
    - `unmatched_outgoing` (connections:read and commitments:read): booked, still reported, not superseded outgoing transactions of the last 30 days with no open match. It is a count of bank facts to look at, never a claim that a payment is missing;
    - `overdue` (commitments:read): one line per currency that has a commitment still due, never summed, taken from the outlook builder (no balances, no conversion). Each line equals that currency's line of `/outlook`. A currency that only has a balance has no line here, because attention builds without balances; `/outlook` still lists it.

@@ -379,6 +379,9 @@ func (r AutomaticResult) Changed() bool { return r.CategoryApplied || len(r.Labe
 type DeleteResult struct {
 	// Reassigned is how many assignments moved to the replacement.
 	Reassigned int
+	// Rules is how many sorting rules moved to it, with those that were then
+	// removed because another one says the same.
+	Rules int
 }
 
 // Errors of the organisation store (beyond resource.ErrNotFound and
@@ -413,12 +416,26 @@ var (
 	ErrObjectArchived = errors.New("the merchant is archived or merged: nothing new is assigned to it")
 )
 
-// InUseError means a definition is still assigned and no replacement was
-// named.
-type InUseError struct{ Assignments int }
+// InUseError means a definition is still assigned or used by sorting rules and
+// no replacement was named.
+type InUseError struct {
+	Assignments int
+	RuleIDs     []string
+}
 
 func (e *InUseError) Error() string {
-	return fmt.Sprintf("the definition is assigned %d times: archive it instead, or name a replacement (reassign_to)", e.Assignments)
+	var uses []string
+	if e.Assignments > 0 {
+		uses = append(uses, fmt.Sprintf("assigned %d times", e.Assignments))
+	}
+	switch n := len(e.RuleIDs); n {
+	case 0:
+	case 1:
+		uses = append(uses, "used by 1 sorting rule")
+	default:
+		uses = append(uses, fmt.Sprintf("used by %d sorting rules", n))
+	}
+	return "the definition is " + strings.Join(uses, " and ") + ": archive it instead, or name a replacement (reassign_to)"
 }
 
 // Store is the persistence of definitions and assignments.

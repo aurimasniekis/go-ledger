@@ -6,7 +6,10 @@ import { clearTransactionMerchantReview, merchantsKey, reviewTransactionMerchant
 import { merchantProblem } from '@/features/merchants/problems'
 import type { TransactionMerchant } from '@/features/merchants/types'
 import { addObjectLabel, objectKey, orgKey, removeObjectLabel, resetObjectCategory, setObjectCategory } from '@/features/organisation/api'
-import type { Definition } from '@/features/organisation/types'
+import type { Definition, ObjectAssignments } from '@/features/organisation/types'
+import { sortingKey } from '@/features/sorting/api'
+import { useRememberNotice } from '@/features/sorting/remember'
+import type { Remembered } from '@/features/sorting/types'
 import { bankDataKey, deleteDetail, deleteFeeOf, getTransaction, patchTransaction, putDetail, putFeeOf, transactionKey, type DetailField } from './api'
 import { KIND_WORDS, payee } from './transactions-model'
 import type { BankTransaction, Presentation, ShownCategory, ShownLabel, TxKind } from './types'
@@ -22,6 +25,9 @@ interface Edit {
   /** What it looks like once saved; left out where only the server can tell. */
   show?: (p: Presentation) => Presentation
   run: () => Promise<unknown>
+  /** The category that was chosen: Ledger may remember it, and what it made of it is said in the notice (ADR-0123). */
+  chose?: string
+  remembered?: Remembered | null
   undo?: () => Promise<unknown>
   /** "Category", for a failure: "Category not saved: …". */
   what: string
@@ -58,6 +64,7 @@ const mine = { origin: 'user' as const, source: '', inherited: false }
 export function useTransactionEdits() {
   const qc = useQueryClient()
   const toast = useToast()
+  const remember = useRememberNotice()
   const waiting = useRef<Edit[]>([])
   const { mutate } = useSave<BankTransaction, Edit>({
     what: 'The change to a transaction',
@@ -70,7 +77,8 @@ export function useTransactionEdits() {
     },
     mutationFn: async (e) => {
       try {
-        await e.run()
+        const saved = await e.run()
+        if (e.chose) e.remembered = (saved as ObjectAssignments).remembered
       } finally {
         waiting.current = waiting.current.filter((x) => x !== e)
       }
@@ -83,10 +91,7 @@ export function useTransactionEdits() {
     onSuccess: (now, e) => {
       const { undo } = e
       const left = JSON.stringify(e.part(now.presentation))
-      toast({
-        title: e.done,
-        description: e.description,
-        undo: undo && (async () => {
+      const takeBack = undo && (async () => {
           const at = await getTransaction(e.t.id)
           if (JSON.stringify(e.part(at.presentation)) !== left) {
             await readBack(qc, e.t.id, e.others)
@@ -94,8 +99,11 @@ export function useTransactionEdits() {
           }
           await undo()
           await readBack(qc, e.t.id, e.others).catch(() => void qc.invalidateQueries({ queryKey: bankDataKey }))
-        }),
-      })
+        })
+      if (e.chose && e.remembered) {
+        void qc.invalidateQueries({ queryKey: sortingKey })
+        remember(e.remembered, e.chose, takeBack)
+      } else toast({ title: e.done, description: e.description, undo: takeBack })
     },
     onError: (err, e) => {
       void readBack(qc, e.t.id, e.others, waiting.current).catch(() => {
@@ -130,6 +138,7 @@ export function useTransactionEdits() {
           t, what: 'Category', part: category,
           done: c ? `${payee(t)} is now ${c.name}` : `${payee(t)} has no category now`,
           show: (p) => ({ ...p, question: null, category: c ? ({ ...mine, id: c.id, name: c.name, parent_name: parent ?? null, color: c.color, icon: c.icon } satisfies ShownCategory) : null }),
+          chose: c?.name,
           run: () => setObjectCategory('transaction', t.id, c?.id ?? null),
           undo: back(t),
         }),

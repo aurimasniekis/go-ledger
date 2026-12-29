@@ -13,6 +13,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
+	"github.com/aurimasniekis/go-ledger/internal/domain/sorting"
 )
 
 // Paths of the organisation routes (task O1, ADR-0053).
@@ -171,6 +172,7 @@ func orgConflict(code Code, err error) *Error {
 func organisationError(err error) error {
 	var ve *commitments.ValidationError
 	var inUse *organisation.InUseError
+	var conflict *sorting.ConflictError
 	switch {
 	case errors.As(err, &ve) && len(ve.Errors) > 0:
 		return fieldErrors(ve.Errors)
@@ -179,7 +181,11 @@ func organisationError(err error) error {
 	case errors.Is(err, organisation.ErrDuplicateName):
 		return orgConflict(CodeDuplicateName, err)
 	case errors.As(err, &inUse):
-		return orgConflict(CodeDefinitionInUse, err)
+		out := orgConflict(CodeDefinitionInUse, err)
+		out.sortingRules = ruleRefs(inUse.RuleIDs)
+		return out
+	case errors.As(err, &conflict):
+		return ruleConflict(conflict)
 	case errors.Is(err, organisation.ErrHasActiveChildren), errors.Is(err, organisation.ErrHasChildren), errors.Is(err, organisation.ErrParentArchived):
 		return orgConflict(CodeConflict, err)
 	case errors.Is(err, organisation.ErrInheritedAssignment):
@@ -282,12 +288,12 @@ func decodeDefinition(k organisation.Kind, doc map[string]json.RawMessage, base 
 	return f.Normalized(), errs
 }
 
-func registerOrganisation(s *Server, st organisation.Store) {
+func registerOrganisation(s *Server, st organisation.Store, sorted SortingStore, sorter Sorter) {
 	registerDefinitions(s, st, organisation.KindCategory, CategoriesPath)
 	registerDefinitions(s, st, organisation.KindLabel, LabelsPath)
 	registerDefinitions(s, st, organisation.KindBucket, BucketsPath)
 	registerBucketMembers(s, st)
-	registerAssignments(s, st)
+	registerAssignments(s, st, sorted, sorter)
 }
 
 func registerDefinitions(s *Server, st organisation.Store, k organisation.Kind, path string) {
@@ -461,9 +467,9 @@ func registerDefinitions(s *Server, st organisation.Store, k organisation.Kind, 
 	s.HandleAPI("POST "+item+"/archive", Requires(grantOrganisationWrite), archive(true))
 	s.HandleAPI("POST "+item+"/unarchive", Requires(grantOrganisationWrite), archive(false))
 
-	// DELETE needs If-Match. A definition that is assigned is refused (409
-	// definition_in_use) unless reassign_to names an active replacement of the
-	// same kind.
+	// DELETE needs If-Match. A definition that is assigned or that a sorting
+	// rule uses is refused (409 definition_in_use) unless reassign_to names an
+	// active replacement of the same kind.
 	s.HandleAPI("DELETE "+item, Requires(grantOrganisationWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for key := range r.URL.Query() {
 			if key != "reassign_to" {
@@ -492,8 +498,9 @@ func registerDefinitions(s *Server, st organisation.Store, k organisation.Kind, 
 			return
 		}
 		WriteJSON(w, http.StatusOK, struct {
-			Reassigned int `json:"reassigned"`
-		}{res.Reassigned})
+			Reassigned   int `json:"reassigned"`
+			SortingRules int `json:"sorting_rules"`
+		}{res.Reassigned, res.Rules})
 	}))
 }
 
@@ -562,7 +569,7 @@ func registerBucketMembers(s *Server, st organisation.Store) {
 // or reset its category, add or remove a label. Assignments made here are the
 // person's (origin user); rules and models write through the store's
 // ApplyAutomatic, never through these routes, and never replace them.
-func registerAssignments(s *Server, st organisation.Store) {
+func registerAssignments(s *Server, st organisation.Store, sorted SortingStore, sorter Sorter) {
 	obj := OrganisationPath + "/{object_type}/{object_id}"
 	respond := func(w http.ResponseWriter, r *http.Request, a organisation.Assignments, err error) {
 		if err != nil {
@@ -613,8 +620,20 @@ func registerAssignments(s *Server, st organisation.Store) {
 			WriteError(w, r, fieldErrors(errs))
 			return
 		}
-		a, err := st.SetCategory(r.Context(), matchActor(r), objectOf(r), id)
-		respond(w, r, a, err)
+		o := objectOf(r)
+		a, err := st.SetCategory(r.Context(), matchActor(r), o, id)
+		if err != nil {
+			respond(w, r, a, err)
+			return
+		}
+		out := struct {
+			assignmentsJSON
+			Remembered *rememberedJSON `json:"remembered"`
+		}{assignmentsJSON: toAssignmentsJSON(a)}
+		if o.Type == organisation.ObjectTransaction {
+			out.Remembered = remember(r, sorted, sorter, o.ID)
+		}
+		WriteJSON(w, http.StatusOK, out)
 	}))
 	s.HandleAPI("DELETE "+obj+"/category", Requires(grantOrganisationWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := merchantGate(r, grantMerchantsWrite); err != nil {

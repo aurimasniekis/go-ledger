@@ -2,11 +2,12 @@ import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref
 import { Link } from '@tanstack/react-router'
 import { ArrowDown, ArrowDownUp, ArrowUp, ChevronDown, CircleHelp, Hourglass, PenLine, Plus, Shapes, Sparkles, Workflow, type LucideIcon } from 'lucide-react'
 import { Card } from '@/components/card'
-import { DateText } from '@/components/formatted'
+import { DateText, TextWithAmounts } from '@/components/formatted'
 import { CategoryChip, LabelChip } from '@/components/marks'
 import { Money } from '@/components/money'
 import { useGhost } from '@/lib/ghost'
 import { cn } from '@/lib/utils'
+import { RowAnswers } from '@/features/assistant/question'
 import { accountTitle } from './accounts-page'
 import type { EditField, Editing } from './tx-editor'
 import { TxMark } from './tx-mark'
@@ -96,15 +97,16 @@ const DASHED = 'inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-chip
 
 function CategoryCell({ t, editing, edit, tabIndex }: { t: BankTransaction } & Pick<ListProps, 'editing' | 'edit'> & { tabIndex?: number }) {
   const { category, question } = t.presentation
+  const ghost = useGhost()
   const by = sortedBy(t.presentation)
   if (t.category_redacted) return <span className="text-label text-muted-foreground">Hidden for your role</span>
   const open = editing?.id === t.id && editing.field === 'category'
   const chip = category ? (
     <CategoryChip category={category}>{open && <ChevronDown aria-hidden className="size-3.5 shrink-0" />}</CategoryChip>
   ) : by === 'asked' ? (
-    <span data-chip className={cn(DASHED, 'border-status-upcoming text-status-upcoming')}>
+    <span data-chip className={cn(DASHED, 'border-status-upcoming text-status-upcoming group-aria-selected/row:border-secondary-foreground group-aria-selected/row:text-secondary-foreground')}>
       <CircleHelp aria-hidden className="size-3.5 shrink-0" />
-      {question?.text ?? 'Asks you'}
+      <span className="min-w-0">{question ? <TextWithAmounts text={question.text} every /> : 'Asks you'}</span>
     </span>
   ) : by === 'waiting' ? (
     <span data-chip className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-chip bg-muted px-2.5 text-label font-semibold text-muted-foreground">
@@ -117,11 +119,21 @@ function CategoryCell({ t, editing, edit, tabIndex }: { t: BankTransaction } & P
       {edit ? 'Choose a category' : 'No category'}
     </span>
   )
-  if (!edit) return chip
+  const answers = by === 'asked' && <RowAnswers t={t} tabIndex={tabIndex} />
+  if (!edit)
+    return (
+      <>
+        {chip}
+        {answers}
+      </>
+    )
   return (
-    <EditButton t={t} field="category" editing={editing} edit={edit} tabIndex={tabIndex} name={(category ? `Change category: ${category.name}` : by === 'asked' ? (question?.text ?? 'Asks you') + ' Choose a category' : by === 'waiting' ? 'Waiting for the assistant. Choose a category' : 'Choose a category') + ' of ' + payee(t)} className="inline-flex">
-      {chip}
-    </EditButton>
+    <>
+      <EditButton t={t} field="category" editing={editing} edit={edit} tabIndex={tabIndex} name={(category ? `Change category: ${category.name}` : by === 'asked' ? ((!ghost && question?.text) || 'Asks you.') + ' Choose a category' : by === 'waiting' ? 'Waiting for the assistant. Choose a category' : 'Choose a category') + ' of ' + payee(t)} className="inline-flex">
+        {chip}
+      </EditButton>
+      {answers}
+    </>
   )
 }
 
@@ -289,14 +301,24 @@ export function TxTable({ items, accounts, search, today, editing, edit, selecte
             )}
           </span>
         </td>
-        <td className="py-2 pr-4 @max-[50rem]:order-3 @max-[50rem]:p-0 @max-[50rem]:pr-1.5 @max-[50rem]:pl-12 @max-[22rem]:pl-0">
-          <CategoryCell t={t} editing={editing} edit={edit} tabIndex={tab} />
+        <td colSpan={by === 'asked' ? 2 : undefined} className="py-2 pr-4 @max-[50rem]:order-3 @max-[50rem]:p-0 @max-[50rem]:pr-1.5 @max-[50rem]:pl-12 @max-[22rem]:pl-0">
+          {by === 'asked' ? (
+            // The question and its answers take the room of both columns, so that the row stays low.
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+              <CategoryCell t={t} editing={editing} edit={edit} tabIndex={tab} />
+              <Labels t={t} editing={editing} edit={edit} tabIndex={tab} />
+            </span>
+          ) : (
+            <CategoryCell t={t} editing={editing} edit={edit} tabIndex={tab} />
+          )}
         </td>
-        <td className="py-2 pr-4 @max-[50rem]:order-4 @max-[50rem]:min-w-0 @max-[50rem]:p-0">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Labels t={t} editing={editing} edit={edit} tabIndex={tab} />
-          </span>
-        </td>
+        {by !== 'asked' && (
+          <td className="py-2 pr-4 @max-[50rem]:order-4 @max-[50rem]:min-w-0 @max-[50rem]:p-0">
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <Labels t={t} editing={editing} edit={edit} tabIndex={tab} />
+            </span>
+          </td>
+        )}
         <td className={cn('hidden py-2 pr-4 text-small [overflow-wrap:anywhere] @min-[68rem]:table-cell', quiet)}>{account ? accountTitle(account) : 'Unknown account'}</td>
         <td className={cn('hidden py-2 pr-4 text-small @min-[68rem]:table-cell', quiet)}>
           {By ? (
@@ -418,7 +440,7 @@ export function TxFeed({ items, accounts, search, today, editing, edit, list, on
             </div>
             <Meta t={t} items={items} date={byAmount} account={account ? accountTitle(account) : 'Unknown account'} />
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="relative z-10 inline-flex max-w-full">
+              <span className="relative z-10 inline-flex max-w-full flex-col items-start gap-1">
                 <CategoryCell t={t} editing={editing} edit={edit} />
               </span>
               <Labels t={t} editing={editing} />

@@ -15,6 +15,8 @@ export interface Attention {
   matches: { suggested: number; needs_review: number; to_review: number } | null
   /** decisions:read */
   suggestions_pending: number | null
+  /** sorting:read: open questions of the assistant (ADR-0122). */
+  assistant_questions?: number | null
   /** decisions:read: open alerts per kind. */
   alerts_open: { kind: string; count: number }[] | null
   /** connections:read */
@@ -60,6 +62,6 @@ export function useAttention(grants: readonly string[] | undefined) {
 export function reviewCount(a: Attention | undefined): { count: number; urgent: boolean } {
   if (!a) return { count: 0, urgent: false }
   const alerts = (a.alerts_open ?? []).reduce((n, x) => n + x.count, 0)
-  const count = (a.matches?.to_review ?? 0) + (a.suggestions_pending ?? 0) + alerts
+  const count = (a.matches?.to_review ?? 0) + (a.suggestions_pending ?? 0) + (a.assistant_questions ?? 0) + alerts
   return { count, urgent: (a.matches?.needs_review ?? 0) > 0 }
 }

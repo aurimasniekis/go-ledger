@@ -22,6 +22,8 @@ func (fakeAttention) Matches(context.Context) (matches.Counts, error) {
 func (fakeAttention) PendingSuggestions(context.Context) (int, error) {
 	return 3, nil
 }
+func (fakeAttention) AssistantQuestions(context.Context) (int, error) { return 5, nil }
+
 func (fakeAttention) OpenAlerts(context.Context) (map[string]int, error) {
 	return map[string]int{"overdue": 1}, nil
 }

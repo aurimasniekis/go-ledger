@@ -24,7 +24,8 @@ file. The release therefore needs an explicit, narrow exception. The Terraform p
    each binary.
 4. **Image.** `docker.io/aurimasniekis/ledger` for linux/amd64 and linux/arm64, built from `Dockerfile`. The Dockerfile only
    copies the binary that GoReleaser built for each platform, so no emulation is needed. The base is
-   `gcr.io/distroless/static-debian12:nonroot`, pinned by its index digest, and the process runs as uid 65532.
+   `gcr.io/distroless/base-nossl-debian12:nonroot` (static-debian12 until [ADR-0122](0122-assistant.md)), pinned by its
+   index digest, and the process runs as uid 65532.
    Image defaults: `LEDGER_HTTP_LISTEN=:8080` (ADR-0010 and D17 require an explicit non-loopback listener in containers)
    and `LEDGER_DATABASE_PATH=/data/ledger.db`, where `/data` is writable by the non-root user. The reporting timezone is
    not defaulted: the first start needs `LEDGER_REPORTING_TIMEZONE` (an IANA name), as ADR-0010 requires.

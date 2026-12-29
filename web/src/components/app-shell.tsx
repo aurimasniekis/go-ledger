@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Outlet, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
 import { useQueryClient, type Query } from '@tanstack/react-query'
 import { WifiOff } from 'lucide-react'
+import { RuleEditorHost } from '@/features/sorting/rule-editor-host'
 import { AnnouncerProvider, useAnnounce } from '@/components/announcer'
 import { ToastProvider } from '@/components/toast'
 import { MeUnreadLine, MeUnreadProvider } from '@/components/me-unread'
@@ -102,6 +103,7 @@ export function AppShell() {
                 </div>
                 {navigable && <TabBar />}
                 {navigable && <CommandHost />}
+                {navigable && <RuleEditorHost />}
               </div>
             </MeUnreadProvider>
           </ToastProvider>

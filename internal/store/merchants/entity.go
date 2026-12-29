@@ -14,6 +14,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	"github.com/aurimasniekis/go-ledger/internal/store/sortingrules"
 )
 
 var _ merchants.EntityStore = (*Store)(nil)
@@ -392,6 +393,9 @@ func (s *Store) DeleteEntity(ctx context.Context, actor audit.Actor, id string, 
 		if n > 0 {
 			return merchants.ErrInUse
 		}
+		if err := sortingrules.Unused(ctx, tx, id); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM merchant_aliases WHERE merchant_id = ?", id); err != nil {
 			return err
 		}
@@ -545,6 +549,10 @@ func (s *Store) Merge(ctx context.Context, actor audit.Actor, into string, expec
 		if res.Enrichments, err = exec("UPDATE merchant_enrichments SET merchant_id = ? WHERE merchant_id = ?", into, from); err != nil {
 			return err
 		}
+		rules, err := sortingrules.MoveMerchant(ctx, tx, from, into, at)
+		if err != nil {
+			return err
+		}
 		// The category slot: the person's own outranks an automatic one.
 		if res.Replaced, err = exec("DELETE FROM category_assignments WHERE object_type = 'merchant' AND merchant_id = ? AND origin <> 'user'"+
 			" AND EXISTS (SELECT 1 FROM category_assignments f WHERE f.object_type = 'merchant' AND f.merchant_id = ? AND f.origin = 'user')", into, from); err != nil {
@@ -589,7 +597,7 @@ func (s *Store) Merge(ctx context.Context, actor audit.Actor, into string, expec
 			sql.Null[string]{V: domain, Valid: domain != ""}, sql.Null[string]{V: string(origin), Valid: domain != ""}, ts); err != nil {
 			return err
 		}
-		details := map[string]string{"merged_from": from}
+		details := map[string]string{"merged_from": from, "sorting_rules": strconv.Itoa(rules)}
 		for k, v := range map[string]int{"aliases": res.Aliases, "decisions": res.Decisions, "categories": res.Categories, "labels": res.Labels, "kept": res.Kept, "enrichments": res.Enrichments, "replaced": res.Replaced} {
 			details[k] = strconv.Itoa(v)
 		}

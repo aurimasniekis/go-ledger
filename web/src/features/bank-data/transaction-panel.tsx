@@ -33,6 +33,7 @@ import { useApplicationOff } from '@/features/banking/application-off'
 import { accountSuperseded, shownFreshness } from '@/features/banking/diagnosis'
 import type { TransactionEdits } from './edits'
 import { FreshnessBadge, freshnessNote, renewedNote } from './freshness'
+import { TransactionQuestion } from '@/features/assistant/question'
 import { ContractSlot, RememberSlot } from './slots'
 import { KIND_WORDS, payee } from './transactions-model'
 import type { EditField, Editing } from './tx-editor'
@@ -522,6 +523,8 @@ export function TransactionPanel({
           </div>
           <Money amount={t.amount.amount} currency={t.amount.currency} size="tile" signed direction className="block" />
         </header>
+
+        <TransactionQuestion t={t} />
 
         <dl className="@container space-y-1">
           <Line term="Category">

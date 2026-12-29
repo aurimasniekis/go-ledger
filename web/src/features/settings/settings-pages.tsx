@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
-  ArrowLeftRight, Bell, CalendarClock, ChevronRight, Clock, Coins, Fingerprint, Image as ImageIcon, KeyRound, Landmark, ListTree, Lock, LogIn, Palette, Plug, Radio, ScrollText, Search, Server, ShieldCheck, Sparkles, Store, Target, Ticket, Users,
+  ArrowLeftRight, Bell, CalendarClock, ChevronRight, Clock, Coins, Fingerprint, GraduationCap, Image as ImageIcon, KeyRound, Landmark, ListTree, Lock, LogIn, Palette, Plug, Radio, ScrollText, Search, Server, ShieldCheck, Sparkles, Store, Target, Ticket, Users, WandSparkles,
 } from 'lucide-react'
 import { holds, useMe } from '@/lib/auth'
 import { cn } from '@/lib/utils'
@@ -53,6 +53,8 @@ export const INDEX_CARDS: [string, IndexRow[]][] = [
     { to: '/admin/tokens', title: 'All API tokens', text: 'Every user’s tokens', icon: Ticket, grant: 'tokens:read' },
   ]],
   ['Automation and integrations', [
+    group('assistant', 'Names and sorts your transactions', WandSparkles),
+    group('learning', 'What a corrected category teaches Ledger', GraduationCap),
     { to: '/settings/decisions', title: 'Decision settings', text: 'Optional model suggestions and consent', icon: Sparkles, grant: 'integrations:read' },
     group('merchant_enrichment', 'An optional remote merchant service', Store),
     group('logos', 'Pictures of the shops you pay', ImageIcon),

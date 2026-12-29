@@ -83,6 +83,7 @@ export default defineConfig({
           { text: 'Commitments', link: '/guide/commitments' },
           { text: 'Payment matches and corrections', link: '/guide/payment-matches' },
           { text: 'Accounts and transactions', link: '/guide/accounts-transactions' },
+          { text: 'The assistant and sorting rules', link: '/guide/assistant' },
           { text: 'Suggestions and alerts', link: '/guide/suggestions' },
           { text: 'Exchange rates', link: '/guide/rates' },
           { text: 'Merchants and organisation', link: '/guide/merchants-organisation' },

@@ -69,7 +69,7 @@ const (
 	AliasUser     AliasOrigin = "user"     // added through the merchant API
 	AliasDecision AliasOrigin = "decision" // a confirmation or correction named it
 	AliasUpgrade  AliasOrigin = "upgrade"  // made by migration 0030 from earlier data
-	// AliasAssistant: the assistant read the spelling in a transaction (ADR-0122).
+	// AliasAssistant: the assistant found the spelling in a bank text (ADR-0122).
 	AliasAssistant AliasOrigin = "assistant"
 )
 

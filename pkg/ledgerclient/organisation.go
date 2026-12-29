@@ -116,10 +116,11 @@ type BucketMember struct {
 	AddedAt    string            `json:"added_at"`
 }
 
-// DefinitionDeleted is the answer of a delete: how many assignments moved to
-// the replacement.
+// DefinitionDeleted is the answer of a delete: how many assignments and sorting
+// rules moved to the replacement.
 type DefinitionDeleted struct {
-	Reassigned int `json:"reassigned"`
+	Reassigned   int `json:"reassigned"`
+	SortingRules int `json:"sorting_rules"`
 }
 
 type definitionOps struct{ list, create, get, update, archive, unarchive, del operation }

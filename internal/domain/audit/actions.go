@@ -122,7 +122,7 @@ const (
 
 	// Merchant records (task M1, ADR-0058, D-MER 1a). The target is the
 	// merchant (target type "merchant", its id: an identifier, never a name).
-	// Details: via; origin (user or decision) when created; fields when
+	// Details: via; origin (user, decision or assistant) when created; fields when
 	// updated; for a merge, merged_from (the merchant merged away) and the
 	// counts of aliases, decisions, enrichments, categories and labels moved,
 	// of assignments kept and of automatic assignments replaced. Never a name
@@ -175,6 +175,21 @@ const (
 	RuleArchived   Action = "rule.archived"
 	RuleUnarchived Action = "rule.unarchived"
 	RuleDeleted    Action = "rule.deleted"
+
+	// Sorting (task B, ADR-0122 and ADR-0123). A rule event targets the
+	// sorting rule and says who made it; a run event targets the run with its
+	// kind and counts; a consent event targets the consent, an answered
+	// question the transaction. Never a name, a text, an amount or a value.
+	SortingRuleCreated        Action = "sorting_rule.created"
+	SortingRuleUpdated        Action = "sorting_rule.updated"
+	SortingRuleDeleted        Action = "sorting_rule.deleted"
+	SortingRunStarted         Action = "sorting_run.started"
+	SortingRunEnded           Action = "sorting_run.ended"
+	SortingRunUndone          Action = "sorting_run.undone"
+	SortingValueUndone        Action = "sorting_run.value_undone"
+	AssistantConsentGranted   Action = "assistant.consent_granted"
+	AssistantConsentRevoked   Action = "assistant.consent_revoked"
+	AssistantQuestionAnswered Action = "assistant.question_answered"
 
 	// Bank connections (B4, ADR-0040). The target is the connection. Details:
 	// provider and application (names only: never a session, code, account or
@@ -421,7 +436,7 @@ var Definitions = map[Action][]Field{
 	MerchantReviewCleared:          merchantFields(),
 	TransactionTransferMarkSet:     {f("mark", transferMarks...), f("previous", append([]string{"none"}, transferMarks...)...), f("via", matchVias...)},
 	TransactionTransferMarkCleared: {f("previous", transferMarks...), f("via", matchVias...)},
-	MerchantCreated:                {f("via", matchVias...), f("origin", "user", "decision")},
+	MerchantCreated:                {f("via", matchVias...), f("origin", "user", "decision", "assistant")},
 	MerchantUpdated:                {f("via", matchVias...), f("fields")},
 	MerchantLogoRemoved:            {f("via", matchVias...)},
 	MerchantLogoRequested:          {f("via", matchVias...)},
@@ -430,7 +445,7 @@ var Definitions = map[Action][]Field{
 	MerchantDeleted:                {f("via", matchVias...), f("label_removals")},
 	MerchantAliasAdded:             {f("via", matchVias...)},
 	MerchantAliasRemoved:           {f("via", matchVias...)},
-	MerchantMerged:                 {f("via", matchVias...), f("merged_from"), f("aliases"), f("decisions"), f("categories"), f("labels"), f("kept"), f("enrichments"), f("replaced")},
+	MerchantMerged:                 {f("via", matchVias...), f("merged_from"), f("aliases"), f("decisions"), f("categories"), f("labels"), f("kept"), f("enrichments"), f("replaced"), f("sorting_rules")},
 	TransactionDetailChanged: {f("field", "title", "branch", "kind"), f("change", "set", "reset"), f("origin", "user", "rule", "model"),
 		f("from", "none", "user", "rule", "model"), f("via", matchVias...)},
 	TransactionFeeLinkChanged: {f("change", "set", "none", "reset"), f("origin", "user", "rule", "model"),
@@ -439,7 +454,7 @@ var Definitions = map[Action][]Field{
 	OrganisationDefinitionUpdated:    definitionFields(f("fields")),
 	OrganisationDefinitionArchived:   definitionFields(),
 	OrganisationDefinitionUnarchived: definitionFields(),
-	OrganisationDefinitionDeleted:    definitionFields(f("reassigned")),
+	OrganisationDefinitionDeleted:    definitionFields(f("reassigned"), f("sorting_rules")),
 	OrganisationAssignmentChanged: {f("kind", "category", "label", "bucket"), f("change", "set", "none", "reset", "added", "removed"),
 		f("origin", "user", "rule", "model"), f("from", "none", "user", "rule", "model"), f("via", matchVias...),
 		f("label"), f("replaced"), f("replaced_origin", "rule", "model"), f("replaced_source")},
@@ -449,6 +464,16 @@ var Definitions = map[Action][]Field{
 	RuleArchived:                 ruleFields(),
 	RuleUnarchived:               ruleFields(),
 	RuleDeleted:                  ruleFields(),
+	SortingRuleCreated:           {f("made_by", "person", "learned"), f("via", matchVias...)},
+	SortingRuleUpdated:           {f("made_by", "person", "learned"), f("via", matchVias...)},
+	SortingRuleDeleted:           {f("made_by", "person", "learned"), f("via", matchVias...)},
+	SortingRunStarted:            {f("kind", "rules", "assistant"), f("trigger", "refresh", "person"), f("planned"), f("via", matchVias...)},
+	SortingRunEnded:              {f("kind", "rules", "assistant"), f("state", "finished", "stopped", "failed", "interrupted"), f("done"), f("changed"), f("via", matchVias...)},
+	SortingRunUndone:             {f("kind", "rules", "assistant"), f("restored"), f("left"), f("removed"), f("kept"), f("via", matchVias...)},
+	SortingValueUndone:           {f("kind", "rules", "assistant"), f("restored"), f("left"), f("via", matchVias...)},
+	AssistantConsentGranted:      {f("fields"), f("text_version"), f("via", matchVias...)},
+	AssistantConsentRevoked:      {f("via", matchVias...)},
+	AssistantQuestionAnswered:    {f("answer", "category", "label", "kind", "text"), f("via", matchVias...)},
 	DeferralPlanCreated:          deferralFields(),
 	DeferralPlanRevised:          deferralFields(f("fields")),
 	DeferralPlanUndone:           deferralFields(),
