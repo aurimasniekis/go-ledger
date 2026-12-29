@@ -288,7 +288,7 @@ test('nor do the Sheets, dialogs, toasts and the palette', async ({ page }) => {
 
   // The account number is in the account filter's options too, and the balances are in the chart's table.
   await open('/transactions')
-  await page.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1).click()
+  await page.getByRole('table', { name: /Bank transactions/ }).locator('tr[data-transaction-id]').first().click()
   await expect(page.getByTestId('transaction-panel')).toBeVisible()
   await page.waitForLoadState('networkidle')
   await none('transaction panel')

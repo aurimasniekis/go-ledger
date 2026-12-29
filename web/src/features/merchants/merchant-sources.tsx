@@ -8,6 +8,9 @@ import type { MerchantSource } from './types'
 /** The licence of the free plan asks for a link, not only the words. */
 const LINKS: Record<string, string> = { 'logo.dev': 'https://logo.dev' }
 
+/** The sources by the words of this page; one it does not know keeps its own name. */
+const NAMES: Record<string, string> = { curated: 'Built-in list', local_mapping: 'Your earlier choices', remote: 'Merchant service' }
+
 function Paused({ s }: { s: MerchantSource }) {
   if (!s.paused) return null
   return (
@@ -33,7 +36,7 @@ export function MerchantSources() {
         {q.data.map((s) => (
           <li key={s.name} className="space-y-1 py-3">
             <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-              {s.name}
+              {NAMES[s.name] ?? s.name}
               {!s.enabled && <Chip className="h-5 px-1.5">Off</Chip>}
             </p>
             <p className="text-small text-muted-foreground">{s.description}</p>
