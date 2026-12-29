@@ -352,6 +352,23 @@ var fixtureChecks = map[string]func(t *testing.T, db *DB){
 			t.Fatal(err)
 		}
 	},
+	// Migration 0051 rebuilds the alerts table: an alert from before it is kept
+	// as it was, and a kind the old table refused can now be stored.
+	"0050_spending.sql": func(t *testing.T, db *DB) {
+		err := db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			const kept = "SELECT count(*) FROM alerts WHERE id = '01JD3Y4C8V9M2Q7W5R6T0XZC09' AND kind = 'unmatched_overdue' AND state = 'open'" +
+				" AND facts = '{\"due_date\":\"2026-02-01\"}' AND created_at = '2026-02-04T03:04:05.000000000Z'"
+			if n := queryInt(t, tx, kept); n != 1 {
+				t.Errorf("the alert from before the migration: found %d, want it unchanged", n)
+			}
+			_, err := tx.ExecContext(ctx, "INSERT INTO alerts (id, kind, object_type, object_id, dedupe_key, facts, message, state, created_at)"+
+				" VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0B', 'job_failing', 'job', 'alerts', 'job_failing:alerts', '{}', 'A job keeps failing.', 'open', '2026-02-05T00:00:00.000000000Z')")
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 }
 
 func TestMigrationHarness(t *testing.T) {

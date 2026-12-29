@@ -272,3 +272,47 @@ func TestStartByHand(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// Two banks refresh at the same time: each run names its bank, and one bank
+// failing again and again is reported while the other succeeds.
+func TestOneBankFailsWhileAnotherSucceeds(t *testing.T) {
+	r, st, _, _ := setup(t)
+	for range 3 {
+		bStarted := make(chan struct{})
+		release := make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			done <- run(r, domjobs.BankRefresh, bankB, func(context.Context, *domjobs.Run) error {
+				close(bStarted)
+				<-release
+				return nil
+			})
+		}()
+		<-bStarted
+		_ = run(r, domjobs.BankRefresh, bankA, func(context.Context, *domjobs.Run) error {
+			return jobs.Fail("unavailable", errors.New("x"))
+		})
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		bank  string
+		state jobs.State
+	}{{bankA, jobs.StateFailed}, {bankB, jobs.StateSucceeded}} {
+		n := 0
+		for _, rec := range list(t, st, jobs.Filter{Job: domjobs.BankRefresh}) {
+			if rec.Subject == c.bank && rec.State == c.state {
+				n++
+			}
+		}
+		if n != 3 {
+			t.Errorf("bank %s: %d runs %s, want 3", c.bank, n, c.state)
+		}
+	}
+	failing, err := r.Failing(context.Background(), 3)
+	if err != nil || len(failing) != 1 || failing[0].Subject != bankA || failing[0].Times != 3 {
+		t.Fatalf("failing %+v %v", failing, err)
+	}
+}
