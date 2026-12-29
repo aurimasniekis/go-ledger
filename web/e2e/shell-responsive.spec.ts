@@ -258,7 +258,7 @@ test.describe('390 CSS px wide: the tab bar and More', () => {
     await more.click()
     const sheet = page.getByRole('dialog', { name: 'More' })
     await expect(sheet).toBeVisible()
-    for (const name of ['Outlook', 'Commitments', 'Categories & labels', 'Merchants', 'Matching rules', 'Runtime settings', 'Users', 'Security']) {
+    for (const name of ['Outlook', 'Commitments', 'Categories & labels', 'Merchants', 'Matching rules', 'Settings', 'Security']) {
       await atLeast44(sheet.getByRole('link', { name, exact: true }), name)
     }
     await insideViewport(page, sheet)
@@ -422,19 +422,18 @@ test.describe('the page title and the top bar', () => {
     expect(h1!.x + h1!.width).toBeLessThanOrEqual(search!.x)
   })
 
-  test('phone: the h1 comes before the pill, and the area pages row is under the h1', async ({ page }) => {
+  test('phone: the h1 comes before the pill', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await signedIn(page)
     await page.goto('/admin/roles')
     const h1 = page.getByRole('heading', { level: 1, name: 'Roles' })
     const pill = page.getByRole('link', { name: 'No bank connected' })
     await expect(pill).toBeVisible()
-    const [hb, pb, ab] = await boxesTogether(page, h1, pill, page.getByRole('navigation', { name: 'Settings pages' }))
+    const [hb, pb] = await boxesTogether(page, h1, pill)
     expect(pb!.y).toBeGreaterThan(hb!.y + hb!.height - 1)
-    expect(ab!.y).toBeGreaterThan(hb!.y + hb!.height - 1)
   })
 
-  test('navigating with the area pages row moves focus to the new h1', async ({ page }) => {
+  test('navigating with the settings list moves focus to the new h1', async ({ page }) => {
     await signedIn(page)
     // Both pages loaded with data: a failed page moves focus to its own error panel, which is right but not this test.
     const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
@@ -454,7 +453,8 @@ test.describe('the breadcrumb and the top bar at 200% text', () => {
     test(viewport.width + ' px: no breadcrumb runs under the top bar', async ({ page }) => {
       await page.setViewportSize(viewport)
       await signedIn(page, [...allGrants, 'integrations:read'])
-      for (const path of pages) {
+      // On a wide screen a settings page has the list beside it in place of a breadcrumb.
+      for (const path of viewport.width < 1024 ? pages : pages.filter((p) => !/settings|bank-applications|\/admin\/(users|tokens)/.test(p))) {
         await page.goto(path)
         await page.addStyleTag({ content: 'html { font-size: 200% }' })
         await expectBreadcrumbClear(page, path + ' at ' + viewport.width + ' px')

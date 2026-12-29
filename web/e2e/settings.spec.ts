@@ -600,7 +600,7 @@ test('leaving with unsaved changes asks first, in the app, on Back and on reload
   await page.getByRole('link', { name: /^Logging/ }).click()
   await expect(page.getByLabel('Log level', { exact: true })).toHaveValue('info')
   await page.goBack()
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign-in' })).toBeVisible()
   expect(prompts).toHaveLength(1)
 })
 
@@ -841,20 +841,14 @@ test('Home loads no settings or admin code; a page whose code cannot be fetched 
   expect(chunks.filter((c) => /settings|group-page|purposes-page|users|roles|admin-tokens|rates-page|rule-pages|rules-page|bank-applications/.test(c))).toEqual([])
   await page.route(/\/assets\/settings-pages.*\.js$/, (r) => r.abort())
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Deployment' }).click()
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
-  const gap = () => page.evaluate(() => document.querySelector('main [role="alert"]')!.getBoundingClientRect().top - document.querySelector('nav[aria-label="Settings pages"]')!.getBoundingClientRect().bottom)
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 844 })
-    expect(await gap(), width + ': the panel is clear of the pages row').toBeGreaterThanOrEqual(16)
-    await viewShot(page, 'page-not-loaded-' + width)
-  }
-  await page.setViewportSize({ width: 1440, height: 900 })
+  await viewShot(page, 'page-not-loaded')
   // Without reloading the document: the app and its data are still there.
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   await page.unroute(/\/assets\/settings-pages.*\.js$/)
   await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Deployment' })).toBeVisible()
 })
 
 // Every state of the approved mock, as [name, address, groups, grants, what to do first].
@@ -863,7 +857,7 @@ const READER = ['settings:read', 'integrations:read', 'connections:read', 'rates
 const member = (p: Page) => p.locator('[data-member]').first()
 const SCREENS: Screen[] = [
   { name: 'index', path: '/admin/settings', ready: (p) => p.getByRole('link', { name: /Deployment/ }).filter({ visible: true }) },
-  { name: 'index-exceptions', path: '/admin/settings', over: () => ({ ...full(), pulse: failedPulse(), logging: { ...full().logging!, apply_state: { state: 'restart_required' } } }), ratesFailed: true, ready: (p) => p.getByText(/last refresh failed/i).first() },
+  { name: 'index-exceptions', path: '/admin/settings', over: () => ({ ...full(), pulse: failedPulse(), logging: { ...full().logging!, apply_state: { state: 'restart_required' } } }), ratesFailed: true, ready: (p) => p.getByRole('link', { name: /last refresh failed/i }).filter({ visible: true }) },
   { name: 'group-banking', path: '/admin/settings/banking', ready: member },
   { name: 'group-banking-unsaved', path: '/admin/settings/banking', ready: member, act: editBanking },
   { name: 'group-banking-invalid', path: '/admin/settings/banking', ready: member, act: async (p) => {

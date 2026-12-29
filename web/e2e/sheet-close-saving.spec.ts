@@ -89,8 +89,8 @@ const forms = {
   },
   secret: {
     path: '/settings/merchants',
-    from: '/settings',
-    link: (page: Page) => page.locator('a[href="/settings/merchants"]').filter({ visible: true }).first(),
+    from: '/settings/deployment',
+    link: (page: Page) => page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Merchants and logos' }),
     page: (page: Page) => page.getByRole('button', { name: 'Replace API key' }),
     async fill(page: Page) {
       await page.getByRole('button', { name: 'Replace API key' }).click()

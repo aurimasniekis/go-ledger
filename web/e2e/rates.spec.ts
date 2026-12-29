@@ -132,7 +132,7 @@ const SCREENS: Screen[] = [
         r.fulfill({ status: 429, contentType: 'application/json', headers: { 'Retry-After': '45' }, body: JSON.stringify({ code: 'rate_limited', message: 'slow down', request_id: 'r' }) }))
       await open({ s: FINE, rates: FRESH, grants: FULL })(page)
       await page.getByRole('button', { name: 'Refresh now' }).click()
-      await expect(page.getByRole('alert')).toBeVisible()
+      await expect(page.getByRole('alert').first()).toBeVisible()
     },
   },
 ]

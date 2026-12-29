@@ -200,8 +200,10 @@ function Tiles({ s }: { s: RatesStatus }) {
   const now = useNow()
   const run = s.last_run
   const failed = s.enabled && run !== null && run.outcome !== 'succeeded'
+  // By the room the page has, not the screen's: the settings list takes its share of a wide screen.
   return (
-    <div className="mb-4 grid gap-3 min-[22rem]:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+    <div className="@container mb-4">
+      <div className="grid gap-3 @min-[22rem]:grid-cols-2 sm:gap-4 @4xl:grid-cols-4">
       <StatTile label="Provider" icon={Building2} value={big(s.enabled ? s.provider : 'Off', true)} sub={s.source && <p>Source: {s.source}</p>} />
       <StatTile
         label="Last refresh"
@@ -227,6 +229,7 @@ function Tiles({ s }: { s: RatesStatus }) {
         sub={<p>{s.reporting_currency ? 'New rates are fetched to this' : 'No rate can be fetched without it'}</p>}
       />
       <StatTile label="Stale after" icon={Layers} value={big(s.stale_after_days === 1 ? '1 day' : `${s.stale_after_days} days`)} sub={<p>A stale rate is never used in a converted total</p>} />
+      </div>
     </div>
   )
 }
