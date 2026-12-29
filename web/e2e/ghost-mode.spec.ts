@@ -159,7 +159,7 @@ async function addresses(page: Page): Promise<string[]> {
     ...accounts.map((a) => '/accounts/' + a.id), '/transactions', '/transactions/' + transaction.id, '/commitments?show=all', '/commitments/new', '/commitments/' + commitment.id,
     '/matches', '/matches?view=confirmed', '/matches?view=closed', '/suggestions', '/suggestions?tab=alerts', '/organisation', '/organisation?kind=label', '/organisation?kind=bucket', '/merchants',
     '/connections', '/connections/callback', '/rates', '/account/security', '/account/sessions', '/account/tokens', '/admin/users', '/admin/roles', '/admin/tokens', '/admin/settings',
-    '/admin/settings/deployment', '/admin/settings/purposes', '/admin/bank-applications', '/admin/rules', '/admin/rules/new', '/settings/decisions', '/no-such-page',
+    '/admin/settings/deployment', '/admin/settings/purposes', '/admin/bank-applications', '/admin/rules', '/admin/rules/new', '/settings/decisions', '/settings/alerts', '/settings/jobs', '/alerts', '/no-such-page',
   ]
 }
 

@@ -1,3 +1,4 @@
+import { TextWithAmounts } from '@/components/formatted'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -201,8 +202,8 @@ function OpenNow({ canWrite }: { canWrite: boolean }) {
             <Card className="flex h-full gap-3 p-4">
               <IconBox icon={ICON[a.kind] ?? Bell} />
               <div className="min-w-0">
-                <p className="text-small font-semibold" data-private="">
-                  {a.message}
+                <p className="text-small font-semibold">
+                  <TextWithAmounts text={a.message} />
                 </p>
                 {canWrite && (
                   <Button variant="ghost" size="sm" className="-ml-3 min-h-11 lg:min-h-8" disabled={!online || dismiss.isPending} onClick={() => dismiss.mutate(a.id)}>
