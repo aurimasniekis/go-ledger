@@ -35,6 +35,8 @@ const KIND: Record<AlertKind, string> = {
 
 /** Facts that only point at records: the message and the title say what they are about. */
 const HIDDEN_FACTS = new Set(['merchant_id', 'proposal_id', 'first_transaction_id', 'subject', 'job'])
+/** Kinds whose message says every fact already. */
+const SAID = new Set<AlertKind>(['budget_near', 'budget_over', 'recurring_found'])
 
 /** Each kind's icon and tone (spec v2 6.8): the icon and the title say what it is, never the colour alone. */
 const TONE: Record<AlertKind, { Icon: LucideIcon; tone: string }> = {
@@ -96,7 +98,7 @@ export function AlertCard({
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionsKey }),
   })
-  const facts = Object.entries(a.facts).filter(([k]) => !HIDDEN_FACTS.has(k))
+  const facts = SAID.has(a.kind) ? [] : Object.entries(a.facts).filter(([k]) => !HIDDEN_FACTS.has(k))
   // While the dismissal is out, the list may show it made already: nothing is said about it until the answer.
   const gone = unlisted && !dismiss.isPending
   const open = a.state === 'open' && !gone && !result?.closed

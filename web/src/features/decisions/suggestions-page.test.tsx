@@ -314,6 +314,15 @@ describe('alerts', () => {
     act(() => setGhost(false))
   })
 
+  it('names a budget by what it is for, and leaves out the facts its message already says', async () => {
+    alerts = [alert('a', { kind: 'budget_over', object_type: 'budget', object_id: 'bu-1', message: '139.50 EUR of the 25.00 EUR budget is used.', facts: { used_amount: '139.50', limit_amount: '25.00' } })]
+    extra['GET /api/v1/budgets/bu-1'] = ok({ id: 'bu-1', category: { id: 'cat-groc', name: 'Eating out' }, label: null })
+    start('/alerts')
+    const card = await screen.findByRole('article', { name: /Budget over/ })
+    expect(await within(card).findByRole('link', { name: 'Eating out budget' })).toHaveAttribute('href', '/spending/budgets?edit=bu-1')
+    expect(within(card).queryByTestId('alert-facts')).not.toBeInTheDocument()
+  })
+
   it('keeps a dismissed alert in its place, with its result, so a second press cannot dismiss the next one', async () => {
     const user = userEvent.setup()
     alerts = [alert('a'), alert('b', { message: 'The other alert.' })]
