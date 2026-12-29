@@ -59,7 +59,7 @@ function Payments({ narrow, from, to, currency, count }: { narrow: Narrow; from:
     'date[gte]': from + '-01',
     'date[lte]': `${to}-${String(daysIn(to)).padStart(2, '0')}`,
     // What the line counted: what the cash flow counts, in one currency, and by category or merchant without the
-    // payments set apart (cash and own transfers).
+    // payments set apart (cash).
     counted: 'true',
     set_apart: narrow.category_id || narrow.merchant_id ? 'false' : undefined,
     currency,

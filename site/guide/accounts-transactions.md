@@ -63,6 +63,11 @@ The bar above the list filters by dates (this month and the two before it are on
 
 ### Own transfers
 
-Choose **Mark as own transfer** for money moved between two of your accounts: it is then left out of money in and money out on Home, and counted under Own transfers. **Possible own transfer?** marks a transaction that looks like one side of such a move; it is only a suggestion until you mark it. **Not a transfer** keeps it counted and stops it being offered as a possible transfer. **Remove** makes a marked transaction unmarked again. The change shows **Saving…** until the server has confirmed it, then a notice offers **Undo**. Only a booked transaction can be marked.
+Money moved between two of your accounts is left out of money in, money out, spending, budgets, the merchant figures and proposed commitments. That happens in two ways:
+
+- **You mark it:** choose **Mark as own transfer**. Your mark is enough by itself, for that one payment.
+- **Ledger recognises it**, only when both hold: the payment's type is own transfer (set by the [assistant](/guide/assistant) or by you), **and** its other side is found in another of your accounts (same amount and currency, at most three days apart, and no other candidate). Then both sides are left out.
+
+One of the two alone changes nothing: the payment still counts, and **Possible own transfer?** offers it to you to check. Pending payments, different currencies and two possible other sides are never recognised. **Not a transfer** always wins: the payment counts again and is not offered. **Remove** takes your mark off. Home and Spending say how much was left out and by whom, with a link; **More › Own transfers** in the list shows them. A recognition can be wrong, so look at that list when a figure surprises you. The change shows **Saving…** until the server has confirmed it, then a notice offers **Undo**. Only a booked transaction can be marked.
 
 Importing again is idempotent: the same transaction is never stored twice. Titles, merchants, bank text and match decisions are hidden from people who lack the matching grants; the screen says so instead of showing nothing.

@@ -51,7 +51,15 @@ how much of it is paid or left. The commitments page starts empty although the t
 
 ## Consequences
 
-- An own transfer that neither the person nor the assistant recognises counts as spending. The page says how many
-  possible ones there are, as the cash flow does.
+- Money moved between own accounts is left out by the cash flow's rule (ADR-0088, amendment of 2026-12-29: the
+  person's mark, or the kind `own_transfer` and the other side found, both together). Such a payment is in no line, no
+  budget and no proposal; the page says how much was left out and how much of that rests on the assistant. An own
+  transfer that is not recognised counts as spending, and the page says how many possible ones there are.
+- Cash withdrawals are the only lines set apart.
+- A group whose payments are all receipts (neither money out nor a refund) has no line. Months before the first
+  imported transaction are drawn empty, not as 0.00.
+- A proposal is not shown while its payments no longer count (own transfers, or matched since) or once a recorded
+  commitment stands for them: one of a similar amount under the payee's name, or, under any name, one of exactly the
+  amount that falls due as often and within 3 days of the day paid.
 - A category or label with a budget cannot be deleted until the budget is.
 - Under a year of history, "12 months" is only the schedule's forecast and says so.

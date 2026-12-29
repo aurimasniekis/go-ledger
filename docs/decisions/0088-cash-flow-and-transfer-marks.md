@@ -1,6 +1,6 @@
 # ADR-0088: Cash flow per currency and own-transfer marks
 
-Status: accepted
+Status: accepted; points 2, 4 and 6 amended on 2026-12-29 (see the amendment at the end)
 
 ## Context
 
@@ -78,3 +78,27 @@ fields. A matching counterparty name is not proof: it matches any account in the
   set that is a small query. No figure is stored, so a correction or a refresh shows at once.
 - Not modelled: reversals and split transactions (an open product decision, ADR-0081); a transaction-list filter or
   member for the mark (a client reads the mark route); a CLI command.
+
+## Amendment (2026-12-29, decision C-MONEY-6): two proofs together leave a transfer out
+
+Points 2, 4 and 6 said that nothing is left out without a person's mark. Now one rule, shared by the cash flow, the
+spending views, budgets, the merchant figures, the recurring-cost proposals, the payment alerts and the transaction
+list (web, API, CLI and MCP), leaves a payment out:
+
+- **The person's mark always wins, both ways**: `own_transfer` leaves it out, `not_own_transfer` keeps it counted.
+- Without a mark, a payment is left out only when **both** hold: the kind of the payment (ADR-0121; set by the
+  assistant or a person) is `own_transfer`, and the pairing of point 4 finds its other side in another of the person's
+  own accounts. Then **both sides** are left out. A side whose person-chosen kind (their own, or their rule's) says
+  something else keeps the pair counted.
+- **One proof alone changes nothing.** Such a payment still counts and is offered to check. Two possible other sides
+  make no pair. Pending payments and different currencies never pair.
+
+The pairing reads a few days beyond the spans, so a transfer across the edge of a month is judged the same from both
+months. Nothing is stored: removing a mark or a kind brings the payments back on the next read. `transfer_detection.automatic`
+is `true`, `own_transfers_excluded` says how much of it rests on the assistant (`by_assistant`), transactions carry
+`own_transfer_left_out` (`mark`, `person` or `assistant`) and the list filters on `transfer=left_out`. The pages say how much
+was left out, and by whom, with a link to those payments. No migration.
+
+The pairing is still no proof on its own, and the assistant's reading is a model's: together they can be wrong, which is
+why the pages always show the sum left out and **Not a transfer** brings a payment back.
+
