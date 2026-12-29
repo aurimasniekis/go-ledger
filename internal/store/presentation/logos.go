@@ -114,11 +114,20 @@ func (s *Store) Save(ctx context.Context, l logos.Logo) error {
 	}
 	return s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		// The picture of the same website survives a failed look.
+		if l.Status == logos.StatusFailed {
+			res, err := tx.ExecContext(ctx, "UPDATE merchant_logos SET checked_at = ? WHERE merchant_id = ? AND status = 'stored' AND domain = ?",
+				store.Timestamp{Time: logos.RetryStored(l.CheckedAt)}, l.MerchantID, l.Domain)
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); err != nil || n > 0 {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx, "INSERT INTO merchant_logos (merchant_id, status, domain, source, image, sha256, provider_etag, checked_at)"+
 			" SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8 FROM merchants WHERE id = ?1 AND domain = ?3"+
 			" ON CONFLICT (merchant_id) DO UPDATE SET status = excluded.status, domain = excluded.domain, source = excluded.source, image = excluded.image,"+
-			" sha256 = excluded.sha256, provider_etag = excluded.provider_etag, checked_at = excluded.checked_at"+
-			" WHERE NOT (excluded.status = 'failed' AND merchant_logos.status = 'stored' AND merchant_logos.domain = excluded.domain)",
+			" sha256 = excluded.sha256, provider_etag = excluded.provider_etag, checked_at = excluded.checked_at",
 			l.MerchantID, string(l.Status), l.Domain, l.Source, img, sum, etag, store.Timestamp{Time: l.CheckedAt})
 		return err
 	})

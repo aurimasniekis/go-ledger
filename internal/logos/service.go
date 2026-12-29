@@ -33,6 +33,11 @@ type Logo struct {
 	CheckedAt  time.Time
 }
 
+// RetryStored is the check time a stored picture gets when a look for a newer
+// one failed at failedAt: it is due again after the wait of any failure, not
+// at every run.
+func RetryStored(failedAt time.Time) time.Time { return failedAt.Add(retryAfter - checkAgain) }
+
 // Wanted is a merchant whose logo should be looked up. ETag is the version
 // stored for the same website, if any.
 type Wanted struct {
@@ -69,7 +74,8 @@ type Store interface {
 	// ErrNoDomain).
 	Want(ctx context.Context, merchantID string) (Wanted, error)
 	// Save records an outcome, unless the merchant is gone or its website
-	// changed meanwhile. A failure never replaces a stored picture.
+	// changed meanwhile. A failure never replaces a stored picture; it only
+	// sets the picture's check time to [RetryStored].
 	Save(ctx context.Context, l Logo) error
 	// Touch notes that the stored picture was checked and is current.
 	Touch(ctx context.Context, merchantID string, at time.Time) error

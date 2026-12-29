@@ -7856,7 +7856,8 @@ paths:
       summary: Forget the person's category choice
       description: |
         Removes the object's own category row (a category or "none"), so a rule or a model may assign
-        again, and a pending transaction's assignment applies again to its booking. 404 when the
+        again (an automatic category that the person's choice replaced comes back with its origin
+        and source), and a pending transaction's assignment applies again to its booking. 404 when the
         object has no category. 409 review_inherited when the category is only inherited from the pending
         transaction it replaces: reset it there. Audited (organisation.assignment_changed, change reset).
       tags: [organisation]
@@ -7906,7 +7907,19 @@ paths:
         Adds the label as the person's (origin user); it replaces an automatic assignment of the same
         label and a removal the person made earlier. An archived label is refused (409
         definition_archived). Audited (organisation.assignment_changed, kind label, change added).
+
+        With restore=true the request takes back the person's removal instead: an automatic
+        assignment that the removal replaced comes back with its origin and source, and an
+        inherited one shows again (change reset). Where there is nothing to bring back, the label
+        is added as above.
       tags: [organisation]
+      parameters:
+        - name: restore
+          in: query
+          required: false
+          description: true takes back the person's removal of the label.
+          schema:
+            type: boolean
       responses:
         "200":
           description: The assignments.
@@ -13825,7 +13838,12 @@ components:
         domain: {type: string}
         source: {type: string}
         logo_url: {type: [string, "null"]}
-        checked_at: {type: string, format: date-time}
+        checked_at:
+          type: string
+          format: date-time
+          description: |
+            When the logo was last looked up. When the 90-day check of a stored picture fails, it is
+            set back so that the next check is a day later.
     Transaction:
       type: object
       description: |

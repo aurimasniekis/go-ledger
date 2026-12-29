@@ -10,6 +10,8 @@ import { Money } from '@/components/money'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { hideFigures } from '@/lib/format'
+import { useGhost } from '@/lib/ghost'
 import { apiFetch } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
@@ -41,6 +43,7 @@ const WHAT: Record<EditField, string> = { category: 'Category', labels: 'Labels'
  * the whole page, whatever row or panel it was opened from.
  */
 export function TransactionEditor({ t, editing, edits, onEdit, onClose }: { t: BankTransaction; editing: Editing; edits: TransactionEdits; onEdit: (e: Editing) => void; onClose: () => void }) {
+  useGhost() // the payee hides its amounts in Ghost mode
   const desktop = useMediaQuery(DESKTOP)
   // Read once: the button may be gone when the choice is made (a row that no longer fits).
   const from = useRef<HTMLElement>(editing.from)
@@ -278,13 +281,15 @@ const TEXT_MAX = 120
 
 function TitleBody({ t, edits, close, change }: BodyProps) {
   const { title, branch } = t.presentation
-  const [name, setName] = useState(title?.value ?? '')
+  // Ghost mode: a title made from the bank's text that holds an amount is not put into the field.
+  const [was] = useState(() => (title?.origin === 'fallback' && hideFigures(title.value) !== title.value ? '' : (title?.value ?? '')))
+  const [name, setName] = useState(was)
   const [place, setPlace] = useState(branch?.value ?? '')
   const canMerchant = holds(useMe().data?.grants, 'merchants:write')
   const clean = (s: string) => s.trim().replace(/\s+/g, ' ')
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (clean(name) !== (title?.value ?? '')) {
+    if (clean(name) !== was) {
       if (clean(name)) edits.setTitle(t, clean(name))
       else if (title && title.origin !== 'fallback') edits.resetTitle(t)
     }

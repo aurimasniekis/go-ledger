@@ -9,6 +9,7 @@ import { Money } from '@/components/money'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { payee } from '@/features/bank-data/transactions-model'
+import { useGhost } from '@/lib/ghost'
 import { RECENT_LIMIT, useMerchantTransactions } from './api'
 import type { ListedMerchantRecord } from './types'
 
@@ -47,6 +48,7 @@ function totalText(total: number, rows: number): ReactNode {
  * transactions resolve to the merchant it was merged into).
  */
 export function MerchantTransactions({ m }: { m: ListedMerchantRecord }) {
+  useGhost() // the payee hides its amounts in Ghost mode
   const me = useMe()
   const canList = holds(me.data?.grants, 'connections:read')
   const merged = m.merged_into !== null

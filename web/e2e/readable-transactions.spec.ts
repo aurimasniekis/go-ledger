@@ -198,10 +198,16 @@ test.describe('changing a payment in its row', () => {
 
 test('Ghost mode: no amount in the list, the panel or the bank text', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await stubReadable(page)
+  const { txs } = await stubReadable(page)
+  // The forms a bank writes an amount in, also as the title the server makes of such a text.
+  const t03 = txs.find((t) => t.id === idOf('T', 't03'))!
+  t03.description = 'CARD-7701873 Card transaction of 86.45 EUR, EUR 86.45, 86,45EUR, €86.45, AMOUNT 86,45'
+  t03.presentation.title = { value: 'AMOUNT 86,45', origin: 'fallback', source: '', inherited: false }
   await page.addInitScript(() => localStorage.setItem('ledger.ghost', 'on'))
   await page.goto('/transactions/' + idOf('T', 't03'))
-  await expect(panel(page).getByTestId('bank-text')).toContainText('CARD-7701873 Card transaction of')
+  await expect(panel(page).getByTestId('bank-text')).toContainText('Card transaction of')
+  await expect(page.locator('main')).not.toContainText('86.45')
+  await expect(page.locator('main')).not.toContainText('86,45')
   await panel(page).getByRole('button', { name: 'Every detail' }).click()
   await expect(panel(page).getByTestId('lately')).toBeVisible()
   const main = page.locator('main')

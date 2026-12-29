@@ -389,6 +389,7 @@ const LAST_IN_FEED = '[&_[data-payee]]:after:rounded-b-[calc(var(--radius-card)-
 /** The phone's list: the same rows under each day; a tap opens the transaction, a tap on the category changes it here. */
 export function TxFeed({ items, accounts, search, today, editing, edit, list, onOpen }: ListProps & { list: RefObject<HTMLDivElement | null>; onOpen: () => void }) {
   const byAmount = search.order === 'amount_asc' || search.order === 'amount_desc'
+  useGhost() // the payee hides its amounts in Ghost mode
   const row = (t: BankTransaction) => {
     const account = accounts.get(t.account_id)
     return (

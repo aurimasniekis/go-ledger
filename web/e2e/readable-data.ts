@@ -192,12 +192,16 @@ export async function stubReadable(page: Page, o: Options = {}) {
     if (what === 'category') {
       const to = method === 'PUT' ? (r.request().postDataJSON() as { category_id: string | null }).category_id : undefined
       const c = categories.find((x) => x.id === to)
-      t.presentation.category = c ? { id: c.id, name: c.name, parent_name: null, color: c.color, icon: c.icon, ...MINE } : to === undefined && method === 'DELETE' ? before.get(t.id)!.category : null
+      // As the server: taking the person's choice back brings the automatic one it replaced; taking off an automatic one leaves none.
+      const replaced = before.get(t.id)!.category
+      const back = t.presentation.category?.origin !== 'user' && t.presentation.category ? null : replaced?.origin === 'user' ? null : replaced
+      t.presentation.category = c ? { id: c.id, name: c.name, parent_name: null, color: c.color, icon: c.icon, ...MINE } : method === 'DELETE' ? back : null
     }
     if (what === 'labels') {
       const l = labels.find((x) => x.id === label)!
       const rest = t.presentation.labels.filter((x) => x.id !== label)
-      t.presentation.labels = method === 'PUT' ? [...rest, { id: l.id, name: l.name, color: l.color, icon: l.icon, ...MINE }] : rest
+      const replaced = new URL(r.request().url()).searchParams.get('restore') === 'true' ? before.get(t.id)!.labels.find((x) => x.id === label) : undefined
+      t.presentation.labels = method === 'PUT' ? [...rest, replaced ?? { id: l.id, name: l.name, color: l.color, icon: l.icon, ...MINE }] : rest
     }
     return json(r, { object_type: 'transaction', object_id: id, category: null, labels: [], removed_labels: [], buckets: [] })
   })

@@ -158,7 +158,7 @@ export function useTransactionEdits() {
           part: (p) => p.labels.some((x) => x.id === l.id),
           show: (p) => ({ ...p, labels: p.labels.filter((x) => x.id !== l.id) }),
           run: () => removeObjectLabel('transaction', t.id, l.id),
-          undo: () => addObjectLabel('transaction', t.id, l.id),
+          undo: () => addObjectLabel('transaction', t.id, l.id, true),
         }),
       setTitle: (t: BankTransaction, title: string) => detail(t, 'title', title, 'Title', 'Title changed'),
       resetTitle: (t: BankTransaction) => detail(t, 'title', null, 'Title', t.presentation.title?.origin === 'user' ? 'Your title is taken back' : 'Title taken back'),

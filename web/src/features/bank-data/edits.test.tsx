@@ -38,9 +38,14 @@ const change = (id: string, over: Partial<Presentation>) => {
 }
 const at = (id: string) => store.find((t) => t.id === id)!
 /** Answers as the server does and keeps the change. */
+// An automatic value that a person's choice replaced is kept and comes back, as on the server.
+let replacedCategory: Presentation['category']
+let removedLabels: Presentation['labels']
 const organisation = ok({ object_type: 'transaction', object_id: 't1', category: null, labels: [], removed_labels: [], buckets: [] })
 function start(path: string, items: BankTransaction[], extra: Record<string, Handler> = {}, grants?: string[]) {
   store = items
+  replacedCategory = null
+  removedLabels = []
   const byId = Object.fromEntries(items.map((t) => ['GET /api/v1/transactions/' + t.id, () => ok(at(t.id))]))
   calls = installApi({
     ...signedIn(undefined, grants),
@@ -52,12 +57,26 @@ function start(path: string, items: BankTransaction[], extra: Record<string, Han
     'PUT /api/v1/organisation/transaction/t1/category': (r) => {
       const id = (r.body as { category_id: string | null }).category_id
       const c = [LIVING, FOOD, FUEL].find((x) => x.id === id)
+      const was = at('t1').presentation.category
+      if (was && was.origin !== 'user') replacedCategory = was
       change('t1', { category: c ? shownCategory(c, mine) : null })
       return organisation
     },
-    'DELETE /api/v1/organisation/transaction/t1/category': () => (change('t1', { category: null }), organisation),
-    ['PUT /api/v1/organisation/transaction/t1/labels/' + TRIP.id]: () => (change('t1', { labels: [{ ...mine, id: TRIP.id, name: TRIP.name, color: 'teal', icon: null }] }), organisation),
-    ['DELETE /api/v1/organisation/transaction/t1/labels/' + TRIP.id]: () => (change('t1', { labels: [] }), organisation),
+    'DELETE /api/v1/organisation/transaction/t1/category': () => {
+      const was = at('t1').presentation.category
+      change('t1', { category: !was || was.origin === 'user' ? replacedCategory : null })
+      return organisation
+    },
+    ['PUT /api/v1/organisation/transaction/t1/labels/' + TRIP.id]: (r) => {
+      const back = r.query.get('restore') === 'true' && removedLabels.find((l) => l.id === TRIP.id)
+      change('t1', { labels: [back || { ...mine, id: TRIP.id, name: TRIP.name, color: 'teal', icon: null }] })
+      return organisation
+    },
+    ['DELETE /api/v1/organisation/transaction/t1/labels/' + TRIP.id]: () => {
+      removedLabels = at('t1').presentation.labels.filter((l) => l.origin !== 'user')
+      change('t1', { labels: [] })
+      return organisation
+    },
     'PUT /api/v1/transactions/t1/details/title': (r) => {
       change('t1', { title: { ...mine, value: (r.body as { value: string }).value } })
       return ok({ transaction_id: 't1', presentation: at('t1').presentation })
@@ -236,5 +255,15 @@ describe('in the panel', () => {
     await undo('Label coast trip removed')
     await waitFor(() => expect(writes().map((c) => c.method)).toEqual(['DELETE', 'PUT']))
     expect(await within(panel).findByText('coast trip')).toBeInTheDocument()
+  })
+
+  it('asks the server to restore a label that Undo puts back, so an automatic one stays automatic', async () => {
+    const user = userEvent.setup()
+    start('/transactions/t1', [T1({ labels: [{ ...model, id: TRIP.id, name: TRIP.name, color: 'teal', icon: null }] })])
+    const panel = await screen.findByTestId('transaction-panel')
+    await user.click(await within(panel).findByRole('button', { name: /Remove.*coast trip/ }))
+    await undo('Label coast trip removed')
+    await waitFor(() => expect(writes().map((c) => [c.method, c.query.get('restore')])).toEqual([['DELETE', null], ['PUT', 'true']]))
+    await waitFor(() => expect(at('t1').presentation.labels).toMatchObject([{ origin: 'model' }]))
   })
 })

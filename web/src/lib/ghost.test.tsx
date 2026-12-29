@@ -7,6 +7,7 @@ import { AmountInput } from '@/components/amount-input'
 import { AnnouncerProvider, useAnnounce } from '@/components/announcer'
 import { AccountHint, Amount, TextWithAmounts } from '@/components/formatted'
 import { Money } from '@/components/money'
+import { payee } from '@/features/bank-data/transactions-model'
 import { formatAmount, formatCount, hideAmounts, hintText, namedAmount, spokenAmount } from '@/lib/format'
 import { ghostOn, setGhost, useGhost } from '@/lib/ghost'
 import { hasUnsaved } from '@/lib/session-end'
@@ -123,6 +124,15 @@ describe('a sentence with amounts', () => {
     setGhost(true)
     expect(hideAmounts(text)).toBe('From 2 EUR accounts, 2 payments: •••• EUR and •••• GBP on 2026-11-02, by Studio 54')
     expect(hideAmounts('from 12.50 to 15 since 2026-11', true)).toBe('from •••• to •••• since 2026-11')
+  })
+
+  it('loses every amount of a payee made from the bank text, with or without a currency', () => {
+    const fallback = (value: string) => payee({ counterparty: '', description: '', bank_text_redacted: false, date: '2026-12-29', presentation: { title: { origin: 'fallback', source: '', inherited: false, value } } })
+    const text = '86.45 EUR, EUR 86.45, 86,45EUR, €86.45, AMOUNT 86,45, 1 234.56 at Studio 54 on 29.12.2026'
+    expect(fallback(text)).toBe(text)
+    setGhost(true)
+    expect(fallback(text)).toBe('•••• EUR, EUR ••••, ••••EUR, €••••, AMOUNT ••••, •••• at Studio 54 on 29.12.2026')
+    expect(payee({ counterparty: '', description: 'AMOUNT 86,45', bank_text_redacted: false, date: '2026-12-29' })).toBe('AMOUNT ••••')
   })
 
   it('is read out with words for the dots, also when it was announced before', async () => {
