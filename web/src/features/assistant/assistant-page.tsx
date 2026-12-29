@@ -264,7 +264,8 @@ function Month({ a, canSettings, canWrite, onSort }: { a: Assistant; canSettings
   const sorted = c ? c.rules + c.assistant + c.person : 0
   const ready = a.reason === 'ready'
   const words = reasonWords(a.reason)
-  const waiting = a.waiting.new + a.waiting.old
+  const tried = a.waiting.tried ?? 0
+  const waiting = a.waiting.new + a.waiting.old + tried
   return (
     <Section
       title={first ? 'This ' + MONTH_NAMES[Number(first.month.slice(5, 7)) - 1] : 'This month'}
@@ -319,8 +320,9 @@ function Month({ a, canSettings, canWrite, onSort }: { a: Assistant; canSettings
         )}
         {waiting > 0 && (
           <p className="text-muted-foreground">
-            {plural(waiting, 'transaction')} not read yet
-            {a.waiting.old > 0 && (a.waiting.new > 0 ? ', ' + a.waiting.old + ' of them from before you agreed: those wait until you start a run' : '. They came before you agreed, so they wait until you start a run')}.
+            {plural(waiting, 'transaction')} not sorted yet.
+            {tried > 0 && ' ' + (tried === waiting ? (tried === 1 ? 'It read it and was' : 'It read them and was') : tried + ' of them it read and was') + ' not sure: a later run tries again.'}
+            {a.waiting.old > 0 && ' ' + (a.waiting.old === waiting ? (waiting === 1 ? 'It' : 'They') : a.waiting.old + ' of them') + ' came before you agreed: ' + (a.waiting.old === 1 ? 'it waits' : 'they wait') + ' until you start a run.'}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-3 pt-1">

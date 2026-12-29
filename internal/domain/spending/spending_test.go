@@ -61,6 +61,21 @@ func want(t *testing.T, what string, got money.Money, amount string) {
 	}
 }
 
+func TestOnlyARefundComesBack(t *testing.T) {
+	rows := []cashflow.Row{
+		row("pay", "2026-11-01", "-40.00", "EUR"),
+		row("salary", "2026-11-02", "5595.00", "EUR"),
+		row("unknown", "2026-11-03", "12.00", "EUR"),
+		row("refund", "2026-11-04", "8.50", "EUR"),
+	}
+	info := map[banking.TransactionID]spending.Info{"salary": {Kind: "income"}, "refund": {Kind: "refund"}}
+	res := compute(t, spending.Query{From: month("2026-11"), To: month("2026-11"), GroupBy: spending.ByCategory}, "2026-12-20", rows, info, nil)
+	eur := res.Currencies[0]
+	want(t, "out", eur.Total.Out, "40.00")
+	want(t, "back", eur.Total.Back, "8.50")
+	want(t, "month back", eur.Months[0].Back, "8.50")
+}
+
 func TestByCategory(t *testing.T) {
 	superseded := row("t6", "2026-11-10", "-99.00", "EUR")
 	superseded.Superseded = true
@@ -81,7 +96,7 @@ func TestByCategory(t *testing.T) {
 		row("d1", "2026-12-01", "-1.00", "EUR"),
 	}
 	info := map[banking.TransactionID]spending.Info{
-		"t1": {CategoryID: "bread"}, "t2": {CategoryID: "food"}, "t3": {CategoryID: "bread"},
+		"t1": {CategoryID: "bread"}, "t2": {CategoryID: "food"}, "t3": {CategoryID: "bread", Kind: "refund"},
 		"t4": {Kind: spending.KindCash, CategoryID: "food"},
 	}
 	res := compute(t, spending.Query{From: month("2026-11"), To: month("2026-11"), GroupBy: spending.ByCategory}, "2026-12-20", rows, info, map[string]string{"bread": "food"})

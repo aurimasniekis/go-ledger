@@ -10073,7 +10073,7 @@ components:
       properties:
         month: { $ref: "#/components/schemas/YearMonth" }
         money_out: { $ref: "#/components/schemas/Money" }
-        money_back: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money", description: "Refunds only: incoming payments of the kind refund." }
         count: { type: integer }
         payments: { type: integer, description: The transactions of money_out. }
         average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
@@ -10088,7 +10088,7 @@ components:
         kind: { type: string, enum: [cash] }
         parent_id: { type: ["string", "null"] }
         money_out: { $ref: "#/components/schemas/Money" }
-        money_back: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money", description: "Refunds only: incoming payments of the kind refund." }
         count: { type: integer }
         payments: { type: integer, description: The transactions of money_out. }
         average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
@@ -10129,7 +10129,7 @@ components:
       properties:
         currency: { $ref: "#/components/schemas/Currency" }
         money_out: { $ref: "#/components/schemas/Money" }
-        money_back: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money", description: "Refunds only: incoming payments of the kind refund." }
         count: { type: integer }
         payments: { type: integer, description: The transactions of money_out. }
         average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
@@ -10145,7 +10145,7 @@ components:
           required: [money_out, money_back, count, by_assistant]
           properties:
             money_out: { $ref: "#/components/schemas/Money" }
-            money_back: { $ref: "#/components/schemas/Money" }
+            money_back: { $ref: "#/components/schemas/Money", description: "Refunds only: incoming payments of the kind refund." }
             count: { type: integer }
             by_assistant: { $ref: "#/components/schemas/SpendingLeft" }
         days: { type: array, items: { $ref: "#/components/schemas/SpendingDay" } }
@@ -10156,7 +10156,7 @@ components:
       required: [money_out, money_back, count]
       properties:
         money_out: { $ref: "#/components/schemas/Money" }
-        money_back: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money", description: "Refunds only: incoming payments of the kind refund." }
         count: { type: integer }
     SpendingCoverage:
       type: object
@@ -14830,10 +14830,11 @@ components:
             state: {type: string, enum: [missing, fetching, ready, own]}
         waiting: 
           type: object
-          required: [new, old]
+          required: [new, old, tried]
           properties:
-            new: {type: integer, minimum: 0}
-            old: {type: integer, minimum: 0}
+            new: {type: integer, minimum: 0, description: Came since the consent and not read.}
+            old: {type: integer, minimum: 0, description: Came before the consent; they wait for a run a person starts.}
+            tried: {type: integer, minimum: 0, description: Read before and not settled; in neither new nor old.}
         usage: 
           type: object
           description: Transactions sent today and this month, where repeats count, and the month's cost in US dollars as Claude Code reports it. A session without a report counts as its maximum.

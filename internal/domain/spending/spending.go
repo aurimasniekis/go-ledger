@@ -16,6 +16,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+	"github.com/aurimasniekis/go-ledger/internal/domain/presentation"
 )
 
 // Notice is what every presentation of spending should show with it.
@@ -324,7 +325,9 @@ func (b *builder) line(key string) *Line {
 
 func (b *builder) amounts() Amounts { return Amounts{Out: b.zero, Back: b.zero} }
 
-func (a *Amounts) add(m money.Money) error {
+// add counts one transaction. Money out is added to Out; of money in, only a
+// refund comes back: a salary or another receipt is neither.
+func (a *Amounts) add(m money.Money, refund bool) error {
 	a.Count++
 	var err error
 	switch m.Sign() {
@@ -332,16 +335,18 @@ func (a *Amounts) add(m money.Money) error {
 		a.Payments++
 		a.Out, err = a.Out.Add(m.Abs())
 	case 1:
-		a.Back, err = a.Back.Add(m)
+		if refund {
+			a.Back, err = a.Back.Add(m)
+		}
 	}
 	return err
 }
 
-func (l *Line) add(month int, m money.Money) error {
-	if err := l.Amounts.add(m); err != nil {
+func (l *Line) add(month int, m money.Money, refund bool) error {
+	if err := l.Amounts.add(m, refund); err != nil {
 		return err
 	}
-	return l.Months[month].add(m)
+	return l.Months[month].add(m, refund)
 }
 
 type currencyBuild struct {
@@ -445,11 +450,11 @@ func Compute(in Input) (Result, error) {
 			if err != nil {
 				return Result{}, err
 			}
-			if err := cb.left.add(r.Amount); err != nil {
+			if err := cb.left.add(r.Amount, true); err != nil {
 				return Result{}, err
 			}
 			if by == cashflow.LeftByAssistant {
-				if err := cb.leftAI.add(r.Amount); err != nil {
+				if err := cb.leftAI.add(r.Amount, true); err != nil {
 					return Result{}, err
 				}
 			}
@@ -483,24 +488,25 @@ func Compute(in Input) (Result, error) {
 			continue
 		}
 		m := index[r.Date.YearMonth()]
-		if err := cb.total.add(m, r.Amount); err != nil {
+		info := in.Info[r.ID]
+		refund := info.Kind == string(presentation.KindRefund)
+		if err := cb.total.add(m, r.Amount, refund); err != nil {
 			return Result{}, err
 		}
-		info := in.Info[r.ID]
 		if q.GroupBy != ByLabel && slices.Contains(SetApartKinds(), info.Kind) {
 			l := cb.apart[info.Kind]
 			if l == nil {
 				l = cb.line(info.Kind)
 				cb.apart[info.Kind] = l
 			}
-			if err := l.add(m, r.Amount); err != nil {
+			if err := l.add(m, r.Amount, refund); err != nil {
 				return Result{}, err
 			}
 			continue
 		}
 		keys := keysOf(q.GroupBy, info, in.Parents)
 		if len(keys) == 0 {
-			if err := cb.none.add(m, r.Amount); err != nil {
+			if err := cb.none.add(m, r.Amount, refund); err != nil {
 				return Result{}, err
 			}
 		}
@@ -513,7 +519,7 @@ func Compute(in Input) (Result, error) {
 				}
 				cb.lines[k] = l
 			}
-			if err := l.add(m, r.Amount); err != nil {
+			if err := l.add(m, r.Amount, refund); err != nil {
 				return Result{}, err
 			}
 		}
@@ -544,6 +550,10 @@ func Compute(in Input) (Result, error) {
 		c := Currency{Currency: cb.cur, Total: cb.total.Amounts, Months: cb.total.Months, Lines: make([]Line, 0, len(cb.lines)),
 			None: finish(cb.none), SetApart: []Line{}, PossibleOwnTransfers: paired[code], LeftOut: cb.left, LeftOutByAssistant: cb.leftAI}
 		for _, l := range cb.lines {
+			// A group of receipts only spent nothing and got nothing back.
+			if l.Out.IsZero() && l.Back.IsZero() {
+				continue
+			}
 			c.Lines = append(c.Lines, finish(l))
 		}
 		slices.SortFunc(c.Lines, func(a, b Line) int {

@@ -38,6 +38,8 @@ import { ContractSlot, RememberSlot } from './slots'
 import { KIND_WORDS, payee } from './transactions-model'
 import type { EditField, Editing } from './tx-editor'
 import { TxMark } from './tx-mark'
+import { useRules } from '@/features/sorting/api'
+import { ruleName } from '@/features/sorting/rule-words'
 import type { BankAccountEntry, BankTransaction, TransactionMatchLink, TransferMark, TransferMarkValue, TxKind } from './types'
 
 /** Said wherever bank text would be: the session may see amounts and dates (bank facts) but not the bank's own words. */
@@ -257,6 +259,29 @@ function useMatchSubject(link: TransactionMatchLink) {
     commitmentId: link.commitment_id ?? occ.data?.commitment_id,
     due: link.due_date ?? occ.data?.due_date,
   }
+}
+
+/** The commitment it paid comes first, then what is still asked; what was turned down or taken back is folded away. */
+function MatchList({ matches, canWrite }: { matches: TransactionMatchLink[]; canWrite: boolean }) {
+  const ended = (m: TransactionMatchLink) => m.state === 'rejected' || m.state === 'reversed'
+  const live = matches.filter((m) => !ended(m)).sort((a, b) => Number(b.state === 'confirmed') - Number(a.state === 'confirmed'))
+  const past = matches.filter(ended)
+  const block = (m: TransactionMatchLink) => <MatchBlock key={m.id} link={m} canWrite={canWrite} />
+  // With nothing else to show, the ended ones stand open: folding them would leave an empty box.
+  if (live.length === 0) return <>{past.map(block)}</>
+  return (
+    <>
+      {live.map(block)}
+      {past.length > 0 && (
+        <details>
+          <summary className="min-h-11 cursor-pointer py-2 text-small text-muted-foreground">
+            {past.length === 1 ? '1 earlier suggestion, not used' : past.length + ' earlier suggestions, not used'}
+          </summary>
+          <div className="space-y-4 pt-2">{past.map(block)}</div>
+        </details>
+      )}
+    </>
+  )
 }
 
 /**
@@ -586,9 +611,7 @@ export function TransactionPanel({
               Commitment
             </SectionTitle>
             <div className="space-y-4 rounded-xl border border-dashed border-status-upcoming p-3">
-              {t.matches.map((m) => (
-                <MatchBlock key={m.id} link={m} canWrite={holds(grants, 'commitments:write')} />
-              ))}
+              <MatchList matches={t.matches} canWrite={holds(grants, 'commitments:write')} />
             </div>
           </section>
         )}
@@ -724,7 +747,7 @@ function MerchantSourceLine({ t, canWrite }: { t: BankTransaction; canWrite: boo
   const region = useId()
   return (
     <Line term="Merchant">
-      {m && <span className="text-small text-muted-foreground">{m.origin === 'user' ? 'Chosen by you' : 'Named by ' + giver(m)}</span>}
+      {m && <span className="text-small text-muted-foreground">{m.origin === 'user' ? 'Chosen by you' : 'Named by ' + giver(m, () => '')}</span>}
       <button type="button" aria-expanded={open} aria-controls={region} onClick={() => setOpen(!open)} className={QUIET_LINK}>
         {open ? 'Hide how it was found' : 'How it was found'}
       </button>
@@ -801,8 +824,17 @@ function FeeLines({ t, canWrite, opener }: { t: BankTransaction; canWrite: boole
 }
 
 const LOOKUP = 'a merchant source'
-/** "your rule Fuel at Voltra", "the assistant": who gave an automatic value. */
-const giver = (v: { origin: string; source: string }) => (v.origin === 'rule' ? 'your rule' + (v.source ? ' “' + v.source + '”' : '') : v.origin === 'lookup' ? LOOKUP : 'the assistant')
+/** "your rule Voltra, under 15.00 EUR", "the assistant": who gave an automatic value. A rule is named by what it matches, never by its identifier. */
+const giver = (v: { origin: string; source: string }, ruleWords: (id: string) => string) => (v.origin === 'rule' ? 'your rule' + (ruleWords(v.source) ? ' ' + ruleWords(v.source) : '') : v.origin === 'lookup' ? LOOKUP : 'the assistant')
+
+/** A rule in words by its identifier, read only when a value on screen came from one; "" while unknown. */
+function useRuleWords(needed: boolean) {
+  const rules = useRules(needed).data
+  return (id: string) => {
+    const r = rules?.find((x) => x.id === id)
+    return r ? ruleName(r, r.merchant_name) : ''
+  }
+}
 
 /**
  * Where the values that Ledger set come from, each with its Undo: a value taken back is not set again by itself. What a
@@ -823,15 +855,16 @@ function HowSorted({ t, canWrite, edits }: { t: BankTransaction; canWrite: boole
   ]
   const auto = all.filter((x) => x.v && x.v.origin !== 'user' && x.v.origin !== 'fallback')
   const own = all.filter((x) => x.v?.origin === 'user')
-  if (auto.length === 0 && own.length === 0) return null
+  const ruleWords = useRuleWords(auto.some((x) => x.v!.origin === 'rule'))
   const lower = (what: string) => what.charAt(0).toLowerCase() + what.slice(1)
+  if (auto.length === 0 && own.length === 0) return null
   const lead = p.category?.origin
   // One line per giver, then what it set: a rule often sets five values. The heading has named the first already.
   const givers = new Map<string, typeof auto>()
   for (const x of auto) {
     const v = x.v!
     const said = v.origin === lead && !v.inherited
-    const from = said ? (v.source ? '“' + v.source + '”' : '') : 'Set by ' + giver(v) + (v.inherited ? ', from the pending entry' : '')
+    const from = said ? (v.origin === 'rule' ? ruleWords(v.source) : '') : 'Set by ' + giver(v, ruleWords) + (v.inherited ? ', from the pending entry' : '')
     givers.set(from, [...(givers.get(from) ?? []), x])
   }
   const Icon = lead === 'rule' ? Workflow : auto.length > 0 && lead !== 'user' ? Sparkles : PenLine

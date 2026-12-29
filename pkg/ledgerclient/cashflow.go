@@ -95,19 +95,19 @@ type CashFlowOwnTransfers struct {
 
 // CashFlowCurrency is the cash flow of one currency.
 type CashFlowCurrency struct {
-	Currency                 string           `json:"currency"`
-	MoneyIn                  Money            `json:"money_in"`
-	MoneyOut                 Money            `json:"money_out"`
-	TransactionCount         int              `json:"transaction_count"`
-	PreviousMoneyIn          Money            `json:"previous_money_in"`
-	PreviousMoneyOut         Money            `json:"previous_money_out"`
-	PreviousTransactionCount int              `json:"previous_transaction_count"`
-	Weekly                   []CashFlowWeek   `json:"weekly"`
-	PreviousWeekly           []CashFlowWeek   `json:"previous_weekly"`
+	Currency                 string               `json:"currency"`
+	MoneyIn                  Money                `json:"money_in"`
+	MoneyOut                 Money                `json:"money_out"`
+	TransactionCount         int                  `json:"transaction_count"`
+	PreviousMoneyIn          Money                `json:"previous_money_in"`
+	PreviousMoneyOut         Money                `json:"previous_money_out"`
+	PreviousTransactionCount int                  `json:"previous_transaction_count"`
+	Weekly                   []CashFlowWeek       `json:"weekly"`
+	PreviousWeekly           []CashFlowWeek       `json:"previous_weekly"`
 	OwnTransfersExcluded     CashFlowOwnTransfers `json:"own_transfers_excluded"`
-	PossibleOwnTransfers     CashFlowPossible `json:"possible_own_transfers"`
-	Excluded                 CashFlowExcluded `json:"excluded"`
-	Coverage                 CashFlowCoverage `json:"coverage"`
+	PossibleOwnTransfers     CashFlowPossible     `json:"possible_own_transfers"`
+	Excluded                 CashFlowExcluded     `json:"excluded"`
+	Coverage                 CashFlowCoverage     `json:"coverage"`
 }
 
 // CashFlow is money in and money out of one month per currency (ADR-0088):

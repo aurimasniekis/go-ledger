@@ -16,7 +16,7 @@ import { holds, useMe } from '@/lib/auth'
 import { monthLabel, shiftMonth } from '@/features/month/month'
 import { BudgetRow } from '@/features/budgets/budget-row'
 import { useBudgets, useSpending } from './api'
-import { daysIn, fillOf, KIND_NAMES, largest, lineName, lookOfLine, monthName, shortMonth, size } from './model'
+import { daysIn, fillOf, KIND_NAMES, largest, lineName, lookOfLine, monthName, shortMonth, size, beforeData } from './model'
 import { CameBack, CurrencyPick, LineList, MonthNav, SpendingTabs } from './parts'
 import type { Budget, GroupBy, Spending, SpendingCurrency, SpendingLine } from './types'
 
@@ -70,7 +70,7 @@ function Hero({ data, cur, month, current }: { data: Spending; cur: SpendingCurr
 const STACK = 5
 const PLACES = ['blue', 'violet', 'cyan', 'green', 'orange']
 
-function TwelveMonths({ cur: categories, month, canMerchants }: { cur: SpendingCurrency; month: string; canMerchants: boolean }) {
+function TwelveMonths({ cur: categories, month, canMerchants, historyFrom }: { cur: SpendingCurrency; month: string; canMerchants: boolean; historyFrom: string | null }) {
   useGhost()
   // Labels overlap, so they are never stacked.
   const [by, setBy] = useState<'category' | 'merchant'>('category')
@@ -84,6 +84,7 @@ function TwelveMonths({ cur: categories, month, canMerchants }: { cur: SpendingC
     // The rest is drawn only, never written: the difference of two geometry numbers.
     const rest = Math.max(0, size(m.money_out) - parts.reduce((s, p) => s + p.value, 0))
     const named = top.filter((l) => size(l.months[i]?.money_out) > 0).map((l) => `${lineName(l, by)} ${formatAmount(l.months[i]!.money_out.amount)}`)
+    if (beforeData(m.month, historyFrom)) return { key: m.month, label: shortMonth(m.month), short: shortMonth(m.month).slice(0, 1), segments: [], readout: `${monthLabel(m.month)}: no transactions imported` }
     return {
       key: m.month,
       label: shortMonth(m.month),
@@ -154,7 +155,7 @@ export function SetApart({ cur }: { cur: SpendingCurrency }) {
 /** The category lines shown together: top-level ones and those without a category, largest first. */
 export function categoryLines(cur: SpendingCurrency): SpendingLine[] {
   const lines = cur.lines.filter((l) => !l.parent_id)
-  if (cur.uncategorised.count > 0) lines.push(cur.uncategorised)
+  if (size(cur.uncategorised.money_out) > 0 || size(cur.uncategorised.money_back) > 0) lines.push(cur.uncategorised)
   return lines.filter((l) => size(l.money_out) > 0).sort((a, b) => size(b.money_out) - size(a.money_out))
 }
 
@@ -313,7 +314,7 @@ function Overview({ month: asked, currency, today, grants }: { month?: string; c
                   <LineList lines={categories.slice(0, TOP)} max={largest(categories)} by="category" month={month} sub="usual" />
                   <SetApart cur={cur} />
                 </Section>
-                {yearCur ? <TwelveMonths cur={yearCur} month={month} canMerchants={canMerchants} /> : <div className="lg:col-span-7">{<QueryState query={year} label="the twelve months">{() => null}</QueryState>}</div>}
+                {yearCur ? <TwelveMonths cur={yearCur} month={month} canMerchants={canMerchants} historyFrom={year.data?.coverage.history_from ?? null} /> : <div className="lg:col-span-7">{<QueryState query={year} label="the twelve months">{() => null}</QueryState>}</div>}
                 {budgets.data ? (
                   <Budgets items={budgets.data.items.filter((b) => b.currency === cur.currency)} month={month} />
                 ) : (

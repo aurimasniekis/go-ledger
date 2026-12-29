@@ -375,6 +375,8 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
     out.push({ key: 'suggestions', kind: 'suggestions', tone: 'neutral', to: '/suggestions', text: `${plural(a.suggestions_pending, 'suggestion')} to review` })
   }
   for (const al of a.alerts_open ?? []) {
+    // The consent line above already says it: once on the page is enough.
+    if (al.kind === 'consent_expiring' && out.some((c) => c.kind === 'consent')) continue
     if (al.count > 0) out.push({ key: 'alert-' + al.kind, kind: 'alert', tone: 'neutral', to: '/alerts', text: alertLine(al.kind, al.count) })
   }
   return out

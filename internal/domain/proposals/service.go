@@ -120,8 +120,11 @@ func aliasKey(name string) string {
 	return k
 }
 
-// covered reports whether a recorded commitment already stands for the series.
-func covered(s Series, cs []commitments.Commitment, today calendar.Date) bool {
+// covered reports whether a recorded commitment already stands for the series:
+// one of a similar amount under the payee's name, or, under any name, one of
+// exactly the amount that falls due as often and at the time the payments are
+// made. paid is the date of the latest payment, zero when not known.
+func covered(s Series, paid calendar.Date, cs []commitments.Commitment, today calendar.Date) bool {
 	name := aliasKey(s.Name)
 	for _, c := range cs {
 		if c.EndDate != nil && c.EndDate.Before(today) || !Same(c.Amount, s.Amount) {
@@ -129,6 +132,45 @@ func covered(s Series, cs []commitments.Commitment, today calendar.Date) bool {
 		}
 		other := aliasKey(c.Name)
 		if name != "" && other != "" && (strings.Contains(name, other) || strings.Contains(other, name)) {
+			return true
+		}
+		if exact(c.Amount, s.Amount) && !paid.IsZero() && dueAsPaid(c.Schedule, s.EveryMonths, paid) {
+			return true
+		}
+	}
+	return false
+}
+
+func exact(a, b money.Money) bool {
+	n, err := a.Cmp(b)
+	return err == nil && n == 0
+}
+
+// dueDays is how far from its due day a payment may be made and still be read
+// as that commitment's, under another name.
+const dueDays = 3
+
+// dueAsPaid reports whether the schedule falls due every given number of
+// months, within [dueDays] of the day (and, yearly, in the month) paid.
+func dueAsPaid(s commitments.Schedule, every int, paid calendar.Date) bool {
+	months := s.Interval
+	if s.Frequency == commitments.FrequencyAnnual {
+		months = 12
+	}
+	if months != every {
+		return false
+	}
+	// The due date nearest the payment, also across a month's end.
+	for _, shift := range []int{-1, 0, 1} {
+		ym, err := paid.YearMonth().AddMonths(shift)
+		if err != nil || s.Frequency == commitments.FrequencyAnnual && ym.First().Month() != s.Month {
+			continue
+		}
+		due, err := ym.First().AddDays(min(s.Day, ym.Last().Day()) - 1)
+		if err != nil {
+			continue
+		}
+		if days := due.DaysUntil(paid); days >= -dueDays && days <= dueDays {
 			return true
 		}
 	}
@@ -167,7 +209,7 @@ func (s Service) Refresh(ctx context.Context, today calendar.Date) ([]Proposal, 
 	}
 	var found []Series
 	for _, series := range Detect(ps, today) {
-		if !covered(series, cs, today) {
+		if !covered(series, series.Payments[len(series.Payments)-1].Date, cs, today) {
 			found = append(found, series)
 		}
 	}
@@ -182,9 +224,17 @@ func (s Service) Refresh(ctx context.Context, today calendar.Date) ([]Proposal, 
 	if err != nil {
 		return nil, err
 	}
+	dates := map[banking.TransactionID]calendar.Date{}
+	for _, p := range ps {
+		dates[p.ID] = p.Date
+	}
 	out := all[:0]
 	for _, p := range all {
-		if p.State == StateOpen && covered(Series{Name: p.Name, Amount: p.Amount}, cs, today) {
+		var last calendar.Date
+		if n := len(p.TransactionIDs); n > 0 {
+			last = dates[p.TransactionIDs[n-1]]
+		}
+		if p.State == StateOpen && covered(Series{Name: p.Name, Amount: p.Amount, EveryMonths: p.EveryMonths}, last, cs, today) {
 			continue
 		}
 		out = append(out, p)

@@ -68,7 +68,7 @@ func (s Service) Propose(ctx context.Context, sg Suggestion, today calendar.Date
 		return Proposal{}, err
 	}
 	series.Name, series.Looks = name, sg.Looks
-	if covered(series, cs, today) {
+	if covered(series, series.Payments[len(series.Payments)-1].Date, cs, today) {
 		return Proposal{}, ErrCovered
 	}
 	stored, err := s.Store.List(ctx)

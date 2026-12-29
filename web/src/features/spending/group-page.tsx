@@ -20,7 +20,7 @@ import type { BankTransaction } from '@/features/bank-data/types'
 import { useAllDefinitions } from '@/features/organisation/api'
 import { BudgetRow } from '@/features/budgets/budget-row'
 import { useBudgets, useSpending, type Narrow } from './api'
-import { daysIn, fillOf, lookOfLine, monthName, NONE_NAMES, payments, shortMonth, size } from './model'
+import { daysIn, fillOf, lookOfLine, monthName, NONE_NAMES, payments, shortMonth, size, beforeData } from './model'
 import { CameBack, LineList, Mark, MonthNav } from './parts'
 import { useMonth } from './spending-page'
 import type { GroupBy, Look, Spending } from './types'
@@ -209,6 +209,8 @@ function Group({ group, id, month: asked, from: askedFrom, currency: askedCurren
                           line={limit ? { value: size(limit), label: `Budget ${formatAmount(limit.amount)}` } : undefined}
                           columns={cur.months.map((m) => {
                             const chosen = m.month >= from
+                            if (beforeData(m.month, data.coverage.history_from))
+                              return { key: m.month, label: shortMonth(m.month), short: shortMonth(m.month).slice(0, 1), segments: [], readout: `${monthLabel(m.month)}: no transactions imported` }
                             return {
                               key: m.month,
                               label: shortMonth(m.month),

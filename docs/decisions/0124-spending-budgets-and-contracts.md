@@ -18,7 +18,8 @@ how much of it is paid or left. The commitments page starts empty although the t
 3. **Set apart:** cash withdrawals and payments the assistant reads as moves between own accounts are lines of their
    own, not spending in a shop. The person's transfer mark still is the only thing that takes a payment out of the cash
    flow.
-4. A line has money out, money back (incoming payments in that group) and the count, for the span and for each month. A
+4. A line has money out, money back (incoming payments in that group **of the kind `refund`**: a salary or another
+   receipt does not "come back", and neither does a payment whose kind is unknown; changed 2026-12-29) and the count, for the span and for each month. A
    parent category includes its children. **Labels overlap**, so their lines never add up to a total and are never drawn
    as parts of a whole.
 5. Every line opens the transactions it counted, with the same number.

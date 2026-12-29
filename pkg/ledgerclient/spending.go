@@ -85,15 +85,15 @@ type SpendingOwnTransfers struct {
 type SpendingCurrency struct {
 	Currency string `json:"currency"`
 	SpendingAmounts
-	Months               []SpendingMonth   `json:"months"`
-	Lines                []SpendingLine    `json:"lines"`
-	Uncategorised        SpendingLine      `json:"uncategorised"`
-	SetApart             []SpendingLine    `json:"set_apart"`
-	PossibleOwnTransfers int               `json:"possible_own_transfers"`
+	Months               []SpendingMonth `json:"months"`
+	Lines                []SpendingLine  `json:"lines"`
+	Uncategorised        SpendingLine    `json:"uncategorised"`
+	SetApart             []SpendingLine  `json:"set_apart"`
+	PossibleOwnTransfers int             `json:"possible_own_transfers"`
 	// OwnTransfersLeftOut are in no line and not in the total.
 	OwnTransfersLeftOut SpendingOwnTransfers `json:"own_transfers_left_out"`
-	Days                 []SpendingDay     `json:"days,omitempty"`
-	Previous             *SpendingPrevious `json:"previous,omitempty"`
+	Days                []SpendingDay        `json:"days,omitempty"`
+	Previous            *SpendingPrevious    `json:"previous,omitempty"`
 }
 
 // SpendingCoverage says how complete the figures can be.
