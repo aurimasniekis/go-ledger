@@ -44,6 +44,7 @@ for (const theme of ['light', 'dark'] as const) {
     test.use({ viewport: { width: 1440, height: 900 } })
 
     test('the list, the panel, an editor and the look of a category are clean and whole', async ({ page }) => {
+      test.slow() // four accessibility audits
       const { outside } = await stubReadable(page, {
         theme,
         change: (txs) => {
@@ -94,7 +95,8 @@ for (const theme of ['light', 'dark'] as const) {
   test.describe('390x844, ' + theme, () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
-    test('the list, the category sheet and the transaction', async ({ page }) => {
+    test('the list, the category sheet, the transaction and the look of a category', async ({ page }) => {
+      test.slow() // four accessibility audits
       await stubReadable(page, { theme })
       await page.goto('/transactions')
       await expect(row(page, 't03').getByText('Fuel at Voltra')).toBeVisible()
@@ -114,6 +116,12 @@ for (const theme of ['light', 'dark'] as const) {
       await noSideways(page, 'transaction')
       await axe(page, 'transaction 390 ' + theme)
       await shot(page, 'transaction-390-' + theme)
+      await page.goto('/organisation')
+      await page.getByRole('button', { name: 'Edit Fuel and charging' }).tap()
+      await expect(page.getByRole('dialog', { name: 'Fuel and charging' }).getByRole('radio', { name: 'fuel', exact: true })).toBeChecked()
+      await noSideways(page, 'look')
+      await axe(page, 'look 390 ' + theme)
+      await shot(page, 'category-look-390-' + theme)
     })
   })
 }
