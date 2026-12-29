@@ -286,8 +286,8 @@ func definitionsDelete(cmd, kind string) func(*mgmt, context.Context, []string) 
 			if err != nil {
 				return err
 			}
-			return m.emit(map[string]any{"deleted": id, "reassigned": out.Reassigned}, func(w io.Writer) {
-				_, _ = fmt.Fprintf(w, "deleted %s (%d assignment(s) moved)\n", printable(id), out.Reassigned)
+			return m.emit(map[string]any{"deleted": id, "reassigned": out.Reassigned, "sorting_rules": out.SortingRules}, func(w io.Writer) {
+				_, _ = fmt.Fprintf(w, "deleted %s (%d assignment(s) and %d sorting rule(s) moved)\n", printable(id), out.Reassigned, out.SortingRules)
 			})
 		})
 	}

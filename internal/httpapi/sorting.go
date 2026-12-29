@@ -33,8 +33,8 @@ const (
 	// CodeSortingRuleConflict: another rule sets something else for the same
 	// payments; sorting_rules names it.
 	CodeSortingRuleConflict Code = "sorting_rule_conflict"
-	// CodeSortingRuleInUse: sorting rules use the category, label or merchant;
-	// sorting_rules names them.
+	// CodeSortingRuleInUse: sorting rules use the merchant; sorting_rules names
+	// them.
 	CodeSortingRuleInUse Code = "sorting_rule_in_use"
 	// CodeSortingRunActive: a run of this kind is going on, or the run to undo
 	// has not ended.
@@ -334,8 +334,10 @@ type sortingResultJSON struct {
 	// changed the transaction and can be undone for it.
 	RuleID *string `json:"rule_id"`
 	RunID  *string `json:"run_id"`
-	// SaidCategoryID is the automatic category that the person replaced.
+	// SaidCategoryID is the automatic category that the person replaced, SaidBy
+	// who gave it; null when a payment's commitment did.
 	SaidCategoryID *string  `json:"said_category_id"`
+	SaidBy         *string  `json:"said_by"`
 	NewMerchant    bool     `json:"new_merchant"`
 	NewLabelIDs    []string `json:"new_label_ids"`
 }
@@ -395,11 +397,9 @@ func sortingError(err error) error {
 	case errors.As(err, &ve) && len(ve.Errors) > 0:
 		return fieldErrors(ve.Errors)
 	case errors.As(err, &ce):
-		f := toSortingFieldsJSON(ce.Rule.Fields)
-		return &Error{Status: http.StatusConflict, Code: CodeSortingRuleConflict, Message: err.Error(), Cause: err,
-			sortingRules: []sortingRuleRef{{ID: ce.Rule.ID, MerchantName: ce.Rule.MerchantName, Match: &f.Match, Set: &f.Set}}}
+		return ruleConflict(ce)
 	case errors.As(err, &ue):
-		return sortingInUse(ue)
+		return &Error{Status: http.StatusConflict, Code: CodeSortingRuleInUse, Message: ue.Error(), Cause: ue, sortingRules: ruleRefs(ue.RuleIDs)}
 	case errors.As(err, &ne):
 		return &Error{Status: http.StatusConflict, Code: CodeAssistantNotReady, Message: err.Error(), Cause: err}
 	case errors.Is(err, sorting.ErrRunning), errors.Is(err, sorting.ErrStillRunning):
@@ -420,10 +420,17 @@ func sortingError(err error) error {
 	return organisationError(err)
 }
 
-func sortingInUse(e *sorting.InUseError) *Error {
-	out := &Error{Status: http.StatusConflict, Code: CodeSortingRuleInUse, Message: e.Error(), Cause: e}
-	for _, id := range e.RuleIDs {
-		out.sortingRules = append(out.sortingRules, sortingRuleRef{ID: id})
+// ruleConflict names the rule that contradicts another one.
+func ruleConflict(e *sorting.ConflictError) *Error {
+	f := toSortingFieldsJSON(e.Rule.Fields)
+	return &Error{Status: http.StatusConflict, Code: CodeSortingRuleConflict, Message: e.Error(), Cause: e,
+		sortingRules: []sortingRuleRef{{ID: e.Rule.ID, MerchantName: e.Rule.MerchantName, Match: &f.Match, Set: &f.Set}}}
+}
+
+func ruleRefs(ids []string) []sortingRuleRef {
+	var out []sortingRuleRef
+	for _, id := range ids {
+		out = append(out, sortingRuleRef{ID: id})
 	}
 	return out
 }
@@ -643,7 +650,7 @@ func registerSorting(s *Server, st SortingStore, run Sorter, today func(context.
 		}
 		out := make([]sortingResultJSON, 0, q.Limit)
 		for _, x := range pageAfter(items, q, func(x sorting.Sorted) string { return x.ID }) {
-			j := sortingResultJSON{sortedJSON: toSortedJSON(x.Stored), By: x.By, RuleID: strPtr(x.RuleID), RunID: strPtr(x.RunID), SaidCategoryID: strPtr(x.Said), NewMerchant: x.NewMerchant, NewLabelIDs: x.NewLabels}
+			j := sortingResultJSON{sortedJSON: toSortedJSON(x.Stored), By: x.By, RuleID: strPtr(x.RuleID), RunID: strPtr(x.RunID), SaidCategoryID: strPtr(x.Said), SaidBy: strPtr(string(x.SaidBy)), NewMerchant: x.NewMerchant, NewLabelIDs: x.NewLabels}
 			if j.NewLabelIDs == nil {
 				j.NewLabelIDs = []string{}
 			}
@@ -978,6 +985,9 @@ func registerSortingRuns(handle handleFunc, st SortingStore, run Sorter) {
 	})
 
 	handle("GET "+item+"/changes", Requires(grantSortingRead), func(w http.ResponseWriter, r *http.Request) error {
+		if err := needs(r, "reading what a run changed", grantBankingRead); err != nil {
+			return err
+		}
 		id := r.PathValue("id")
 		q, err := ParseList(r, ListSpec{Scope: id, CursorKey: func(k string) bool {
 			t, f, ok := strings.Cut(k, "/")

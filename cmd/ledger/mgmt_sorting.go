@@ -447,8 +447,8 @@ func assistantShow(m *mgmt, _ context.Context, args []string) int {
 		return m.emit(a, func(w io.Writer) {
 			kv(w, "switched on", fmt.Sprint(a.Enabled), "state", a.Reason, "until", deref(a.Until), "model", a.Model, "credential", a.Credential,
 				"API key set", fmt.Sprint(a.KeySet), "token set on the server", fmt.Sprint(a.TokenSet), "program", a.Program.State+" "+deref(a.Program.Version),
-				"waiting", fmt.Sprintf("%d new, %d old", a.Waiting.New, a.Waiting.Old), "read today", fmt.Sprintf("%d of %d", a.Usage.Today, a.Usage.DailyLimit),
-				"read this month", fmt.Sprint(a.Usage.Month), "cost this month", fmt.Sprintf("%s of %s USD, as Claude Code reports it", a.Usage.MonthlyCost, a.Usage.MonthlyCostLimit))
+				"waiting", fmt.Sprintf("%d new, %d old", a.Waiting.New, a.Waiting.Old), "sent today (repeats count)", fmt.Sprintf("%d of %d", a.Usage.Today, a.Usage.DailyLimit),
+				"sent this month (repeats count)", fmt.Sprint(a.Usage.Month), "cost this month", fmt.Sprintf("%s of %s USD, as Claude Code reports it; sessions without a report count as their maximum", a.Usage.MonthlyCost, a.Usage.MonthlyCostLimit))
 			if a.Run != nil {
 				sortingRunsText(w, *a.Run)
 			}

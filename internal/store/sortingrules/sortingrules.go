@@ -1,11 +1,12 @@
 // Package sortingrules reads the sorting rules (ADR-0123) for the stores that
-// must respect them: a category, a label or a merchant that a rule uses is
-// not deleted, and merging merchants moves their rules.
+// must respect them: the rules of a category or a label that is replaced, or of
+// a merchant that is merged, move along, and nothing a rule uses is deleted.
 package sortingrules
 
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
@@ -82,9 +83,9 @@ func each(ctx context.Context, tx *sql.Tx, f func(scan func(...any) error) error
 	return rows.Err()
 }
 
-// Unused returns a [*sorting.InUseError] that names the rules that use the
-// category, the label or the merchant with this id; nil when none does.
-func Unused(ctx context.Context, tx *sql.Tx, id string) error {
+// Using returns the rules that use the category, the label or the merchant with
+// this id, oldest first.
+func Using(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
 	var ids []string
 	err := each(ctx, tx, func(scan func(...any) error) error {
 		var rule string
@@ -95,13 +96,56 @@ func Unused(ctx context.Context, tx *sql.Tx, id string) error {
 		return nil
 	}, "SELECT id FROM sorting_rules WHERE set_category_id = ?1 OR merchant_id = ?1 OR set_merchant_id = ?1"+
 		" UNION SELECT rule_id FROM sorting_rule_labels WHERE label_id = ?1 ORDER BY 1", id)
+	return ids, err
+}
+
+// Unused returns a [*sorting.InUseError] that names the rules that use the
+// merchant with this id; nil when none does.
+func Unused(ctx context.Context, tx *sql.Tx, id string) error {
+	ids, err := Using(ctx, tx, id)
+	if err == nil && len(ids) > 0 {
+		err = &sorting.InUseError{RuleIDs: ids}
+	}
+	return err
+}
+
+// Replace puts one category or label in the place of another in every rule and
+// returns how many rules that were. One that then says the same as another rule
+// is removed. When one contradicts another, it is a [*sorting.ConflictError]
+// and the caller must roll back.
+func Replace(ctx context.Context, tx *sql.Tx, from, to string, at time.Time) (int, error) {
+	ids, err := Using(ctx, tx, from)
+	if err != nil || len(ids) == 0 {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE sorting_rules SET set_category_id = CASE WHEN set_category_id = ?1 THEN ?2 ELSE set_category_id END, updated_at = ?3, version = version + 1"+
+		" WHERE set_category_id = ?1 OR id IN (SELECT rule_id FROM sorting_rule_labels WHERE label_id = ?1)", from, to, store.Timestamp{Time: at}); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO sorting_rule_labels (rule_id, label_id) SELECT rule_id, ? FROM sorting_rule_labels WHERE label_id = ?", to, from); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sorting_rule_labels WHERE label_id = ?", from); err != nil {
+		return 0, err
+	}
+	rules, err := All(ctx, tx)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if len(ids) > 0 {
-		return &sorting.InUseError{RuleIDs: ids}
+	for _, id := range ids {
+		i := slices.IndexFunc(rules, func(r sorting.Rule) bool { return r.ID == id })
+		if slices.ContainsFunc(rules, func(r sorting.Rule) bool { return r.ID != id && sorting.Same(r.Fields, rules[i].Fields) }) {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM sorting_rules WHERE id = ?", id); err != nil {
+				return 0, err
+			}
+			rules = slices.Delete(rules, i, i+1)
+			continue
+		}
+		if other, ok := sorting.Conflict(id, rules[i].Fields, rules); ok {
+			return 0, &sorting.ConflictError{Rule: other}
+		}
 	}
-	return nil
+	return len(ids), nil
 }
 
 // MoveMerchant gives the rules of one merchant to another and returns how many

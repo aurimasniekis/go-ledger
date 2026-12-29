@@ -14,7 +14,7 @@ When you set the category of a transaction whose merchant is known, Ledger makes
 
 If you sort the same merchant in a second way, Ledger does not guess. It offers a rule with an amount between the two, for example snacks under 15.00 and fuel from 15.00 on. The editor shows your earlier payments there by amount. Move the limit and it counts again, and it names the payments you had sorted differently. Before you save, it shows how many earlier payments would change. You can change them too, or leave them, and undo that in one step.
 
-All rules are under **Review › Assistant › What it learned from you**. There you can change one, switch it off, delete it or write a new one, also for words in the bank's text. Deleting a rule leaves what it sorted as it is. Two rules that would give the same payment different categories are refused, so the order never matters. A category, label or merchant that a rule uses cannot be deleted until the rule is changed.
+All rules are under **Review › Assistant › What it learned from you**. There you can change one, switch it off, delete it or write a new one, also for words in the bank's text. Deleting a rule leaves what it sorted as it is. Two rules for exactly the same payments with different categories are refused. When several rules fit, the more exact one decides. When you delete a category or label that a rule uses, Ledger says how many rules use it and asks for a replacement. The rules move to it, and one that then says the same as another is removed. A merchant that a rule uses is merged into another one, which takes the rules over, instead of deleted.
 
 **Settings › Learning from your choices** decides whether Ledger makes a rule and tells you, only offers one, or does neither.
 
@@ -34,7 +34,7 @@ It then reads transactions that come in from that moment. Older ones wait until 
 
 ### What is sent
 
-To Anthropic, for each transaction it reads, **also when a rule of yours sorts it already**: the bank's text, amount, currency, date and how it is sorted now. With them go the names of your categories, labels and merchants, similar earlier transactions, your corrections as examples, and commitments it could belong to. Claude Code itself adds the e-mail address of your Anthropic account when it uses a token, and the name of the folder it runs in.
+To Anthropic, for each transaction it reads, **also when a rule of yours sorts it already**: the bank's text, amount, currency, date and how it is sorted now. With them go the names of your categories, labels and merchants, similar earlier transactions, your corrections as examples, and commitments it could belong to. Claude Code itself adds the e-mail address of your Anthropic account when it uses a token, the operating system and its version, the shell and today's date, and the full path of the folder it runs in on your server.
 
 Account numbers and other long numbers are cut out first. Balances, your account names, passwords and other settings are never sent. The bank's text of a transfer can hold a person's name. **Leave transfers out** keeps such payments from being sent.
 
@@ -52,7 +52,7 @@ When it is not sure, it asks. A question has two to four answers and one press i
 
 ### Limits and cost
 
-There are limits for a session, a day and a month. At a limit the assistant stops and the page says which one. Costs are what Claude Code reports, in US dollars; your bill from Anthropic counts. With a token of a Claude account they are only an estimate.
+There are limits for a session, a day and a month. At a limit the assistant stops and the page says which one. The use counts every transaction sent, also when one is sent again. Costs are what Claude Code reports, in US dollars, and a session without a report counts as its maximum; your bill from Anthropic counts. With a token of a Claude account they are only an estimate.
 
 ### When it does not read
 

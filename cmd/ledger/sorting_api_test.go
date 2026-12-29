@@ -218,11 +218,26 @@ func TestSortingRulesAPI(t *testing.T) {
 		r.refused(400, "validation_failed", "POST", "/sorting-rules", bad)
 	}
 
-	// What a rule uses is not deleted; merging moves the rule.
-	m = r.refused(409, "sorting_rule_in_use", "DELETE", "/categories/"+fuel+"?reassign_to="+snacks, nil, "If-Match", "\"1\"")
-	if len(asList(t, m["sorting_rules"])) != 1 {
+	// A category that a rule uses is deleted with a replacement, which takes
+	// the rule over; merging moves the rule of a merchant.
+	m = r.refused(409, "definition_in_use", "DELETE", "/categories/"+fuel, nil, "If-Match", "\"1\"")
+	if len(asList(t, m["sorting_rules"])) != 1 || !strings.Contains(m["message"].(string), "used by 1 sorting rule: ") && !strings.Contains(m["message"].(string), "and used by 1 sorting rule: ") {
 		t.Errorf("the rules in use: %v", m)
 	}
+	diesel := r.create("/categories", "Diesel")
+	if m = r.want(200, "DELETE", "/categories/"+fuel+"?reassign_to="+diesel, nil, "If-Match", "\"1\""); m["reassigned"] != 2.0 || m["sorting_rules"] != 1.0 {
+		t.Errorf("delete with a replacement: %v", m)
+	}
+	fuel = diesel
+	if rules := r.items("/api/v1/sorting-rules?category_id=" + fuel); len(rules) != 1 || rules[0]["version"] != 2.0 {
+		t.Errorf("the moved rule: %v", rules)
+	}
+	lone := r.want(201, "POST", "/merchants", obj{"display_name": "Lone Shop"})["id"].(string)
+	kept := r.want(201, "POST", "/sorting-rules", in(obj{"merchant_id": lone}, obj{"category_id": fuel}))
+	if m = r.refused(409, "sorting_rule_in_use", "DELETE", "/merchants/"+lone, nil, "If-Match", "\"1\""); !strings.Contains(m["message"].(string), "merge it into another merchant") || len(asList(t, m["sorting_rules"])) != 1 {
+		t.Errorf("a merchant in use: %v", m)
+	}
+	r.want(204, "DELETE", "/sorting-rules/"+kept["id"].(string), nil, "If-Match", "\"1\"")
 	into := r.want(201, "POST", "/merchants", obj{"display_name": "Corner Station Group"})
 	r.want(200, "POST", "/merchants/"+into["id"].(string)+"/merge", obj{"merchant_id": merchant}, "If-Match", "\"1\"")
 	if n := len(r.items("/api/v1/sorting-rules?merchant_id=" + into["id"].(string))); n != 2 {
@@ -281,6 +296,8 @@ func TestSortingGrants(t *testing.T) {
 	as("sorting:write,banking:read").want(200, "POST", "/sorting-rules/preview", try)
 	as("sorting:read").refused(403, "forbidden", "GET", "/sorting-results", nil)
 	as("sorting:read").refused(403, "forbidden", "GET", "/assistant/questions", nil)
+	as("sorting:read").refused(403, "forbidden", "GET", "/sorting-runs/"+fakeID+"/changes", nil)
+	as("sorting:read,banking:read").want(404, "GET", "/sorting-runs/"+fakeID+"/changes", nil)
 	as("organisation:write").refused(403, "forbidden", "POST", "/transactions/"+r.ids["COFFEE KIOSK"]+"/question/answer", obj{"option": 0})
 	as("sorting:write").refused(403, "forbidden", "POST", "/sorting-runs", obj{"kind": "assistant", "confirmed": 1})
 	as("sorting:write").refused(403, "forbidden", "POST", "/sorting-runs/preview", obj{"kind": "assistant"})
@@ -353,7 +370,7 @@ func TestAssistantAPI(t *testing.T) {
 	}
 	answer := "/transactions/" + r.ids["COFFEE KIOSK"] + "/question/answer"
 	r.refused(400, "validation_failed", "POST", answer, obj{"option": 2})
-	if m := r.want(200, "POST", answer, obj{"option": 0}); asMap(t, m["option"])["id"] != food || r.category("COFFEE KIOSK") != food {
+	if m := r.want(200, "POST", answer, obj{"option": 0}); asMap(t, m["option"])["id"] != food || asMap(t, m["option"])["name"] != "Food" || r.category("COFFEE KIOSK") != food {
 		t.Errorf("answer: %v", m)
 	}
 	r.refused(409, "question_answered", "POST", answer, obj{"option": 0})

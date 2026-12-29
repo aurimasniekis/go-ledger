@@ -19,6 +19,9 @@ import { useRememberNotice } from '@/features/sorting/remember'
 import { answerQuestion } from './api'
 import type { Question, QuestionOption } from './types'
 
+/** What an answer is called: the API names a kind by its code. */
+const nameOf = (o: QuestionOption) => (o.type === 'kind' ? (KIND_WORDS[o.name as TxKind] ?? o.name) : o.name)
+
 /** The one-press answers to a question. Used on the Assistant page and at the transaction itself. */
 export function QuestionAnswers({ q, looks, canWrite, other = true, tabIndex }: { q: Pick<Question, 'options'> & { transaction: { id: string } }; looks: Looks; canWrite: boolean; other?: boolean; tabIndex?: number }) {
   const qc = useQueryClient()
@@ -30,8 +33,8 @@ export function QuestionAnswers({ q, looks, canWrite, other = true, tabIndex }: 
     meta: { what: 'The answer' },
     mutationFn: (i: number) => answerQuestion(q.transaction.id, i),
     onSuccess: async (a) => {
-      if (a.remembered) remember(a.remembered, a.option.name)
-      else toast({ title: 'Answered: ' + a.option.name, description: a.option.type === 'text' ? 'Nothing was changed for it.' : 'It is your own choice now.' })
+      if (a.remembered) remember(a.remembered, nameOf(a.option))
+      else toast({ title: 'Answered: ' + nameOf(a.option), description: a.option.type === 'text' ? 'Nothing was changed for it.' : 'It is your own choice now.' })
       await refreshSorted(qc)
     },
     // Answered in the other place meanwhile: the list is read again.
@@ -39,7 +42,7 @@ export function QuestionAnswers({ q, looks, canWrite, other = true, tabIndex }: 
   })
   const face = (o: QuestionOption) => {
     if (o.type === 'category') return <CategoryChip category={looks.category(o.id) ?? { name: o.name }} />
-    return <span className="inline-flex min-h-7 items-center rounded-chip bg-secondary px-3 text-small font-semibold text-secondary-foreground [overflow-wrap:anywhere]">{o.type === 'label' ? `Add label “${o.name}”` : o.name}</span>
+    return <span className="inline-flex min-h-7 items-center rounded-chip bg-secondary px-3 text-small font-semibold text-secondary-foreground [overflow-wrap:anywhere]">{o.type === 'label' ? `Add label “${o.name}”` : nameOf(o)}</span>
   }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" role="group" aria-label="Answers">
@@ -84,7 +87,7 @@ function questionOf(t: BankTransaction) {
       : o.label_id
         ? { type: 'label', id: o.label_id, name: o.name ?? 'a label' }
         : o.kind
-          ? { type: 'kind', id: null, name: KIND_WORDS[o.kind as TxKind] ?? o.kind }
+          ? { type: 'kind', id: o.kind, name: o.kind }
           : { type: 'text', id: null, name: o.text ?? '' },
   )
   return { transaction: { id: t.id }, question: q.text, options }

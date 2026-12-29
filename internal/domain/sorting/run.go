@@ -143,8 +143,10 @@ type Sorted struct {
 	// undone for it.
 	RunID string
 	// Said is the category that an automatic value had before the person chose
-	// another one.
-	Said string
+	// another one, SaidBy who gave it: a rule or the assistant, empty when it
+	// came from the commitment of a confirmed payment.
+	Said   string
+	SaidBy By
 	// NewMerchant and NewLabels are what the run made for it.
 	NewMerchant bool
 	NewLabels   []string
@@ -236,11 +238,11 @@ func (e *ConflictError) Error() string {
 	return "another rule sets something else for the same payments"
 }
 
-// InUseError says that rules use a category, a label or a merchant.
+// InUseError says that rules use a merchant.
 type InUseError struct{ RuleIDs []string }
 
 func (e *InUseError) Error() string {
-	return fmt.Sprintf("%d sorting rules use it: change or delete them first", len(e.RuleIDs))
+	return fmt.Sprintf("%d sorting rules use it: merge it into another merchant, which takes them over, or change or delete them first", len(e.RuleIDs))
 }
 
 // Errors of the store.

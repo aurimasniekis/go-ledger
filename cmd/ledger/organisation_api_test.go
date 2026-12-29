@@ -334,7 +334,7 @@ func TestOrganisationAPI(t *testing.T) {
 
 	// Audit: what, who and how; never a name.
 	for action, keys := range map[string][]string{"organisation.definition_created": {"kind", "via"}, "organisation.definition_updated": {"fields", "kind", "via"},
-		"organisation.definition_archived": {"kind", "via"}, "organisation.definition_deleted": {"kind", "reassigned", "via"},
+		"organisation.definition_archived": {"kind", "via"}, "organisation.definition_deleted": {"kind", "reassigned", "sorting_rules", "via"},
 		"organisation.assignment_changed": {"change", "from", "kind", "origin", "via"}} {
 		e := f.auditAction(t, action)
 		for _, k := range keys {

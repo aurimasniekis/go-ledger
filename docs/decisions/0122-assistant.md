@@ -96,7 +96,7 @@ Claude agent with Ledger's own tools to handle every transaction, new and old.
 | Transactions in a day | 400 |
 | Reported cost in a month | 10 USD |
 
-At a limit the run stops and the page says which one. A rate limit pauses until the time Claude gives. A refused token
+At a limit, also one of a session, the run stops and the page says which one. A rate limit pauses until the time Claude gives. A refused token
 stops the assistant until the token or its settings change, and raises an alert. Cost is a float in go-x: it is
 converted to whole millionths of a dollar at the boundary. A session that ends without a report counts as the most it could cost. With a subscription token it is an estimate, not a bill.
 
@@ -134,8 +134,8 @@ converted to whole millionths of a dollar at the boundary. A session that ends w
 
 21. To Anthropic: for each transaction the bank's text, amount, currency, date, direction and fixed values; the names of
     categories, labels, merchants and candidate commitments with amount and due date; similar transactions and
-    corrections, bank text included. Claude Code itself adds the account's e-mail, the working directory's name and the
-    date; no option but bare mode removes that.
+    corrections, bank text included. Claude Code itself adds the account's e-mail, the operating system with its
+    version, the shell, the date and the full path of the working directory; no option but bare mode removes that.
 22. Never sent: balances, account names and numbers, notes, users, other secrets. Before sending, IBANs and runs of six
     or more digits are cut out of the text. Equal numbers of one session get the same name, such as "[number 2]", so
     that a fee can be tied to its payment without the number. The separate counterparty field is sent only with
