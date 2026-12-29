@@ -91,7 +91,11 @@ func (a alertPayments) Since(ctx context.Context, from calendar.Date) ([]alerts.
 	if err != nil {
 		return nil, err
 	}
-	facts, err := a.facts.Facts(ctx, from, to)
+	span, err := cashflow.PairSpan(cashflow.Span{From: from, To: to})
+	if err != nil {
+		return nil, err
+	}
+	facts, err := a.facts.Facts(ctx, span.From, span.To)
 	if err != nil {
 		return nil, err
 	}
@@ -99,12 +103,12 @@ func (a alertPayments) Since(ctx context.Context, from calendar.Date) ([]alerts.
 	if err != nil {
 		return nil, err
 	}
-	transfers := cashflow.PossibleTransfers(facts.Rows)
+	transfers := cashflow.FindTransfers(facts.Rows)
 	var out []alerts.Payment
 	for _, r := range facts.Rows {
 		shop := shops[r.ID]
-		if shop == "" || r.Status != banking.StatusBooked || r.Superseded || r.NoLongerReported || r.Amount.Sign() >= 0 ||
-			r.Mark == cashflow.MarkOwnTransfer || transfers[r.ID] {
+		// A payment that may be an own transfer makes no alert either.
+		if shop == "" || r.Date.Before(from) || !transfers.Counts(r) || transfers.Check[r.ID] || r.Amount.Sign() >= 0 {
 			continue
 		}
 		out = append(out, alerts.Payment{TransactionID: string(r.ID), MerchantID: shop, Date: r.Date, Amount: r.Amount.Neg()})

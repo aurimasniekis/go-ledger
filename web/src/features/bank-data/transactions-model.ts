@@ -35,7 +35,7 @@ export const PILLS: readonly Pill[] = [
   { key: 'pending', label: 'Pending', apply: (s) => ({ ...base(s), status: 'pending' }), count: (c) => c.pending },
   { key: 'review', label: 'To review', apply: (s) => ({ ...base(s), match: 'suggested' }), count: (c) => c.suggested, match: true },
   { key: 'unmatched', label: 'Not matched', apply: (s) => ({ ...base(s), match: 'unmatched' }), count: (c) => c.unmatched, match: true },
-  { key: 'own', label: 'Own transfers', apply: (s) => ({ ...base(s), transfer: 'own_transfer' }), count: (c) => c.own_transfer },
+  { key: 'own', label: 'Own transfers', apply: (s) => ({ ...base(s), transfer: 'left_out' }), count: (c) => c.own_transfer_left_out },
   { key: 'possible', label: 'Possible transfers', apply: (s) => ({ ...base(s), transfer: 'possible' }), count: (c) => c.possible_own_transfer },
 ]
 
@@ -47,7 +47,7 @@ export function activePill(s: TxSearch): PillKey | null {
   if (s.status === 'pending') return 'pending'
   if (s.match === 'suggested') return 'review'
   if (s.match === 'unmatched') return 'unmatched'
-  if (s.transfer === 'own_transfer') return 'own'
+  if (s.transfer === 'left_out') return 'own'
   if (s.transfer === 'possible') return 'possible'
   return null
 }

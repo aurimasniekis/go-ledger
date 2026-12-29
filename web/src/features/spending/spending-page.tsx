@@ -20,7 +20,7 @@ import { daysIn, fillOf, KIND_NAMES, largest, lineName, lookOfLine, monthName, s
 import { CameBack, CurrencyPick, LineList, MonthNav, SpendingTabs } from './parts'
 import type { Budget, GroupBy, Spending, SpendingCurrency, SpendingLine } from './types'
 
-export const SPENDING_WORDS = 'Worked out from your transactions. Money you marked as moved between your own accounts is left out.'
+export const SPENDING_WORDS = 'Worked out from your transactions. Money moved between your own accounts is left out.'
 
 const TOP = 8
 
@@ -135,7 +135,7 @@ const more = (to: GroupBy, month: string, words: string) => (
   </Link>
 )
 
-/** Cash and own transfers: money that left the account and was not spent in a shop. */
+/** Cash: money that left the account and was not spent in a shop. */
 export function SetApart({ cur }: { cur: SpendingCurrency }) {
   if (cur.set_apart.length === 0) return null
   return (
@@ -195,6 +195,23 @@ function Budgets({ items, month }: { items: Budget[]; month: string }) {
   )
 }
 
+/** What was left out of the figures as moved between own accounts, by whom, and the payments behind it. */
+function LeftOutNote({ data, cur }: { data: Spending; cur: SpendingCurrency }) {
+  useGhost()
+  const left = cur.own_transfers_left_out
+  if (!left || !/[1-9]/.test(left.money_out.amount)) return null
+  const ai = left.by_assistant.money_out.amount
+  const who = !/[1-9]/.test(ai) ? 'by you' : ai === left.money_out.amount ? 'by the assistant' : `${formatAmount(ai)} ${cur.currency} of it by the assistant, the rest by you`
+  return (
+    <li data-testid="left-out">
+      {formatAmount(left.money_out.amount)} {cur.currency} moved between your own accounts is left out, {who}.{' '}
+      <Link to="/transactions" search={{ transfer: 'left_out', from: data.from + '-01', to: data.through }} className="font-medium text-link underline">
+        See them
+      </Link>
+    </li>
+  )
+}
+
 /** Why the figures may not be the whole picture. */
 export function Caveats({ data, cur, month }: { data: Spending; cur?: SpendingCurrency; month: string }) {
   const c = data.coverage
@@ -207,9 +224,10 @@ export function Caveats({ data, cur, month }: { data: Spending; cur?: SpendingCu
         </li>
       )}
       {late && <li>Transactions start on {c.history_from}; what was paid before is not counted.</li>}
+      {cur && <LeftOutNote data={data} cur={cur} />}
       {!!cur?.possible_own_transfers && (
         <li>
-          {formatCount(cur.possible_own_transfers)} payments look like moves between your own accounts and still count.{' '}
+          {cur.possible_own_transfers === 1 ? '1 payment looks like a move between your own accounts and still counts.' : `${formatCount(cur.possible_own_transfers)} payments look like moves between your own accounts and still count.`}{' '}
           <Link to="/transactions" search={{ transfer: 'possible' }} className="font-medium text-link underline">
             Check them
           </Link>

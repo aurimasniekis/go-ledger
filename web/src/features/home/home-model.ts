@@ -699,6 +699,8 @@ export interface FlowNote {
   text: string
   /** Links to the transactions a note is about (this direction's side of each possible own-transfer pair). */
   links?: { id: string; label: string }[]
+  /** A link to the list of the payments the note is about. */
+  see?: { label: string; search: { transfer: 'left_out' | 'possible'; from: string; to: string } }
 }
 
 /**
@@ -792,32 +794,37 @@ export function flowTileProps(cf: CashFlow, kind: 'in' | 'out', reporting?: stri
   // both tiles. It names each currency with its own count (C-UI-S1B-2): "1 pending EUR transaction not counted".
   const pending = all.filter((c) => c.excluded.pending > 0).map((c) => plural(c.excluded.pending, `pending ${c.currency} transaction`))
   notes.push({ key: 'booked', text: pending.length > 0 ? `${joinNames(pending)} not counted` : 'Booked only' })
-  const marked = all.filter((c) => c.own_transfers_excluded.count > 0 && !isZeroAmount(side(c.own_transfers_excluded, kind).amount)).map((c) => side(c.own_transfers_excluded, kind))
-  if (marked.length > 0) notes.push({ key: 'marked', text: `${amounts(marked)} marked as own transfers left out` })
-  // ADR-0088 §6: while transfers are not recognised automatically, both tiles say they may include them, with the
-  // possible pairs counted in this direction (each linked to its side here). The server lists every pair with either
-  // side in the period, but adds a side to money_in or money_out only when that side is in the period: a tile counts
-  // and links only the pairs whose own side is dated within cf.period (ISO dates compare as strings), so a transfer
-  // sent on 30 Nov and received on 1 Dec is in December's Money in and not in its Money out.
+  const dates = { from: cf.period.from, to: cf.period.to }
+  const left = all.filter((c) => !isZeroAmount(side(c.own_transfers_excluded, kind).amount))
+  if (left.length > 0) {
+    // Whose word it was, from the server's own amounts: nothing is added or subtracted here.
+    const by = (c: CashFlowCurrency) => (c.own_transfers_excluded.by_assistant ? side(c.own_transfers_excluded.by_assistant, kind) : null)
+    const text = left.map((c) => {
+      const total = side(c.own_transfers_excluded, kind)
+      const ai = by(c)
+      const who = !ai || isZeroAmount(ai.amount) ? 'by you' : ai.amount === total.amount ? 'by the assistant' : `(${money(ai)} of it by the assistant)`
+      return `${money(total)} ${who}`
+    })
+    notes.push({ key: 'left-out', text: `Own transfers left out: ${text.join(', ')}`, see: { label: 'See them', search: { transfer: 'left_out', ...dates } } })
+  }
+  // ADR-0088 §6: what may still be an own transfer is said on both tiles, per direction, with each possible pair linked
+  // to its side here. The server lists every pair with either side in the period, but adds a side to money_in or
+  // money_out only when that side is in the period: a tile links only the pairs whose own side is dated within
+  // cf.period (ISO dates compare as strings), so a transfer sent on 30 Nov and received on 1 Dec is in December's
+  // Money in and not in its Money out.
   const inPeriod = (date: string) => cf.period.from <= date && date <= cf.period.to
-  const withPairs = all
-    .map((c) => ({ c, pairs: c.possible_own_transfers.pairs.filter((p) => inPeriod((kind === 'in' ? p.in : p.out).date)) }))
-    .filter((x) => x.pairs.length > 0 && !isZeroAmount(side(x.c.possible_own_transfers, kind).amount))
-  const pairs = withPairs.flatMap((x) => x.pairs)
-  if (pairs.length > 0) {
-    const sum = amounts(withPairs.map((x) => side(x.c.possible_own_transfers, kind)))
+  const unsure = all.filter((c) => !isZeroAmount(side(c.possible_own_transfers, kind).amount))
+  if (unsure.length > 0) {
+    const pairs = unsure.flatMap((c) => c.possible_own_transfers.pairs.filter((p) => inPeriod((kind === 'in' ? p.in : p.out).date)))
     notes.push({
       key: 'possible',
-      text: cf.transfer_detection.automatic
-        ? `${plural(pairs.length, 'possible own transfer')} still counted: ${sum}`
-        : `May include transfers between your accounts: ${plural(pairs.length, 'possible', 'possible')}, ${sum}`,
+      text: `Still counted, may be own transfers: ${amounts(unsure.map((c) => side(c.possible_own_transfers, kind)))}`,
       links: pairs.slice(0, MAX_PAIR_LINKS).map((p) => {
         const s = kind === 'in' ? p.in : p.out
         return { id: s.transaction_id, label: `Check the ${money(p.amount)} transfer, ${shortDay(s.date)}` }
       }),
+      ...(pairs.length === 0 ? { see: { label: 'Check them', search: { transfer: 'possible' as const, ...dates } } } : {}),
     })
-  } else if (!cf.transfer_detection.automatic) {
-    notes.push({ key: 'transfers', text: 'May include transfers between your accounts until you mark them' })
   }
   const history = perCurrency((c) => c.coverage.history_starts_after_month_start)
   if (history) notes.push({ key: 'history', text: `${history.text} ${history.one ? 'has' : 'have'} no history before ${shortDay(cf.period.from).replace(' ', String.fromCharCode(0xa0))}: ${history.one ? 'its' : 'their'} part may be missing` })

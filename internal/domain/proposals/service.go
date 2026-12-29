@@ -81,9 +81,10 @@ func (s Service) payments(ctx context.Context, today calendar.Date) ([]Payment, 
 	}
 	names := map[string]string{}
 	var out []Payment
+	transfers := cashflow.FindTransfers(facts.Rows)
 	for _, r := range facts.Rows {
 		t := texts[r.ID]
-		if !cashflow.Counts(r) || r.Amount.Sign() >= 0 || t.Matched {
+		if !transfers.Counts(r) || r.Amount.Sign() >= 0 || t.Matched {
 			continue
 		}
 		p := Payment{ID: r.ID, Date: r.Date, Amount: r.Amount.Abs()}

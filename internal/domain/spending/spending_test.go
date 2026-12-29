@@ -224,8 +224,17 @@ func TestLinesEqualCashFlow(t *testing.T) {
 			if r.IntN(10) == 0 {
 				x.Mark = cashflow.MarkOwnTransfer
 			}
+			kind := []string{"", "purchase", spending.KindCash, "own_transfer"}[r.IntN(4)]
+			x.Kind, x.KindOrigin = kind, "model"
+			// Some amounts repeat, so that pairs exist.
+			if r.IntN(3) == 0 {
+				sign := int64(1 - 2*r.IntN(2))
+				if x.Amount, err = money.New(money.NewDecimal(sign*5000, 2), money.MustParseCurrency(cur)); err != nil {
+					t.Fatal(err)
+				}
+			}
 			rows = append(rows, x)
-			info[id] = spending.Info{CategoryID: []string{"", "a", "b", "c", "d"}[r.IntN(5)], Kind: []string{"", "purchase", spending.KindCash, spending.KindOwnTransfer}[r.IntN(4)],
+			info[id] = spending.Info{CategoryID: []string{"", "a", "b", "c", "d"}[r.IntN(5)], Kind: kind,
 				MerchantID: []string{"", "m1", "m2"}[r.IntN(3)]}
 		}
 		facts := cashflow.Facts{Rows: rows}

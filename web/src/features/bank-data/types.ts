@@ -122,6 +122,8 @@ export interface TransactionCounts {
   matches_redacted: boolean
   own_transfer: number
   possible_own_transfer: number
+  /** Left out of the money figures as moves between own accounts, by a mark or by the two proofs. */
+  own_transfer_left_out: number
 }
 
 /** A bank transaction exactly as the provider reported it. User decisions are not merged in: match_state and matches only point at the payment-match resource. */
@@ -169,6 +171,8 @@ export interface BankTransaction {
   /** S5-API: the transfer mark (null: none), whether it is in a possible own-transfer pair, and its category. Absent from servers before it. */
   transfer_mark?: Omit<TransferMark, 'transaction_id'> | null
   possible_own_transfer?: boolean
+  /** Who left it out of the money figures as a move between own accounts; null when it counts. */
+  own_transfer_left_out?: 'mark' | 'person' | 'assistant' | null
   /** Null with category_redacted (no organisation:read). */
   category?: TransactionCategory | null
   category_redacted?: boolean
@@ -177,7 +181,7 @@ export interface BankTransaction {
 }
 
 export type TxOrder = 'oldest' | 'amount_asc' | 'amount_desc'
-export type TxTransferFilter = 'own_transfer' | 'not_own_transfer' | 'possible'
+export type TxTransferFilter = 'own_transfer' | 'not_own_transfer' | 'possible' | 'left_out'
 
 /** The filters and sort of the transaction list: the address carries them (/transactions?account=...). */
 export interface TxSearch {

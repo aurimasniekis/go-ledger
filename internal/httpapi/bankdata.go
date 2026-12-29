@@ -181,6 +181,9 @@ type transactionJSON struct {
 	// of a possible transfer (a suggestion, never a mark). ADR-0088, ADR-0099.
 	TransferMark        *transactionTransferMarkJSON `json:"transfer_mark"`
 	PossibleOwnTransfer bool                         `json:"possible_own_transfer"`
+	// OwnTransferLeftOut says who left the transaction out of the money
+	// figures as a move between own accounts, null when it is not.
+	OwnTransferLeftOut *string `json:"own_transfer_left_out"`
 	// Category is the effective category (organisation), null when none or
 	// when the caller lacks organisation:read (CategoryRedacted says so).
 	Category         *categoryRefJSON `json:"category"`
@@ -242,6 +245,7 @@ func toTransactionJSON(rec banking.TransactionRecord, accounts map[banking.Accou
 		out.TransferMark = &transactionTransferMarkJSON{Mark: m.Mark, Version: m.Version, By: by, DecidedAt: m.DecidedAt.UTC()}
 	}
 	out.PossibleOwnTransfer = rec.PossibleOwnTransfer
+	out.OwnTransferLeftOut = strPtr(rec.LeftOutBy)
 	out.CategoryRedacted = !v.categories
 	out.Presentation = v.shown[t.ID]
 	if c := out.Presentation.Category; c != nil {
@@ -1180,10 +1184,11 @@ type transactionCountsJSON struct {
 	MatchesRedacted     bool `json:"matches_redacted"`
 	OwnTransfer         int  `json:"own_transfer"`
 	PossibleOwnTransfer int  `json:"possible_own_transfer"`
+	OwnTransferLeftOut  int  `json:"own_transfer_left_out"`
 }
 
 func toTransactionCountsJSON(c banking.TransactionCounts, matches bool) transactionCountsJSON {
-	out := transactionCountsJSON{Total: c.Total, Pending: c.Pending, MatchesRedacted: !matches, OwnTransfer: c.OwnTransfer, PossibleOwnTransfer: c.PossibleOwnTransfer}
+	out := transactionCountsJSON{Total: c.Total, Pending: c.Pending, MatchesRedacted: !matches, OwnTransfer: c.OwnTransfer, PossibleOwnTransfer: c.PossibleOwnTransfer, OwnTransferLeftOut: c.LeftOut}
 	if matches {
 		out.Suggested, out.Unmatched = &c.Suggested, &c.Unmatched
 	}

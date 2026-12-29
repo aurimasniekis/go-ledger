@@ -4,7 +4,7 @@ import { TONES } from '@/lib/tones'
 import { MONTH_NAMES } from '@/lib/format'
 import type { Change, GroupBy, Look, Money, SpendingLine } from './types'
 
-export const KIND_NAMES: Record<string, string> = { cash: 'Cash withdrawn', own_transfer: 'Moved between own accounts' }
+export const KIND_NAMES: Record<string, string> = { cash: 'Cash withdrawn' }
 
 export const NONE_NAMES: Record<GroupBy, string> = { category: 'No category', label: 'No label', merchant: 'No merchant' }
 

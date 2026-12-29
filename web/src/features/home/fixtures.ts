@@ -132,7 +132,7 @@ const weeksOf = (spans: typeof NOV | typeof OCT, currency: string, ins: string[]
 export function homeCashFlow(over: Partial<CashFlow> = {}): CashFlow {
   return {
     month: '2026-11', as_of: TODAY, partial_month: true, period: { from: '2026-11-01', to: TODAY }, compare_to: { from: '2026-10-01', to: '2026-10-18' },
-    transfer_detection: { automatic: false, note: 'Own transfers are not recognised automatically.' },
+    transfer_detection: { automatic: true, note: 'A payment you marked as an own transfer is left out.' },
     currencies: [
       flowCurrency('EUR', {
         money_in: eur('3412.00'), money_out: eur('2186.45'), transaction_count: 14, previous_money_in: eur('3342.00'), previous_money_out: eur('2386.10'), previous_transaction_count: 12,

@@ -1789,15 +1789,19 @@ paths:
         month"; a completed month is compared with the whole previous month.
         A month after the current one is refused (400).
 
-        Transfers between the person's own accounts are not recognised
-        automatically (transfer_detection.automatic is false): the banks'
-        counterparty account numbers are not imported. A transaction the
-        person marked own_transfer (PUT /transactions/{id}/transfer-mark) is
-        left out of both spans and counted in own_transfers_excluded.
-        possible_own_transfers lists pairs that look like one (an amount
-        leaving one account and the same amount in the same currency
-        arriving in another within 3 days, each the other's only candidate,
-        neither marked); they still count. coverage says how complete each
+        A transfer between the person's own accounts is left out of both
+        spans (own_transfers_excluded; by_assistant is the part the
+        assistant's kind left out) when the person marked it own_transfer
+        (PUT /transactions/{id}/transfer-mark), or when both hold: its kind of
+        payment, the assistant's or the person's, is own_transfer, and the
+        pairing finds its other side in another account (an amount leaving
+        one account and the same amount in the same currency arriving in
+        another within 3 days, each the other's only candidate). Then both
+        sides are left out. A not_own_transfer mark keeps a transaction
+        counted, and so does a kind the person chose that says something else.
+        possible_own_transfers are the transactions with only one of the two
+        proofs, with the pairs that have only the pairing; they still count.
+        coverage says how complete each
         currency's figures can be: the accounts in it, how many are stale,
         how many have no counterparty identifiers (every account, today), and
         how many have no imported transaction before the start of the month
@@ -4380,8 +4384,9 @@ paths:
         (booked, pending, cancelled, other; repeat for any), reported (false lists
         what the provider stopped returning), countable (true: booked, still reported and not superseded, the rows that count as a payment; false: the others; ADR-0105), direction (in or out, by the sign of the source amount), match_state (confirmed, suggested or
         unmatched; repeat for any; needs commitments:read, else 403), transfer
-        (own_transfer or not_own_transfer: the person's mark; possible: one side of a
-        possible transfer as the cash flow pairs them; repeat for any), category_id
+        (own_transfer or not_own_transfer: the person's mark; left_out: left out as
+        a move between own accounts; possible: still counted but may be one;
+        repeat for any), category_id
         (the effective category, a parent matching its children, or none; repeat for any;
         needs organisation:read, else 403), label_id, origin (both need organisation:read), kind,
         reading, counted (what the cash flow counts), merchant_id (the transaction's resolved
@@ -4454,8 +4459,9 @@ paths:
         How many transactions the list's filters select (ADR-0099), with the same
         filters and grants as GET /transactions: total, pending (booking status
         pending), suggested and unmatched (match state), own_transfer (marked by the
-        person) and possible_own_transfer (one side of a possible transfer, a
-        suggestion only). The counts equal what walking the list with the same
+        person), own_transfer_left_out (left out as a move between own accounts,
+        by a mark or by the two proofs) and possible_own_transfer (still counted,
+        may be one; a suggestion only). The counts equal what walking the list with the same
         filters returns. order, cursor and limit are refused. suggested and
         unmatched are null without commitments:read (matches_redacted).
       tags: [bank-data]
@@ -4877,7 +4883,8 @@ paths:
       description: |
         Records the person's decision: own_transfer leaves the transaction out
         of money in and money out (GET /cash-flow); not_own_transfer keeps it
-        counted and stops it being offered as a possible transfer. The mark is
+        counted, also where the kind and the pairing would leave it out, and
+        stops it being offered as a possible transfer. The mark is
         a correction kept apart from the bank fact, which never changes.
         Only a booked transaction can be marked (409 transaction_not_booked).
         A new mark needs no version; replacing one needs its version in
@@ -9390,9 +9397,10 @@ paths:
         converted or added across currencies (ADR-0124). It counts what GET
         /cash-flow counts, on the same date, so for a month and currency the
         top-level category lines, uncategorised and set_apart add up to its
-        money_out. A parent category's line includes its children's, which are
-        also listed. By category and merchant, cash withdrawals and payments
-        read as own transfers are set_apart instead of spent in a shop. By
+        money_out. Own transfers, by the cash flow's rule, are in none of them:
+        own_transfers_left_out says how much. A parent category's line includes its children's, which are
+        also listed. By category and merchant, cash withdrawals are
+        set_apart instead of spent in a shop. By
         label overlapping is true: a transaction can be in several lines, which
         never add up to a total. A span of one month also carries days and
         previous. Needs organisation:read as well; by merchant also
@@ -9881,12 +9889,12 @@ components:
       name: transfer
       in: query
       description: |
-        own_transfer and not_own_transfer keep the transactions the person marked so; possible keeps the ones that are one side of a
-        possible transfer as the cash flow pairs them (a suggestion only: booked, still reported, not superseded, unmarked). Repeat for any of
+        own_transfer and not_own_transfer keep the transactions the person marked so; left_out keeps the ones left out of the money figures
+        as moves between own accounts; possible keeps the unmarked ones that still count and may be one (a suggestion only). Repeat for any of
         several.
       schema:
         type: string
-        enum: [own_transfer, not_own_transfer, possible]
+        enum: [own_transfer, not_own_transfer, possible, left_out]
     TransactionCountable:
       name: countable
       in: query
@@ -9963,7 +9971,7 @@ components:
       name: set_apart
       in: query
       required: false
-      description: true lists cash and payments read as own transfers, which spending by category or merchant sets apart; false lists the others.
+      description: true lists cash withdrawals, which spending by category or merchant sets apart; false lists the others.
       schema:
         type: boolean
     TransactionCurrency:
@@ -10077,7 +10085,7 @@ components:
         category: { $ref: "#/components/schemas/SpendingLook" }
         label: { $ref: "#/components/schemas/SpendingLook" }
         merchant: { $ref: "#/components/schemas/SpendingLook" }
-        kind: { type: string, enum: [cash, own_transfer] }
+        kind: { type: string, enum: [cash] }
         parent_id: { type: ["string", "null"] }
         money_out: { $ref: "#/components/schemas/Money" }
         money_back: { $ref: "#/components/schemas/Money" }
@@ -10117,7 +10125,7 @@ components:
     SpendingCurrency:
       type: object
       additionalProperties: false
-      required: [currency, money_out, money_back, count, payments, average, months, lines, uncategorised, set_apart, possible_own_transfers]
+      required: [currency, money_out, money_back, count, payments, average, months, lines, uncategorised, set_apart, possible_own_transfers, own_transfers_left_out]
       properties:
         currency: { $ref: "#/components/schemas/Currency" }
         money_out: { $ref: "#/components/schemas/Money" }
@@ -10129,9 +10137,27 @@ components:
         lines: { type: array, items: { $ref: "#/components/schemas/SpendingLine" } }
         uncategorised: { $ref: "#/components/schemas/SpendingLine" }
         set_apart: { type: array, items: { $ref: "#/components/schemas/SpendingLine" } }
-        possible_own_transfers: { type: integer }
+        possible_own_transfers: { type: integer, description: Payments of the span that still count and may be own transfers. }
+        own_transfers_left_out:
+          description: The own transfers of the span, in no line and not in the total; by_assistant is the part the assistant's kind left out.
+          type: object
+          additionalProperties: false
+          required: [money_out, money_back, count, by_assistant]
+          properties:
+            money_out: { $ref: "#/components/schemas/Money" }
+            money_back: { $ref: "#/components/schemas/Money" }
+            count: { type: integer }
+            by_assistant: { $ref: "#/components/schemas/SpendingLeft" }
         days: { type: array, items: { $ref: "#/components/schemas/SpendingDay" } }
         previous: { $ref: "#/components/schemas/SpendingPrevious" }
+    SpendingLeft:
+      type: object
+      additionalProperties: false
+      required: [money_out, money_back, count]
+      properties:
+        money_out: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money" }
+        count: { type: integer }
     SpendingCoverage:
       type: object
       additionalProperties: false
@@ -12476,7 +12502,7 @@ components:
           properties:
             automatic:
               type: boolean
-              description: Whether own transfers are recognised without the person's mark. Always false today.
+              description: Whether own transfers can be left out without the person's mark (when the kind of payment and the pairing agree). Always true.
             note:
               type: string
         currencies:
@@ -12576,10 +12602,15 @@ components:
           items:
             $ref: "#/components/schemas/CashFlowWeek"
         own_transfers_excluded:
-          $ref: "#/components/schemas/CashFlowFlow"
-          description: The period's transactions the person marked own_transfer, left out of money_in and money_out.
+          description: The period's transactions left out of money_in and money_out as own transfers; by_assistant is the part the assistant's kind left out.
+          allOf:
+            - $ref: "#/components/schemas/CashFlowFlow"
+            - type: object
+              required: [by_assistant]
+              properties:
+                by_assistant: { $ref: "#/components/schemas/CashFlowFlow" }
         possible_own_transfers:
-          description: The period's transactions in a possible transfer pair. A suggestion only, so they still count in money_in and money_out until the person marks them.
+          description: The period's transactions that may be own transfers (a possible pair, or the kind says so but no other side is found). A suggestion only, so they still count in money_in and money_out.
           allOf:
             - $ref: "#/components/schemas/CashFlowFlow"
             - type: object
@@ -12627,7 +12658,7 @@ components:
             accounts_without_counterparty_ids:
               type: integer
               minimum: 0
-              description: Accounts whose transactions carry no counterparty account identifier, so own transfers cannot be recognised automatically (every account today).
+              description: Accounts whose transactions carry no counterparty account identifier, so their transfers cannot be recognised by account number (every account today).
             history_starts_after_month_start:
               type: integer
               minimum: 0
@@ -16023,7 +16054,7 @@ components:
     TransactionCounts:
       type: object
       description: How many transactions a set of list filters selects (ADR-0099).
-      required: [total, pending, suggested, unmatched, matches_redacted, own_transfer, possible_own_transfer]
+      required: [total, pending, suggested, unmatched, matches_redacted, own_transfer, possible_own_transfer, own_transfer_left_out]
       properties:
         total: {type: integer, minimum: 0}
         pending: {type: integer, minimum: 0, description: Booking status pending.}
@@ -16031,7 +16062,8 @@ components:
         unmatched: {type: [integer, "null"], minimum: 0, description: Match state unmatched; null without commitments:read.}
         matches_redacted: {type: boolean, description: True when the caller lacks commitments:read, so suggested and unmatched are null.}
         own_transfer: {type: integer, minimum: 0, description: Marked own_transfer by the person.}
-        possible_own_transfer: {type: integer, minimum: 0, description: One side of a possible transfer (a suggestion only).}
+        possible_own_transfer: {type: integer, minimum: 0, description: Still counted and may be an own transfer (a suggestion only).}
+        own_transfer_left_out: {type: integer, minimum: 0, description: Left out of the money figures as moves between own accounts.}
     PaletteColor:
       type: string
       description: A color of the design system's palette. The name is stored; what it looks like depends on the theme.
@@ -16190,7 +16222,7 @@ components:
         A bank transaction as the provider reported it (ADR-0081), apart from
         everything the person decided about it. Raw provider payloads, the dedupe
         key and session references are never returned.
-      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, matches_redacted, transfer_mark, possible_own_transfer, category, category_redacted, presentation, links]
+      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, matches_redacted, transfer_mark, possible_own_transfer, own_transfer_left_out, category, category_redacted, presentation, links]
       properties:
         source: {type: string, enum: [bank]}
         id: {$ref: "#/components/schemas/ID"}
@@ -16274,7 +16306,11 @@ components:
                 by: {$ref: "#/components/schemas/MatchActor"}
                 decided_at: {type: string, format: date-time}
             - type: "null"
-        possible_own_transfer: {type: boolean, description: "True when the transaction is one side of a possible transfer as the cash flow pairs them: a suggestion for the person to check, never a mark. Always false once marked."}
+        possible_own_transfer: {type: boolean, description: "True when the transaction still counts and may be an own transfer: a suggestion for the person to check, never a mark. Always false once marked."}
+        own_transfer_left_out:
+          type: [string, "null"]
+          enum: [mark, person, assistant, null]
+          description: Who left the transaction out of money in, money out and spending as a move between own accounts (the person's mark; the person's kind of payment and the other side; the assistant's kind and the other side); null when it counts.
         category:
           description: The effective category (the transaction's own, else what it inherits from the pending transaction it replaced); null when none, or when the caller lacks organisation:read.
           oneOf:

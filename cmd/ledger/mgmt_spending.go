@@ -79,6 +79,12 @@ func spendingShow(m *mgmt, _ context.Context, args []string) int {
 					line("("+l.Kind+")", l.SpendingAmounts)
 				}
 				line("TOTAL", cur.SpendingAmounts)
+				if o := cur.OwnTransfersLeftOut; o.Count > 0 {
+					row(tw, cur.Currency, "(own transfers, left out)", o.MoneyOut.Amount, o.MoneyBack.Amount, o.Count)
+					if a := o.ByAssistant; a.Count > 0 {
+						row(tw, cur.Currency, "(of them by the assistant)", a.MoneyOut.Amount, a.MoneyBack.Amount, a.Count)
+					}
+				}
 			}
 			_ = tw.Flush()
 			if s.Overlapping {

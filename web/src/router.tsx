@@ -200,7 +200,7 @@ const transactionsRoute = createRoute({
     ...(oneOf(s.reported, ['yes', 'no'] as const) ? { reported: oneOf(s.reported, ['yes', 'no'] as const) } : {}),
     ...(oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) ? { match: oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) } : {}),
     ...(oneOf(s.direction, ['in', 'out'] as const) ? { direction: oneOf(s.direction, ['in', 'out'] as const) } : {}),
-    ...(oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) ? { transfer: oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) } : {}),
+    ...(oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible', 'left_out'] as const) ? { transfer: oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible', 'left_out'] as const) } : {}),
     ...withoutRefusedIds({ ...(typeof s.category === 'string' ? { category: s.category } : {}), ...(typeof s.label === 'string' ? { label: s.label } : {}) }),
     ...(typeof s.type === 'string' && s.type in KIND_WORDS ? { type: s.type as TxSearch['type'] } : {}),
     ...(oneOf(s.origin, ['user', 'rule', 'model'] as const) ? { origin: oneOf(s.origin, ['user', 'rule', 'model'] as const) } : {}),

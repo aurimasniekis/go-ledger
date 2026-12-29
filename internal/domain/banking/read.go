@@ -69,7 +69,7 @@ const (
 func (o TransactionOrder) ByAmount() bool { return o == AmountAscending || o == AmountDescending }
 
 // TransferFilter selects transactions by the person's transfer mark (ADR-0088)
-// or by the possible-transfer suggestion.
+// or by what the own-transfer rule says of them.
 type TransferFilter string
 
 // Transfer filters.
@@ -77,11 +77,14 @@ const (
 	TransferOwn      TransferFilter = "own_transfer"
 	TransferNotOwn   TransferFilter = "not_own_transfer"
 	TransferPossible TransferFilter = "possible"
+	// TransferLeftOut: left out of money in, money out and spending as a
+	// move between own accounts, by a mark or by the two proofs.
+	TransferLeftOut TransferFilter = "left_out"
 )
 
 // Valid reports whether f is a known transfer filter.
 func (f TransferFilter) Valid() bool {
-	return f == TransferOwn || f == TransferNotOwn || f == TransferPossible
+	return f == TransferOwn || f == TransferNotOwn || f == TransferPossible || f == TransferLeftOut
 }
 
 // MaxSearchLength bounds the search text of a transaction list, in bytes.
@@ -207,15 +210,18 @@ type TransactionRecord struct {
 	Matches      []TransactionMatchLink
 	// TransferMark is nil when the person has not marked the transaction.
 	TransferMark *TransactionTransferMark
-	// PossibleOwnTransfer is true when the transaction is one side of a
-	// possible transfer: a suggestion only, never a mark.
+	// PossibleOwnTransfer is true when the transaction still counts and may
+	// be an own transfer: a suggestion only, never a mark.
 	PossibleOwnTransfer bool
+	// LeftOutBy says who left it out as an own transfer: "mark", "person" or
+	// "assistant"; "" when it is not left out.
+	LeftOutBy string
 }
 
 // TransactionCounts counts the transactions a [TransactionListQuery] selects,
 // whatever its order, cursor and limit: all of them, the pending ones, the
 // suggested and unmatched ones (match state), the ones marked own_transfer
-// and the ones in a possible transfer.
+// the ones that may be an own transfer and the ones left out as one.
 type TransactionCounts struct {
 	Total               int
 	Pending             int
@@ -223,6 +229,7 @@ type TransactionCounts struct {
 	Unmatched           int
 	OwnTransfer         int
 	PossibleOwnTransfer int
+	LeftOut             int
 }
 
 // BalanceQuery selects the balance snapshots of one account, newest first

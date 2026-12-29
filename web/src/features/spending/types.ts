@@ -37,12 +37,18 @@ export interface SpendingLine extends Amounts {
   category?: Look
   label?: Look
   merchant?: Look
-  /** A line set apart: cash or own_transfer. */
+  /** A line set apart: cash. */
   kind?: string
   parent_id: string | null
   months: SpendingMonth[]
   usual: Money | null
   change: Change | null
+}
+
+export interface LeftOut {
+  money_out: Money
+  money_back: Money
+  count: number
 }
 
 export interface SpendingDay {
@@ -58,6 +64,8 @@ export interface SpendingCurrency extends Amounts {
   uncategorised: SpendingLine
   set_apart: SpendingLine[]
   possible_own_transfers: number
+  /** Moves between own accounts, in no line and not in the total; by_assistant is the assistant's part. */
+  own_transfers_left_out?: LeftOut & { by_assistant: LeftOut }
   days?: SpendingDay[]
   previous?: { month: string; money_out: Money; to_same_day: Money; change: Change; days: SpendingDay[] }
 }

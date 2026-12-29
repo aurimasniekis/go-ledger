@@ -67,9 +67,15 @@ export function matchStateLabel(state: string): string {
 /** Everything a transfer mark changes: this transaction, the lists and their counts (Home's latest too), and money in and out. */
 const MARK_KEYS = [[...bankDataKey, 'transactions'], [...cashFlowPrefix]]
 
+/** Why Ledger left an unmarked payment out: the two proofs, and whose word the kind was. */
+const RECOGNISED_WORDS = {
+  person: 'Left out: you say it is one, and its other side is in another of your accounts.',
+  assistant: 'Left out: the assistant reads it as one, and its other side is in another of your accounts.',
+}
+
 const MARK_WORDS: Record<TransferMarkValue, { chip: string; done: string; effect: string }> = {
-  own_transfer: { chip: 'Own transfer', done: 'Marked as own transfer', effect: 'Left out of money in and money out. The bank’s record is unchanged.' },
-  not_own_transfer: { chip: 'Not a transfer', done: 'Marked as not a transfer', effect: 'Counted in money in and money out, and no longer offered as a possible transfer.' },
+  own_transfer: { chip: 'Own transfer', done: 'Marked as own transfer', effect: 'Left out of money in, money out and spending. The bank’s record is unchanged.' },
+  not_own_transfer: { chip: 'Not a transfer', done: 'Marked as not a transfer', effect: 'Counted in money in, money out and spending, and no longer offered as a possible transfer.' },
 }
 
 type MarkVars = { next: TransferMarkValue | null; version: number | null; previous: TransferMarkValue | null }
@@ -175,23 +181,25 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
   const writable = canWrite && t.booking_status === 'booked'
   // "Not a transfer" answers the cash flow's pairing suggestion; a mark is reversed only by Remove mark (one way back, so
   // the marked row stays one line and never offers two equal-looking undos).
-  const offerNot = saved === null && !!t.possible_own_transfer
+  const recognised = saved === null && !pending && t.own_transfer_left_out && t.own_transfer_left_out !== 'mark' ? t.own_transfer_left_out : null
+  const offerNot = saved === null && (!!t.possible_own_transfer || !!recognised)
   return (
     <div className="space-y-1" data-testid="transfer-mark">
       {/* One line: the state, then its actions. The actions follow the saved mark, so the one pressed stays in place showing Saving… */}
       <p className="flex flex-wrap items-center gap-x-2">
         {/* Unmarked with an action offered, the action is the visible value (as in the render) so the row stays one line; the state is still read out. */}
-        {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : <span className={cn('text-small text-muted-foreground', writable && !pending && 'sr-only')}>Not marked</span>}
+        {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : recognised ? <span className="text-small font-medium">Own transfer</span> : <span className={cn('text-small text-muted-foreground', writable && !pending && 'sr-only')}>Not marked</span>}
         {pending && (
           <span role="status" className="text-label font-semibold text-muted-foreground">
             Not confirmed yet
           </span>
         )}
-        {writable && saved === null && action('own_transfer', 'Mark as own transfer')}
+        {writable && saved === null && !recognised && action('own_transfer', 'Mark as own transfer')}
         {writable && offerNot && action('not_own_transfer', 'Not a transfer')}
         {/* "Remove" (read out as "Remove mark"): the chip and its one way back fit beside the term on a 360 px phone. */}
         {writable && saved && action(null, 'Remove', 'Remove mark')}
       </p>
+      {recognised && <p className="text-label text-muted-foreground">{RECOGNISED_WORDS[recognised]}</p>}
       {canWrite && t.booking_status !== 'booked' && <p className="text-label text-muted-foreground">Only a booked transaction can be marked.</p>}
       {canWrite && !online && (
         <p id={hintId} className="flex items-center gap-1 text-label text-muted-foreground">
@@ -485,7 +493,7 @@ export function TransactionPanel({
     onClick: (e: MouseEvent<HTMLButtonElement>) => onEdit({ id: t.id, field, from: e.currentTarget }),
   })
   // A mark, or a question about one, stands with the values above; else marking it is one of the rarer actions below.
-  const asked = !!t.transfer_mark || !!t.possible_own_transfer
+  const asked = !!t.transfer_mark || !!t.possible_own_transfer || !!t.own_transfer_left_out
   const transfer = (
     <Line term="Own transfer">
       <TransferMarkControl t={t} canWrite={holds(grants, 'connections:write')} />

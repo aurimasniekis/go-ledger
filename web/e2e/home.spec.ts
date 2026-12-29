@@ -273,13 +273,13 @@ test('Money in and Money out are the cash-flow figures: marked transfers out, th
   // The marked 250.00 pair is left out of both, and each tile says so with its own direction's amount; the 100.00 pair
   // still counts in both, and each tile links to its own side of it.
   expect(eur.own_transfers_excluded.count).toBe(2)
-  await expect(moneyIn.getByTestId('flow-in-note-marked')).toHaveText(inText(eur.own_transfers_excluded.money_in) + ' marked as own transfers left out')
-  await expect(moneyOut.getByTestId('flow-out-note-marked')).toHaveText(inText(eur.own_transfers_excluded.money_out) + ' marked as own transfers left out')
+  await expect(moneyIn.getByTestId('flow-in-note-left-out')).toContainText('Own transfers left out: ' + inText(eur.own_transfers_excluded.money_in) + ' by you')
+  await expect(moneyOut.getByTestId('flow-out-note-left-out')).toContainText('Own transfers left out: ' + inText(eur.own_transfers_excluded.money_out) + ' by you')
   expect(eur.possible_own_transfers.pairs).toHaveLength(1)
   const pair = eur.possible_own_transfers.pairs[0]!
   for (const [tile, kind, id, amount] of [[moneyIn, 'in', pair.in.transaction_id, eur.possible_own_transfers.money_in], [moneyOut, 'out', pair.out.transaction_id, eur.possible_own_transfers.money_out]] as const) {
     const possible = tile.getByTestId('flow-' + kind + '-note-possible')
-    await expect(possible).toContainText('May include transfers between your accounts: 1 possible, ' + inText(amount))
+    await expect(possible).toContainText('Still counted, may be own transfers: ' + inText(amount))
     await expect(possible.getByRole('link', { name: /^Check the .* transfer, / })).toHaveAttribute('href', '/transactions/' + id)
   }
   // The pending card payment is not counted.
