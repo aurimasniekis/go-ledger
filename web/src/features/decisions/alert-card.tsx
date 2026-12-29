@@ -16,7 +16,7 @@ import { ACTION_ERRORS, decisionsKey, dismissAlert } from './api'
 import { ObjectRef } from './suggestion-card'
 import type { Alert, AlertKind } from './types'
 
-const KIND: Record<AlertKind, string> = {
+export const KIND: Record<AlertKind, string> = {
   consent_expiring: 'Bank consent expiring',
   commitment_amount_changed: 'Commitment amount changed',
   unmatched_overdue: 'Overdue with no matched payment',
