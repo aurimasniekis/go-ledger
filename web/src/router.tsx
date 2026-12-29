@@ -38,6 +38,8 @@ import { ConnectionsPage } from '@/features/banking/connections-page'
 import { ConsentCallbackPage } from '@/features/banking/callback-page'
 import { AccountsPage } from '@/features/bank-data/accounts-page'
 import { AccountDetailPage } from '@/features/bank-data/account-detail'
+import { withoutRefusedIds } from '@/features/bank-data/address-ids'
+import { KIND_WORDS } from '@/features/bank-data/transactions-model'
 import { TransactionsPage } from '@/features/bank-data/transactions-page'
 import { BankReadGate } from '@/features/bank-data/bank-read-gate'
 import { isIsoDate } from '@/lib/format'
@@ -99,6 +101,8 @@ const DeploymentSettingsPage = lazyPage(() => import('@/features/settings/settin
 const PurposesSettingsPage = lazyPage(() => import('@/features/settings/purposes-page').then((m) => m.PurposesSettingsPage), { title: 'Purposes', back: SETTINGS_BACK })
 const SettingsGroupPage = lazyPage(() => import('@/features/settings/group-page').then((m) => m.SettingsGroupRoutePage), { title: 'Settings group', back: SETTINGS_BACK })
 const BankApplicationsPage = lazyPage(() => import('@/features/bank-applications/bank-applications-page').then((m) => m.BankApplicationsPage), { title: 'Bank applications', back: SETTINGS_BACK })
+const AssistantPage = lazyPage(() => import('@/features/assistant/assistant-page').then((m) => m.AssistantPage), { title: 'Assistant' })
+const SortingRulesPage = lazyPage(() => import('@/features/assistant/rules-page').then((m) => m.SortingRulesPage), { title: 'Sorting rules', back: { to: '/assistant', label: 'Assistant' } })
 const RulesPage = lazyPage(() => import('@/features/rules/rules-page').then((m) => m.RulesPage), { title: 'Matching rules' })
 const NewRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.NewRulePage), { title: 'New matching rule', back: RULES_BACK })
 const EditRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.EditRuleRoutePage), { title: 'Matching rule', back: RULES_BACK })
@@ -193,7 +197,9 @@ const transactionsRoute = createRoute({
     ...(oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) ? { match: oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) } : {}),
     ...(oneOf(s.direction, ['in', 'out'] as const) ? { direction: oneOf(s.direction, ['in', 'out'] as const) } : {}),
     ...(oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) ? { transfer: oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) } : {}),
-    ...(isULID(s.category) ? { category: s.category } : {}),
+    ...withoutRefusedIds({ ...(typeof s.category === 'string' ? { category: s.category } : {}), ...(typeof s.label === 'string' ? { label: s.label } : {}) }),
+    ...(typeof s.type === 'string' && s.type in KIND_WORDS ? { type: s.type as TxSearch['type'] } : {}),
+    ...(oneOf(s.origin, ['user', 'rule', 'model'] as const) ? { origin: oneOf(s.origin, ['user', 'rule', 'model'] as const) } : {}),
     // A merchant record's "Open in Transactions" link (ADR-0105): the merchant's transactions, a filter chip the person can clear.
     ...(isULID(s.merchant_id) ? { merchant_id: s.merchant_id } : {}),
     ...(typeof s.q === 'string' && s.q.trim() ? { q: s.q.trim().slice(0, 200) } : {}),
@@ -204,7 +210,7 @@ const transactionsRoute = createRoute({
     const params = useParams({ strict: false }) as { id?: string }
     const search = transactionsRoute.useSearch()
     return (
-      <BankReadGate title="Transactions" description="Exactly as each bank reported them, in their own currency." hidden="Transactions are not shown.">
+      <BankReadGate title="Transactions" description="Each payment by what it was. What the bank wrote stays in each transaction." hidden="Transactions are not shown.">
         <TransactionsPage search={search} id={params.id} />
       </BankReadGate>
     )
@@ -367,6 +373,8 @@ const routeTree = rootRoute.addChildren([
     monthRoute,
     matchesRoute,
     suggestionsRoute,
+    child('/assistant', AssistantPage),
+    child('/assistant/rules', SortingRulesPage),
     connectionsRoute,
     connectionsCallbackRoute,
     child('/accounts', AccountsPage),

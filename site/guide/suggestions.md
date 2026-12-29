@@ -8,6 +8,8 @@ The demonstration has no decision provider configured, so there is nothing to re
 
 ## When Ledger asks
 
+While the [assistant](/guide/assistant) is on, it sorts the transactions instead: the category and label tasks pause and ask nothing.
+
 Each task that is on and has a consent asks by itself about the transactions a **bank refresh has just added**. It does not ask about transactions that were already there, for example ones imported before you turned the task on or recorded the consent. For those, use **Ask for suggestions** on the Suggestions tab (it needs the `decisions:write` permission).
 
 The dialog lets you choose:

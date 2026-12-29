@@ -186,6 +186,17 @@ the server again. Three rules apply to every recipe:
 The examples use the image `docker.io/aurimasniekis/ledger:0.1.7` and a named volume `ledger-data` mounted at `/data`,
 with the key file from [install](https://aurimasniekis.github.io/go-ledger/guide/install). Use the names from your own `docker run`.
 
+**Limits for the container.** With the assistant on ([ADR-0122](decisions/0122-assistant.md)), Ledger starts Claude Code as a
+second program. It runs as the same user as Ledger and has no file, shell or web tool, but a flaw in it could reach what that
+user can reach, the database file included. The container is the last limit, so give it only what it needs:
+
+```sh
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --memory 2g --pids-limit 512
+```
+
+Add these to `docker run`. The program is stored in `claude/` beside the database (about 340 MB on the data volume). It reaches
+`downloads.claude.ai` once for each version and `api.anthropic.com` when it runs; nothing else is needed for it.
+
 **First administrator, before the first start.** Create the administrator with a one-shot container on the same volume, then
 start the server. Nothing is running yet, so there is no downtime:
 

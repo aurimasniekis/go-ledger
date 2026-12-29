@@ -66,8 +66,9 @@ export const AREAS: Area[] = [
     key: 'review',
     label: 'Review',
     icon: Inbox,
-    active: /^\/(matches|suggestions)$/,
+    active: /^\/(assistant(\/rules)?|matches|suggestions)$/,
     pages: [
+      { to: '/assistant', label: 'Assistant', visible: (g) => holds(g, 'sorting:read') && holds(g, 'banking:read') },
       { to: '/matches', label: 'Payment matches', visible: always },
       { to: '/suggestions', label: 'Suggestions', visible: can('decisions:read') },
       { to: '/suggestions', search: { tab: 'alerts' }, label: 'Alerts', visible: can('decisions:read') },

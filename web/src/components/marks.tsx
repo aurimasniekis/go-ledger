@@ -70,6 +70,15 @@ export function CategoryChip({ category, size = 'md', className, children }: { c
 
 const Dot = ({ color }: { color?: string | null }) => <span aria-hidden className={cn('size-2 shrink-0 rounded-full', toneOf(color).fill)} />
 
+/** A label's tile: outlined, with its icon or a dot in its colour. Decorative. */
+export function LabelMark({ label, className }: { label: LabelLook; className?: string }) {
+  return (
+    <span aria-hidden data-mark="label" className={cn('grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-surface', className)}>
+      <NamedIcon name={label.icon} className={cn('size-4.5', toneOf(label.color).ink)} fallback={<span className={cn('size-2.5 rounded-full', toneOf(label.color).fill)} />} />
+    </span>
+  )
+}
+
 /** A label as an outlined chip; with `onRemove` it has a button that takes it off. */
 export function LabelChip({ label, onRemove, disabled, className }: { label: LabelLook; onRemove?: () => void; disabled?: boolean; className?: string }) {
   return (

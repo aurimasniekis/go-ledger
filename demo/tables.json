@@ -2,6 +2,7 @@
   "kept": [
     "account_purpose_settings",
     "api_tokens",
+    "assistant_consents",
     "bank_applications",
     "decision_consents",
     "decision_usage",
@@ -17,7 +18,6 @@
   "leftOut": [
     "alerts",
     "assistant_answers",
-    "assistant_consents",
     "assistant_sessions",
     "audit_log",
     "bank_account_purposes",

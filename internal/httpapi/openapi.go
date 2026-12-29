@@ -30,6 +30,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/outlook"
 	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
+	"github.com/aurimasniekis/go-ledger/internal/domain/presentation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/rules"
 	"github.com/aurimasniekis/go-ledger/internal/domain/tokens"
 	"github.com/aurimasniekis/go-ledger/internal/domain/users"
@@ -80,6 +81,14 @@ type Deps struct {
 	Matches matches.Store
 	// Merchants stores merchant enrichments and decisions (ADR-0051).
 	Merchants merchants.Store
+	// Presentation stores how transactions are shown (ADR-0121). AssistantOn
+	// says whether the assistant reads transactions (ADR-0122); nil means no.
+	Presentation presentation.Store
+	AssistantOn  func() bool
+	// Logos looks up, serves and removes merchant logos (ADR-0121).
+	Logos LogoService
+	// IconsOn is the appearance.icons setting, read per request; nil means on.
+	IconsOn func() bool
 	// MerchantSources describes the merchant-identification sources (ADR-0054).
 	MerchantSources []MerchantSourceInfo
 	// MerchantSourcesFunc, when set, replaces MerchantSources and is read per
@@ -88,6 +97,10 @@ type Deps struct {
 	// Organisation stores categories, labels, buckets and their assignments
 	// (ADR-0053).
 	Organisation organisation.Store
+	// Sorting keeps the sorting rules and what the runs did, Sorter runs the
+	// rules and the assistant (ADR-0122, ADR-0123).
+	Sorting SortingStore
+	Sorter  Sorter
 	// Suggestions, SuggestionActions and Alerts serve the decision-task routes
 	// (L6c, ADR-0065): model suggestions to review and in-app alerts.
 	Suggestions       SuggestionReader
@@ -196,7 +209,7 @@ func RegisterAPI(s *Server, d Deps) {
 	s.HandleAPI("GET "+APIPrefix+"/openapi.yaml", Public(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeDoc(w, "application/yaml", OpenAPIYAML())
 	}))
-	registerAuthz(s, d.Users, d.Zone, d.ReportingCurrency, d.Now)
+	registerAuthz(s, d.Users, d.Zone, d.ReportingCurrency, d.IconsOn, d.Now)
 	registerUsers(s, d.Users)
 	registerUserPassword(s, d.Auth)
 	registerSessions(s, d.Auth)
@@ -217,22 +230,27 @@ func RegisterAPI(s *Server, d Deps) {
 	}
 	registerOccurrences(s, d.Organisation, d.Occurrences, d.Payments, d.Commitments, plans, todayFn, d.Grace, d.Now, monthBanks)
 	registerPayments(s, d.Occurrences, d.Payments, todayFn, d.Grace)
-	registerMatches(s, d.Matches, d.Organisation)
+	registerMatches(s, sortAfterMatch(d.Matches, d.Sorter), d.Organisation)
 	registerMerchants(s, d.Merchants)
-	registerMerchantRecords(s, d.Merchants, d.Organisation)
+	registerMerchantRecords(s, d.Merchants, d.Organisation, d.Presentation)
+	registerLogos(s, d.Logos)
 	sources := d.MerchantSourcesFunc
 	if sources == nil {
 		static := d.MerchantSources
 		sources = func() []MerchantSourceInfo { return static }
 	}
 	registerMerchantSources(s, sources)
-	registerOrganisation(s, d.Organisation)
+	registerOrganisation(s, d.Organisation, d.Sorting, d.Sorter)
+	registerSorting(s, d.Sorting, d.Sorter, todayFn)
+	registerAssistant(s, d.Sorting, d.Sorter)
 	registerRules(s, d.Rules)
 	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts, d.BankFacts)
 	registerDecisionConsents(s, d.Consents)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)
-	registerBankData(s, d.Banking, d.BankFacts, d.Organisation, d.Merchants, d.Now)
+	show := presenter{details: d.Presentation, org: d.Organisation, mer: d.Merchants, assistant: d.AssistantOn}
+	registerBankData(s, d.Banking, d.BankFacts, d.Organisation, d.Merchants, show, d.Now)
+	registerPresentation(s, show, d.BankFacts)
 	registerCashFlow(s, d.Banking, d.CashFlow, todayFn)
 	registerBankApplications(s, d.BankApplications, d.Banking)
 	registerMatching(s, d.Matching)

@@ -32,6 +32,8 @@ type AttentionSource interface {
 	Matches(ctx context.Context) (matches.Counts, error)
 	// PendingSuggestions counts pending model suggestions.
 	PendingSuggestions(ctx context.Context) (int, error)
+	// AssistantQuestions counts the assistant's open questions.
+	AssistantQuestions(ctx context.Context) (int, error)
 	// OpenAlerts counts open alerts per kind.
 	OpenAlerts(ctx context.Context) (map[string]int, error)
 	// UnmatchedOutgoing counts booked, still reported outgoing transactions
@@ -75,6 +77,7 @@ type attentionJSON struct {
 	AsOf               calendar.Date             `json:"as_of"`
 	Matches            *attentionMatchesJSON     `json:"matches"`
 	SuggestionsPending *int                      `json:"suggestions_pending"`
+	AssistantQuestions *int                      `json:"assistant_questions"`
 	AlertsOpen         *[]attentionAlertJSON     `json:"alerts_open"`
 	Connections        *attentionConnectionsJSON `json:"connections"`
 	UnmatchedOutgoing  *attentionUnmatchedJSON   `json:"unmatched_outgoing"`
@@ -163,6 +166,14 @@ func registerAttention(s *Server, src AttentionSource, base outlook.Service, ban
 				list = append(list, attentionAlertJSON{Kind: k, Count: alerts[k]})
 			}
 			out.AlertsOpen = &list
+		}
+		if p.Allows(grantSortingRead) && src != nil {
+			n, err := src.AssistantQuestions(r.Context())
+			if err != nil {
+				fail(err)
+				return
+			}
+			out.AssistantQuestions = &n
 		}
 		if p.Allows(grantConnectionsRead) {
 			if banks != nil {

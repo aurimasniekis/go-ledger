@@ -1,42 +1,47 @@
-import { useId, useState, type ReactNode, type Ref } from 'react'
+import { useId, useState, type ComponentProps, type MouseEvent, type ReactNode, type Ref } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, ChevronRight, CircleCheck, Landmark, Loader2, PenLine, Sparkles, WifiOff, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, Link2, ListPlus, Loader2, Lock, PenLine, Plus, Sparkles, WifiOff, Workflow, X, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Chip, CorrectionChip } from '@/components/chips'
-import { DateText, InstantText } from '@/components/formatted'
+import { Select } from '@/components/ui/input'
+import { CorrectionChip } from '@/components/chips'
+import { Amount, DateText, InstantText, TextWithAmounts } from '@/components/formatted'
+import { CategoryChip, LabelChip, MerchantMark, NamedIcon } from '@/components/marks'
 import { Money } from '@/components/money'
 import { Mono } from '@/components/mono'
 import { RelativeTime } from '@/components/relative-time'
-import { SheetContent } from '@/components/sheet'
-import { GuardedSheet } from '@/components/sheet-guard'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { UndoUnconfirmed, useToast } from '@/components/toast'
 import { ApiError, isGone } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
+import { formatAmount, formatCount } from '@/lib/format'
+import { useGhost } from '@/lib/ghost'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { mayBeSaved, maybeSavedText } from '@/lib/saves'
+import { toneOf } from '@/lib/tones'
 import { cn } from '@/lib/utils'
 import { cashFlowPrefix } from '@/features/cash-flow/api'
 import { matchAction, matchQuery, refreshMatches, useCommitmentName, useOccurrence } from '@/features/matches/api'
 import { plainReason } from '@/features/matches/explain'
 import { REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from '@/features/matches/undo'
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
-import { useObjectOrganisation } from '@/features/organisation/api'
-import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
-import { bankDataKey, deleteTransferMark, putTransferMark, readTransferMark, restoreTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
+import { bankDataKey, deleteTransferMark, putTransferMark, readTransferMark, restoreTransferMark, transferMarkKey, useMerchantHistory, useTransaction, useTransferMark } from './api'
 import { accountTitle } from './accounts-page'
 import { useApplicationOff } from '@/features/banking/application-off'
 import { accountSuperseded, shownFreshness } from '@/features/banking/diagnosis'
+import type { TransactionEdits } from './edits'
 import { FreshnessBadge, freshnessNote, renewedNote } from './freshness'
-import { payee, payeeInitials } from './transactions-model'
-import type { BankAccountEntry, BankTransaction, TransactionMatchLink, TransferMark, TransferMarkValue } from './types'
+import { TransactionQuestion } from '@/features/assistant/question'
+import { ContractSlot, RememberSlot } from './slots'
+import { KIND_WORDS, payee } from './transactions-model'
+import type { EditField, Editing } from './tx-editor'
+import { TxMark } from './tx-mark'
+import type { BankAccountEntry, BankTransaction, TransactionMatchLink, TransferMark, TransferMarkValue, TxKind } from './types'
 
 /** Said wherever bank text would be: the session may see amounts and dates (bank facts) but not the bank's own words. */
 export const TEXT_HIDDEN = 'Bank text hidden'
-export const TEXT_HIDDEN_WHY = 'Bank text hidden: needs banking:read'
 export const MATCH_HIDDEN = 'Hidden: needs commitments:read'
 export const MARK_CONFLICT = 'This transfer mark changed elsewhere; showing the latest.'
 /** What a refused Undo says: Ledger knows only that the mark changed since the notice, not who changed it. */
@@ -174,7 +179,7 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
   return (
     <div className="space-y-1" data-testid="transfer-mark">
       {/* One line: the state, then its actions. The actions follow the saved mark, so the one pressed stays in place showing Saving… */}
-      <p className="flex flex-wrap items-center justify-end gap-x-2">
+      <p className="flex flex-wrap items-center gap-x-2">
         {/* Unmarked with an action offered, the action is the visible value (as in the render) so the row stays one line; the state is still read out. */}
         {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : <span className={cn('text-small text-muted-foreground', writable && !pending && 'sr-only')}>Not marked</span>}
         {pending && (
@@ -187,9 +192,9 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
         {/* "Remove" (read out as "Remove mark"): the chip and its one way back fit beside the term on a 360 px phone. */}
         {writable && saved && action(null, 'Remove', 'Remove mark')}
       </p>
-      {canWrite && t.booking_status !== 'booked' && <p className="text-right text-label text-muted-foreground">Only a booked transaction can be marked.</p>}
+      {canWrite && t.booking_status !== 'booked' && <p className="text-label text-muted-foreground">Only a booked transaction can be marked.</p>}
       {canWrite && !online && (
-        <p id={hintId} className="flex items-center justify-end gap-1 text-label text-muted-foreground">
+        <p id={hintId} className="flex items-center gap-1 text-label text-muted-foreground">
           <WifiOff aria-hidden className="size-3.5" />
           Not available offline
         </p>
@@ -219,62 +224,14 @@ function Fact({ term, children, mono }: { term: string; children: ReactNode; mon
   )
 }
 
-// One line per change: the term and the value with its action share a centre line. The value keeps its natural width (no
-// flex-1), so at large text it wraps under the term rather than overflow.
-function Mine({ term, children, wide }: { term: string; children: ReactNode; wide?: boolean }) {
-  return (
-    <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 py-0.5 lg:min-h-7">
-      <dt className="text-small text-muted-foreground">{term}</dt>
-      <dd className={cn('ml-auto max-w-full min-w-0 text-right text-small', wide && 'w-full')}>{children}</dd>
-    </div>
-  )
-}
-
 /** A section of the panel: h3 under the panel's h2, h2 on the phone page where the payee is the h1. */
-function SectionTitle({ id, icon: Icon, tone, level, children }: { id: string; icon: typeof Landmark; tone?: string; level: 2 | 3; children: ReactNode }) {
+function SectionTitle({ id, icon: Icon, tone, level, children }: { id: string; icon: LucideIcon; tone?: string; level: 2 | 3; children: ReactNode }) {
   const H = level === 2 ? 'h2' : 'h3'
   return (
-    <H id={id} className={cn('flex items-center gap-1.5 text-label font-semibold tracking-wider uppercase', tone ?? 'text-muted-foreground')}>
-      <Icon aria-hidden className="size-3.5" />
+    <H id={id} className={cn('flex items-center gap-1.5 text-small font-semibold', tone)}>
+      <Icon aria-hidden className="size-3.5 text-muted-foreground" />
       {children}
     </H>
-  )
-}
-
-const ORIGIN: Record<string, string> = { rule: 'by rule', model: 'suggested by a model' }
-
-/**
- * The transaction's category and where it came from: plain when a rule or model set it, your change when you did. Read
- * from the organisation API for this one transaction, which says who set it (the list carries the name only).
- */
-function CategoryValue({ t }: { t: BankTransaction }) {
-  const me = useMe()
-  const canRead = holds(me.data?.grants, 'organisation:read')
-  const q = useObjectOrganisation('transaction', t.id, canRead)
-  // Not known is not hidden: without /me the role cannot be told.
-  if (!me.data) return me.isPending ? <Skeleton className="ml-auto h-4 w-24" /> : <span className="text-status-error">Not loaded</span>
-  if (!canRead)
-    return (
-      <span className="text-muted-foreground" title="Needs the organisation:read grant">
-        Hidden for your role
-      </span>
-    )
-  if (q.isPending) return <Skeleton className="ml-auto h-4 w-24" />
-  if (!q.data) return <span className="text-status-error">Not loaded</span>
-  const a = q.data.category
-  if (!a) return <span className="text-muted-foreground">None</span>
-  if (!a.category) return a.origin === 'user' ? <CorrectionChip>No category</CorrectionChip> : <span className="text-muted-foreground">None</span>
-  if (a.origin === 'user') return <CorrectionChip>{a.category.name}</CorrectionChip>
-  return (
-    <span>
-      {a.category.name}
-      <span className="text-muted-foreground">
-        {' '}
-        · {ORIGIN[a.origin] ?? a.origin}
-        {a.source ? ' ' + a.source : ''}
-        {a.inherited ? ' (from the pending entry)' : ''}
-      </span>
-    </span>
   )
 }
 
@@ -411,9 +368,9 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
 }
 
 /**
- * The DetailPanel's content (spec v2 6.3): payee, account and status, the amount; What the bank reported (never
- * edited); Your changes (category, merchant, own-transfer mark, each with where it came from); Payment match. The same
- * content is the desktop side panel and the phone's /transactions/:id page (level 1 there).
+ * The transaction panel (mock 1b, ADR-0121): what it was and what a person can change first (title, category, labels,
+ * merchant, type, the payment of a fee), who sorted it, the commitment it paid, then the bank's own record, untouched.
+ * The same content is the side panel of the list and the phone's /transactions/:id page (level 1 there).
  */
 export function TransactionPanel({
   id,
@@ -421,8 +378,13 @@ export function TransactionPanel({
   accounts,
   accountsUnknown,
   level = 2,
+  place,
+  onStep,
   onClose,
   headingRef,
+  edits,
+  editing,
+  onEdit,
 }: {
   id: string
   /** The list's copy, shown at once while the transaction is read again. */
@@ -431,39 +393,76 @@ export function TransactionPanel({
   /** Set while not all accounts are there: this transaction's account, and so its bank, may not be known. */
   accountsUnknown?: 'loading' | 'unreadable'
   level?: 1 | 2
-  onClose?: () => void
+  /** Where it stands in the list; left out when the list does not have it. */
+  place?: { at: number; of?: number }
+  /** The transaction before (-1) or after (1) it in the list; undefined at an end. */
+  onStep?: (by: -1 | 1) => (() => void) | undefined
+  onClose: () => void
   headingRef?: Ref<HTMLHeadingElement>
+  edits: TransactionEdits
+  editing: Editing | null
+  onEdit: (e: Editing) => void
 }) {
   const q = useTransaction(id, placeholder)
   const bank = useApplicationOff()
   const me = useMe()
+  const online = useOnline()
   const grants = me.data?.grants
   const headingId = useId()
   const H = level === 1 ? 'h1' : 'h2'
-  if (!q.data) {
-    if (q.isError)
-      return (
-        <div className="space-y-3">
-          <H ref={headingRef} tabIndex={-1} id={headingId} className="text-heading font-semibold focus:outline-none">
-            Transaction
-          </H>
-          <FailedState bare title="Transaction not loaded" error={q.error} onRetry={() => void q.refetch()} />
-        </div>
-      )
+  const step = (by: -1 | 1, name: string, Icon: typeof ChevronUp) => {
+    const go = onStep?.(by)
     return (
-      <div role="status" className="space-y-3">
-        <span className="sr-only">Loading the transaction…</span>
-        {/* On the phone's own page this is the page's heading; the side panel sits under the page's. */}
-        {level === 1 && <h1 data-heading-pending="" className="text-heading font-semibold">Transaction</h1>}
-        <Skeleton className="h-10 w-2/3" />
-        <Skeleton className="h-8 w-1/3" />
-        <Skeleton className="h-40 w-full" />
-      </div>
+      <button type="button" aria-label={name} aria-disabled={!go} onClick={go} className={cn(HEAD_BUTTON, !go && 'cursor-default opacity-40 hover:bg-transparent')}>
+        <Icon aria-hidden className="size-4" />
+      </button>
     )
   }
+  const head = (
+    <div className="flex flex-wrap items-center justify-end gap-1 rounded-t-[calc(var(--radius-card)-1px)] border-b border-border bg-secondary py-1.5 pr-2 pl-4 text-secondary-foreground sm:pl-5">
+      <p className="mr-auto text-small font-semibold" data-testid="panel-place">
+        {level === 1 ? 'Transaction' : 'Selected'}
+        {place && (
+          <>
+            {' · '}
+            {place.at}
+            {place.of !== undefined && <> of {formatCount(place.of)}</>}
+          </>
+        )}
+      </p>
+      {onStep && step(-1, 'Previous transaction', ChevronUp)}
+      {onStep && step(1, 'Next transaction', ChevronDown)}
+      <button type="button" aria-label="Close the transaction" onClick={onClose} className={HEAD_BUTTON}>
+        <X aria-hidden className="size-4" />
+      </button>
+    </div>
+  )
+  if (!q.data)
+    return (
+      <>
+        {head}
+        {q.isError ? (
+          <div className="space-y-3 p-4 sm:p-5">
+            <H ref={headingRef} tabIndex={-1} id={headingId} className="text-heading font-semibold focus:outline-none">
+              Transaction
+            </H>
+            <FailedState bare title="Transaction not loaded" error={q.error} onRetry={() => void q.refetch()} />
+          </div>
+        ) : (
+          <div role="status" className="space-y-3 p-4 sm:p-5">
+            <span className="sr-only">Loading the transaction…</span>
+            {/* On the phone's own page this is the page's heading; the side panel sits under the page's. */}
+            {level === 1 && <h1 data-heading-pending="" className="text-heading font-semibold">Transaction</h1>}
+            <Skeleton className="h-10 w-2/3" />
+            <Skeleton className="h-8 w-1/3" />
+            <Skeleton className="h-40 w-full" />
+          </div>
+        )}
+      </>
+    )
   const t = q.data
+  const p = t.presentation
   const account = accounts.find((a) => a.id === t.account_id)
-  const name = payee(t)
   const why = account || !accountsUnknown ? bank.reason(account?.connection_id) : (`accounts_${accountsUnknown}` as const)
   const connection = bank.of(account?.connection_id)
   const freshness = shownFreshness(
@@ -472,152 +471,487 @@ export function TransactionPanel({
     connection,
   )
   const note = account && connection && accountSuperseded(account, connection) ? renewedNote(t.freshness.account_last_success_at) : freshnessNote(freshness, why)
+  const writes = holds(grants, 'organisation:write')
+  const canOrganise = online && writes
+  const canName = canOrganise && !p.redacted
+  const readsMerchant = holds(grants, 'merchants:read')
+  const canMerchant = online && holds(grants, 'merchants:write')
+  const section = level === 1 ? 2 : 3
+  const opener = (field: EditField) => ({
+    'aria-haspopup': 'dialog' as const,
+    'aria-expanded': editing?.id === t.id && editing.field === field,
+    'data-edit': field,
+    onClick: (e: MouseEvent<HTMLButtonElement>) => onEdit({ id: t.id, field, from: e.currentTarget }),
+  })
+  // A mark, or a question about one, stands with the values above; else marking it is one of the rarer actions below.
+  const asked = !!t.transfer_mark || !!t.possible_own_transfer
+  const transfer = (
+    <Line term="Own transfer">
+      <TransferMarkControl t={t} canWrite={holds(grants, 'connections:write')} />
+    </Line>
+  )
   return (
-    <article aria-labelledby={headingId} className="space-y-3" data-testid="transaction-panel" data-transaction-id={t.id}>
-      {/* A size container: narrower than 15rem (a phone or the side panel at 200 % text) the title takes a line of its own
-          under the initials and Close, so it never breaks inside a word; the figure fits the header, not the viewport. */}
-      <header className="space-y-2 @container">
-        <div className="flex items-start gap-3 @max-[15rem]:flex-wrap">
-          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
-            {payeeInitials(t)}
-          </span>
-          <div className="min-w-0 flex-1 @max-[15rem]:order-last @max-[15rem]:basis-full">
-            <H ref={headingRef} tabIndex={-1} id={headingId} className={cn('font-semibold break-words focus:outline-none', level === 1 ? 'text-page-sm' : 'text-heading')}>
-              {name}
-            </H>
-            <p className="text-small text-muted-foreground">
-              {account ? accountTitle(account) : 'Unknown account'} · {bookingLabel(t)}
-            </p>
+    <article aria-labelledby={headingId} data-testid="transaction-panel" data-transaction-id={t.id}>
+      {head}
+      <div className="space-y-4 p-4 sm:p-5">
+        {/* A size container: narrower than 15rem (a phone or the side panel at 200 % text) the title takes a line of its
+            own under the tile, so it never breaks inside a word; the figure fits the header, not the viewport. */}
+        <header className="space-y-3 @container">
+          <div className="flex items-start gap-3 @max-[15rem]:flex-wrap">
+            <TxMark t={t} size="lg" />
+            <div className="min-w-0 flex-1 @max-[15rem]:order-last @max-[15rem]:basis-full">
+              <H ref={headingRef} tabIndex={-1} id={headingId} className="text-stat leading-7 font-semibold tracking-tight [overflow-wrap:anywhere] focus:outline-none">
+                {payee(t)}
+              </H>
+              <p className="text-small text-muted-foreground">
+                <DateText value={t.date} />
+                {p.branch && ' · ' + p.branch.value}
+                {t.booking_status !== 'booked' && (
+                  <>
+                    {' · '}
+                    <span className="font-semibold text-status-stale">{bookingLabel(t)}</span>
+                  </>
+                )}
+              </p>
+            </div>
+            {canName && (
+              <button type="button" aria-label="Change the title" {...opener('title')} className="-mt-1 -mr-2 ml-auto grid size-11 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-8">
+                <PenLine aria-hidden className="size-4" />
+              </button>
+            )}
           </div>
-          {onClose && (
-            <button
-              type="button"
-              aria-label="Close the transaction"
-              onClick={onClose}
-              className="-mt-1 -mr-1 ml-auto grid size-9 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <X aria-hidden className="size-4" />
-            </button>
-          )}
-        </div>
-        <Money amount={t.amount.amount} currency={t.amount.currency} size="tile" signed direction className="block" />
-      </header>
+          <Money amount={t.amount.amount} currency={t.amount.currency} size="tile" signed direction className="block" />
+        </header>
 
-      <section aria-labelledby={headingId + '-bank'} className="space-y-1">
-        <SectionTitle level={level === 1 ? 2 : 3} id={headingId + '-bank'} icon={Landmark}>
-          What the bank reported
-        </SectionTitle>
-        <dl>
-          <Fact term="Booked on">{t.booking_date ? <DateText value={t.booking_date} /> : '—'}</Fact>
-          <Fact term="Value date">{t.value_date ? <DateText value={t.value_date} /> : '—'}</Fact>
-          {t.transaction_date && (
-            <Fact term="Transaction date">
-              <DateText value={t.transaction_date} />
-            </Fact>
+        <TransactionQuestion t={t} />
+
+        <dl className="@container space-y-1">
+          <Line term="Category">
+            {!me.data ? (
+              me.isPending ? <Skeleton className="h-7 w-24" /> : <span className="text-status-error">Not loaded</span>
+            ) : t.category_redacted ? (
+              <span className="text-muted-foreground" title="Needs the organisation:read grant">Hidden for your role</span>
+            ) : canOrganise ? (
+              <button type="button" aria-label={p.category ? 'Category: ' + p.category.name + '. Change it' : 'Choose a category'} {...opener('category')} className={SELECTOR}>
+                {p.category ? <CategoryChip category={p.category} /> : <span className="text-muted-foreground">Choose a category</span>}
+                <ChevronDown aria-hidden className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+              </button>
+            ) : p.category ? (
+              <CategoryChip category={p.category} />
+            ) : (
+              <span className="text-muted-foreground">None</span>
+            )}
+          </Line>
+          {!t.category_redacted && (
+            <Line term="Labels">
+              {p.labels.map((l) => (
+                <LabelChip key={l.id} label={l} onRemove={canOrganise ? () => edits.removeLabel(t, l) : undefined} />
+              ))}
+              {canOrganise ? (
+                <button type="button" {...opener('labels')} className="inline-flex min-h-6 items-center gap-1 rounded-chip border border-dashed border-border-control px-2 text-xs font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:min-h-9">
+                  <Plus aria-hidden className="size-3.5" />
+                  Add label
+                </button>
+              ) : (
+                p.labels.length === 0 && <span className="text-muted-foreground">None</span>
+              )}
+            </Line>
           )}
-          <Fact term="Bank text" mono={!t.bank_text_redacted && !!t.description}>
-            {t.bank_text_redacted ? <span className="font-sans text-muted-foreground" data-testid="bank-text-hidden">{TEXT_HIDDEN}</span> : t.description || <span className="text-muted-foreground">None given</span>}
-          </Fact>
-          <Fact term="Counterparty">{t.bank_text_redacted ? <span className="text-muted-foreground">{TEXT_HIDDEN}</span> : t.counterparty || <span className="text-muted-foreground">None given</span>}</Fact>
-          <Fact term="Amount">
-            <Money amount={t.amount.amount} currency={t.amount.currency} signed fit alignEnd />
-          </Fact>
-          {t.instructed_amount && (
-            <Fact term="Instructed amount">
-              <Money amount={t.instructed_amount.amount} currency={t.instructed_amount.currency} fit alignEnd />
-            </Fact>
+          {readsMerchant && <MerchantLine t={t} canWrite={canMerchant} opener={opener('merchant')} />}
+          <FeeLines t={t} canWrite={canName} opener={opener('fee')} />
+          {asked && transfer}
+        </dl>
+        {writes && !online && (
+          <p className="flex items-center gap-1 text-label text-muted-foreground">
+            <WifiOff aria-hidden className="size-3.5" />
+            Changes are not available offline.
+          </p>
+        )}
+
+        <HowSorted t={t} canWrite={canOrganise} edits={edits} />
+        <RememberSlot t={t} />
+
+        {t.matches && t.matches.length > 0 && !t.matches_redacted && (
+          <section aria-labelledby={headingId + '-match'} className="space-y-2">
+            <SectionTitle level={section} id={headingId + '-match'} icon={Link2}>
+              Commitment
+            </SectionTitle>
+            <div className="space-y-4 rounded-xl border border-dashed border-status-upcoming p-3">
+              {t.matches.map((m) => (
+                <MatchBlock key={m.id} link={m} canWrite={holds(grants, 'commitments:write')} />
+              ))}
+            </div>
+          </section>
+        )}
+        <ContractSlot t={t} />
+
+        <section aria-labelledby={headingId + '-bank'} className="space-y-1.5 rounded-xl bg-muted p-3">
+          <SectionTitle level={section} id={headingId + '-bank'} icon={Lock}>
+            What the bank reported
+          </SectionTitle>
+          {t.bank_text_redacted ? (
+            <p className="text-small text-muted-foreground">
+              <span data-testid="bank-text-hidden">{TEXT_HIDDEN}</span>: needs banking:read. Amounts, dates and identifiers are bank facts and stay visible.
+            </p>
+          ) : (
+            <BankText t={t} />
           )}
-          <Fact term="Status">
-            {statusLine(t)}
-            {t.superseded_by && (
+          <p className="text-xs text-muted-foreground">
+            {t.booking_date ? (
               <>
-                {' '}
-                <Link to="/transactions/$id" params={{ id: t.superseded_by }} search={(s) => s} className="font-medium text-link underline-offset-4 hover:underline">
-                  Open the booked entry
-                </Link>
+                {bookingLabel(t)} <DateText value={t.booking_date} />
+              </>
+            ) : (
+              bookingLabel(t)
+            )}
+            {' · '}
+            {account ? accountTitle(account) + ', ' + account.institution.name : 'Unknown account'}
+            {t.freshness.account_last_success_at && (
+              <>
+                {' · fetched '}
+                <RelativeTime value={t.freshness.account_last_success_at} />
               </>
             )}
-          </Fact>
+            . Your changes never touch it.
+          </p>
+          {(t.superseded_by || !t.freshness.reported) && (
+            <p className="text-xs font-medium">
+              {statusLine(t)}
+              {t.superseded_by && (
+                <>
+                  {' '}
+                  <Link to="/transactions/$id" params={{ id: t.superseded_by }} search={(s) => s} className="font-medium text-link underline-offset-4 hover:underline">
+                    Open the booked entry
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
           {freshness !== 'fresh' && (
-            <Fact term="Account data">
-              <span className="inline-flex flex-col items-end gap-1 text-right">
-                <FreshnessBadge state={freshness} why={why} />
-                {note && <span className="text-label text-muted-foreground">{note}</span>}
-              </span>
-            </Fact>
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              <FreshnessBadge state={freshness} why={why} />
+              {note}
+            </p>
           )}
-        </dl>
-        <Origin t={t} account={account} />
-        {t.bank_text_redacted && <p className="text-label text-muted-foreground">{TEXT_HIDDEN_WHY}. Amounts, dates and identifiers are bank facts and stay visible.</p>}
-      </section>
+          <BankFacts t={t} account={account} />
+        </section>
 
-      <section aria-labelledby={headingId + '-mine'} className="space-y-2">
-        <SectionTitle level={level === 1 ? 2 : 3} id={headingId + '-mine'} icon={PenLine} tone="text-manual">
-          Your changes
-        </SectionTitle>
-        <dl className="rounded-xl border border-dashed border-manual px-3 py-1.5">
-          <Mine term="Category">
-            <span className="inline-flex flex-wrap items-center justify-end gap-x-1">
-              <CategoryValue t={t} />
-              {holds(grants, 'organisation:read') && <OrganiseButton t={t} name={name} canWrite={holds(grants, 'organisation:write')} />}
-            </span>
-          </Mine>
-          {holds(grants, 'merchants:read') && (
-            <MerchantRow id={t.id} name={name} canWrite={holds(grants, 'merchants:write')} />
-          )}
-          <Mine term="Own transfer">
-            <TransferMarkControl t={t} canWrite={holds(grants, 'connections:write')} />
-          </Mine>
-        </dl>
-      </section>
+        {readsMerchant && p.merchant?.id && <Lately t={t} merchantId={p.merchant.id} level={section} />}
 
-      <section aria-labelledby={headingId + '-match'} className="space-y-2">
-        <SectionTitle level={level === 1 ? 2 : 3} id={headingId + '-match'} icon={Sparkles} tone="text-status-upcoming">
-          Payment match
-        </SectionTitle>
-        <div className="space-y-4 rounded-xl border border-dashed border-status-upcoming p-3">
-          {t.matches === null || t.matches_redacted ? (
-            <p className="text-small text-muted-foreground">{MATCH_HIDDEN}: which commitment this transaction paid is a payment-match decision.</p>
-          ) : t.matches.length === 0 ? (
-            <p className="text-small text-muted-foreground">No payment match points at this transaction.</p>
-          ) : (
-            t.matches.map((m) => <MatchBlock key={m.id} link={m} canWrite={holds(grants, 'commitments:write')} />)
-          )}
-        </div>
-      </section>
+        <section aria-labelledby={headingId + '-more'} className="border-t border-border pt-3">
+          <SectionTitle level={section} id={headingId + '-more'} icon={ListPlus}>
+            More about it
+          </SectionTitle>
+          <dl className="@container mt-1">
+            <KindLine t={t} canWrite={canOrganise} edits={edits} />
+            {!asked && transfer}
+            {(t.matches === null || t.matches_redacted) && (
+              <Line term="Commitment">
+                <span className="text-muted-foreground" title="Which commitment this transaction paid is a payment-match decision">
+                  {MATCH_HIDDEN}
+                </span>
+              </Line>
+            )}
+            {t.matches?.length === 0 && !t.matches_redacted && (
+              <Line term="Commitment">
+                <span className="text-small text-muted-foreground">Paid none of yours</span>
+              </Line>
+            )}
+            {readsMerchant && <MerchantSourceLine t={t} canWrite={canMerchant} />}
+          </dl>
+        </section>
+      </div>
     </article>
   )
 }
 
+const HEAD_BUTTON =
+  'grid size-11 shrink-0 place-items-center rounded-lg hover:bg-surface/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring lg:size-8'
+const SELECTOR =
+  'flex min-h-9 w-full items-center gap-2 rounded-xl border border-border-control px-2.5 py-1 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:min-h-11'
+const QUIET_LINK =
+  'inline-flex min-h-6 items-center rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:min-h-11'
+
+/** One value a person can change: the term on the left, the value beside it (under it where the list is narrow). */
+function Line({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-1 @max-[17rem]:grid-cols-1">
+      <dt className="text-small text-muted-foreground">{term}</dt>
+      <dd className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">{children}</dd>
+    </div>
+  )
+}
+
+type Opener = Pick<ComponentProps<'button'>, 'aria-haspopup' | 'aria-expanded' | 'onClick'>
+
+function MerchantLine({ t, canWrite, opener }: { t: BankTransaction; canWrite: boolean; opener: Opener }) {
+  const m = t.presentation.merchant
+  const shown = m ? (
+    <>
+      <MerchantMark merchant={m} category={t.presentation.category} size="sm" />
+      <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{m.name}</span>
+    </>
+  ) : (
+    <span className="text-muted-foreground">{canWrite ? 'Choose a merchant' : 'None known'}</span>
+  )
+  return (
+    <Line term="Merchant">
+      {canWrite ? (
+        <button type="button" aria-label={m ? 'Merchant: ' + m.name + '. Change it' : 'Choose a merchant'} {...opener} className={SELECTOR}>
+          {shown}
+          <ChevronDown aria-hidden className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+        </button>
+      ) : (
+        shown
+      )}
+    </Line>
+  )
+}
+
+/** Where the merchant's name comes from, with the source's own attribution, and the merchant's own category and labels. */
+function MerchantSourceLine({ t, canWrite }: { t: BankTransaction; canWrite: boolean }) {
+  const m = t.presentation.merchant
+  const [open, setOpen] = useState(false)
+  const region = useId()
+  return (
+    <Line term="Merchant">
+      {m && <span className="text-small text-muted-foreground">{m.origin === 'user' ? 'Chosen by you' : 'Named by ' + giver(m)}</span>}
+      <button type="button" aria-expanded={open} aria-controls={region} onClick={() => setOpen(!open)} className={QUIET_LINK}>
+        {open ? 'Hide how it was found' : 'How it was found'}
+      </button>
+      <div id={region} hidden={!open} className="basis-full">
+        {open && <MerchantPanel transactionId={t.id} canWrite={canWrite} />}
+      </div>
+    </Line>
+  )
+}
+
+function KindLine({ t, canWrite, edits }: { t: BankTransaction; canWrite: boolean; edits: TransactionEdits }) {
+  const { kind } = t.presentation
+  const id = useId()
+  if (!canWrite) return kind ? <Line term="Type">{KIND_WORDS[kind.value as TxKind] ?? kind.value}</Line> : null
+  return (
+    <Line term="Type">
+      <label htmlFor={id} className="sr-only">
+        Type of payment
+      </label>
+      <Select id={id} value={kind?.value ?? ''} onChange={(e) => edits.setKind(t, (e.target.value || null) as TxKind | null)}>
+        <option value="" disabled={!kind || kind.inherited}>
+          {kind ? 'Not set' : 'Choose a type'}
+        </option>
+        {Object.entries(KIND_WORDS).map(([k, words]) => (
+          <option key={k} value={k}>
+            {words}
+          </option>
+        ))}
+      </Select>
+    </Line>
+  )
+}
+
+/** One transaction by its title, read when the list has not given it. */
+function OtherTransaction({ id }: { id: string }) {
+  const q = useTransaction(id)
+  return (
+    <Link to="/transactions/$id" params={{ id }} search={(s) => s} replace resetScroll={false} className="inline-flex min-w-0 flex-wrap items-baseline gap-x-2 font-medium text-link underline-offset-4 hover:underline">
+      <span className="[overflow-wrap:anywhere]">{q.data ? payee(q.data) : q.isError ? 'A payment that could not be loaded' : 'Loading…'}</span>
+      {q.data && <Money amount={q.data.amount.amount} currency={q.data.amount.currency} signed size="inline" className="text-small text-muted-foreground" />}
+    </Link>
+  )
+}
+
+/** A fee names its payment, and a payment its fees. */
+function FeeLines({ t, canWrite, opener }: { t: BankTransaction; canWrite: boolean; opener: Opener }) {
+  const { fee_of, fees, kind } = t.presentation
+  return (
+    <>
+      {(fee_of || kind?.value === 'fee') && (
+        <Line term="Fee of">
+          {fee_of?.id ? <OtherTransaction id={fee_of.id} /> : <span className="text-muted-foreground">{fee_of ? 'No payment' : 'Not known'}</span>}
+          {canWrite && (
+            <button type="button" aria-label="Change the payment this is a fee of" {...opener} className={cn(QUIET_LINK, 'text-xs')}>
+              {fee_of ? 'Change' : 'Choose the payment'}
+            </button>
+          )}
+        </Line>
+      )}
+      {fees.length > 0 && (
+        <Line term={fees.length === 1 ? 'Its fee' : 'Its fees'}>
+          <ul className="space-y-0.5">
+            {fees.map((id) => (
+              <li key={id}>
+                <OtherTransaction id={id} />
+              </li>
+            ))}
+          </ul>
+        </Line>
+      )}
+    </>
+  )
+}
+
+const LOOKUP = 'a merchant source'
+/** "your rule Fuel at Voltra", "the assistant": who gave an automatic value. */
+const giver = (v: { origin: string; source: string }) => (v.origin === 'rule' ? 'your rule' + (v.source ? ' “' + v.source + '”' : '') : v.origin === 'lookup' ? LOOKUP : 'the assistant')
+
 /**
- * The Imported row with "Where it came from" on the same line: a disclosure of the provider, the account, how the
- * transaction is recognised and its identifiers. One row instead of two keeps the payment match in view on a laptop.
+ * Where the values that Ledger set come from, each with its Undo: a value taken back is not set again by itself. What a
+ * person chose is theirs, and is named in one line.
  */
-function Origin({ t, account }: { t: BankTransaction; account?: BankAccountEntry }) {
+function HowSorted({ t, canWrite, edits }: { t: BankTransaction; canWrite: boolean; edits: TransactionEdits }) {
+  const p = t.presentation
+  type Value = { origin: string; source: string; inherited?: boolean }
+  const all: { what: string; v: Value | null; undo?: () => void }[] = [
+    { what: 'Category', v: p.category, undo: () => edits.resetCategory(t) },
+    ...p.labels.map((l) => ({ what: 'Label ' + l.name, v: l, undo: () => edits.removeLabel(t, l) })),
+    { what: 'Title', v: p.title, undo: () => edits.resetTitle(t) },
+    { what: 'Branch', v: p.branch, undo: () => edits.resetBranch(t) },
+    { what: 'Type', v: p.kind, undo: () => edits.setKind(t, null) },
+    { what: 'Fee link', v: p.fee_of, undo: () => edits.setFeeOf(t, undefined) },
+    // Which source named the shop is said under "More about it".
+    { what: 'Merchant', v: p.merchant?.origin === 'lookup' ? null : p.merchant },
+  ]
+  const auto = all.filter((x) => x.v && x.v.origin !== 'user' && x.v.origin !== 'fallback')
+  const own = all.filter((x) => x.v?.origin === 'user')
+  if (auto.length === 0 && own.length === 0) return null
+  const lower = (what: string) => what.charAt(0).toLowerCase() + what.slice(1)
+  const lead = p.category?.origin
+  // One line per giver, then what it set: a rule often sets five values. The heading has named the first already.
+  const givers = new Map<string, typeof auto>()
+  for (const x of auto) {
+    const v = x.v!
+    const said = v.origin === lead && !v.inherited
+    const from = said ? (v.source ? '“' + v.source + '”' : '') : 'Set by ' + giver(v) + (v.inherited ? ', from the pending entry' : '')
+    givers.set(from, [...(givers.get(from) ?? []), x])
+  }
+  const Icon = lead === 'rule' ? Workflow : auto.length > 0 && lead !== 'user' ? Sparkles : PenLine
+  return (
+    <div className="flex items-start gap-2.5 rounded-xl bg-manual-bg p-3 text-small" data-testid="how-sorted">
+      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-manual" />
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <p className="font-semibold">{lead === 'rule' ? 'Sorted by your rule' : lead === 'model' ? 'Sorted by the assistant' : lead === 'user' ? 'Sorted by you' : auto.length > 0 ? 'Filled in for you' : 'Changed by you'}</p>
+        {[...givers].map(([from, values]) => (
+          <div key={from}>
+            {from && <p className="[overflow-wrap:anywhere]">{from}</p>}
+            <ul className="flex flex-wrap gap-x-4">
+              {values.map((x) => (
+                <li key={x.what} className="flex min-w-0 items-baseline gap-x-1.5">
+                  <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{x.what}</span>
+                  {canWrite && x.undo && !x.v!.inherited && (
+                    <button type="button" onClick={x.undo} className={cn(QUIET_LINK, 'max-lg:min-h-8')}>
+                      Undo<span className="sr-only"> the {lower(x.what)}</span>
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        {own.length > 0 && <p className="text-muted-foreground">Yours: {own.map((x) => lower(x.what)).join(', ')}. Nothing changes that by itself.</p>}
+      </div>
+    </div>
+  )
+}
+
+/** The bank's own words, as they came. In Ghost mode the amounts in them are dots too. */
+function BankText({ t }: { t: BankTransaction }) {
+  if (!t.counterparty && !t.description) return <p className="text-small text-muted-foreground">The bank gave no text.</p>
+  return (
+    <div className="space-y-1 font-mono text-xs leading-5 [overflow-wrap:anywhere]" data-testid="bank-text">
+      {t.counterparty && (
+        <p>
+          <TextWithAmounts text={t.counterparty} />
+        </p>
+      )}
+      {t.description && (
+        <p>
+          <TextWithAmounts text={t.description} />
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** The newest payments at the same merchant as bars, the oldest first. The figures are the bank's. */
+function Lately({ t, merchantId, level }: { t: BankTransaction; merchantId: string; level: 2 | 3 }) {
+  const grants = useMe().data?.grants
+  const id = useId()
+  const ghost = useGhost()
+  const q = useMerchantHistory(merchantId, holds(grants, 'connections:read'))
+  const name = t.presentation.merchant!.name
+  const items = (q.data?.items ?? []).filter((x) => x.amount.currency === t.amount.currency).slice(0, 6).reverse()
+  if (items.length < 2) return null
+  const size = (x: BankTransaction) => Math.abs(Number(x.amount.amount))
+  const most = Math.max(...items.map(size))
+  const H = level === 2 ? 'h2' : 'h3'
+  return (
+    <section aria-labelledby={id}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <H id={id} className="text-small font-semibold">
+          At {name} lately
+        </H>
+        <Link to="/transactions" search={{ merchant_id: merchantId }} className={cn(QUIET_LINK, 'gap-0.5')}>
+          All{!q.data!.more && ' ' + q.data!.items.length}
+          <span className="sr-only"> payments at {name}</span>
+          <ChevronRight aria-hidden className="size-3.5" />
+        </Link>
+      </div>
+      <ul className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(3.25rem,1fr))] items-end gap-1 text-center" data-testid="lately">
+        {items.map((x) => {
+          const c = x.presentation.category
+          return (
+            <li key={x.id} className="min-w-0">
+              {/* Ghost mode: bars of one height, or their proportion would tell the amounts. */}
+              <span aria-hidden className="grid h-16 items-end">
+                <span className={cn('mx-auto w-6 rounded-t', toneOf(c?.color).fill)} style={{ height: ghost ? '50%' : Math.max(3, Math.round((size(x) / most) * 100)) + '%' }} />
+              </span>
+              <span className="mt-1 block text-label tabular-nums">
+                <span aria-hidden>{formatAmount(x.amount.amount.replace(/^-/, ''))}</span>
+                <span className="sr-only">
+                  {x.date}: <Amount amount={x.amount.amount} currency={x.amount.currency} />
+                  {c && ', ' + c.name}
+                </span>
+              </span>
+              <span className="mx-auto grid h-4 place-items-center">
+                <NamedIcon name={c?.icon} className={cn('size-3.5', toneOf(c?.color).ink)} fallback={<span aria-hidden className={cn('size-2 rounded-full', toneOf(c?.color).fill)} />} />
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+/** Everything else the bank gave, and where it came from: the dates, the amounts, the provider and its identifiers. */
+function BankFacts({ t, account }: { t: BankTransaction; account?: BankAccountEntry }) {
   const [open, setOpen] = useState(false)
   const region = useId()
   return (
     <>
-      <dl className="border-t border-border">
-        <Fact term="Imported">
-          <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
-            <RelativeTime value={t.provenance.imported_at} />
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-controls={region}
-              onClick={() => setOpen(!open)}
-              className="inline-flex min-h-11 items-center gap-0.5 rounded-sm font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-0"
-            >
-              <ChevronRight aria-hidden className={cn('size-3.5 motion-safe:transition-transform', open && 'rotate-90')} />
-              Where it came from
-            </button>
-          </span>
-        </Fact>
-      </dl>
-      <div id={region} hidden={!open} className="pb-1 pl-4">
+      <button type="button" aria-expanded={open} aria-controls={region} onClick={() => setOpen(!open)} className={cn(QUIET_LINK, 'gap-0.5 text-xs')}>
+        <ChevronRight aria-hidden className={cn('size-3.5 motion-safe:transition-transform', open && 'rotate-90')} />
+        Every detail
+      </button>
+      <div id={region} hidden={!open}>
         {open && (
           <dl>
+            <Fact term="Booked on">{t.booking_date ? <DateText value={t.booking_date} /> : '—'}</Fact>
+            <Fact term="Value date">{t.value_date ? <DateText value={t.value_date} /> : '—'}</Fact>
+            {t.transaction_date && (
+              <Fact term="Transaction date">
+                <DateText value={t.transaction_date} />
+              </Fact>
+            )}
+            <Fact term="Amount">
+              <Money amount={t.amount.amount} currency={t.amount.currency} signed fit alignEnd />
+            </Fact>
+            {t.instructed_amount && (
+              <Fact term="Instructed amount">
+                <Money amount={t.instructed_amount.amount} currency={t.instructed_amount.currency} fit alignEnd />
+              </Fact>
+            )}
+            <Fact term="Status">{statusLine(t)}</Fact>
             <Fact term="Provider">
               <Mono>{t.provenance.provider}</Mono>
             </Fact>
@@ -647,95 +981,4 @@ function Origin({ t, account }: { t: BankTransaction; account?: BankAccountEntry
       </div>
     </>
   )
-}
-
-/** The merchant (merchants:read): "Set merchant" (or "Show merchant" without merchants:write) opens the existing merchant panel under the row. */
-function MerchantRow({ id, name, canWrite }: { id: string; name: string; canWrite: boolean }) {
-  const [open, setOpen] = useState(false)
-  const panel = useId()
-  return (
-    <Mine term="Merchant" wide={open}>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={panel}
-          onClick={() => setOpen(!open)}
-          className="inline-flex min-h-11 items-center rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-7"
-        >
-          {open ? 'Hide merchant' : canWrite ? 'Set merchant' : 'Show merchant'}
-          <span className="sr-only"> of {name}</span>
-        </button>
-        <div id={panel} hidden={!open} className="pt-1 pb-2 text-left">
-          {open && <MerchantPanel transactionId={id} canWrite={canWrite} />}
-        </div>
-    </Mine>
-  )
-}
-
-function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: string; canWrite: boolean }) {
-  const [open, setOpen] = useState(false)
-  const qc = useQueryClient()
-  // A category change shows in the list's Category column, the category filter and the counts: read them again.
-  const changed = () => Promise.all([[...bankDataKey, 'transactions'], [...bankDataKey, 'transaction', t.id]].map((queryKey) => qc.invalidateQueries({ queryKey })))
-  return (
-    <GuardedSheet open={open} onClose={() => setOpen(false)} losing={ORGANISE_LOSES}>
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        className="-my-1 grid size-11 place-items-center rounded-lg text-link hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-7"
-      >
-        <PenLine aria-hidden className="size-3.5" />
-        <span className="sr-only">{canWrite ? 'Change the category' : 'Category details'} of {name}</span>
-      </button>
-      <SheetContent title="Organise" description={'Category and labels of ' + name + '. The bank’s record is never changed.'}>
-        <OrganisePanel objectType="transaction" objectId={t.id} subject={name} canWrite={canWrite} onChanged={changed} />
-      </SheetContent>
-    </GuardedSheet>
-  )
-}
-
-/** The matching chip of a row: own transfer, a possible pair, a suggestion (a question), a confirmed payment, or not matched. */
-export function MatchingChip({ t, compact = false, className }: { t: BankTransaction; compact?: boolean; className?: string }) {
-  // A chip that wraps (compact, 200 % text) keeps its padding on both sides: its words wrap inside it, never to its edge.
-  if (t.transfer_mark?.mark === 'own_transfer')
-    return (
-      <Chip icon={ArrowLeftRight} className={cn('min-w-0', compact && 'h-auto min-h-6 py-0.5 whitespace-normal', className)}>
-        <span className={compact ? 'break-words' : 'truncate'}>Own transfer</span>
-        <span className="sr-only"> (set by you)</span>
-      </Chip>
-    )
-  if (t.matches_redacted || t.match_state === null) return compact ? null : <span className="text-label text-muted-foreground">{MATCH_HIDDEN}</span>
-  const link = t.matches?.find((m) => m.state === t.match_state)
-  // On the phone feed (compact) the commitment's name wraps rather than being cut: it is the row's one "matched?" fact.
-  if (t.match_state === 'suggested')
-    return (
-      <span
-        data-chip
-        className={cn(
-          'inline-flex max-w-full min-w-0 items-center gap-1 rounded-chip border border-dashed border-status-upcoming px-2 text-label font-semibold text-status-upcoming',
-          compact ? 'min-h-6 py-0.5' : 'h-6',
-        )}
-      >
-        <Sparkles aria-hidden className="size-3 shrink-0" />
-        <span className={compact ? 'break-words' : 'truncate'}>Review: {link?.commitment_name ?? 'payment match'}?</span>
-      </span>
-    )
-  if (t.match_state === 'confirmed')
-    return (
-      <Chip icon={CircleCheck} className={cn('min-w-0 bg-status-paid-bg text-status-paid', compact && 'h-auto min-h-6 py-0.5 whitespace-normal')}>
-        <span className={compact ? 'break-words' : 'truncate'}>{link?.commitment_name ?? 'Matched'}</span>
-        <span className="sr-only"> (confirmed payment)</span>
-      </Chip>
-    )
-  if (t.possible_own_transfer && t.transfer_mark?.mark !== 'not_own_transfer')
-    return (
-      // On the phone feed the chip wraps only below 17rem of row (a phone at 200 % text); wider, it stays on one line. The
-      // list's payee cell passes its own rule (className), so the chip never runs over the amount beside it.
-      <span data-chip className={cn('inline-flex items-center rounded-chip border border-dashed border-border-control px-2 text-label font-medium text-muted-foreground', compact ? 'min-h-6 py-0.5 whitespace-nowrap @max-[17rem]:max-w-full @max-[17rem]:whitespace-normal' : 'h-6 whitespace-nowrap', className)}>
-        Possible own transfer?
-      </span>
-    )
-  if (compact) return null
-  return <span className="text-label text-muted-foreground">— Not matched</span>
 }

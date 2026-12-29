@@ -9,8 +9,8 @@ export type { Money }
 export interface Look {
   id: string
   name: string
-  color?: string
-  icon?: string
+  color?: string | null
+  icon?: string | null
 }
 
 export interface Amounts {

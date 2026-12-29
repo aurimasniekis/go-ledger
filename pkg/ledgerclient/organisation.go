@@ -17,10 +17,14 @@ const (
 // Definition is a category, label or bucket. A bucket groups commitments and
 // accounts to slice the outlook; it never holds or allocates money.
 type Definition struct {
-	ID         string  `json:"id"`
-	Kind       string  `json:"kind"`
-	Name       string  `json:"name"`
-	ParentID   *string `json:"parent_id"`
+	ID       string  `json:"id"`
+	Kind     string  `json:"kind"`
+	Name     string  `json:"name"`
+	ParentID *string `json:"parent_id"`
+	// Color is a palette name such as green (nil for a bucket); Icon an
+	// Iconify name such as mdi:basket, or nil.
+	Color      *string `json:"color"`
+	Icon       *string `json:"icon"`
 	Archived   bool    `json:"archived"`
 	ArchivedAt *string `json:"archived_at"`
 	Version    int64   `json:"version"`
@@ -36,10 +40,13 @@ type ListedDefinition struct {
 	UsedBy int `json:"used_by"`
 }
 
-// NewDefinition is the body of a create. ParentID is for categories only.
+// NewDefinition is the body of a create. ParentID is for categories only;
+// Color and Icon are not for buckets.
 type NewDefinition struct {
 	Name     string  `json:"name"`
 	ParentID *string `json:"parent_id,omitempty"`
+	Color    string  `json:"color,omitempty"`
+	Icon     string  `json:"icon,omitempty"`
 }
 
 // DefinitionFilter filters the list of one kind of definition. Archived is

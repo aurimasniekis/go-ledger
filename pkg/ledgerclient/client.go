@@ -222,6 +222,10 @@ func (c *Client) do(ctx context.Context, req request, out any) error {
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil
 	}
+	if raw, ok := out.(*[]byte); ok { // a picture
+		*raw = data
+		return nil
+	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("ledgerclient: decode response: %w", err)
 	}

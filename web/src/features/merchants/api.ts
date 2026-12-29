@@ -4,7 +4,7 @@ import { usePagedList } from '@/lib/paged'
 import type { Page } from '@/lib/types'
 import { bankDataKey } from '@/features/bank-data/api'
 import type { BankTransaction } from '@/features/bank-data/types'
-import type { Decision, ListedMerchantRecord, MergeResult, MerchantRecord, MerchantSource, TransactionMerchant } from './types'
+import type { Decision, ListedMerchantRecord, MergeResult, MerchantLogo, MerchantRecord, MerchantSource, TransactionMerchant } from './types'
 
 /** Every cached query of the merchant screens starts with this key, so one invalidation reloads them all. */
 export const merchantsKey = ['merchants'] as const
@@ -46,6 +46,12 @@ export function useMerchantTransactions(merchantId: string, enabled = true) {
 export const getMerchant = (id: string) => apiFetch<MerchantRecord>(`${base}/${enc(id)}`)
 export const createMerchant = (body: { display_name: string; aliases?: string[] }) => apiFetch<MerchantRecord>(base, { method: 'POST', json: body })
 export const renameMerchant = (m: MerchantRecord, displayName: string) => apiFetch<MerchantRecord>(`${base}/${enc(m.id)}`, { method: 'PATCH', headers: ifMatch(m), json: { display_name: displayName } })
+/** Its website, which its logo is looked up by; null takes it away. */
+export const setMerchantDomain = (m: MerchantRecord, domain: string | null) => apiFetch<MerchantRecord>(`${base}/${enc(m.id)}`, { method: 'PATCH', headers: ifMatch(m), json: { domain } })
+/** Looks for the logo again, now. */
+export const refreshMerchantLogo = (id: string) => apiFetch<MerchantLogo>(`${base}/${enc(id)}/logo/refresh`, { method: 'POST' })
+/** Takes the logo away; it is not looked up again until it is asked for. */
+export const removeMerchantLogo = (id: string) => apiFetch<void>(`${base}/${enc(id)}/logo`, { method: 'DELETE' })
 export const archiveMerchant = (m: MerchantRecord, archive: boolean) =>
   apiFetch<MerchantRecord>(`${base}/${enc(m.id)}/${archive ? 'archive' : 'unarchive'}`, { method: 'POST', headers: ifMatch(m), json: {} })
 export const deleteMerchant = (m: MerchantRecord) => apiFetch<void>(`${base}/${enc(m.id)}`, { method: 'DELETE', headers: ifMatch(m) })
