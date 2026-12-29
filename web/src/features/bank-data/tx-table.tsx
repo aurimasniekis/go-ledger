@@ -271,7 +271,7 @@ export function TxTable({ items, accounts, search, today, editing, edit, selecte
                   {payee(t)}
                 </Link>
               </span>
-              <Meta t={t} items={items} date={byAmount} account={account ? accountTitle(account) : 'Unknown account'} className={cn('@min-[50rem]:truncate', quiet)} />
+              <Meta t={t} items={items} date={byAmount} account={account ? accountTitle(account) : 'Unknown account'} className={cn('@min-[50rem]:truncate', quiet, !!edit && !t.presentation.redacted && 'group-focus-within/row:pr-7 group-hover/row:pr-7')} />
             </span>
             {/* Over the cell's end, so that a hidden button takes no room from the title. */}
             {edit && !t.presentation.redacted && (
