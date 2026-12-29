@@ -369,6 +369,18 @@ var fixtureChecks = map[string]func(t *testing.T, db *DB){
 			t.Fatal(err)
 		}
 	},
+	// Migration 0052 adds the budget's alerts switch: every budget tells.
+	"0051_jobs_and_alerts.sql": func(t *testing.T, db *DB) {
+		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			if n := queryInt(t, tx, "SELECT count(*) FROM budgets WHERE notify = 1"); n != 1 {
+				t.Errorf("budgets that tell: %d, want the one of the fixture", n)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 }
 
 func TestMigrationHarness(t *testing.T) {

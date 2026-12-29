@@ -72,4 +72,4 @@ Alerts have their own page under **Review** (**Payment matches · Suggestions ·
 | Charged twice | the same shop takes the same amount twice within 2 days | off |
 | A job keeps failing | a job fails 3 times in a row, for one bank or as a whole | on |
 
-The budget and assistant kinds are checked only where those features are present; until then their row says so.
+A budget whose own **Tell me** switch is off raises neither budget alert.

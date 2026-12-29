@@ -59,7 +59,7 @@ func TestHistory(t *testing.T) {
 	if _, err := s.Create(ctx, alice, budgets.New{Target: b.Target, From: month("2027-02"), Amount: eur("1.00")}); !errors.Is(err, budgets.ErrExists) {
 		t.Errorf("a second budget: %v", err)
 	}
-	b, err = s.SetAmount(ctx, alice, b.ID, b.Version, month("2027-01"), eur("450.00"))
+	b, err = s.SetAmount(ctx, alice, b.ID, b.Version, month("2027-01"), eur("450.00"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestHistory(t *testing.T) {
 		t.Error("a budget before it started")
 	}
 	// Ending it drops what came after.
-	b, err = s.SetAmount(ctx, alice, b.ID, b.Version, month("2027-01"), money.Money{})
+	b, err = s.SetAmount(ctx, alice, b.ID, b.Version, month("2027-01"), money.Money{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestOtherCurrencyRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetAmount(ctx, alice, b.ID, b.Version, month("2027-01"), money.MustParse("400.00", "USD")); !errors.Is(err, budgets.ErrCurrency) {
+	if _, err := s.SetAmount(ctx, alice, b.ID, b.Version, month("2027-01"), money.MustParse("400.00", "USD"), nil); !errors.Is(err, budgets.ErrCurrency) {
 		t.Fatalf("another currency: %v", err)
 	}
 	got, err := s.Get(ctx, b.ID)

@@ -142,13 +142,15 @@ func newAlertRunner(cfg config.Alerts, db *store.DB, aw store.AuditWriter, ob *o
 	r.config.Store(&cfg)
 	settings := func() alerts.Settings { return alertSettings(*r.config.Load()) }
 	channels := []alerts.Channel{pulseAlertChannel(db, ob, func(k alerts.Kind) bool { return settings()[k].Pulse })}
+	spent := spendingDeps(db, aw, parts.commitments, now)
 	r.det = &alerts.Detector{
 		Alerts: alerts.New(st, nil, channels...), Store: st,
 		Connections: facts, Commitments: parts.commitments, Months: view,
 		Refreshes: alertRefreshes{facts}, Balances: alertBalances{facts: facts, zone: zone},
 		Payments:  alertPayments{facts: cashflowstore.New(db, aw, now), merchants: parts.merchants},
-		Proposals: alertProposals{st}, Contracts: alertContracts{st},
-		Now: now, Settings: settings,
+		Proposals: alertProposals{found: proposalService(db, aw, parts.commitments, now), zone: zone, now: now}, Contracts: alertContracts{st},
+		Budgets: alertBudgets{budgets: spent.Budgets, query: spent.Query},
+		Now:     now, Settings: settings,
 	}
 	return r
 }

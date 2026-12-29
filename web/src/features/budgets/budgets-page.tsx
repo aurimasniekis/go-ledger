@@ -25,8 +25,8 @@ import { monthName, size } from '@/features/spending/model'
 import { MonthNav, SpendingTabs } from '@/features/spending/parts'
 import { useMonth } from '@/features/spending/spending-page'
 import type { Budget, BudgetPage } from '@/features/spending/types'
-import { AlertSettingLink } from '@/features/spending/alert-link'
 import { BudgetMeter, budgetName, StateChip, todayMarker } from './budget-row'
+import { NotifySwitch } from './notify-switch'
 import { CategoryMark } from '@/components/marks'
 
 export interface BudgetsSearch {
@@ -192,6 +192,7 @@ function Panel({ budget, preset, month, reporting, taken, onClose }: { budget?: 
   const labels = useAllDefinitions('label', 'false', !budget)
   const [target, setTarget] = useState(preset && preset !== 'new' ? 'category:' + preset : '')
   const [amount, setAmount] = useState(budget?.amount?.amount ?? '')
+  const [notify, setNotify] = useState(budget?.notify ?? true)
   // What the person typed; until then the budget's, the reporting currency, or the one they spend in.
   const [typed, setCurrency] = useState<string>()
   const spending = useSpending(month, month, 'category', !budget && !reporting)
@@ -205,9 +206,9 @@ function Panel({ budget, preset, month, reporting, taken, onClose }: { budget?: 
     what: 'A budget',
     mutationFn: async () => {
       const money = { amount: amount.trim(), currency: currency.trim().toUpperCase() }
-      if (budget) return changeBudget(budget.id, budget.version, { from_month: month, amount: money })
+      if (budget) return changeBudget(budget.id, budget.version, { from_month: month, amount: money, notify })
       const [kind, id] = target.split(':')
-      return createBudget({ ...(kind === 'label' ? { label_id: id } : { category_id: id }), from_month: month, amount: money })
+      return createBudget({ ...(kind === 'label' ? { label_id: id } : { category_id: id }), from_month: month, amount: money, notify })
     },
     onSuccess: done,
   })
@@ -278,7 +279,7 @@ function Panel({ budget, preset, month, reporting, taken, onClose }: { budget?: 
             </Button>
           </div>
         )}
-        <AlertSettingLink kind="budget_near">Tell me when a budget is nearly used</AlertSettingLink>
+        <NotifySwitch checked={notify} onChange={setNotify} />
         <FormError message={errors.form} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={save.isPending}>

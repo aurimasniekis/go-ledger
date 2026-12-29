@@ -113,12 +113,6 @@ func (a alertPayments) Since(ctx context.Context, from calendar.Date) ([]alerts.
 	return out, nil
 }
 
-type alertProposals struct{ st *alertstore.Store }
-
-func (a alertProposals) Open(ctx context.Context) ([]alerts.Proposal, error) {
-	return a.st.Proposals(ctx)
-}
-
 type alertContracts struct{ st *alertstore.Store }
 
 func (a alertContracts) Ending(ctx context.Context) ([]alerts.Contract, error) {

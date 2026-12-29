@@ -10156,13 +10156,14 @@ components:
     Budget:
       type: object
       additionalProperties: false
-      required: [id, category, label, currency, amounts, month, amount, standing, average_used, version, created_at, updated_at]
+      required: [id, category, label, currency, amounts, notify, month, amount, standing, average_used, version, created_at, updated_at]
       properties:
         id: { $ref: "#/components/schemas/ID" }
         category: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
         label: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
         currency: { $ref: "#/components/schemas/Currency" }
         amounts: { type: array, items: { $ref: "#/components/schemas/BudgetAmount" } }
+        notify: { type: boolean, description: Whether the two budget alerts speak of this budget. }
         month: { $ref: "#/components/schemas/YearMonth" }
         amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
         standing: { oneOf: [{ $ref: "#/components/schemas/BudgetStanding" }, { type: "null" }] }
@@ -10198,6 +10199,7 @@ components:
         label_id: { $ref: "#/components/schemas/ID" }
         from_month: { $ref: "#/components/schemas/YearMonth" }
         amount: { $ref: "#/components/schemas/Money" }
+        notify: { type: boolean, description: "Whether the budget alerts speak of it; true when absent." }
     BudgetChange:
       type: object
       additionalProperties: false
@@ -10205,6 +10207,7 @@ components:
       properties:
         from_month: { $ref: "#/components/schemas/YearMonth" }
         amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        notify: { type: boolean, description: "Whether the budget alerts speak of it; left as it is when absent." }
         version: { type: integer }
     RecurringCost:
       type: object

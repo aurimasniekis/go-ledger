@@ -89,6 +89,8 @@ export interface Budget {
   label: Look | null
   currency: string
   amounts: { from_month: string; amount: Money | null }[]
+  /** Whether the budget alerts speak of this budget. */
+  notify: boolean
   month: string
   amount: Money | null
   standing: Standing | null

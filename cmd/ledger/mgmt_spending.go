@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 
@@ -22,8 +23,8 @@ func init() {
 	mgmtVerbs["budgets"] = map[string]verb{
 		"list":   {"list [--month YYYY-MM] [--limit N] [--cursor C]", budgetsList},
 		"get":    {"get <id>", budgetsGet},
-		"create": {"create --category ID | --label ID --amount A --currency C [--from-month YYYY-MM]   (needs organisation:write)", budgetsCreate},
-		"set":    {"set <id> --amount A --currency C | --end [--from-month YYYY-MM] [--version N]", budgetsSet},
+		"create": {"create --category ID | --label ID --amount A --currency C [--from-month YYYY-MM] [--notify=false]   (needs organisation:write)", budgetsCreate},
+		"set":    {"set <id> --amount A --currency C | --end [--from-month YYYY-MM] [--notify=true|false] [--version N]", budgetsSet},
 		"delete": {"delete <id> [--version N]   (removes its history too)", budgetsDelete},
 	}
 	mgmtVerbs["contracts"] = map[string]verb{
@@ -203,10 +204,14 @@ func budgetsCreate(m *mgmt, _ context.Context, args []string) int {
 	fs.StringVar(&n.Amount.Amount, "amount", "", "")
 	fs.StringVar(&n.Amount.Currency, "currency", "", "")
 	fs.StringVar(&n.FromMonth, "from-month", "", "")
+	notify := fs.Bool("notify", true, "")
 	if _, rc := m.parse(fs, args, false); rc != 0 {
 		return max(rc, 0)
 	}
 	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		if !*notify {
+			n.Notify = notify
+		}
 		b, err := c.CreateBudget(ctx, n)
 		if err != nil {
 			return err
@@ -226,10 +231,16 @@ func budgetsSet(m *mgmt, _ context.Context, args []string) int {
 	fs.BoolVar(&end, "end", false, "")
 	fs.StringVar(&ch.FromMonth, "from-month", "", "")
 	fs.Int64Var(&version, "version", 0, "")
+	notify := fs.Bool("notify", true, "")
 	id, rc := m.parse(fs, args, true)
 	if rc != 0 {
 		return max(rc, 0)
 	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "notify" {
+			ch.Notify = notify
+		}
+	})
 	if end == (amount.Amount != "") {
 		say(m.stderr, "budgets set: give either --amount with --currency, or --end")
 		return 2

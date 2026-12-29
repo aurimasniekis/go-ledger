@@ -7955,6 +7955,10 @@ Make a monthly budget for a category (its children included) or a label: give ex
       "description": "The label identifier (26 upper-case characters).",
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
+    },
+    "notify": {
+      "description": "Whether the budget alerts speak of this budget; true when absent.",
+      "type": "boolean"
     }
   },
   "required": [
@@ -8017,6 +8021,10 @@ Change a budget's amount from a month on, or end it from that month with amount 
       "description": "The budget identifier (26 upper-case characters).",
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
+    },
+    "notify": {
+      "description": "Whether the budget alerts speak of this budget; left as it is when absent.",
+      "type": "boolean"
     },
     "version": {
       "description": "The version of the budget this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",

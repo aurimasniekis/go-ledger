@@ -40,7 +40,7 @@ func TestAlertDetectorsReadTheStores(t *testing.T) {
 	now := "2026-01-01T00:00:00.000000000Z"
 	if err := db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "INSERT INTO commitment_proposals (id, series_key, name, amount, currency, every_months, looks_like, origin, created_at, updated_at)"+
-			" VALUES (?, 'k', 'n', '9.99', 'EUR', 1, 'subscription', 'rule', ?, ?)", id, now, now)
+			" VALUES (?, 'k', 'n', '9.99', 'EUR', 1, 'subscription', 'model', ?, ?)", id, now, now)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -53,8 +53,8 @@ func TestAlertDetectorsReadTheStores(t *testing.T) {
 		t.Error("the open proposal raised nothing")
 	}
 	for _, k := range alerts.Kinds() {
-		// Budgets and the assistant are not there yet.
-		want := k != alerts.KindBudgetNear && k != alerts.KindBudgetOver && k != alerts.KindAssistantStopped
+		// The assistant is wired by serve.
+		want := k != alerts.KindAssistantStopped
 		if r.det.Available(k) != want {
 			t.Errorf("%s available %v", k, !want)
 		}
