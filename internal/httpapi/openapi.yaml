@@ -7049,10 +7049,13 @@ paths:
         is for a category that nothing is assigned to; one that is still assigned is refused with
         409 definition_in_use unless reassign_to names an active category that the
         assignments move to (they become the person's own, origin user).
+        A sorting rule that uses the category counts as well: with reassign_to it moves along, and one that then says
+        the same as another rule is removed. A rule that would contradict another one is refused with 409
+        sorting_rule_conflict, and nothing changes.
         A category with children is never deleted (409 conflict): delete or move the
         children first.
         Requires If-Match; a stale version is a 409 version_conflict. Audited
-        (organisation.definition_deleted with kind, via and reassigned).
+        (organisation.definition_deleted with kind, via, reassigned and sorting_rules).
       tags: [organisation]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -7068,14 +7071,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [reassigned]
+                required: [reassigned, sorting_rules]
                 properties:
                   reassigned:
                     type: integer
                     minimum: 0
                     description: How many assignments moved to the replacement.
+                  sorting_rules:
+                    type: integer
+                    minimum: 0
+                    description: How many sorting rules moved to the replacement, with those removed as equal to another. Always 0 for a bucket.
         "409":
-          description: version_conflict, definition_in_use, definition_archived (the replacement) or conflict (a category with children).
+          description: version_conflict, definition_in_use (sorting_rules names the rules that use it), definition_archived (the replacement), sorting_rule_conflict or conflict (a category with children).
           content:
             application/json:
               schema:
@@ -7327,10 +7334,13 @@ paths:
         is for a label that nothing is assigned to; one that is still assigned is refused with
         409 definition_in_use unless reassign_to names an active label that the
         assignments move to (they become the person's own, origin user).
+        A sorting rule that uses the label counts as well: with reassign_to it moves along, and one that then says
+        the same as another rule is removed. A rule that would contradict another one is refused with 409
+        sorting_rule_conflict, and nothing changes.
         Where the person removed this label from an object (remembered so automatic runs
         do not add it back), that record goes with the label.
         Requires If-Match; a stale version is a 409 version_conflict. Audited
-        (organisation.definition_deleted with kind, via and reassigned).
+        (organisation.definition_deleted with kind, via, reassigned and sorting_rules).
       tags: [organisation]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -7346,14 +7356,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [reassigned]
+                required: [reassigned, sorting_rules]
                 properties:
                   reassigned:
                     type: integer
                     minimum: 0
                     description: How many assignments moved to the replacement.
+                  sorting_rules:
+                    type: integer
+                    minimum: 0
+                    description: How many sorting rules moved to the replacement, with those removed as equal to another. Always 0 for a bucket.
         "409":
-          description: version_conflict, definition_in_use or definition_archived (the replacement).
+          description: version_conflict, definition_in_use (sorting_rules names the rules that use it), definition_archived (the replacement) or sorting_rule_conflict.
           content:
             application/json:
               schema:
@@ -7595,7 +7609,7 @@ paths:
         409 definition_in_use unless reassign_to names an active bucket that the
         assignments move to (they become the person's own, origin user).
         Requires If-Match; a stale version is a 409 version_conflict. Audited
-        (organisation.definition_deleted with kind, via and reassigned).
+        (organisation.definition_deleted with kind, via, reassigned and sorting_rules).
       tags: [organisation]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -7611,12 +7625,16 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [reassigned]
+                required: [reassigned, sorting_rules]
                 properties:
                   reassigned:
                     type: integer
                     minimum: 0
                     description: How many assignments moved to the replacement.
+                  sorting_rules:
+                    type: integer
+                    minimum: 0
+                    description: How many sorting rules moved to the replacement, with those removed as equal to another. Always 0 for a bucket.
         "409":
           description: version_conflict, definition_in_use or definition_archived (the replacement).
           content:
@@ -9052,7 +9070,8 @@ paths:
       x-ledger-access: sorting:read
       summary: What a run changed
       description: |
-        Every value that the run wrote with the one it replaced, by transaction and field.
+        Every value that the run wrote with the one it replaced, by transaction and field. It also needs banking:read (403
+        otherwise).
       tags: [sorting]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -13926,7 +13945,7 @@ components:
     SortingResult:
       type: object
       description: "A sorted transaction."
-      required: [id, date, text, amount, title, branch, kind, merchant_id, merchant_name, category_id, category_origin, label_ids, by, rule_id, run_id, said_category_id, new_merchant, new_label_ids]
+      required: [id, date, text, amount, title, branch, kind, merchant_id, merchant_name, category_id, category_origin, label_ids, by, rule_id, run_id, said_category_id, said_by, new_merchant, new_label_ids]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         date: {type: string, format: date}
@@ -13944,6 +13963,7 @@ components:
         rule_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
         run_id: {description: "The last run that changed it.", oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
         said_category_id: {description: "The automatic category that the person replaced.", oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        said_by: {description: "Who gave said_category_id: rule or assistant. Null without one, and when it came from the commitment of a confirmed payment.", type: [string, "null"], enum: [rule, assistant, null]}
         new_merchant: {type: boolean, description: "The run made the merchant."}
         new_label_ids: {type: array, items: {$ref: "#/components/schemas/ID"}}
     SortingResults:
@@ -13990,7 +14010,7 @@ components:
             old: {type: integer, minimum: 0}
         usage: 
           type: object
-          description: Transactions read today and this month, and the month's cost in US dollars as Claude Code reports it.
+          description: Transactions sent today and this month, where repeats count, and the month's cost in US dollars as Claude Code reports it. A session without a report counts as its maximum.
           required: [today, daily_limit, month, monthly_cost, monthly_cost_limit]
           properties:
             today: {type: integer, minimum: 0}
@@ -14788,7 +14808,7 @@ components:
           $ref: "#/components/schemas/Reclassification"
         sorting_rules:
           type: array
-          description: With sorting_rule_conflict the rule that sets something else for the same payments; with sorting_rule_in_use the rules that use the category, label or merchant.
+          description: With sorting_rule_conflict the rule that sets something else for the same payments; with sorting_rule_in_use the rules that use the merchant; with definition_in_use those that use the category or label.
           items:
             $ref: "#/components/schemas/SortingRuleRef"
     ModelRef:

@@ -454,10 +454,11 @@ func (s *Store) SetArchived(ctx context.Context, actor audit.Actor, k organisati
 	return out, err
 }
 
-// DeleteDefinition deletes a definition that nothing is assigned to. One that
-// is assigned is deleted only when reassignTo names an active replacement of
-// the same kind: its assignments then move to it as the person's (origin
-// user), and the audit event records how many moved. A category with children
+// DeleteDefinition deletes a definition that nothing is assigned to and no
+// sorting rule uses. One in use is deleted only when reassignTo names an active
+// replacement of the same kind: its assignments then move to it as the
+// person's (origin user) and its rules move along, and the audit event records
+// how many moved. A category with children
 // is never deleted. Labels the person removed from objects (remembered so
 // automatic runs do not add them back) go with the label.
 func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organisation.Kind, id string, expected int64, reassignTo string) (organisation.DeleteResult, error) {
@@ -499,8 +500,12 @@ func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organ
 		if err != nil {
 			return err
 		}
-		if used > 0 && reassignTo == "" {
-			return &organisation.InUseError{Assignments: used}
+		rules, err := sortingrules.Using(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if (used > 0 || len(rules) > 0) && reassignTo == "" {
+			return &organisation.InUseError{Assignments: used, RuleIDs: rules}
 		}
 		if reassignTo != "" {
 			if reassignTo == id {
@@ -519,9 +524,9 @@ func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organ
 			if res.Reassigned, err = s.reassign(ctx, tx, actor, k, id, reassignTo, now); err != nil {
 				return err
 			}
-		}
-		if err := sortingrules.Unused(ctx, tx, id); err != nil {
-			return err
+			if res.Rules, err = sortingrules.Replace(ctx, tx, id, reassignTo, now); err != nil {
+				return err
+			}
 		}
 		if k == organisation.KindLabel {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM label_assignments WHERE label_id = ?", id); err != nil {
@@ -531,7 +536,7 @@ func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organ
 		if err := store.DeleteVersioned(ctx, tx, table(k), id, expected); err != nil {
 			return err
 		}
-		return s.definitionEvent(ctx, tx, audit.OrganisationDefinitionDeleted, actor, before, now, map[string]string{"reassigned": strconv.Itoa(res.Reassigned)})
+		return s.definitionEvent(ctx, tx, audit.OrganisationDefinitionDeleted, actor, before, now, map[string]string{"reassigned": strconv.Itoa(res.Reassigned), "sorting_rules": strconv.Itoa(res.Rules)})
 	})
 	return res, err
 }

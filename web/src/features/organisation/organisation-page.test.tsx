@@ -549,6 +549,31 @@ describe('organisation page', () => {
     expect(del[1]!.query.get('reassign_to')).toBe(FOOD.id)
   })
 
+  it('says how many sorting rules use a category before it moves them, and names one that is in the way', async () => {
+    const user = userEvent.setup()
+    let clash = true
+    installApi(
+      routes({
+        ['DELETE /api/v1/categories/' + HOME.id]: (r) => {
+          if (!r.query.get('reassign_to')) return fail(409, 'definition_in_use', 'the definition is used by 2 sorting rules.', { sorting_rules: [{ id: 'r1' }, { id: 'r2' }] })
+          if (clash) return fail(409, 'sorting_rule_conflict', 'another rule', { sorting_rules: [{ id: 'r3', merchant_name: 'Voltra', match: {}, set: {} }] })
+          return ok({ reassigned: 0, sorting_rules: 2 })
+        },
+      }),
+    )
+    renderApp('/organisation')
+    await choose(user, 'Home', 'Delete')
+    const dlg = await screen.findByRole('dialog', { name: 'Delete Home' })
+    await user.click(within(dlg).getByRole('button', { name: 'Delete Home' }))
+    expect(await within(dlg).findByRole('alert')).toHaveTextContent(/used by 2 sorting rules.*Its sorting rules move along/)
+    await user.selectOptions(within(dlg).getByLabelText('Move the assignments to'), FOOD.id)
+    await user.click(within(dlg).getByRole('button', { name: 'Move assignments and delete' }))
+    expect(await within(dlg).findByText(/sort the same payments differently \(Voltra\)/)).toBeInTheDocument()
+    clash = false
+    await user.click(within(dlg).getByRole('button', { name: 'Delete Home' }))
+    expect(await screen.findByText(/Home was deleted; 2 sorting rules moved to the replacement/)).toBeInTheDocument()
+  })
+
   it('shows the members of a bucket and removes one', async () => {
     const user = userEvent.setup()
     let members = [{ object_type: 'commitment', object_id: 'c-a', added_by: {}, added_at: '2026-11-21T10:00:00Z' }]

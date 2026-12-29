@@ -232,6 +232,51 @@ func TestRules(t *testing.T) {
 	}
 }
 
+func TestReplacedDefinitionsTakeTheirRulesAlong(t *testing.T) {
+	f := open(t)
+	fuel, petrol, trip, travel := f.category("Fuel"), f.category("Petrol"), f.label("trip"), f.label("travel")
+	voltra, kiosk := f.merchant("Voltra"), f.merchant("Kiosk")
+	del := func(k organisation.Kind, id, to string) (organisation.DeleteResult, error) {
+		return f.s.org.DeleteDefinition(f.ctx, alice, k, id, 1, to)
+	}
+	first := f.rule(sorting.Match{MerchantID: voltra}, sorting.Set{CategoryID: fuel, LabelIDs: []string{trip}})
+	double := f.rule(sorting.Match{Words: "voltra"}, sorting.Set{LabelIDs: []string{trip}})
+	other := f.rule(sorting.Match{Words: "voltra"}, sorting.Set{LabelIDs: []string{travel}})
+
+	var used *organisation.InUseError
+	if _, err := del(organisation.KindLabel, trip, ""); !errors.As(err, &used) || !slices.Equal(used.RuleIDs, []string{first.ID, double.ID}) ||
+		err.Error() != "the definition is used by 2 sorting rules: archive it instead, or name a replacement (reassign_to)" {
+		t.Errorf("a label in use: %v", err)
+	}
+	if r, err := del(organisation.KindLabel, trip, travel); err != nil || r.Rules != 2 {
+		t.Errorf("%+v %v", r, err)
+	}
+	if r, err := del(organisation.KindCategory, fuel, petrol); err != nil || r.Rules != 1 {
+		t.Errorf("%+v %v", r, err)
+	}
+	rules, err := f.s.Rules(f.ctx)
+	if err != nil || len(rules) != 2 || rules[0].ID != first.ID || rules[1].ID != other.ID {
+		t.Fatalf("the equal rule is not removed: %+v %v", rules, err)
+	}
+	if r := rules[0]; r.Set.CategoryID != petrol || !slices.Equal(r.Set.LabelIDs, []string{travel}) || r.Version != 3 {
+		t.Errorf("not moved: %+v", r)
+	}
+
+	// Saving never lets two rules contradict each other, so this pair is made
+	// by hand: nothing changes then.
+	coffee, drinks := f.category("Coffee"), f.category("Drinks")
+	a := f.rule(sorting.Match{MerchantID: kiosk}, sorting.Set{CategoryID: coffee, Title: "Kiosk"})
+	b := f.rule(sorting.Match{MerchantID: kiosk}, sorting.Set{CategoryID: coffee})
+	f.exec("UPDATE sorting_rules SET set_title = 'Another title' WHERE id = ?", b.ID)
+	var conflict *sorting.ConflictError
+	if _, err := del(organisation.KindCategory, coffee, drinks); !errors.As(err, &conflict) || conflict.Rule.ID != b.ID {
+		t.Errorf("no conflict: %v", err)
+	}
+	if r, err := f.s.Rule(f.ctx, a.ID); err != nil || r.Set.CategoryID != coffee || r.Version != 1 {
+		t.Errorf("changed by a refused delete: %+v %v", r, err)
+	}
+}
+
 func TestRulesRunAndUndo(t *testing.T) {
 	f := open(t)
 	fuel, snacks, misc, trip := f.category("Fuel"), f.category("Snacks"), f.category("Misc"), f.label("trip")
@@ -302,6 +347,9 @@ func TestRulesRunAndUndo(t *testing.T) {
 
 	// The person changes one value, undoes another one, then all.
 	f.choose(limit, misc)
+	if by, _, err := f.s.Results(f.ctx, "2026-11-21", "2026-11-22", sorting.ByPerson); err != nil || len(by) != 1 || by[0].Said != fuel || by[0].SaidBy != sorting.ByRule {
+		t.Errorf("who said what the person changed: %+v %v", by, err)
+	}
 	if u, err := f.s.Undo(f.ctx, alice, r.ID, later, sorting.FieldTitle); err != nil || u.Restored != 1 {
 		t.Errorf("%+v %v", u, err)
 	}

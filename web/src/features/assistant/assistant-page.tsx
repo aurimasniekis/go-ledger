@@ -101,7 +101,7 @@ function Questions({ all, looks, canWrite }: { all: Question[]; looks: Looks; ca
         <h2 id="questions-title" className="text-heading font-semibold">
           {plural(all.length, 'question')} for you
         </h2>
-        <p className="text-small text-muted-foreground">One answer is enough: the same shop is then sorted without asking.</p>
+        <p className="text-small text-muted-foreground">One press answers. A category at a known shop can become a rule.</p>
       </div>
       <ul>
         {all.map((q) => (
@@ -174,6 +174,7 @@ function Done({ looks, rules, canWrite }: { looks: Looks; rules: SortingRule[]; 
   )
 }
 
+const SAID = { rule: 'Your rule said ', assistant: 'The assistant said ' } as const
 const BY = { rule: { icon: Workflow, words: 'Your rule.' }, assistant: { icon: Sparkles, words: 'Assistant.' }, person: { icon: PenLine, words: 'Changed by you.' } } as const
 
 function Result({ t, looks, rule, canWrite }: { t: SortingResult; looks: Looks; rule?: SortingRule; canWrite: boolean }) {
@@ -229,7 +230,7 @@ function Result({ t, looks, rule, canWrite }: { t: SortingResult; looks: Looks; 
               {t.by === 'rule' && rule && <RuleWhen rule={rule} merchant={rule.merchant_name} />}
               {t.by !== 'rule' && t.new_merchant && t.merchant_name && 'New merchant ' + t.merchant_name + '. '}
               {t.by !== 'rule' && news.length > 0 && (news.length === 1 ? 'New label: ' : 'New labels: ') + news.join(', ') + '. '}
-              {t.by === 'person' && said && said.id !== t.category_id && 'The assistant said ' + said.name + '.'}
+              {t.by === 'person' && said && said.id !== t.category_id && (t.said_by ? SAID[t.said_by] : 'Before it was ') + said.name + '.'}
             </span>
           </p>
           {undo.error && (
@@ -312,8 +313,8 @@ function Month({ a, canSettings, canWrite, onSort }: { a: Assistant; canSettings
         )}
         {a.enabled && (
           <p className="text-muted-foreground">
-            {a.usage.today} of {a.usage.daily_limit} transactions read today, {a.usage.month} this month
-            {a.credential === 'api_key' && <>, for {a.usage.monthly_cost} of at most {a.usage.monthly_cost_limit} US dollars</>}. Model: <span className="inline-block max-w-full [overflow-wrap:anywhere]">{a.model}</span>.
+            {a.usage.today} of {a.usage.daily_limit} transactions sent today, {a.usage.month} this month; repeats count
+            {a.credential === 'api_key' && <>. Cost: {a.usage.monthly_cost} of at most {a.usage.monthly_cost_limit} US dollars; sessions without a report count as their maximum</>}. Model: <span className="inline-block max-w-full [overflow-wrap:anywhere]">{a.model}</span>.
           </p>
         )}
         {waiting > 0 && (

@@ -170,7 +170,7 @@ existing tools.
 | `POST /sorting-rules/preview` | counts and payments for a rule, saved or not, and a suggested limit | sorting:read, banking:read |
 | `GET /sorting-rules/proposals` | ready rules from earlier choices | sorting:read |
 | `POST /sorting-runs/preview`, `POST /sorting-runs` | `{kind, rule_ids?, from?, confirmed}` | sorting:write; for the assistant also integrations:write |
-| `GET /sorting-runs`, `/{id}`, `/{id}/changes` | progress and what changed | sorting:read |
+| `GET /sorting-runs`, `/{id}`, `/{id}/changes` | progress and what changed | sorting:read; for the changes also banking:read |
 | `POST /sorting-runs/{id}/stop`, `/{id}/undo` | stop; undo values and what the run created, with the number left as they were | sorting:write |
 | `GET /assistant` | on or off and why, waiting, today's and this month's use, program version | integrations:read |
 | `GET /assistant/questions` | open questions with their options; open commitment proposals stand beside them on the page | sorting:read, banking:read |

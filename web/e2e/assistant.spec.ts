@@ -25,13 +25,13 @@ const t = (id: string, text: string, amount: string, title: string | null, merch
   id, date: '2026-12-1' + (id.charCodeAt(1) % 10), text, amount: eur(amount), title, branch: null, kind: null, merchant_id: merchant && 'm-' + merchant.toLowerCase().replace(/ /g, '-'), merchant_name: merchant,
   category_id: cat, category_origin: null, label_ids: [] as string[], ...over,
 })
-const done = (over: { by: string } & Record<string, unknown>) => ({ rule_id: null, run_id: 'run1', said_category_id: null, new_merchant: false, new_label_ids: [], ...over })
+const done = (over: { by: string } & Record<string, unknown>) => ({ rule_id: null, run_id: 'run1', said_category_id: null, said_by: null, new_merchant: false, new_label_ids: [], ...over })
 const RESULTS = [
   { ...t('r1', 'CARD 4417 NOODLE YARD 0231 TALLINN EE', '-31.40', 'Dinner at Noodle Yard', 'Noodle Yard', 'food'), ...done({ by: 'assistant', new_merchant: true }) },
   { ...t('r2', 'CARD 4417 GREENBASKET 118 TALLINN', '-86.15', 'Groceries at Green Basket', 'Green Basket', 'groceries', { label_ids: ['party'] }), ...done({ by: 'assistant', new_label_ids: ['party'] }) },
   { ...t('r3', 'CARD 4417 VOLTRA RAPLA 4 RAPLA EE', '-6.75', 'Snacks at Voltra Rapla', 'Voltra', 'snacks'), ...done({ by: 'rule', rule_id: 'v1' }) },
   { ...t('r4', 'TIDEWAVE COM 8005550100', '-11.99', 'Tidewave subscription', 'Tidewave', 'film'), ...done({ by: 'rule', rule_id: 'tw' }) },
-  { ...t('r5', 'DOTPANTRY RENEWAL EXAMPLE.ORG', '-14.30', 'Renewal of example.org', 'Dotpantry', 'domains'), ...done({ by: 'person', run_id: null, said_category_id: 'software' }) },
+  { ...t('r5', 'DOTPANTRY RENEWAL EXAMPLE.ORG', '-14.30', 'Renewal of example.org', 'Dotpantry', 'domains'), ...done({ by: 'person', run_id: null, said_category_id: 'software', said_by: 'assistant' }) },
 ]
 type Rule = { id: string; version: number } & Record<string, unknown>
 const rule = (id: string, merchant: string, cat: string, used: number, match: Record<string, unknown> = {}, over: Record<string, unknown> = {}): Rule => ({
@@ -44,7 +44,7 @@ const RULES = () => [
 ]
 const option = (type: string, id: string | null, name: string) => ({ type, id, name })
 const QUESTIONS = () => [
-  { transaction: t('q1', 'TRANSFER F TAMM FOR THE TICKETS', '45.00', 'Money from F. Tamm', null, null), question: 'The text says “for the tickets”. Was it a gift, or money paid back?', options: [option('category', 'gift', 'Gifts'), option('kind', 'refund', 'Paid back')], asked_at: now },
+  { transaction: t('q1', 'TRANSFER F TAMM FOR THE TICKETS', '45.00', 'Money from F. Tamm', null, null), question: 'The text says “for the tickets”. Was it a gift, or money paid back?', options: [option('category', 'gift', 'Gifts'), option('kind', 'refund', 'refund')], asked_at: now },
   { transaction: t('q2', 'CARD 4417 KIOSK 9 TALLINN', '-4.30', null, 'Kiosk 9', null), question: 'It sells drinks, and tram tickets too.', options: [option('category', 'snacks', 'Snacks and drinks'), option('category', 'transport', 'Public transport')], asked_at: now },
   { transaction: t('q3', 'PENHALL STATIONERS 22 LONDON', '-13.40', null, 'Penhall Stationers', null), question: 'Paper and pens. For work, or for you?', options: [option('label', 'work', 'work'), option('text', null, 'Private')], asked_at: now },
 ]
@@ -60,14 +60,14 @@ function preview(rules: { match: { amount_from?: M | null; amount_below?: M | nu
     const chose = i < UNDER.length ? 'snacks' : 'fuel'
     const has = i > 0 && i < UNDER.length ? 'fuel' : chose
     const gives = at < 0 ? null : (rules[at]!.set.category_id ?? null)
-    return { transaction: t('p' + i, 'CARD 4417 VOLTRA', '-' + a, null, 'Voltra', has), verdict: gives === has ? 'fits' : 'changes', rule: Math.max(at, 0), category_id: gives, differs: gives !== chose }
+    return { transaction: t('p' + i, 'CARD 4417 VOLTRA', '-' + a, null, 'Voltra', has, { category_origin: has === chose ? 'user' : 'rule' }), verdict: gives === has ? 'fits' : 'changes', rule: Math.max(at, 0), category_id: gives, differs: gives !== chose }
   })
   const changes = items.filter((i) => i.verdict === 'changes').length
   const limit = { at: eur('15.00'), below_category_id: 'snacks', from_category_id: 'fuel', rounder: { at: eur('20.00'), wrong: 1, example_amount: eur('18.90') } }
   return { changes, fits: items.length - changes, kept: 0, other_rule: 0, limit, items, truncated: false }
 }
 
-const SENDS = ['bank_text', 'amount', 'date', 'current_values', 'category_names', 'label_names', 'merchant_names', 'earlier_transactions', 'corrections', 'commitments'].map((id) => ({ id, by_program: false })).concat(['account_email', 'directory_name'].map((id) => ({ id, by_program: true })))
+const SENDS = ['bank_text', 'amount', 'date', 'current_values', 'category_names', 'label_names', 'merchant_names', 'earlier_transactions', 'corrections', 'commitments'].map((id) => ({ id, by_program: false })).concat(['account_email', 'system_info', 'directory_name'].map((id) => ({ id, by_program: true })))
 const GROUP = {
   version: 4, updated_at: now, enabled: true, credential: 'api_key', api_key_set: true, api_key_set_at: now, api_key_source: 'api', api_key_state: 'ok', model: 'claude-opus-5-6', schedule: 'after_refresh',
   'allow.titles': true, 'allow.categories': true, 'allow.new_labels': true, 'allow.merchants': true, 'allow.commitments': true, send_counterparty: false, skip_transfers: false,
@@ -79,7 +79,7 @@ async function stub(page: Page, o: Opts = {}) {
   const json = (r: Route, body: unknown, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
   const list = (r: Route, items: unknown[]) => json(r, { items, next_cursor: null })
   const s = { questions: QUESTIONS(), rules: RULES(), runs: [run('run1', 'assistant'), run('run0', 'rules', { planned: 6, done: 6, changed: 6, started_at: '2026-12-20T07:30:00Z' })], agreed: o.agreed ?? true, writes: [] as string[], own: null as string | null }
-  const agreement = () => ({ sends: SENDS, text_version: 1, consent: s.agreed ? { fields: SENDS.map((x) => x.id), text_version: 1, granted_at: '2026-12-02T10:00:00Z' } : null, covers: s.agreed })
+  const agreement = () => ({ sends: SENDS, text_version: 2, consent: s.agreed ? { fields: SENDS.map((x) => x.id), text_version: 2, granted_at: '2026-12-02T10:00:00Z' } : null, covers: s.agreed })
   await page.clock.setFixedTime(new Date(now))
   // Anything the test forgot would otherwise reach the real server, which answers 401 and signs the page out.
   await page.route('**/api/v1/**', (r) => json(r, { code: 'not_found', message: 'not stubbed', request_id: 'r' }, 404))
@@ -112,7 +112,7 @@ async function stub(page: Page, o: Opts = {}) {
   await page.route('**/api/v1/transactions/*/question/answer', (r) => {
     const id = new URL(r.request().url()).pathname.split('/')[4]!
     const q = s.questions.find((x) => x.transaction.id === id)
-    if (!q) return json(r, { code: 'question_closed', message: 'the question is answered already', request_id: 'r' }, 409)
+    if (!q) return json(r, { code: 'question_answered', message: 'the question is answered already', request_id: 'r' }, 409)
     const option = q.options[(r.request().postDataJSON() as { option: number }).option]!
     s.writes.push('answer ' + id + ' ' + option.name)
     s.questions = s.questions.filter((x) => x !== q)
@@ -405,7 +405,7 @@ test.describe('desktop', () => {
     await expect(card).toContainText('You agreed on 2026-12-02')
     await card.getByRole('button', { name: 'Take it back' }).click()
     await expect(card).toContainText('nothing is sent')
-    expect(s.writes).toEqual(['agree 12', 'revoke'])
+    expect(s.writes).toEqual(['agree 13', 'revoke'])
   })
 
   test('a viewer sees everything and changes nothing', async ({ page }) => {

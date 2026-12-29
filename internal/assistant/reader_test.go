@@ -67,7 +67,7 @@ func TestReadStopsAtItsLimits(t *testing.T) {
 		"never more":         {book: &memBook{waiting: 9}, most: 3, script: good, sizes: []int{2, 1}, want: Result{Asked: 3, Read: 2}},
 		"the day's limit":    {book: &memBook{waiting: 9, used: Used{Today: 7}}, most: 100, script: good, sizes: []int{2, 1}, want: Result{Asked: 3, Read: 2, Stop: CodeLimitDaily}},
 		"the month's limit":  {book: &memBook{waiting: 9, used: Used{MonthlyMicro: 9_999_000}}, most: 100, script: good, want: Result{Stop: CodeLimitMonthly}},
-		"it ends twice":      {book: &memBook{waiting: 9}, most: 100, script: []headlesstest.Script{begin(), {headlesstest.Exit(3)}}, sizes: []int{2, 2}, want: Result{Asked: 4, Stop: CodeProgramFailed}},
+		"it ends":            {book: &memBook{waiting: 9}, most: 100, script: []headlesstest.Script{begin(), {headlesstest.Exit(3)}}, sizes: []int{2}, want: Result{Asked: 2, Stop: CodeProgramFailed}},
 		"a rate limit waits": {book: &memBook{waiting: 9}, most: 100, script: []headlesstest.Script{begin(), {headlesstest.Emit(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"},"uuid":"u","session_id":"s"}`), headlesstest.WaitEOF()}}, sizes: []int{2}, want: Result{Asked: 2, Stop: CodeRateLimited, Until: now().Add(pause)}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -81,6 +81,29 @@ func TestReadStopsAtItsLimits(t *testing.T) {
 			}
 			if len(c.book.ended) != len(c.book.sizes) {
 				t.Errorf("%d sessions began, %d ended", len(c.book.sizes), len(c.book.ended))
+			}
+		})
+	}
+}
+
+// With one batch there is no second session that could meet the limit again.
+func TestReadNamesWhatEndedItsOnlySession(t *testing.T) {
+	for want, script := range map[Code]headlesstest.Script{
+		CodeLimitTurns:    {headlesstest.Emit(headlesstest.ErrorResult("error_max_turns", "x")), headlesstest.WaitEOF()},
+		CodeLimitCost:     {headlesstest.Emit(headlesstest.ErrorResult("error_max_budget_usd", "x")), headlesstest.WaitEOF()},
+		CodeLimitTime:     {headlesstest.Hang()},
+		CodeProgramFailed: {headlesstest.Exit(3)},
+	} {
+		t.Run(string(want), func(t *testing.T) {
+			t.Parallel()
+			_, o := play(t, begin(), script)
+			if want == CodeLimitTime {
+				o.Timeout = time.Second
+			}
+			b := &memBook{waiting: 2}
+			got, err := Read(t.Context(), b, o, Limits{Batch: 2, Daily: 10, MonthlyCostMicroUSD: 10_000_000}, 2, time.Now)
+			if err != nil || got != (Result{Asked: 2, Stop: want}) || len(b.ended) != 1 {
+				t.Errorf("%+v, %v, %d ended", got, err, len(b.ended))
 			}
 		})
 	}

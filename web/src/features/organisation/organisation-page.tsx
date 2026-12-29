@@ -29,6 +29,7 @@ import { SegmentedControl } from '@/components/segmented-control'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { useCommitmentName } from '@/features/matches/api'
+import { ruleName } from '@/features/sorting/rule-words'
 import {
   archiveDefinition,
   createDefinition,
@@ -50,6 +51,10 @@ export function problemText(e: unknown): string {
   if (e instanceof NetworkError || (e instanceof ApiError && mayBeSaved(e))) return notConfirmedText(e)
   if (e instanceof ApiError && e.code === 'merchant_archived') return 'This merchant is archived or merged, so nothing new can be put on it. Unarchive it first (a merged merchant stays merged). Nothing was changed.'
   if (e instanceof ApiError && e.code === 'version_conflict') return 'This was changed elsewhere. The list is reloaded: check it and try again. Nothing was changed.'
+  if (e instanceof ApiError && e.code === 'sorting_rule_conflict') {
+    const other = e.sortingRules?.[0]
+    return 'Two sorting rules would then sort the same payments differently' + (other?.match ? ' (' + ruleName({ match: other.match, set: other.set ?? {} }, other.merchant_name) + ')' : '') + '. Change one of them first. Nothing was changed.'
+  }
   return e instanceof Error ? e.message : 'Something went wrong. Nothing was changed.'
 }
 
@@ -480,12 +485,13 @@ function DefinitionSection({
             <DeleteForm
               kind={kind}
               definition={deleting.d}
-              onDone={async (n, gone, stillOpen) => {
+              onDone={async (n, rules, gone, stillOpen) => {
                 const d = deleting.d
                 await refresh()
                 if (!stillOpen()) return
                 producedNotice.current = true
-                const moved = n > 0 ? `; ${n} assignment${n === 1 ? '' : 's'} moved to the replacement` : ''
+                const what = [n > 0 && `${n} assignment${n === 1 ? '' : 's'}`, rules > 0 && `${rules} sorting rule${rules === 1 ? '' : 's'}`].filter(Boolean).join(' and ')
+                const moved = what && `; ${what} moved to the replacement`
                 setNotice({ text: gone === 'already' ? `${d.name} was already deleted.` : `${d.name} was deleted${gone ? ', perhaps by your earlier try' : moved}.` })
                 setDeleting(null)
               }}
@@ -695,13 +701,13 @@ function DefinitionForm({
 }
 
 /** Delete, and when the definition is still assigned (409 definition_in_use) the choice of a replacement to move to. */
-function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: Kind; definition: Definition; onDone: (reassigned: number, gone: 'earlier' | 'already' | undefined, stillOpen: () => boolean) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
+function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: Kind; definition: Definition; onDone: (reassigned: number, rules: number, gone: 'earlier' | 'already' | undefined, stillOpen: () => boolean) => void | Promise<void>; onCancel: () => void; onConflict: () => void }) {
   const names = KIND_NAME[kind]
   const [to, setTo] = useState('')
   const candidates = useAllDefinitions(kind, 'false')
   /** The deletes that got no answer. */
   const [unanswered] = useState(() => new Unanswered())
-  const m = useSave<{ reassigned: number; gone: 'earlier' | 'already' | undefined }, { definition: Definition; to: string }>({
+  const m = useSave<{ reassigned: number; sorting_rules?: number; gone: 'earlier' | 'already' | undefined }, { definition: Definition; to: string }>({
     what: `The deletion of ${definition.name}`,
     deletes: definition.name,
     late: (r) => (r.gone === 'already' ? goneToast(definition.name) : { title: `${definition.name} was deleted` }),
@@ -715,13 +721,14 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
           if (!isGone(e)) throw e
           return { reassigned: 0, gone: unanswered.on(definition.version) ? ('earlier' as const) : ('already' as const) }
         }),
-    onSuccess: (r): void | Promise<void> => onDone(r.reassigned, r.gone, m.tracked.heard),
+    onSuccess: (r): void | Promise<void> => onDone(r.reassigned, r.sorting_rules ?? 0, r.gone, m.tracked.heard),
     onError: (e) => {
       if (e instanceof ApiError && e.code === 'version_conflict') onConflict()
     },
   })
   useSheetUnsaved(to !== '', m.tracked)
   const inUse = m.error instanceof ApiError && m.error.code === 'definition_in_use'
+  const rules = inUse && (m.error as ApiError).sortingRules?.length
   const others = candidates.items.filter((c) => c.id !== definition.id)
   return (
     <form
@@ -734,7 +741,7 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
     >
       {inUse ? (
         <p role="alert" className="rounded-md border-2 border-warning bg-warning-bg p-3 text-sm text-warning">
-          {m.error?.message} Archive it to keep the history, or move what is assigned to another {names.one} and delete this one.
+          {m.error?.message} Archive it to keep the history, or move what uses it to another {names.one} and delete this one.{!!rules && ' Its sorting rules move along; one that then says the same as another is removed.'}
         </p>
       ) : (
         <FormError message={m.error ? problemText(m.error) : undefined} />

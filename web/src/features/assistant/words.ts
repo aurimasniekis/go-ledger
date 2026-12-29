@@ -55,7 +55,8 @@ export const SENT: Record<string, string> = {
   earlier_transactions: 'Earlier transactions like it, with their text, date and amount',
   corrections: 'Your corrections, as examples',
   commitments: 'The names, amounts and dates of commitments it could belong to',
-  counterparty: 'The other party’s name and account hint',
+  counterparty: 'The other party’s name',
   account_email: 'The e-mail address of your Anthropic account, when it uses a token',
-  directory_name: 'The name of the folder it runs in on your server',
+  system_info: 'The operating system and its version, the shell and today’s date',
+  directory_name: 'The full path of the folder it runs in on your server',
 }

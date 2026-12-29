@@ -195,6 +195,19 @@ func TestWhyItWaits(t *testing.T) {
 	if f.prog.acquired != 0 {
 		t.Error("the program was fetched before a consent")
 	}
+	// An agreement to the first words does not cover what they left out.
+	var ids []string
+	for _, x := range f.Sends() {
+		if x.ID != "system_info" {
+			ids = append(ids, x.ID)
+		}
+	}
+	if len(ids) != len(f.Sends())-1 {
+		t.Error("the operating system, the shell and the date are not named")
+	}
+	_, err := f.store.Grant(t.Context(), alice, ids, 1)
+	f.ok(err)
+	check(sorting.ReasonConsentChanged)
 	f.agree()
 	check(sorting.ReasonReady)
 	if f.prog.acquired != 1 || !f.On(t.Context()) {
@@ -328,6 +341,13 @@ func TestWhatStopsTheAssistant(t *testing.T) {
 	f.ok(start())
 	if st, err := f.State(t.Context()); err != nil || st.Reason != sorting.Reason(assistant.CodeRateLimited) || st.Until == nil {
 		t.Errorf("%+v %v", st, err)
+	}
+	for _, c := range []assistant.Code{assistant.CodeLimitTurns, assistant.CodeLimitTime, assistant.CodeLimitCost, assistant.CodeProgramFailed} {
+		ends(c, time.Time{})
+		f.ok(start())
+		if r := f.lastRun(); r.State != sorting.RunStopped || r.Reason != string(c) {
+			t.Errorf("after %s: %+v", c, r)
+		}
 	}
 	// A person may try whether it is over; a refused credential must change.
 	ends(assistant.CodeCredentialRefused, time.Time{})

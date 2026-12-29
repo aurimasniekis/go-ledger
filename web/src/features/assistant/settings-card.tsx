@@ -58,7 +58,7 @@ function Status({ a }: { a: Assistant }) {
         </p>
         {a.usage.month > 0 && (
           <p className="text-small text-muted-foreground">
-            This month: {plural(a.usage.month, 'transaction')} read, {a.usage.monthly_cost} of at most {a.usage.monthly_cost_limit} US dollars as Claude Code reports it.
+            This month: {plural(a.usage.month, 'transaction')} sent (repeats count), {a.usage.monthly_cost} of at most {a.usage.monthly_cost_limit} US dollars as Claude Code reports it; sessions without a report count as their maximum.
           </p>
         )}
       </div>

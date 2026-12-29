@@ -172,7 +172,7 @@ func orgConflict(code Code, err error) *Error {
 func organisationError(err error) error {
 	var ve *commitments.ValidationError
 	var inUse *organisation.InUseError
-	var rules *sorting.InUseError
+	var conflict *sorting.ConflictError
 	switch {
 	case errors.As(err, &ve) && len(ve.Errors) > 0:
 		return fieldErrors(ve.Errors)
@@ -181,9 +181,11 @@ func organisationError(err error) error {
 	case errors.Is(err, organisation.ErrDuplicateName):
 		return orgConflict(CodeDuplicateName, err)
 	case errors.As(err, &inUse):
-		return orgConflict(CodeDefinitionInUse, err)
-	case errors.As(err, &rules):
-		return sortingInUse(rules)
+		out := orgConflict(CodeDefinitionInUse, err)
+		out.sortingRules = ruleRefs(inUse.RuleIDs)
+		return out
+	case errors.As(err, &conflict):
+		return ruleConflict(conflict)
 	case errors.Is(err, organisation.ErrHasActiveChildren), errors.Is(err, organisation.ErrHasChildren), errors.Is(err, organisation.ErrParentArchived):
 		return orgConflict(CodeConflict, err)
 	case errors.Is(err, organisation.ErrInheritedAssignment):
@@ -465,9 +467,9 @@ func registerDefinitions(s *Server, st organisation.Store, k organisation.Kind, 
 	s.HandleAPI("POST "+item+"/archive", Requires(grantOrganisationWrite), archive(true))
 	s.HandleAPI("POST "+item+"/unarchive", Requires(grantOrganisationWrite), archive(false))
 
-	// DELETE needs If-Match. A definition that is assigned is refused (409
-	// definition_in_use) unless reassign_to names an active replacement of the
-	// same kind.
+	// DELETE needs If-Match. A definition that is assigned or that a sorting
+	// rule uses is refused (409 definition_in_use) unless reassign_to names an
+	// active replacement of the same kind.
 	s.HandleAPI("DELETE "+item, Requires(grantOrganisationWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for key := range r.URL.Query() {
 			if key != "reassign_to" {
@@ -496,8 +498,9 @@ func registerDefinitions(s *Server, st organisation.Store, k organisation.Kind, 
 			return
 		}
 		WriteJSON(w, http.StatusOK, struct {
-			Reassigned int `json:"reassigned"`
-		}{res.Reassigned})
+			Reassigned   int `json:"reassigned"`
+			SortingRules int `json:"sorting_rules"`
+		}{res.Reassigned, res.Rules})
 	}))
 }
 

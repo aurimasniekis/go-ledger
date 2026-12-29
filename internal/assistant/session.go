@@ -409,8 +409,8 @@ func microDollars(usd float64) int64 {
 func dollars(micro int64) float64 { return float64(micro) / microPerDollar }
 
 // makeDirs makes the empty directories of one session, readable by Ledger's
-// user only. The name of the working directory is sent to Anthropic by Claude
-// Code itself, so it says nothing.
+// user only. The path of the working directory is sent to Anthropic by Claude
+// Code itself, which the consent says.
 func makeDirs(parent string) (dirs, error) {
 	base, err := os.MkdirTemp(parent, "ledger-assistant-")
 	if err != nil {
