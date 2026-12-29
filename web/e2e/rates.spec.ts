@@ -46,7 +46,7 @@ test('the rates screen shows exact rates, ISO dates, retrieval time, staleness a
   await page.goto('/month')
   // Exchange rates is the only Settings page these grants allow, so Settings in the rail leads straight to it.
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()
-  await expect(page).toHaveURL(/\/rates$/)
+  await expect(page).toHaveURL(/\/settings\/exchange-rates$/)
   const table = page.getByRole('table', { name: /Cached exchange rates/ })
   const gbp = table.getByRole('row', { name: /GBP\/EUR/ })
   await expect(gbp).toContainText('1.16210')
@@ -103,7 +103,7 @@ test('a reader has no Refresh now and no read-only band; with the provider off i
   await expect(page.getByText(/but not change them/)).toHaveCount(0)
   await stub(page, { s: OFF, grants: [...ADMIN, 'settings:read'] })
   await page.goto('/rates')
-  await expect(page.getByRole('link', { name: 'Exchange-rate provider' })).toHaveAttribute('href', '/admin/settings/rates')
+  await expect(page.getByRole('link', { name: 'Exchange-rate provider' })).toHaveAttribute('href', '#rate-provider')
   const button = page.getByRole('button', { name: 'Refresh now' })
   await expect(button).toHaveAttribute('aria-disabled', 'true')
   await button.focus()

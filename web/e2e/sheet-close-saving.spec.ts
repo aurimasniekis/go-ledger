@@ -88,9 +88,9 @@ const forms = {
     unconfirmed: 'The payment for Electricity due 2026-11-22 is not confirmed as saved',
   },
   secret: {
-    path: '/admin/settings/merchant_enrichment',
-    from: '/admin/settings',
-    link: (page: Page) => page.getByRole('main').locator('a[href="/admin/settings/merchant_enrichment"]').first(),
+    path: '/settings/merchants',
+    from: '/settings',
+    link: (page: Page) => page.locator('a[href="/settings/merchants"]').filter({ visible: true }).first(),
     page: (page: Page) => page.getByRole('button', { name: 'Replace API key' }),
     async fill(page: Page) {
       await page.getByRole('button', { name: 'Replace API key' }).click()

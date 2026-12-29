@@ -89,7 +89,7 @@ export function SettingsLayout() {
         </div>
       )}
       <div ref={setPlace} />
-      <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6">
+      <div className="lg:grid lg:grid-cols-[min(15rem,25%)_minmax(0,1fr)] lg:items-start lg:gap-6">
         <SideList />
         <div className={cn('min-w-0', page?.narrow && 'max-w-[60rem]')}>
           {/* The page's header is drawn above both columns, so the page is drawn once that place exists. */}

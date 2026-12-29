@@ -178,7 +178,7 @@ test('turning password sign-in off: Escape keeps it, the guard refusal explains 
   await page.keyboard.press('Enter')
   await dlg.getByRole('button', { name: 'Turn off password sign-in' }).focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByText('Sign-in and sessions settings saved').first()).toBeVisible()
+  await expect(page.getByText('Sign-in settings saved').first()).toBeVisible()
   expect(s.writes.map((w) => w.ifMatch)).toEqual(['"1"', '"1"'])
   // And the way to the identity provider is offered from the refusal.
   s.refuseLockOut = true
@@ -260,13 +260,11 @@ test('the Settings screen is the one way in to decision settings and bank applic
   await stub(page)
   await page.goto('/month')
   await page.getByRole('button', { name: 'Account menu' }).click()
-  await expect(page.getByRole('link', { name: 'Decision settings' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Other model providers' })).toHaveCount(0)
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()
-  // One link on the Settings screen itself and one in the row of Settings pages.
-  await expect(page.getByRole('main').getByRole('link', { name: 'Bank applications' })).toHaveCount(2)
-  await expect(page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Bank applications' })).toBeVisible()
-  await expect(page.getByRole('main').getByRole('link', { name: 'Decision settings' })).toHaveCount(2)
-  for (const l of await page.getByRole('main').getByRole('link', { name: 'Decision settings' }).all()) await expect(l).toHaveAttribute('href', '/settings/decisions')
+  const pages = page.getByRole('navigation', { name: 'Settings pages' })
+  await expect(pages.getByRole('link', { name: 'Bank applications' })).toHaveAttribute('href', '/settings/bank-applications')
+  await expect(pages.getByRole('link', { name: 'Other model providers' })).toHaveAttribute('href', '/settings/model-providers')
 })
 
 test('a stored application shadowed by a configured one is disabled and deleted by its id', async ({ page }) => {

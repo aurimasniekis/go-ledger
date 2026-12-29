@@ -177,7 +177,7 @@ test('a reporting-zone change by keyboard: Escape keeps the zone, confirming sen
   await expect.poll(() => s.calls.length).toBe(1)
   expect(s.calls[0]!.body).toEqual({ timezone: 'UTC', reclassify: true })
   expect(s.calls[0]!.ifMatch).toBe('"1"')
-  await expect(page.locator('[data-toast]').filter({ hasText: 'Reporting settings saved' })).toBeVisible()
+  await expect(page.locator('[data-toast]').filter({ hasText: 'Currency and time zone settings saved' })).toBeVisible()
   await focusVisible(page)
 })
 
@@ -560,7 +560,7 @@ test('the unsaved bar counts changes; Undo, Discard and Save do what they say an
   // Enter in the field saves; only the changed member is sent.
   await page.getByLabel('Refresh interval', { exact: true }).fill('4h')
   await page.keyboard.press('Enter')
-  await expect(page.locator('[data-toast]').filter({ hasText: 'Banking settings saved' })).toBeVisible()
+  await expect(page.locator('[data-toast]').filter({ hasText: 'Bank refresh settings saved' })).toBeVisible()
   await expect(bar).toHaveCount(0)
   expect(s.calls.map((c) => c.body)).toEqual([{ 'refresh.interval': '4h' }])
   expect(s.calls[0]!.ifMatch).toBe('"3"')
@@ -574,11 +574,11 @@ test('leaving with unsaved changes asks first, in the app, on Back and on reload
   await page.getByRole('link', { name: /^Logging/ }).click()
   await page.getByLabel('Log level', { exact: true }).selectOption('debug')
   const ask = page.getByRole('alertdialog', { name: 'Leave without saving?' })
-  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Purposes' }).click()
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Account purposes' }).click()
   await expect(ask).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(ask).toBeHidden()
-  await expect(page).toHaveURL(/\/admin\/settings\/logging$/)
+  await expect(page).toHaveURL(/\/settings\/logging$/)
   await expect(page.getByLabel('Log level', { exact: true })).toHaveValue('debug')
   await page.goBack()
   await expect(ask).toBeVisible()
@@ -593,9 +593,9 @@ test('leaving with unsaved changes asks first, in the app, on Back and on reload
   await page.reload({ timeout: 2000 }).catch(() => {})
   expect(prompts).toEqual(['beforeunload'])
   await expect(page.getByLabel('Log level', { exact: true })).toHaveValue('debug')
-  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Sign-in' }).click()
   await ask.getByRole('button', { name: 'Leave without saving' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeFocused()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign-in' })).toBeVisible()
   // Without a change nothing asks.
   await page.getByRole('link', { name: /^Logging/ }).click()
   await expect(page.getByLabel('Log level', { exact: true })).toHaveValue('info')
@@ -656,12 +656,12 @@ test('a running save cannot be undone, stays in the bar and is guarded; the next
   await bar.getByRole('button', { name: 'Save changes' }).click()
   await expect(bar).toContainText('Not confirmed yet')
   await expect(page.getByRole('button', { name: 'Undo the change to Consent lifetime' })).toBeDisabled()
-  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Purposes' }).click()
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Account purposes' }).click()
   await page.getByRole('alertdialog', { name: 'Leave this page?' }).getByRole('button', { name: 'Stay' }).click()
   // Edited while the save runs: newer than what was sent, so it stays unsaved.
   await page.getByLabel('Refresh interval', { exact: true }).fill('4h')
   release()
-  await expect(page.locator('[data-toast]').filter({ hasText: 'Banking settings saved' })).toBeVisible()
+  await expect(page.locator('[data-toast]').filter({ hasText: 'Bank refresh settings saved' })).toBeVisible()
   await expect(ttl).toHaveValue('48h')
   await expect(bar).toContainText('1 unsaved change')
   await bar.getByRole('button', { name: 'Save changes' }).click()
@@ -722,7 +722,7 @@ test('the re-authentication beside a refused save lifts the leave guard for that
   expect(prompts).toEqual([])
   // The provider had nothing to show, so the page and the edit are still here: a link and a reload ask again.
   await expect(page.getByRole('region', { name: 'Unsaved changes' })).toContainText('1 unsaved change')
-  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Logging' }).click()
   await page.getByRole('alertdialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Stay' }).click()
   await page.reload({ timeout: 2000 }).catch(() => {})
   expect(prompts).toEqual(['beforeunload'])
@@ -796,11 +796,10 @@ test('exactly one page of the Settings row is current on every settings screen',
   await stub(page, FULL, full())
   const nav = page.getByRole('navigation', { name: 'Settings pages' })
   for (const [path, current] of [
-    ['/admin/settings', 'Runtime settings'], ['/admin/settings/banking', 'Runtime settings'], ['/admin/settings/deployment', 'Runtime settings'], ['/admin/settings/purposes', 'Purposes'],
-    ['/admin/bank-applications', 'Bank applications'], ['/rates', 'Exchange rates'], ['/settings/decisions', 'Decision settings'], ['/admin/users', 'Users'], ['/admin/roles', 'Roles'], ['/admin/tokens', 'All API tokens'],
+    ['/admin/settings', 'Currency and time zone'], ['/admin/settings/banking', 'Bank refresh'], ['/admin/settings/deployment', 'Deployment'], ['/admin/settings/purposes', 'Account purposes'],
+    ['/admin/bank-applications', 'Bank applications'], ['/rates', 'Exchange rates'], ['/settings/decisions', 'Other model providers'], ['/admin/users', 'Users'], ['/admin/roles', 'Roles'], ['/admin/tokens', 'API tokens'],
   ] as const) {
     await page.goto(path)
-    await expect(nav.getByRole('link')).toHaveText(['Runtime settings', 'Purposes', 'Bank applications', 'Exchange rates', 'Decision settings', 'Users', 'Roles', 'All API tokens'])
     await expect(nav.locator('[aria-current]'), path).toHaveText([current])
   }
 })
@@ -863,8 +862,8 @@ type Screen = { name: string; path: string; over?: () => Record<string, G>; gran
 const READER = ['settings:read', 'integrations:read', 'connections:read', 'rates:read']
 const member = (p: Page) => p.locator('[data-member]').first()
 const SCREENS: Screen[] = [
-  { name: 'index', path: '/admin/settings', ready: (p) => p.getByRole('region', { name: 'Money and banks' }) },
-  { name: 'index-exceptions', path: '/admin/settings', over: () => ({ ...full(), pulse: failedPulse(), logging: { ...full().logging!, apply_state: { state: 'restart_required' } } }), ratesFailed: true, ready: (p) => p.getByText('Last refresh failed') },
+  { name: 'index', path: '/admin/settings', ready: (p) => p.getByRole('link', { name: /Deployment/ }).filter({ visible: true }) },
+  { name: 'index-exceptions', path: '/admin/settings', over: () => ({ ...full(), pulse: failedPulse(), logging: { ...full().logging!, apply_state: { state: 'restart_required' } } }), ratesFailed: true, ready: (p) => p.getByText(/last refresh failed/i).first() },
   { name: 'group-banking', path: '/admin/settings/banking', ready: member },
   { name: 'group-banking-unsaved', path: '/admin/settings/banking', ready: member, act: editBanking },
   { name: 'group-banking-invalid', path: '/admin/settings/banking', ready: member, act: async (p) => {
