@@ -40,7 +40,7 @@ Account numbers and other long numbers are cut out first. Balances, your account
 
 ### Questions
 
-When it is not sure, it asks. A question has two to four answers and one press is enough, on the Assistant page, in the list of transactions or at the transaction itself. A category or label you choose this way is your own choice, so a rule may follow from it as above.
+When it is not sure, it asks. A question has two to four answers and one press is enough, on the Assistant page, in the list of transactions or at the transaction itself. A category or label you choose this way is your own choice. A rule may follow from a category chosen so, as above, but not from a label.
 
 ### See and undo
 

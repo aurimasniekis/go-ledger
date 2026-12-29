@@ -231,7 +231,7 @@ function Panel({ budget, preset, month, reporting, taken, onClose }: { budget?: 
     >
       <form onSubmit={submit} className="space-y-3">
         {budget?.standing && (
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <CategoryMark category={budget.category ?? budget.label ?? { name: '?' }} size="lg" />
             <p className="min-w-0 text-small text-muted-foreground">
               <Money amount={budget.standing.used.amount} currency={budget.currency} size="stat" /> spent in {monthName(month)}
