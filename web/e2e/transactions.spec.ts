@@ -113,7 +113,7 @@ async function stub(page: Page, o: Opts = {}) {
     if (q.get('match_state')) items = items.filter((t) => t.match_state === q.get('match_state'))
     if (q.get('direction') === 'out') items = items.filter((t) => t.amount.amount.startsWith('-'))
     if (q.get('direction') === 'in') items = items.filter((t) => !t.amount.amount.startsWith('-'))
-    if (q.get('transfer') === 'own_transfer') items = items.filter((t) => t.transfer_mark?.mark === 'own_transfer')
+    if (q.get('transfer') === 'left_out') items = items.filter((t) => t.transfer_mark?.mark === 'own_transfer')
     if (q.get('transfer') === 'possible') items = items.filter((t) => t.possible_own_transfer)
     if (q.get('category_id')) items = items.filter((t) => t.category?.id === q.get('category_id'))
     const text = q.get('q')?.toLowerCase()
@@ -124,6 +124,7 @@ async function stub(page: Page, o: Opts = {}) {
     const items = filtered(new URL(r.request().url()).searchParams)
     return json(r, { total: items.length, pending: items.filter((t) => t.booking_status === 'pending').length, suggested: items.filter((t) => t.match_state === 'suggested').length,
       unmatched: items.filter((t) => t.match_state === 'unmatched').length, matches_redacted: false, own_transfer: items.filter((t) => t.transfer_mark?.mark === 'own_transfer').length,
+      own_transfer_left_out: items.filter((t) => t.transfer_mark?.mark === 'own_transfer').length,
       possible_own_transfer: items.filter((t) => t.possible_own_transfer).length })
   })
   await page.route(/\/api\/v1\/transactions(\?.*)?$/, (r) => {
@@ -323,7 +324,7 @@ test.describe('desktop', () => {
     const { requests } = await stub(page)
     await page.goto('/transactions')
     await (await show(page)).selectOption({ label: 'Own transfers (2)' })
-    await expect(page).toHaveURL(/transfer=own_transfer/)
+    await expect(page).toHaveURL(/transfer=left_out/)
     await expect(table(page).locator('tr[data-transaction-id]')).toHaveCount(2)
     await (await show(page)).selectOption('all')
     await page.keyboard.press('Escape')

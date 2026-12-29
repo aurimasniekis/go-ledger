@@ -138,7 +138,7 @@ export async function stubReadable(page: Page, o: Options = {}) {
   await page.route(/\/api\/v1\/transactions(\?.*)?$/, (r) => items(r, found(r.request().url())))
   await page.route(/\/api\/v1\/transactions\/counts(\?.*)?$/, (r) => {
     const list = found(r.request().url())
-    return json(r, { total: list.length, pending: list.filter((t) => t.booking_status === 'pending').length, suggested: 0, unmatched: list.length, matches_redacted: false, own_transfer: 0, possible_own_transfer: 0 })
+    return json(r, { total: list.length, pending: list.filter((t) => t.booking_status === 'pending').length, suggested: 0, unmatched: list.length, matches_redacted: false, own_transfer: 0, own_transfer_left_out: 0, possible_own_transfer: 0 })
   })
   const one = (r: Route, at: number) => txs.find((t) => t.id === new URL(r.request().url()).pathname.split('/')[at])
   const note = (r: Route) => writes.push({ method: r.request().method(), path: new URL(r.request().url()).pathname, body: r.request().postDataJSON() })
