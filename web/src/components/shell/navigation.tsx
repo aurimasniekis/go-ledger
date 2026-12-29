@@ -41,6 +41,7 @@ export function reviewPageCount(to: string, a: Attention | undefined): number | 
   if (!a) return undefined
   let n: number | undefined
   if (to === '/matches' && a.matches) n = a.matches.to_review
+  if (to === '/assistant') n = a.assistant_questions ?? undefined
   if (to === '/alerts' && a.alerts_open !== null) n = a.alerts_open.reduce((s, x) => s + x.count, 0)
   else if (to === '/suggestions' && a.suggestions_pending !== null) n = a.suggestions_pending
   return n && n > 0 ? n : undefined

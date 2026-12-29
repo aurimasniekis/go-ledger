@@ -1,6 +1,7 @@
 import { adoptPerson, anotherPersonSignedIn, heldPerson, markedPerson, stillThisPersons } from '@/lib/page-person'
 import { noteRefusal, noteSave, sessionEnd, type Submitted } from '@/lib/session-end'
 import type { CurrentSession } from '@/lib/types'
+import type { RuleFields } from '@/features/sorting/types'
 
 // Minimal API client. Server state is read through TanStack Query hooks built on
 // apiFetch; nothing here caches or copies it.
@@ -21,6 +22,15 @@ export interface ErrorBody {
   reconciliation?: { current_version: number; current?: unknown }
   /** On 409 reclassification_required (ADR-0066 point 6a): the zone in force and the zone the write would give. */
   reclassification?: { key: string; current: string; resulting: string }
+  /** On 409 sorting_rule_conflict and sorting_rule_in_use: the rules in the way (ADR-0123). */
+  sorting_rules?: SortingRuleRef[]
+}
+
+export interface SortingRuleRef {
+  id: string
+  merchant_name?: string
+  match?: RuleFields['match']
+  set?: RuleFields['set']
 }
 
 /** The request never reached the server (offline, refused, DNS). Any other thrown error is a defect, not a connection problem. */
@@ -44,6 +54,7 @@ export class ApiError extends Error {
   readonly reconciliation?: ErrorBody['reconciliation']
   /** On 409 reclassification_required: the zones named by the server (IANA names, never other values). */
   readonly reclassification?: ErrorBody['reclassification']
+  readonly sortingRules?: ErrorBody['sorting_rules']
 
   constructor(status: number, body: Partial<ErrorBody>, retryAfter?: number) {
     super(body.message ?? 'The request failed.')
@@ -56,6 +67,7 @@ export class ApiError extends Error {
     this.retryAfter = retryAfter
     this.reconciliation = body.reconciliation
     this.reclassification = body.reclassification
+    this.sortingRules = body.sorting_rules
   }
 }
 

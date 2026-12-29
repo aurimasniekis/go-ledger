@@ -4,10 +4,12 @@ Ledger's settings come in two kinds (ADR-0066).
 
 - **Runtime settings** are stored in the database, managed through the Management API and applied without a restart. Every
   user-configurable product setting is one. They are grouped by the component that uses them: `reporting`, `banking`,
-  `rates`, `merchant_enrichment`, `auth`, `oidc`, `pulse`, `mcp`, `logging`, `alerts` and `jobs`, plus the keyed objects: one
-  per decision provider and per decision task (below) and one per alert kind (`alert_kinds.<kind>`, ADR-0125).
+  `rates`, `merchant_enrichment`, `auth`, `oidc`, `pulse`, `mcp`, `logging`, `alerts`, `jobs`, `assistant`, `learning`,
+  `appearance` and `logos`, plus the keyed objects: one per decision provider and per decision task (below) and one per
+  alert kind (`alert_kinds.<kind>`, ADR-0125).
 - **Deployment settings** stay in the configuration files and the environment: the database path, the listeners and their
-  timeouts, the trusted proxies, the log format, the key-encryption key and every key that names a secret file. The API shows
+  timeouts, the trusted proxies, the log format, the key-encryption key, the assistant's Claude account token
+  and program path, and every key that names a secret file. The API shows
   them read-only (`GET /api/v1/settings/deployment`); secrets, file paths and application identifiers appear as set or unset
   only. The matching windows, outbox limits and refresh budget are fixed policy in code, not settings.
 
@@ -42,14 +44,15 @@ a way back that needs no working sign-in: set the variable and restart.
 - A group always exists. Until it is first written it is synthesised with version 1; the first write names version 1.
 - The whole would-be configuration is validated with the rules startup uses before anything is stored; a problem is 400
   `validation_failed` with one error per configuration key.
-- Each group needs its own grant: `integrations` for `merchant_enrichment` and `pulse`, `settings` for every other group.
+- Each group needs its own grant: `integrations` for `merchant_enrichment`, `pulse`, `assistant` and `logos`, `settings` for
+  every other group.
   The other grant does not stand in for it, and the list shows each caller only the groups it can read.
 - `PATCH` and `DELETE` on `/settings/deployment` answer 405 with `Allow: GET`: the deployment view is read-only.
 - Every write is audited in the same transaction as `settings.updated` or `settings.reset` with the group and the names of the
   changed members, never a value.
 - `apply_state` is `applied`, `failed` (a component could not rebuild after the write; the setting stays stored) or
   `restart_required` (stored and valid, but the group has no live consumer yet, so it takes effect at the next start). Today
-  `logging`, `mcp`, `reporting`, `auth`, `oidc`, `rates`, `merchant_enrichment`, `banking`, `pulse` and the decision providers and tasks are applied live.
+  `logging`, `mcp`, `reporting`, `auth`, `oidc`, `rates`, `merchant_enrichment`, `banking`, `pulse`, `appearance`, `logos` and the decision providers and tasks are applied live.
 
 ## The banking group
 
@@ -145,7 +148,7 @@ the zone **captured** at the first start (source `captured`; kept in the databas
 ## Sensitive writes
 
 Some writes can weaken sign-in, send bank, identity or alert traffic to another server, or hold an integration secret. They are
-**sensitive** (ADR-0066 point 19): every member of `auth`, `oidc`, `merchant_enrichment` and `pulse`, `banking.redirect_url`,
+**sensitive** (ADR-0066 point 19): every member of `auth`, `oidc`, `merchant_enrichment`, `logos`, `pulse` and `assistant`, `banking.redirect_url`,
 `banking.enable_banking.base_url`, `rates.base_url`, `alerts.channels` and every secret. The OpenAPI document lists them per
 group as `x-ledger-sensitive-members` (with `x-ledger-root-token: members`).
 
@@ -155,7 +158,7 @@ group as `x-ledger-sensitive-members` (with `x-ledger-root-token: members`).
 | An API token | The root token of the root account; any other token gets 403 `root_token_required`. |
 | MCP | Never: refused with 403 whatever the token. |
 
-For token callers, a write to `pulse` or `merchant_enrichment` effectively needs the root token, because every member of both groups is sensitive.
+For token callers, a write to `pulse`, `merchant_enrichment`, `logos` or `assistant` effectively needs the root token, because every member of these groups is sensitive.
 
 A patch is sensitive when it names a sensitive member. A `DELETE` is sensitive when it would remove a stored sensitive member
 or secret; a `DELETE` that resets only ordinary members is an ordinary write. Ordinary members of a mixed group (for example
@@ -233,7 +236,7 @@ when single sign-on is configured only through the API).
 
 ## Secrets
 
-A secret member (today `oidc.client_secret`, `merchant_enrichment.api_key` and `pulse.creds`; later the decision-provider
+A secret member (today `oidc.client_secret`, `merchant_enrichment.api_key`, `logos.api_key`, `pulse.creds` and `assistant.api_key`; later the decision-provider
 keys and the bank applications' private keys) is **write-only**. `pulse.ca_pem` is public, not a secret:
 
 - A non-empty string (at most 64 KiB) sets it; `null` clears it. It is never returned, compared or echoed in an error.
@@ -429,12 +432,40 @@ The environment is still the break-glass path for any single setting: a key set 
   (with a warning naming the key and the recovery) and fails the apply of a write that would need it; the source is never
   started without the key the person set.
 
+## The assistant and learning
+
+- **`assistant`** (grant `integrations`; every member is sensitive, so a token needs the root token) holds the switch, the
+  credential to use, the model, when it runs, what it may do and the limits ([ADR-0122](decisions/0122-assistant.md)).
+- **`assistant.api_key`** is a write-only secret (see Secrets), passed only to the assistant's program.
+  `LEDGER_ASSISTANT_API_KEY` or the file named by `assistant.api_key_file` pins it.
+- **The token of a Claude account** (`assistant.oauth_token` or `assistant.oauth_token_file`) and `assistant.program_path` are
+  deployment settings: the API never takes them and shows only whether they are set.
+- **`learning.mode`** (grant `settings`) says whether a corrected category makes a rule by itself, is only offered, or
+  neither ([ADR-0123](decisions/0123-learning-from-corrections.md)).
+
+## Icons and company logos
+
+Both make the transactions easier to read ([ADR-0121](decisions/0121-readable-transactions.md)), and both work without: a tile then
+shows a letter.
+
+- **`appearance.icons`** (grant `settings`, on by default) lets the browser fetch the drawings of category and label icons from
+  Iconify's public service. Only icon names are sent. The page's Content-Security-Policy names that host only while the setting
+  is on, from the next page load.
+- **`logos`** (grant `integrations`; every member is sensitive) looks up company logos at logo.dev, off by default. It needs the
+  **secret** key of a logo.dev account (`logos.api_key`, the one that starts with `sk_`). Ledger's server asks, never the browser, and
+  sends the website set on the merchant and the key, nothing else. A logo is kept in the database and looked at again after 90 days;
+  a website without one is asked again after 90 days, one that failed after a day.
+- When the account is out of credits, look-ups pause until the next month; when the key is refused, until a new one is saved. The
+  merchant sources (on the Merchants page) say so.
+- logo.dev asks commercial users of its free plan for a link, and Ledger shows it with the merchant sources while logos are on.
+
 ## The settings screens (web UI)
 
 **Settings**, at the foot of the navigation rail (on phones: More, Settings), is one list beside the page in five groups
 (ADR-0125, which replaces the cards of [ADR-0108](decisions/0108-settings-screens-bento.md)). Each page is at `/settings/<page>`;
 `web/src/features/settings/nav.ts` is the list of pages, their grants and the older addresses that lead to them.
-`/settings/alerts` sets each alert kind (`/settings/{alert_kinds.<kind>}` in the API, listed by `GET /api/v1/alert-kinds`) and
+`/settings/assistant` holds the `assistant` and `learning` groups under the assistant's state and consent, and
+`/settings/merchants` the `merchant_enrichment`, `logos` and `appearance` groups. `/settings/alerts` sets each alert kind (`/settings/{alert_kinds.<kind>}` in the API, listed by `GET /api/v1/alert-kinds`) and
 the `alerts` group; `/settings/jobs` shows the background jobs and `jobs.retention`; `/settings/deployment` is the read-only
 view of the configuration-only keys.
 

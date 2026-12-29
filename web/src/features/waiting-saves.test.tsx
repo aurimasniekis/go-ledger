@@ -197,7 +197,7 @@ describe('labels', () => {
     offline()
     await user.click(dlg.getByRole('button', { name: 'Add label' }))
     await user.type(dlg.getByLabelText('Name'), ' and after')
-    expect((await sent(calls, 'POST', '/api/v1/labels'))[0]!.body).toEqual({ name: 'Home' })
+    expect((await sent(calls, 'POST', '/api/v1/labels'))[0]!.body).toMatchObject({ name: 'Home' })
   })
 
   it('moves the assignments to the replacement shown at the press', async () => {

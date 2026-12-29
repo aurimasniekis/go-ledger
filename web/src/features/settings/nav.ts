@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import {
-  Bell, Bot, CalendarClock, Coins, Fingerprint, KeyRound, Landmark, ListChecks, LogIn, Plug, Radio, ScrollText, Server, ShieldCheck, Store, Target, Ticket, Users,
+  Bell, Bot, CalendarClock, Coins, Fingerprint, KeyRound, Landmark, ListChecks, LogIn, Plug, Radio, ScrollText, Server, ShieldCheck, Store, Target, Ticket, Users, WandSparkles,
 } from 'lucide-react'
 import { holds } from '@/lib/auth'
 
@@ -39,7 +39,8 @@ export const SETTINGS_GROUPS: { title: string; pages: SettingsPage[] }[] = [
   {
     title: 'Sorting',
     pages: [
-      { to: '/settings/merchants', label: 'Merchants and logos', icon: Store, grants: ['integrations:read'], groups: ['merchant_enrichment'], narrow: true, words: ['enrichment', 'icons', 'logos'], text: 'Where names and logos come from', old: ['/admin/settings/merchant_enrichment'] },
+      { to: '/settings/assistant', label: 'Assistant', icon: WandSparkles, grants: ['integrations:read', 'settings:read'], groups: ['assistant', 'learning'], narrow: true, words: ['claude', 'sorting', 'consent', 'learning', 'categories'], text: 'Who sorts your transactions, and its limits', old: ['/admin/settings/assistant', '/admin/settings/learning'] },
+      { to: '/settings/merchants', label: 'Merchants and logos', icon: Store, grants: ['integrations:read', 'settings:read'], groups: ['merchant_enrichment', 'logos', 'appearance'], narrow: true, words: ['enrichment', 'icons', 'logos', 'appearance'], text: 'Where names and logos come from', old: ['/admin/settings/merchant_enrichment', '/admin/settings/logos', '/admin/settings/appearance'] },
       { to: '/settings/model-providers', label: 'Other model providers', icon: Bot, grants: ['integrations:read'], words: ['decision', 'suggestions', 'consent', 'model'], text: 'Optional model suggestions and consent', old: ['/settings/decisions'] },
     ],
   },

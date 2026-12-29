@@ -95,7 +95,7 @@ func (a alertPayments) Since(ctx context.Context, from calendar.Date) ([]alerts.
 	if err != nil {
 		return nil, err
 	}
-	shops, err := a.merchants.Resolved(ctx)
+	shops, err := a.merchants.ResolvedIDs(ctx)
 	if err != nil {
 		return nil, err
 	}

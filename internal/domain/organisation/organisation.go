@@ -129,6 +129,8 @@ type Definition struct {
 	// ParentID is a category's parent; nil for a top-level category, a label
 	// or a bucket.
 	ParentID *string
+	// ParentName is the parent's name where [Store.Assigned] filled it in.
+	ParentName string
 	// Color and Icon are how a category or label looks (ADR-0121); a bucket
 	// has neither. Icon is an Iconify name or nil.
 	Color Color
@@ -462,11 +464,18 @@ type Store interface {
 	// superseded). An object with none, or whose person chose none, is
 	// absent; so is an ID of no object. It backs the category of list items.
 	Categories(ctx context.Context, t ObjectType, ids []string) (map[string]Definition, error)
+	// WithCategory returns the IDs of the objects of type t that have an
+	// effective category, sorted: the complement backs the filter for
+	// transactions without one.
+	WithCategory(ctx context.Context, t ObjectType) ([]string, error)
+	// Assigned returns what is assigned to each object of type t in ids, by ID,
+	// as [Store.Get] reports it but without buckets, in a fixed number of
+	// queries. An ID of no object has nothing.
+	Assigned(ctx context.Context, t ObjectType, ids []string) (map[string]Assignments, error)
 	// Summaries returns the effective category and labels of each object of
 	// type t in ids, by ID, as [Store.Get] reports them (removed labels left
-	// out). An object with neither is absent. For a merchant, an account or a
-	// commitment it reads the whole batch in a fixed number of queries
-	// (ADR-0105).
+	// out). An object with neither is absent. It reads the whole batch in a
+	// fixed number of queries (ADR-0105).
 	Summaries(ctx context.Context, t ObjectType, ids []string) (map[string]Summary, error)
 	// UsedBy counts the assignments of each definition of kind k in ids, as
 	// [Store.DeleteDefinition] counts them before refusing a delete: category

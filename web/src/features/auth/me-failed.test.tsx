@@ -214,7 +214,8 @@ describe('Transactions when /me fails', () => {
   it('does not call the category of a transaction hidden for a role that is not known', async () => {
     open('/transactions/t1', '403')
     const panel = await screen.findByRole('complementary', { name: 'Transaction details' })
-    expect(await within(panel).findByText('Not loaded')).toBeInTheDocument()
+    // Read again on every check: a part that mounts later asks for /me once more.
+    await waitFor(() => expect(within(panel).getAllByText('Not loaded')[0]).toBeInTheDocument())
     expect(within(panel).queryByText('Hidden for your role')).not.toBeInTheDocument()
   })
 })

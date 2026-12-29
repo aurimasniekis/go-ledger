@@ -6,7 +6,8 @@ import { addAPIProvider } from '@iconify/react'
 export const ICON_HOST = 'https://api.iconify.design'
 addAPIProvider('', { resources: [ICON_HOST] })
 
-let on = true
+// Off until /me has said that they are on: before that nothing is asked of the host.
+let on = false
 const listeners = new Set<() => void>()
 
 /** Turns the icons on or off for the page. Off, nothing is asked of the icon host and marks show letters. */

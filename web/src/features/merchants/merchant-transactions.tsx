@@ -8,11 +8,9 @@ import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
-import type { BankTransaction } from '@/features/bank-data/types'
+import { payee } from '@/features/bank-data/transactions-model'
 import { RECENT_LIMIT, useMerchantTransactions } from './api'
 import type { ListedMerchantRecord } from './types'
-
-const payee = (t: BankTransaction) => t.counterparty || t.description || (t.bank_text_redacted ? 'Bank text hidden' : 'Bank transaction')
 
 /**
  * The total under the rows. It comes from the record and the rows from a separate read, so for a moment they can disagree:

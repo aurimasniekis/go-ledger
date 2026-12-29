@@ -571,6 +571,277 @@
         "null"
       ]
     },
+    "appearance": {
+      "additionalProperties": false,
+      "properties": {
+        "icons": {
+          "default": true,
+          "description": "Show icons for categories and labels. Their drawings come from the public Iconify service, asked by your browser: it learns the names of the icons shown and your address, nothing about your money. false keeps the browser from contacting it (the page's content policy forbids it too) and tiles show a letter. A runtime setting (the appearance group of the settings API): it applies to the next page load.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_APPEARANCE_ICONS",
+          "x-ledger-flag": "appearance.icons"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "assistant": {
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "additionalProperties": false,
+          "properties": {
+            "categories": {
+              "default": true,
+              "description": "Let the assistant choose a category and labels from yours. What you or a rule set always stays.",
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_ALLOW_CATEGORIES",
+              "x-ledger-flag": "assistant.allow.categories"
+            },
+            "commitments": {
+              "default": true,
+              "description": "Let the assistant suggest which commitment a payment belongs to and propose new ones. It never marks anything paid.",
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_ALLOW_COMMITMENTS",
+              "x-ledger-flag": "assistant.allow.commitments"
+            },
+            "merchants": {
+              "default": true,
+              "description": "Let the assistant name the merchant and add merchants that are new.",
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_ALLOW_MERCHANTS",
+              "x-ledger-flag": "assistant.allow.merchants"
+            },
+            "new_labels": {
+              "default": true,
+              "description": "Let the assistant create labels, at most three in a run. Needs assistant.allow.categories.",
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_ALLOW_NEW_LABELS",
+              "x-ledger-flag": "assistant.allow.new_labels"
+            },
+            "titles": {
+              "default": true,
+              "description": "Let the assistant write readable titles and branches. The bank's text always stays beside them.",
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_ALLOW_TITLES",
+              "x-ledger-flag": "assistant.allow.titles"
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "api_key": {
+          "description": "Anthropic API key for the assistant. Secret: environment only, never in the YAML file and never a flag; it can also be written (never read) through the settings API, where it is sealed with the key-encryption key. Set this or api_key_file. Passed only to the assistant's program and never logged.",
+          "not": {},
+          "writeOnly": true,
+          "x-ledger-env": "LEDGER_ASSISTANT_API_KEY",
+          "x-ledger-secret": true
+        },
+        "api_key_file": {
+          "default": "",
+          "description": "Path of a file with the assistant's API key (trailing newlines ignored). Alternative to the api_key variable. Read at startup; never logged.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_ASSISTANT_API_KEY_FILE",
+          "x-ledger-flag": "assistant.api_key_file"
+        },
+        "credential": {
+          "default": "api_key",
+          "description": "Which credential the assistant uses: api_key (assistant.api_key) or oauth_token (the long-lived token of a Claude account, assistant.oauth_token). Only the chosen one is passed on.",
+          "enum": [
+            "api_key",
+            "oauth_token",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_ASSISTANT_CREDENTIAL",
+          "x-ledger-flag": "assistant.credential"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Let the assistant name and sort transactions. Off by default. It runs Claude Code, which Ledger downloads (about 340 MB) into claude/ beside the database when the assistant is switched on, and sends the bank's text, amount and date of transactions with the names of your categories, labels and merchants to Anthropic. It starts only with a credential and after you agreed to exactly what is sent; balances and account numbers are never sent.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_ASSISTANT_ENABLED",
+          "x-ledger-flag": "assistant.enabled"
+        },
+        "limits": {
+          "additionalProperties": false,
+          "properties": {
+            "batch": {
+              "default": 20,
+              "description": "Most transactions the assistant reads in one session (1 to 20).",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_LIMITS_BATCH",
+              "x-ledger-flag": "assistant.limits.batch"
+            },
+            "daily": {
+              "default": 400,
+              "description": "Most transactions the assistant reads in one day, in the reporting time zone (1 to 100000). A run over old transactions counts too.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_LIMITS_DAILY",
+              "x-ledger-flag": "assistant.limits.daily"
+            },
+            "monthly_cost": {
+              "default": "10.00",
+              "description": "Most the assistant may cost in one calendar month, in US dollars as reported by Claude Code: a decimal such as 10.00 (0.01 to 10000).",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_LIMITS_MONTHLY_COST",
+              "x-ledger-flag": "assistant.limits.monthly_cost"
+            },
+            "session_cost": {
+              "default": "0.50",
+              "description": "Most one session may cost, in US dollars as reported by Claude Code: a decimal such as 0.50 (0.01 to 100).",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_LIMITS_SESSION_COST",
+              "x-ledger-flag": "assistant.limits.session_cost"
+            },
+            "session_time": {
+              "default": "5m",
+              "description": "Longest time of one session (30s to 30m).",
+              "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_LIMITS_SESSION_TIME",
+              "x-ledger-flag": "assistant.limits.session_time"
+            },
+            "turns": {
+              "default": 12,
+              "description": "Most turns of one session (2 to 50).",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_ASSISTANT_LIMITS_TURNS",
+              "x-ledger-flag": "assistant.limits.turns"
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "model": {
+          "default": "claude-opus-5-6",
+          "description": "Claude model the assistant uses, as Anthropic names it. A smaller model costs less and makes more mistakes; the limits hold for every model.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_ASSISTANT_MODEL",
+          "x-ledger-flag": "assistant.model"
+        },
+        "oauth_token": {
+          "description": "Long-lived token of your own Claude account, made with claude setup-token, for assistant.credential oauth_token. Secret: environment only, never in the YAML file and never a flag, and never written through the settings API: Ledger neither asks for it nor stores it. Set this or oauth_token_file. Passed only to the assistant's program and never logged.",
+          "not": {},
+          "writeOnly": true,
+          "x-ledger-env": "LEDGER_ASSISTANT_OAUTH_TOKEN",
+          "x-ledger-secret": true
+        },
+        "oauth_token_file": {
+          "default": "",
+          "description": "Path of a file with the long-lived token of your Claude account (trailing newlines ignored). Alternative to the oauth_token variable. Read at startup; never logged.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_ASSISTANT_OAUTH_TOKEN_FILE",
+          "x-ledger-flag": "assistant.oauth_token_file"
+        },
+        "program_path": {
+          "default": "",
+          "description": "Path of a Claude Code program that is already on this machine, instead of downloading it. It must be the version Ledger is built for. Empty means Ledger downloads it and checks it against a checksum built into Ledger.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_ASSISTANT_PROGRAM_PATH",
+          "x-ledger-flag": "assistant.program_path"
+        },
+        "schedule": {
+          "default": "after_refresh",
+          "description": "When the assistant runs: after_refresh, after each bank refresh that brought transactions, or on_request, only when you start it.",
+          "enum": [
+            "after_refresh",
+            "on_request",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_ASSISTANT_SCHEDULE",
+          "x-ledger-flag": "assistant.schedule"
+        },
+        "send_counterparty": {
+          "default": false,
+          "description": "Also send the bank's separate field with the name of the other party, which can be a person. The bank's text is sent either way and can hold a name too, mostly in transfers: see skip_transfers.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_ASSISTANT_SEND_COUNTERPARTY",
+          "x-ledger-flag": "assistant.send_counterparty"
+        },
+        "skip_transfers": {
+          "default": false,
+          "description": "Leave transfers out: marked or recognised transfers between your accounts, and every payment where the bank names another party that Ledger does not know as a merchant. They are not sent and keep the shortened bank text until you or a rule sort them.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_ASSISTANT_SKIP_TRANSFERS",
+          "x-ledger-flag": "assistant.skip_transfers"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
     "auth": {
       "additionalProperties": false,
       "properties": {
@@ -2040,6 +2311,31 @@
         "null"
       ]
     },
+    "learning": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "default": "automatic",
+          "description": "What happens when you set the category of a transaction whose merchant is known: automatic makes a sorting rule for later payments and tells you, with an undo; ask only offers it; off does neither.",
+          "enum": [
+            "automatic",
+            "ask",
+            "off",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_LEARNING_MODE",
+          "x-ledger-flag": "learning.mode"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
     "log": {
       "additionalProperties": false,
       "properties": {
@@ -2233,6 +2529,42 @@
                 "object",
                 "null"
               ]
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "logos": {
+          "additionalProperties": false,
+          "properties": {
+            "api_key": {
+              "description": "Secret key of your logo.dev account (it starts with sk_; a publishable pk_ key does not work). Secret: environment only, never in the YAML file and never a flag; it can also be written (never read) through the settings API, where it is sealed with the key-encryption key. Set this or api_key_file. Sent only to api.logo.dev and never logged.",
+              "not": {},
+              "writeOnly": true,
+              "x-ledger-env": "LEDGER_MERCHANTS_LOGOS_API_KEY",
+              "x-ledger-secret": true
+            },
+            "api_key_file": {
+              "default": "",
+              "description": "Path of a file with the logo.dev secret key (trailing newlines ignored). Alternative to the api_key variable. The file is read at startup and the key is never logged.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_MERCHANTS_LOGOS_API_KEY_FILE",
+              "x-ledger-flag": "merchants.logos.api_key_file"
+            },
+            "enabled": {
+              "default": false,
+              "description": "Get the logos of merchants that have a website from logo.dev. Off by default. Ledger's server asks for each website once (again after 90 days or on request), stores the picture and serves it itself, so the browser never contacts logo.dev. Only the website's name (shop.example) and your key are sent: never a transaction, an amount or a merchant's name. Needs api_key; without one nothing is asked.",
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "x-ledger-env": "LEDGER_MERCHANTS_LOGOS_ENABLED",
+              "x-ledger-flag": "merchants.logos.enabled"
             }
           },
           "type": [

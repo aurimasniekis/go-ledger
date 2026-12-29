@@ -9,21 +9,28 @@ import (
 	"unicode/utf8"
 )
 
-// resolveMerchantKeyFile reads merchants.enrichment.remote.api_key_file into
-// the key, as the OIDC client secret file is read (ADR-0066 point 13): the
-// file layer pins the secret, so a value written through the API does not
-// replace it. The file is read at startup only.
+// resolveMerchantKeyFile reads merchants.enrichment.remote.api_key_file and
+// merchants.logos.api_key_file into their keys, as the OIDC client secret file
+// is read (ADR-0066 point 13): the file layer pins the secret, so a value
+// written through the API does not replace it. The files are read at startup
+// only.
 func resolveMerchantKeyFile(c *Config, sources map[string]string, readFile func(string) ([]byte, error)) []Problem {
-	r := &c.Merchants.Enrichment.Remote
-	if r.APIKeyFile == "" {
+	r, l := &c.Merchants.Enrichment.Remote, &c.Merchants.Logos
+	return append(resolveSecretFile("merchants.enrichment.remote.api_key", &r.APIKey, r.APIKeyFile, sources, readFile),
+		resolveSecretFile("merchants.logos.api_key", &l.APIKey, l.APIKeyFile, sources, readFile)...)
+}
+
+// resolveSecretFile reads the file that name_file names into the key called name.
+func resolveSecretFile(name string, value *string, path string, sources map[string]string, readFile func(string) ([]byte, error)) []Problem {
+	if path == "" {
 		return nil
 	}
-	const key = "merchants.enrichment.remote.api_key_file"
+	key := name + "_file"
 	src := sources[key]
-	if r.APIKey != "" {
-		return []Problem{{Source: src, Key: key, Msg: "set only one of merchants.enrichment.remote.api_key (" + EnvName("merchants.enrichment.remote.api_key") + ") and " + key}}
+	if *value != "" {
+		return []Problem{{Source: src, Key: key, Msg: "set only one of " + name + " (" + EnvName(name) + ") and " + key}}
 	}
-	data, err := readFile(r.APIKeyFile)
+	data, err := readFile(path)
 	if err != nil {
 		return []Problem{{Source: src, Key: key, Msg: fmt.Sprintf("cannot read the file: %v", pathErr(err))}}
 	}
@@ -31,8 +38,8 @@ func resolveMerchantKeyFile(c *Config, sources map[string]string, readFile func(
 	if v == "" {
 		return []Problem{{Source: src, Key: key, Msg: "the file is empty"}}
 	}
-	r.APIKey = v
-	sources["merchants.enrichment.remote.api_key"] = "file " + r.APIKeyFile
+	*value = v
+	sources[name] = "file " + path
 	return nil
 }
 

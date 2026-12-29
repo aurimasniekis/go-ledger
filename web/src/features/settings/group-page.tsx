@@ -33,6 +33,7 @@ import { groupKey, patchGroup, readGroup, resetGroup, settingsKey, useSettingsGr
 import { noteOwnWrite, ownSteps, useOwnWrites } from './own-writes'
 import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
+import { sortingKey } from '@/features/sorting/api'
 import { Band, ReadOnlyBand } from '@/components/band'
 import { Facts } from '@/components/facts'
 import { Flag, isLayer, SettingRow, SOURCE_LABEL, SourceChip, UnsavedBar, ValueWell, wholeSignOn, type RowIds } from './shared'
@@ -189,12 +190,12 @@ function GroupPage({ def }: { def: GroupDef }) {
 }
 
 /** A group's form on a page that holds more than it, under a heading of its own. */
-export function SettingsGroupSection({ name }: { name: string }) {
+export function SettingsGroupSection({ name, title }: { name: string; title?: string }) {
   const def = groupDef(name)!
   const q = useSettingsGroup(def.name)
   return (
-    <section aria-label={def.title} className="mt-6 first:mt-0">
-      <h2 className="text-heading font-semibold">{def.title}</h2>
+    <section aria-label={title ?? def.title} className="mt-6 first:mt-0">
+      <h2 className="text-heading font-semibold">{title ?? def.title}</h2>
       <p className="mb-3 text-small text-muted-foreground">{def.summary}</p>
       <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} latest={g} />}</QueryState>
     </section>
@@ -276,6 +277,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         toast({ title: `${def.title} settings saved`, description: cleared.length > 0 ? cleared.join(' ') : undefined })
       }
       void qc.invalidateQueries({ queryKey: [...settingsKey, 'list'] })
+      // Its state and the list to agree to follow from these settings.
+      if (def.name === 'assistant') void qc.invalidateQueries({ queryKey: sortingKey })
       if (def.name === 'reporting') refreshOthers(qc)
     },
     messages: {
@@ -848,7 +851,7 @@ const Origin = ({ source, children }: { source: SettingsSource; children: ReactN
 /** A label inside a sentence: "Client secret" is "client secret", an abbreviation ("API key") keeps its capitals. */
 const lower = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0]!.toLowerCase() + label.slice(1) : label)
 /** Numbers, durations and choices are short: their control does not span the column. */
-const short = (m: MemberDef) => m.kind === 'int' || m.kind === 'duration' || m.kind === 'enum' || m.kind === 'bool'
+const short = (m: MemberDef) => m.kind === 'int' || m.kind === 'duration' || (m.kind === 'enum' && !m.optionLabels) || m.kind === 'bool'
 
 const area =
   'min-h-24 w-full rounded-xl border border-border-control bg-surface px-3 py-2 font-mono text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[invalid=true]:border-status-error'
@@ -868,8 +871,8 @@ function MemberControl({ m, ids, value, invalid, onChange }: { m: MemberDef; ids
   if (m.kind === 'enum')
     return (
       <Select {...p} className={width} value={text} onChange={(e) => onChange(e.target.value)}>
-        {m.options!.map((o) => (
-          <option key={o} value={o}>{o}</option>
+        {m.options!.map((o, i) => (
+          <option key={o} value={o}>{m.optionLabels?.[i] ?? o}</option>
         ))}
       </Select>
     )

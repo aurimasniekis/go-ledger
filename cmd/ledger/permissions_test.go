@@ -35,6 +35,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/redact"
 	"github.com/aurimasniekis/go-ledger/internal/reporting"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
+	"github.com/aurimasniekis/go-ledger/internal/sorter"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	bankappsstore "github.com/aurimasniekis/go-ledger/internal/store/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
@@ -167,9 +168,37 @@ var permissionMatrix = map[string]string{
 	"GET /api/v1/transactions/{id}/transfer-mark":                             "connections:read",
 	"PUT /api/v1/transactions/{id}/transfer-mark":                             "connections:write",
 	"DELETE /api/v1/transactions/{id}/transfer-mark":                          "connections:write",
+	"PUT /api/v1/transactions/{id}/details/{field}":                           "organisation:write",
+	"DELETE /api/v1/transactions/{id}/details/{field}":                        "organisation:write",
+	"PUT /api/v1/transactions/{id}/fee-of":                                    "organisation:write",
+	"DELETE /api/v1/transactions/{id}/fee-of":                                 "organisation:write",
+	"GET /api/v1/merchants/{id}/logo":                                         "merchants:read",
+	"DELETE /api/v1/merchants/{id}/logo":                                      "merchants:write",
+	"POST /api/v1/merchants/{id}/logo/refresh":                                "merchants:write",
 	"GET /api/v1/cash-flow":                                                   "connections:read",
 	"POST /api/v1/payment-matching/runs":                                      "commitments:write",
 	"GET /api/v1/payment-matching/runs/latest":                                "commitments:read",
+	"GET /api/v1/sorting-rules":                                               "sorting:read",
+	"POST /api/v1/sorting-rules":                                              "sorting:write",
+	"POST /api/v1/sorting-rules/preview":                                      "sorting:write",
+	"GET /api/v1/sorting-rules/proposals":                                     "sorting:read",
+	"GET /api/v1/sorting-rules/{id}":                                          "sorting:read",
+	"PATCH /api/v1/sorting-rules/{id}":                                        "sorting:write",
+	"DELETE /api/v1/sorting-rules/{id}":                                       "sorting:write",
+	"POST /api/v1/sorting-runs/preview":                                       "sorting:write",
+	"POST /api/v1/sorting-runs":                                               "sorting:write",
+	"GET /api/v1/sorting-runs":                                                "sorting:read",
+	"GET /api/v1/sorting-runs/{id}":                                           "sorting:read",
+	"GET /api/v1/sorting-runs/{id}/changes":                                   "sorting:read",
+	"POST /api/v1/sorting-runs/{id}/stop":                                     "sorting:write",
+	"POST /api/v1/sorting-runs/{id}/undo":                                     "sorting:write",
+	"GET /api/v1/sorting-results":                                             "sorting:read",
+	"GET /api/v1/assistant":                                                   "integrations:read",
+	"GET /api/v1/assistant/consent":                                           "integrations:read",
+	"POST /api/v1/assistant/consent":                                          "integrations:write+recent+root-token",
+	"POST /api/v1/assistant/consent/revoke":                                   "integrations:write+recent+root-token",
+	"GET /api/v1/assistant/questions":                                         "sorting:read",
+	"POST /api/v1/transactions/{id}/question/answer":                          "organisation:write",
 	"POST /api/v1/suggestion-runs":                                            "decisions:write",
 	"GET /api/v1/suggestion-runs/preview":                                     "decisions:read",
 	"GET /api/v1/suggestion-runs/latest":                                      "decisions:read",
@@ -287,11 +316,14 @@ func matrixAccess(a httpapi.Access) string {
 // authenticator: X-Test-User names the user, and X-Test-Token-Grants (comma
 // separated) makes the request an API token of that user with those grants.
 type apiFixture struct {
-	srv   *httpapi.Server
-	users *userstore.Store
-	auth  *auth.Service
-	log   *bytes.Buffer
-	ids   map[string]string // subject name -> user ID
+	// sorter runs the rules and the assistant, whose sessions are assistant's.
+	sorter    *sorter.Service
+	assistant *standInAssistant
+	srv       *httpapi.Server
+	users     *userstore.Store
+	auth      *auth.Service
+	log       *bytes.Buffer
+	ids       map[string]string // subject name -> user ID
 	// now is the API's clock (zero: the real time); zone the reporting zone.
 	now  time.Time
 	zone calendar.Zone
@@ -420,6 +452,15 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	f.redactor = red
 	f.settings, f.logLevel = newSettingsRigOpts(t, db, al, env, settings.Options{Captured: capturedLayer(zoneSvc), Redact: red.Add})
 	parts.settings = f.settings
+	// The rules and the assistant (ADR-0122) run on a stand-in for its session:
+	// no program is fetched or started.
+	f.assistant = &standInAssistant{}
+	base, stopSorter := context.WithCancel(ctx)
+	f.sorter = sorter.New(base, sorter.Options{Store: parts.sorting, Program: f.assistant, Jobs: f.runner, Log: log, Now: clock,
+		Settings: func() sorter.Settings { return sorterSettings(f.settings.Snapshot()) }, Read: f.assistant.Read})
+	parts.sorter = f.sorter
+	t.Cleanup(func() { stopSorter(); f.sorter.Wait() })
+	t.Cleanup(f.settings.Subscribe(func(ctx context.Context, _ *settings.Snapshot) error { f.sorter.SettingsChanged(ctx); return nil }, "assistant"))
 	f.bankApps = bankapps.New(bankapps.Options{Store: bankappsstore.New(db, al, clock), KEK: f.settings.Snapshot().Config().KEK.Value, Redact: red.Add,
 		Configured: []bankapps.Configured{
 			{Name: f.bank.Capabilities().Application, Mode: banking.ModeApp, Environment: f.bank.Capabilities().Environment, Key: "banking.enable_banking.app", Layer: "environment", PublicKeySHA256: strings.Repeat("a", 64)},

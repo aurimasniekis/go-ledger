@@ -82,6 +82,10 @@ type ErrorBody struct {
 	Reconciliation *Reconciliation `json:"reconciliation,omitempty"`
 	// Reclassification is present on a reclassification_required (409) only.
 	Reclassification *Reclassification `json:"reclassification,omitempty"`
+	// SortingRules are the rules that stand in the way: the one that a
+	// sorting_rule_conflict (409) names, or those of a sorting_rule_in_use
+	// (409). Absent otherwise.
+	SortingRules []sortingRuleRef `json:"sorting_rules,omitempty"`
 }
 
 // Reclassification names what a refused reporting-zone change would do
@@ -128,6 +132,8 @@ type Error struct {
 	etagVersion int64
 	// Reclassification is sent with reclassification_required.
 	Reclassification *Reclassification
+	// sortingRules are sent with sorting_rule_conflict and sorting_rule_in_use.
+	sortingRules []sortingRuleRef
 	// Cause is logged, never sent.
 	Cause error
 }
@@ -282,6 +288,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		body.Errors = append(body.Errors, FieldDetail{Field: fd.Field, Message: redact.Default().Text(fd.Message)})
 	}
 	body.Reclassification = apiErr.Reclassification
+	body.SortingRules = apiErr.sortingRules
 	if rc := apiErr.Reconciliation; rc != nil {
 		body.Reconciliation = rc
 		v := rc.CurrentVersion

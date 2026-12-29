@@ -34,8 +34,8 @@ func settingsGroupGrants() map[string]authz.Grant {
 // name (ADR-0066 point 8), and IntegrationGroups are those of them that need
 // the integrations grant besides settings:read.
 var (
-	SettingsGroups    = []string{"reporting", "banking", "rates", "merchant_enrichment", "auth", "oidc", "pulse", "mcp", "logging", "alerts", "jobs"}
-	IntegrationGroups = []string{"merchant_enrichment", "pulse"}
+	SettingsGroups    = []string{"reporting", "banking", "rates", "merchant_enrichment", "auth", "oidc", "pulse", "mcp", "logging", "alerts", "jobs", "assistant", "learning", "appearance", "logos"}
+	IntegrationGroups = []string{"merchant_enrichment", "pulse", "assistant", "logos"}
 )
 
 // DecisionProviders and DecisionTasks are the keys of the keyed objects.
@@ -70,14 +70,14 @@ func settingsTools() []Tool {
 		{
 			Name: "list_settings_groups", Title: "List the runtime settings groups", Method: "GET", Path: "/settings",
 			AnyGrants: settingsReadAny, Kind: KindRead,
-			Description: "List the runtime settings groups the token may read (reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts), each with its version, whether any member is pinned by configuration, and when it was last changed. Needs settings:read or integrations:read: a token lists only the groups its grants allow (settings:read the groups of settings, integrations:read merchant_enrichment and pulse)." + secretNote,
+			Description: "List the runtime settings groups the token may read (reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, assistant, learning, appearance, logos), each with its version, whether any member is pinned by configuration, and when it was last changed. Needs settings:read or integrations:read: a token lists only the groups its grants allow (settings:read the groups of settings, integrations:read merchant_enrichment, pulse, assistant and logos)." + secretNote,
 			Schema:      object(map[string]any{}),
 		},
 		{
 			Name: "get_settings_group", Title: "Get a runtime settings group", Method: "GET", Path: "/settings/{group}",
 			AnyGrants: settingsReadAny, Kind: KindRead,
 			ObjectGrantArg: "group", ObjectGrants: settingsGroupGrants(),
-			Description: "Get one settings group: every member's effective value, where each value comes from (default, stored through the API, captured, or a configuration layer), which members are pinned by configuration (and so cannot be changed through the API), the version (needed to change it) and apply_state (whether the running process uses the values: applied, restart_required or failed with a code). The reporting zone's source captured is the zone taken at first start. The merchant_enrichment and pulse groups need integrations:read, the others settings:read; a refusal names the group's grant." + secretNote,
+			Description: "Get one settings group: every member's effective value, where each value comes from (default, stored through the API, captured, or a configuration layer), which members are pinned by configuration (and so cannot be changed through the API), the version (needed to change it) and apply_state (whether the running process uses the values: applied, restart_required or failed with a code). The reporting zone's source captured is the zone taken at first start. The merchant_enrichment, pulse, assistant and logos groups need integrations:read, the others settings:read; a refusal names the group's grant." + secretNote,
 			Schema:      object(map[string]any{"group": enumStrings("The settings group.", SettingsGroups)}, "group"),
 		},
 		{

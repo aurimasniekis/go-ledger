@@ -22,6 +22,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	"github.com/aurimasniekis/go-ledger/internal/store/sortingrules"
 )
 
 var _ organisation.Store = (*Store)(nil)
@@ -519,6 +520,9 @@ func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organ
 				return err
 			}
 		}
+		if err := sortingrules.Unused(ctx, tx, id); err != nil {
+			return err
+		}
 		if k == organisation.KindLabel {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM label_assignments WHERE label_id = ?", id); err != nil {
 				return err
@@ -636,40 +640,39 @@ func objectColumns(obj organisation.ObjectRef) (cols string, vals []any) {
 	return "object_type, object_id, transaction_id, commitment_id, account_id, merchant_id", []any{string(obj.Type), obj.ID, tx, cm, ac, mc}
 }
 
-// lineage returns the object and, for a transaction, the pending transactions
-// it superseded, nearest first (bounded): a booking can arrive under a new
-// key, and what the person assigned to the pending row must not be lost.
-func lineage(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef) ([]string, error) {
-	ids := []string{obj.ID}
-	if obj.Type != organisation.ObjectTransaction {
-		return ids, nil
+// lineages returns, for each id of an object of type t, the object and, for a
+// transaction, the pending transactions it superseded, nearest first (bounded):
+// a booking can arrive under a new key, and what the person assigned to the
+// pending row must not be lost. One query for all of them.
+func lineages(ctx context.Context, tx *sql.Tx, t organisation.ObjectType, ids []string) (map[string][]string, error) {
+	out := make(map[string][]string, len(ids))
+	for _, id := range ids {
+		out[id] = []string{id}
 	}
-	frontier := []string{obj.ID}
-	for depth := 0; depth < 8 && len(frontier) > 0; depth++ {
-		var next []string
-		for _, cur := range frontier {
-			rows, err := tx.QueryContext(ctx, "SELECT id FROM bank_transactions WHERE superseded_by = ? ORDER BY id", cur)
-			if err != nil {
-				return nil, err
-			}
-			for rows.Next() {
-				var p string
-				if err := rows.Scan(&p); err != nil {
-					_ = rows.Close()
-					return nil, err
-				}
-				if !slices.Contains(ids, p) {
-					ids = append(ids, p)
-					next = append(next, p)
-				}
-			}
-			if err := rows.Close(); err != nil {
-				return nil, err
-			}
+	if t != organisation.ObjectTransaction || len(ids) == 0 {
+		return out, nil
+	}
+	list, err := jsonIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, "WITH RECURSIVE line(root, id, depth) AS (SELECT DISTINCT value, value, 0 FROM json_each(?)"+
+		" UNION ALL SELECT line.root, b.id, line.depth + 1 FROM line JOIN bank_transactions b ON b.superseded_by = line.id WHERE line.depth < 8)"+
+		" SELECT root, id FROM line WHERE depth > 0 ORDER BY depth, id", list)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var root, id string
+		if err := rows.Scan(&root, &id); err != nil {
+			return nil, err
 		}
-		frontier = next
+		if !slices.Contains(out[root], id) {
+			out[root] = append(out[root], id)
+		}
 	}
-	return ids, nil
+	return out, rows.Err()
 }
 
 type catRow struct {
@@ -682,20 +685,35 @@ type catRow struct {
 }
 
 func readCategoryRow(ctx context.Context, tx *sql.Tx, typ organisation.ObjectType, id string) (*catRow, error) {
-	var r catRow
-	var kind, via string
-	var user sql.Null[string]
-	var at store.Timestamp
-	err := tx.QueryRowContext(ctx, "SELECT category_id, origin, source, set_by_kind, set_by_user, set_by_via, set_at FROM category_assignments WHERE object_type = ? AND object_id = ?", string(typ), id).
-		Scan(&r.categoryID, &r.origin, &r.source, &kind, &user, &via, &at)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
+	m, err := readCategoryRows(ctx, tx, typ, []string{id})
+	return m[id], err
+}
+
+// readCategoryRows returns the category rows of the objects that have one.
+func readCategoryRows(ctx context.Context, tx *sql.Tx, typ organisation.ObjectType, ids []string) (map[string]*catRow, error) {
+	list, err := jsonIDs(ids)
 	if err != nil {
 		return nil, err
 	}
-	r.by, r.at = actorFrom(kind, user, via), at.Time
-	return &r, nil
+	rows, err := tx.QueryContext(ctx, "SELECT object_id, category_id, origin, source, set_by_kind, set_by_user, set_by_via, set_at FROM category_assignments"+
+		" WHERE object_type = ? AND object_id IN (SELECT value FROM json_each(?))", string(typ), list)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]*catRow{}
+	for rows.Next() {
+		var r catRow
+		var id, kind, via string
+		var user sql.Null[string]
+		var at store.Timestamp
+		if err := rows.Scan(&id, &r.categoryID, &r.origin, &r.source, &kind, &user, &via, &at); err != nil {
+			return nil, err
+		}
+		r.by, r.at = actorFrom(kind, user, via), at.Time
+		out[id] = &r
+	}
+	return out, rows.Err()
 }
 
 type labelRow struct {
@@ -708,23 +726,29 @@ type labelRow struct {
 	inherited bool
 }
 
-func readLabelRows(ctx context.Context, tx *sql.Tx, typ organisation.ObjectType, id string) ([]labelRow, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT label_id, removed, origin, source, set_by_kind, set_by_user, set_by_via, set_at FROM label_assignments WHERE object_type = ? AND object_id = ? ORDER BY label_id", string(typ), id)
+// readLabelRows returns the label rows of the objects, each in label order.
+func readLabelRows(ctx context.Context, tx *sql.Tx, typ organisation.ObjectType, ids []string) (map[string][]labelRow, error) {
+	list, err := jsonIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT object_id, label_id, removed, origin, source, set_by_kind, set_by_user, set_by_via, set_at FROM label_assignments"+
+		" WHERE object_type = ? AND object_id IN (SELECT value FROM json_each(?)) ORDER BY label_id", string(typ), list)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []labelRow
+	out := map[string][]labelRow{}
 	for rows.Next() {
 		var r labelRow
-		var kind, via string
+		var id, kind, via string
 		var user sql.Null[string]
 		var at store.Timestamp
-		if err := rows.Scan(&r.labelID, &r.removed, &r.origin, &r.source, &kind, &user, &via, &at); err != nil {
+		if err := rows.Scan(&id, &r.labelID, &r.removed, &r.origin, &r.source, &kind, &user, &via, &at); err != nil {
 			return nil, err
 		}
 		r.by, r.at = actorFrom(kind, user, via), at.Time
-		out = append(out, r)
+		out[id] = append(out[id], r)
 	}
 	return out, rows.Err()
 }
@@ -739,76 +763,66 @@ type effective struct {
 }
 
 func loadEffective(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef) (effective, error) {
-	e := effective{labels: map[string]labelRow{}}
-	ids, err := lineage(ctx, tx, obj)
+	m, err := loadEffectives(ctx, tx, obj.Type, []string{obj.ID})
 	if err != nil {
-		return e, err
+		return effective{labels: map[string]labelRow{}}, err
 	}
-	for i, id := range ids {
-		r, err := readCategoryRow(ctx, tx, obj.Type, id)
-		if err != nil {
-			return e, err
-		}
-		// The nearest row wins, unless it could not replace this farther one:
-		// an inherited user row outranks the object's own rule or model row.
-		if r != nil && (e.category == nil || !organisation.CanReplace(r.origin, e.category.origin)) {
-			r.inherited = i > 0
-			e.category = r
-		}
-		rows, err := readLabelRows(ctx, tx, obj.Type, id)
-		if err != nil {
-			return e, err
-		}
-		for _, r := range rows {
-			cur, seen := e.labels[r.labelID]
-			if seen && organisation.CanReplace(r.origin, cur.origin) {
-				continue
-			}
-			r.inherited = i > 0
-			e.labels[r.labelID] = r
-			if !seen {
-				e.order = append(e.order, r.labelID)
-			}
-		}
+	return m[obj.ID], nil
+}
+
+// loadEffectives is what holds for each object of type t in ids, read in three
+// queries however many there are.
+func loadEffectives(ctx context.Context, tx *sql.Tx, t organisation.ObjectType, ids []string) (map[string]effective, error) {
+	lines, err := lineages(ctx, tx, t, ids)
+	if err != nil {
+		return nil, err
 	}
-	return e, nil
+	var all []string
+	for _, line := range lines {
+		all = append(all, line...)
+	}
+	cats, err := readCategoryRows(ctx, tx, t, all)
+	if err != nil {
+		return nil, err
+	}
+	labels, err := readLabelRows(ctx, tx, t, all)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]effective, len(lines))
+	for root, line := range lines {
+		e := effective{labels: map[string]labelRow{}}
+		for i, id := range line {
+			// The nearest row wins, unless it could not replace this farther one:
+			// an inherited user row outranks the object's own rule or model row.
+			if r := cats[id]; r != nil && (e.category == nil || !organisation.CanReplace(r.origin, e.category.origin)) {
+				c := *r
+				c.inherited = i > 0
+				e.category = &c
+			}
+			for _, r := range labels[id] {
+				cur, seen := e.labels[r.labelID]
+				if seen && organisation.CanReplace(r.origin, cur.origin) {
+					continue
+				}
+				r.inherited = i > 0
+				e.labels[r.labelID] = r
+				if !seen {
+					e.order = append(e.order, r.labelID)
+				}
+			}
+		}
+		out[root] = e
+	}
+	return out, nil
 }
 
 func readAssignments(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef) (organisation.Assignments, error) {
-	out := organisation.Assignments{Object: obj}
-	e, err := loadEffective(ctx, tx, obj)
+	m, err := readAssigned(ctx, tx, obj.Type, []string{obj.ID})
 	if err != nil {
-		return out, err
+		return organisation.Assignments{Object: obj}, err
 	}
-	if c := e.category; c != nil {
-		ca := &organisation.CategoryAssignment{Origin: c.origin, Source: c.source, By: c.by, At: c.at, Inherited: c.inherited}
-		if c.categoryID.Valid {
-			d, err := getDef(ctx, tx, organisation.KindCategory, c.categoryID.V)
-			if err != nil {
-				return out, err
-			}
-			ca.Category = &d
-		}
-		out.Category = ca
-	}
-	for _, id := range e.order {
-		r := e.labels[id]
-		d, err := getDef(ctx, tx, organisation.KindLabel, id)
-		if err != nil {
-			return out, err
-		}
-		la := organisation.LabelAssignment{Label: d, Origin: r.origin, Source: r.source, By: r.by, At: r.at, Removed: r.removed, Inherited: r.inherited}
-		if r.removed {
-			out.Removed = append(out.Removed, la)
-		} else {
-			out.Labels = append(out.Labels, la)
-		}
-	}
-	byName := func(a, b organisation.LabelAssignment) int {
-		return strings.Compare(organisation.NameKey(a.Label.Name), organisation.NameKey(b.Label.Name))
-	}
-	slices.SortFunc(out.Labels, byName)
-	slices.SortFunc(out.Removed, byName)
+	out := m[obj.ID]
 	if obj.Type.BucketMember() {
 		rows, err := tx.QueryContext(ctx, "SELECT bucket_id FROM bucket_members WHERE object_type = ? AND object_id = ?", string(obj.Type), obj.ID)
 		if err != nil {
@@ -1314,29 +1328,41 @@ func queryIDs(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]string,
 
 // Categories implements [organisation.Store].
 func (s *Store) Categories(ctx context.Context, t organisation.ObjectType, ids []string) (map[string]organisation.Definition, error) {
+	all, err := s.Assigned(ctx, t, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]organisation.Definition{}
+	for id, a := range all {
+		if a.Category != nil && a.Category.Category != nil {
+			out[id] = *a.Category.Category
+		}
+	}
+	return out, nil
+}
+
+// WithCategory implements [organisation.Store].
+func (s *Store) WithCategory(ctx context.Context, t organisation.ObjectType) ([]string, error) {
 	if !t.Valid() {
 		return nil, fieldErr("object_type", "unknown object type")
 	}
-	out := map[string]organisation.Definition{}
+	var out []string
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		defs := map[string]organisation.Definition{}
-		for _, id := range ids {
-			e, err := loadEffective(ctx, tx, organisation.ObjectRef{Type: t, ID: id})
-			if err != nil {
-				return err
+		// Every object with a row of its own, and the bookings that inherit one.
+		cand, err := queryIDs(ctx, tx, "WITH RECURSIVE up(id, depth) AS (SELECT object_id, 0 FROM category_assignments WHERE object_type = ?1"+
+			" UNION SELECT b.superseded_by, up.depth + 1 FROM up JOIN bank_transactions b ON b.id = up.id WHERE ?1 = 'transaction' AND b.superseded_by IS NOT NULL AND up.depth < 8)"+
+			" SELECT DISTINCT id FROM up ORDER BY id", string(t))
+		if err != nil {
+			return err
+		}
+		all, err := loadEffectives(ctx, tx, t, cand)
+		if err != nil {
+			return err
+		}
+		for _, id := range cand {
+			if c := all[id].category; c != nil && c.categoryID.Valid {
+				out = append(out, id)
 			}
-			if e.category == nil || !e.category.categoryID.Valid {
-				continue
-			}
-			cid := e.category.categoryID.V
-			d, ok := defs[cid]
-			if !ok {
-				if d, err = getDef(ctx, tx, organisation.KindCategory, cid); err != nil {
-					return err
-				}
-				defs[cid] = d
-			}
-			out[id] = d
 		}
 		return nil
 	})

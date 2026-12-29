@@ -7,9 +7,9 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 )
 
-// Resolved returns the resolved merchant of every bank transaction that has
+// ResolvedIDs returns the resolved merchant of every bank transaction that has
 // one.
-func (s *Store) Resolved(ctx context.Context) (map[banking.TransactionID]string, error) {
+func (s *Store) ResolvedIDs(ctx context.Context) (map[banking.TransactionID]string, error) {
 	out := map[banking.TransactionID]string{}
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		rows, err := queryIDs(ctx, tx, "SELECT id FROM merchants ORDER BY id")

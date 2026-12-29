@@ -306,7 +306,7 @@ type deploymentItemJSON struct {
 // withheld reports whether a deployment key's value stays out of the API:
 // secrets, host file paths and the Enable Banking application identifiers.
 func withheld(f config.Field) bool {
-	return f.Secret || strings.HasSuffix(f.Path, "_file") || strings.HasSuffix(f.Path, ".app_id")
+	return f.Secret || strings.HasSuffix(f.Path, "_file") || strings.HasSuffix(f.Path, "_path") || strings.HasSuffix(f.Path, ".app_id")
 }
 
 func deploymentItems(snap *settings.Snapshot) ([]deploymentItemJSON, error) {
@@ -346,7 +346,7 @@ func registerSettings(s *Server, svc SettingsService) {
 		WriteError(w, r, Unavailable("runtime settings are not available", nil))
 	}
 	// held reports whether the caller holds the group's own grant: settings
-	// for most groups, integrations for merchant_enrichment and pulse. The
+	// for most groups, integrations for merchant_enrichment, pulse and assistant. The
 	// other grant does not stand in for it.
 	held := func(r *http.Request, g reg.Group, write bool) bool {
 		res := authz.Resource(g.Grant)

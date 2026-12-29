@@ -21,6 +21,8 @@ export function reason(task: SuggestionTask, why: RunStopReason): { text: string
   switch (why) {
     case 'task_off':
       return { text: 'Switched off.', fix: settings('Task settings', 'tasks') }
+    case 'paused':
+      return { text: 'Paused: the assistant sorts transactions now.' }
     case 'unavailable':
       return { text: 'The provider cannot be used as it is set up.', fix: settings('Provider settings') }
     case 'no_consent':

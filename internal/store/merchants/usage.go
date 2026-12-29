@@ -158,25 +158,8 @@ func (s *Store) resolvedTx(ctx context.Context, tx *sql.Tx, ids []string) (map[s
 		return nil, err
 	}
 	// 1. The supersede links (pending rows a booking replaced: few).
-	rows, err := tx.QueryContext(ctx, "SELECT id, superseded_by FROM bank_transactions WHERE superseded_by IS NOT NULL ORDER BY id")
+	next, preds, err := supersedeLinks(ctx, tx)
 	if err != nil {
-		return nil, err
-	}
-	next := map[banking.TransactionID]banking.TransactionID{}
-	preds := map[banking.TransactionID][]banking.TransactionID{}
-	for rows.Next() {
-		var id, by string
-		if err := rows.Scan(&id, &by); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		next[banking.TransactionID(id)] = banking.TransactionID(by)
-		preds[banking.TransactionID(by)] = append(preds[banking.TransactionID(by)], banking.TransactionID(id))
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	// 2. The candidates, and the bookings that may inherit their decisions
@@ -199,8 +182,91 @@ func (s *Store) resolvedTx(ctx context.Context, tx *sql.Tx, ids []string) (map[s
 			cur = n
 		}
 	}
+	all, err := s.resolveBatch(ctx, tx, candidates, preds)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]banking.TransactionID{}
+	for _, id := range sortedIDs(candidates) {
+		if m := all[id]; m.MerchantID != "" && want[m.MerchantID] {
+			out[m.MerchantID] = append(out[m.MerchantID], id)
+		}
+	}
+	return out, nil
+}
+
+// supersedeLinks returns the booking each superseded pending row led to, and
+// the other way round.
+func supersedeLinks(ctx context.Context, tx *sql.Tx) (next map[banking.TransactionID]banking.TransactionID, preds map[banking.TransactionID][]banking.TransactionID, err error) {
+	rows, err := tx.QueryContext(ctx, "SELECT id, superseded_by FROM bank_transactions WHERE superseded_by IS NOT NULL ORDER BY id")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	next, preds = map[banking.TransactionID]banking.TransactionID{}, map[banking.TransactionID][]banking.TransactionID{}
+	for rows.Next() {
+		var id, by string
+		if err := rows.Scan(&id, &by); err != nil {
+			return nil, nil, err
+		}
+		next[banking.TransactionID(id)] = banking.TransactionID(by)
+		preds[banking.TransactionID(by)] = append(preds[banking.TransactionID(by)], banking.TransactionID(id))
+	}
+	return next, preds, rows.Err()
+}
+
+// Resolved implements [merchants.EntityStore].
+func (s *Store) Resolved(ctx context.Context, ids []banking.TransactionID) (map[banking.TransactionID]merchants.Merchant, error) {
+	out := map[banking.TransactionID]merchants.Merchant{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, preds, err := supersedeLinks(ctx, tx)
+		if err != nil {
+			return err
+		}
+		set := make(map[banking.TransactionID]bool, len(ids))
+		for _, id := range ids {
+			set[id] = true
+		}
+		all, err := s.resolveBatch(ctx, tx, set, preds)
+		if err != nil {
+			return err
+		}
+		for id, m := range all {
+			if !m.Fallback() {
+				out[id] = m
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// Named implements [merchants.EntityStore].
+func (s *Store) Named(ctx context.Context, text string) ([]string, error) {
+	key := banking.SearchKey(text)
+	if key == "" {
+		return nil, nil
+	}
+	var out []string
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		ids, err := queryIDs(ctx, tx, "SELECT id FROM merchants WHERE instr(ledger_search_key(display_name), ?1) > 0"+
+			" UNION SELECT merchant_id FROM merchant_aliases WHERE instr(ledger_search_key(name), ?1) > 0 ORDER BY 1", key)
+		for _, id := range ids {
+			out = append(out, string(id))
+		}
+		return err
+	})
+	return out, err
+}
+
+// resolveBatch is resolveTx for each candidate, in two queries.
+func (s *Store) resolveBatch(ctx context.Context, tx *sql.Tx, candidates map[banking.TransactionID]bool, preds map[banking.TransactionID][]banking.TransactionID) (map[banking.TransactionID]merchants.Merchant, error) {
+	out := make(map[banking.TransactionID]merchants.Merchant, len(candidates))
 	if len(candidates) == 0 {
-		return map[string][]banking.TransactionID{}, nil
+		return out, nil
 	}
 	// The decisions a candidate may inherit are on the pending rows behind
 	// it: read the candidates' and those rows' decisions together.
@@ -221,7 +287,8 @@ func (s *Store) resolvedTx(ctx context.Context, tx *sql.Tx, ids []string) (map[s
 	}
 	// 3. The candidates' enrichments.
 	enrichments := map[banking.TransactionID]*merchants.Enrichment{}
-	rows, err = tx.QueryContext(ctx, "SELECT transaction_id, status, name, confidence, coalesce(merchant_id, '') FROM merchant_enrichments WHERE transaction_id IN (SELECT value FROM json_each(?))", candList)
+	rows, err := tx.QueryContext(ctx, "SELECT e.transaction_id, e.status, e.name, e.source, e.confidence, coalesce(e.merchant_id, ''), coalesce(m.display_name, '')"+
+		" FROM merchant_enrichments e LEFT JOIN merchants m ON m.id = e.merchant_id WHERE e.transaction_id IN (SELECT value FROM json_each(?))", candList)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +296,7 @@ func (s *Store) resolvedTx(ctx context.Context, tx *sql.Tx, ids []string) (map[s
 		var e merchants.Enrichment
 		var id string
 		var conf sql.Null[int]
-		if err := rows.Scan(&id, &e.Status, &e.Name, &conf, &e.MerchantID); err != nil {
+		if err := rows.Scan(&id, &e.Status, &e.Name, &e.Source, &conf, &e.MerchantID, &e.MerchantName); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -244,7 +311,8 @@ func (s *Store) resolvedTx(ctx context.Context, tx *sql.Tx, ids []string) (map[s
 	}
 	// 4. The decisions along their lineages.
 	reviews := map[banking.TransactionID]*merchants.Review{}
-	rows, err = tx.QueryContext(ctx, "SELECT transaction_id, decision, name, decided_at, coalesce(merchant_id, '') FROM merchant_reviews WHERE transaction_id IN (SELECT value FROM json_each(?))", lineageList)
+	rows, err = tx.QueryContext(ctx, "SELECT r.transaction_id, r.decision, r.name, r.decided_at, coalesce(r.merchant_id, ''), coalesce(m.display_name, '')"+
+		" FROM merchant_reviews r LEFT JOIN merchants m ON m.id = r.merchant_id WHERE r.transaction_id IN (SELECT value FROM json_each(?))", lineageList)
 	if err != nil {
 		return nil, err
 	}
@@ -252,7 +320,7 @@ func (s *Store) resolvedTx(ctx context.Context, tx *sql.Tx, ids []string) (map[s
 		var r merchants.Review
 		var id string
 		var at store.Timestamp
-		if err := rows.Scan(&id, &r.Decision, &r.Name, &at, &r.MerchantID); err != nil {
+		if err := rows.Scan(&id, &r.Decision, &r.Name, &at, &r.MerchantID, &r.MerchantName); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -265,8 +333,7 @@ func (s *Store) resolvedTx(ctx context.Context, tx *sql.Tx, ids []string) (map[s
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := map[string][]banking.TransactionID{}
-	for _, id := range sortedIDs(candidates) {
+	for id := range candidates {
 		r := reviews[id]
 		if r == nil {
 			for _, p := range ancestors(id, preds) {
@@ -276,9 +343,8 @@ func (s *Store) resolvedTx(ctx context.Context, tx *sql.Tx, ids []string) (map[s
 			}
 		}
 		m := merchants.Resolve(enrichments[id], r, s.threshold)
-		if m.MerchantID != "" && want[m.MerchantID] {
-			out[m.MerchantID] = append(out[m.MerchantID], id)
-		}
+		m.TransactionID, m.ReviewInherited = id, r != nil && r.TransactionID != id
+		out[id] = m
 	}
 	return out, nil
 }

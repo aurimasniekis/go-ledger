@@ -15,7 +15,7 @@ describe('navigation per role', () => {
     expect(areas.find((a) => a.key === 'review')!.visiblePages.map((p) => p.label)).toEqual(['Payment matches', 'Suggestions', 'Alerts'])
     expect(areas.find((a) => a.key === 'organise')!.visiblePages.map((p) => p.label)).toEqual(['Categories & labels', 'Merchants', 'Matching rules'])
     expect(areas.find((a) => a.key === 'settings')!.visiblePages.map((p) => p.label)).toEqual([
-      'Settings', 'Currency and time zone', 'Account purposes', 'Bank refresh', 'Bank applications', 'Exchange rates', 'Merchants and logos', 'Other model providers', 'Background jobs', 'Alerts', 'Event publishing',
+      'Settings', 'Currency and time zone', 'Account purposes', 'Bank refresh', 'Bank applications', 'Exchange rates', 'Assistant', 'Merchants and logos', 'Other model providers', 'Background jobs', 'Alerts', 'Event publishing',
       'Users', 'Roles', 'Sign-in', 'Single sign-on', 'API tokens', 'MCP access', 'Logging', 'Deployment',
     ])
     expect(phoneTabs(areas).map((a) => a.label)).toEqual(['Home', 'Accounts', 'Transactions', 'Month'])
@@ -78,9 +78,9 @@ describe('document titles', () => {
   // One sample path per route of the router.
   const samples = [
     '/', '/month', '/outlook', '/accounts', '/accounts/x', '/transactions', '/transactions/x', '/connections', '/connections/callback',
-    '/commitments', '/commitments/new', '/commitments/x', '/matches', '/suggestions', '/alerts', '/organisation', '/merchants', '/merchants/x',
+    '/commitments', '/commitments/new', '/commitments/x', '/assistant', '/assistant/rules', '/matches', '/suggestions', '/alerts', '/organisation', '/merchants', '/merchants/x',
     '/admin/rules', '/admin/rules/new', '/admin/rules/x', '/account/security', '/account/sessions', '/account/tokens', '/design', '/sign-in',
-    '/settings', '/settings/currency', '/settings/account-purposes', '/settings/bank-refresh', '/settings/bank-applications', '/settings/exchange-rates', '/settings/merchants',
+    '/settings', '/settings/currency', '/settings/account-purposes', '/settings/bank-refresh', '/settings/bank-applications', '/settings/exchange-rates', '/settings/merchants', '/settings/assistant',
     '/settings/model-providers', '/settings/jobs', '/settings/alerts', '/settings/events', '/settings/users', '/settings/roles', '/settings/sign-in', '/settings/sso', '/settings/api-tokens',
     '/settings/mcp', '/settings/logging', '/settings/deployment',
   ]

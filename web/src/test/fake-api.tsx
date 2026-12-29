@@ -98,6 +98,7 @@ export const admin = (grants = ALL_GRANTS): Principal => ({
   display_name: null,
   password_changed_at: now,
   reporting: { timezone: 'UTC', currency: null, today: '2026-11-30' },
+  appearance: { icons: false },
 })
 export const vocab: GrantVocabulary = {
   resources: [
@@ -147,4 +148,7 @@ export const signedIn = (s = session(), grants = ALL_GRANTS): Record<string, Han
   'GET /api/v1/auth/session': ok(s),
   'GET /api/v1/me': ok(admin(grants)),
   'GET /api/v1/grants': ok(vocab),
+  // The sections that share the Merchants and logos page, both switched off.
+  'GET /api/v1/settings/logos': ok({ version: 1, updated_at: null, sources: {}, pinned: [], apply_state: { state: 'applied' }, enabled: false, api_key_set: false }),
+  'GET /api/v1/settings/appearance': ok({ version: 1, updated_at: null, sources: {}, pinned: [], apply_state: { state: 'applied' }, icons: false }),
 })

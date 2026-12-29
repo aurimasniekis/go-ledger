@@ -180,3 +180,20 @@ func TestAProviderFailureNeverFailsAnImport(t *testing.T) {
 		t.Fatalf("calls %d, considered %d", te.provider.Calls(), passes[0].Considered)
 	}
 }
+
+// While the assistant sorts the transactions, the older tasks ask nothing
+// about them (ADR-0122), and go on when it is off again.
+func TestTriggerPausesForTheAssistant(t *testing.T) {
+	f := newFixture(t, true)
+	te, svc := f.newTasks(t, false, decisionstest.Reply{Output: pickFirst})
+	tr, _ := te.trigger(svc, catOnly, nil)
+	on := true
+	tr.Paused = func(context.Context) bool { return on }
+	if st := tr.AfterRefresh(f.ctx, te.newOne()); st.Considered != 0 || te.provider.Calls() != 0 {
+		t.Fatalf("paused: %+v calls=%d", st, te.provider.Calls())
+	}
+	on = false
+	if st := tr.AfterRefresh(f.ctx, te.newOne()); st.Asked != 1 {
+		t.Fatalf("not paused: %+v", st)
+	}
+}

@@ -7,17 +7,17 @@ import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 const G = String.fromCharCode(0x202f)
 
 // The organisation screen (O2, redesigned in S9: spec v2 6.9, v1 4.12, ADR-0104) in a real browser against the embedded
-// UI, with the API stubbed in the browser: the segmented control with its counts, the category table in tree order, labels
-// and buckets, archive with Undo from a row's ⋯ menu, the phone feed, axe in both themes, and no sideways scrolling at 390
+// UI, with the API stubbed in the browser: the segmented control with its counts, the categories as a card per group, labels
+// and buckets, archive with Undo from a row's ⋯ menu, the phone, axe in both themes, and no sideways scrolling at 390
 // and at 320 px with 200 % text. ORGANISE_SHOTS_DIR, when set, receives the captures.
 const now = '2026-11-21T10:00:00Z'
 // An administrator holds every Organise grant, so the area's pages row (Categories & labels · Merchants · Matching rules)
 // shows above the page as it does for a real administrator.
 const FULL_GRANTS = ['commitments:read', 'organisation:read', 'organisation:write', 'merchants:read', 'merchants:write', 'rules:read', 'rules:write']
-type Def = { id: string; kind: string; name: string; parent_id: string | null; archived: boolean; archived_at: string | null; version: number; created_at: string; updated_at: string; used_by: number }
+type Def = { id: string; kind: string; name: string; parent_id: string | null; archived: boolean; archived_at: string | null; version: number; created_at: string; updated_at: string; used_by: number; color: string; icon: string | null }
 // used_by (ADR-0105): the number of assignments, as the list and the read give it.
 const def = (kind: string, id: string, name: string, parent: string | null = null, usedBy = 0): Def => ({
-  id, kind, name, parent_id: parent, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now, used_by: usedBy,
+  id, kind, name, parent_id: parent, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now, used_by: usedBy, color: 'teal', icon: null,
 })
 
 async function stub(page: Page) {
@@ -79,23 +79,23 @@ for (const theme of ['light', 'dark'] as const) {
       const show = page.getByRole('group', { name: 'Show' })
       await expect(show.getByRole('button', { name: 'Categories 5' })).toHaveAttribute('aria-pressed', 'true')
       await expect(show.getByRole('button', { name: 'Labels 3' })).toBeVisible()
-      const cats = page.getByRole('table', { name: /^Categories/ })
-      await expect(cats.getByRole('row')).toHaveCount(6)
-      await expect(cats.getByRole('row').nth(1)).toContainText('Food')
-      await expect(cats.getByRole('row').nth(2)).toContainText('Under Food')
-      await expect(cats.getByRole('row').nth(4)).toContainText('Housing')
+      const cats = page.getByTestId('org-category-list')
+      await expect(cats.getByRole('listitem')).toHaveCount(3)
+      await expect(cats.getByRole('heading', { level: 3 })).toHaveText(['Food', 'Housing'])
+      await expect(cats.getByRole('list', { name: 'In Food' })).toContainText('Dining out')
+      await expect(cats.getByRole('list', { name: 'In Housing' })).toContainText('Utilities')
       await noSideways(page)
       await axe(page, 'categories ' + theme)
       await shot(page, 'organisation-1440-' + theme)
       await page.getByLabel('Show archived categories').check()
-      await expect(cats.getByRole('row').filter({ hasText: 'Old hobbies' })).toContainText('Archived')
+      await expect(cats.getByRole('listitem').filter({ hasText: 'Old hobbies' })).toContainText('Archived')
       await shot(page, 'organisation-archived-1440-' + theme)
       await show.getByRole('button', { name: 'Labels 3' }).click()
       await expect(page).toHaveURL(/kind=label/)
-      await expect(page.getByRole('table', { name: /^Labels/ })).toContainText('Shared with partner')
+      await expect(page.getByTestId('org-label-list')).toContainText('Shared with partner')
       await expect(page.getByRole('button', { name: 'Add label' })).toBeVisible()
       await show.getByRole('button', { name: 'Buckets 2' }).click()
-      await expect(page.getByRole('table', { name: /^Buckets/ })).toContainText('Household')
+      await expect(page.getByTestId('org-bucket-list')).toContainText('Household')
       await axe(page, 'buckets ' + theme)
       await page.getByRole('button', { name: 'Actions for Household' }).click()
       await expect(page.getByRole('menuitem', { name: 'Members' })).toBeVisible()
@@ -109,7 +109,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
       await stub(page)
       await page.goto('/organisation')
-      const feed = page.getByRole('list', { name: 'categories' })
+      const feed = page.getByTestId('org-category-list')
       await expect(feed).toContainText('Groceries and everyday')
       await noSideways(page)
       await axe(page, 'categories 390 ' + theme)
@@ -141,12 +141,12 @@ test('archive from the ⋯ menu says what happened, takes focus to the notice, a
   const notice = page.getByTestId('org-notice')
   await expect(notice).toContainText('Tax is archived.')
   await expectFocusRing(page, notice, 'organisation-notice')
-  await expect(page.getByRole('table', { name: /^Labels/ })).not.toContainText('Tax')
+  await expect(page.getByTestId('org-label-list')).not.toContainText('Tax')
   await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Labels 2' })).toBeVisible()
   await shot(page, 'organisation-archived-undo-1440-light')
   await notice.getByRole('button', { name: 'Undo' }).click()
   await expect(notice).toContainText('Tax is active again.')
-  await expect(page.getByRole('table', { name: /^Labels/ })).toContainText('Tax')
+  await expect(page.getByTestId('org-label-list')).toContainText('Tax')
 })
 
 // 320 px with 200% text, both themes: every kind, and a row's ⋯ menu open.
@@ -163,22 +163,21 @@ for (const theme of reflowThemes) {
     await shot(page, 'organisation-320-200pct-' + theme, true)
     await page.goto('/organisation')
     await page.getByRole('button', { name: 'Actions for Food' }).click()
-    await expect(page.getByRole('menuitem', { name: 'Rename or move' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Archive' })).toBeVisible()
     await expectNoSideways(page, 'organisation menu')
   })
 }
 
-// used_by (ADR-0105): the "Used by" column from lg, "Used by N" / "Not used" in the phone feed, for every kind.
-test('each definition says how many assignments use it, in the table and in the phone feed', async ({ page }) => {
+// used_by (ADR-0105): "Used by N" / "Not used" on every row, for every kind.
+test('each definition says how many assignments use it, on a laptop and on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await stub(page)
   await page.goto('/organisation')
-  const table = page.getByRole('table', { name: /^Categories/ })
-  await expect(table.getByRole('columnheader', { name: 'Used by' })).toBeVisible()
-  await expect(table.getByRole('row', { name: /^Groceries and everyday/ }).getByTestId('used-by')).toHaveText(`1${G}287`)
-  await expect(table.getByRole('row', { name: /^Housing/ }).getByTestId('used-by')).toHaveText('0')
+  const used = (id: string) => page.locator('[data-definition="' + id + '"]').getByTestId('used-by')
+  await expect(used('c2')).toHaveText(`Used by 1${G}287`)
+  await expect(used('c4')).toHaveText('Not used')
   await page.goto('/organisation?kind=bucket')
-  await expect(page.getByRole('table', { name: /^Buckets/ }).getByRole('row', { name: /^Household/ }).getByTestId('used-by')).toHaveText('3')
+  await expect(used('b1')).toHaveText('Used by 3')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/organisation?kind=label')
   const feed = page.getByRole('list', { name: 'labels' })
@@ -229,8 +228,9 @@ for (const theme of ['light', 'dark'] as const) {
       const dialog = page.getByRole('dialog', { name: 'Add a label' })
       await open()
       await expect(dialog.getByRole('button', { name: 'Saving…' })).toBeVisible()
-      // A click outside asks too.
-      await page.mouse.click(5, 5)
+      // A click outside asks too; on a phone the form fills the screen, and Escape asks.
+      if (width < 1024) await page.keyboard.press('Escape')
+      else await page.mouse.click(5, 5)
       const question = page.getByRole('alertdialog', { name: 'Close this form?' })
       await expect(question).toContainText('Your change was sent and may be saved.')
       await expect(question.getByRole('button', { name: 'Keep open' })).toBeFocused()

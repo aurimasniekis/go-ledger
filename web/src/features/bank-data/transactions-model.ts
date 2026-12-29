@@ -1,10 +1,10 @@
 // The Transactions screen's model (spec v2 6.3, ADR-0098): which filter pill is on, the words a row shows, and the day
 // groups of the phone feed. Nothing here touches an amount: every figure is the server's (ADR-0005).
-import { MONTH_NAMES } from '@/lib/format'
 import { isULID } from '@/lib/ulid'
 import { initials } from './accounts-model'
+import { NO_CATEGORY } from './address-ids'
 import { merchantFilter } from './merchant-filter'
-import type { BankTransaction, TransactionCounts, TxSearch } from './types'
+import type { BankTransaction, Presentation, TransactionCounts, TxKind, TxSearch } from './types'
 
 export type PillKey = 'all' | 'pending' | 'review' | 'unmatched' | 'own' | 'possible'
 
@@ -60,27 +60,50 @@ export function visiblePills(canMatch: boolean): Pill[] {
 export function refinements(s: TxSearch, can: { search: boolean; category: boolean; merchant?: boolean }): number {
   // Only what is applied counts: the account, category and merchant ids the server would refuse are never sent, and the text
   // search and the category filter are never sent without their grant.
-  return [isULID(s.account) ? s.account : undefined, s.from, s.to, s.reported, s.direction, can.category && isULID(s.category) && s.category, can.search && s.q, merchantFilter(s, can)].filter(Boolean).length
+  return [isULID(s.account) ? s.account : undefined, s.from, s.to, s.reported, s.direction, can.category && (isULID(s.category) || s.category === NO_CATEGORY) && s.category, can.category && isULID(s.label) && s.label, can.category && s.origin, s.type, can.search && s.q, merchantFilter(s, can)].filter(Boolean).length
 }
 
-/** Who the row is about: the counterparty, else the bank text, else honest words when the text is hidden or missing. */
-export function payee(t: Pick<BankTransaction, 'counterparty' | 'description' | 'bank_text_redacted' | 'date'>): string {
+type Named = Pick<BankTransaction, 'counterparty' | 'description' | 'bank_text_redacted' | 'date'> & { presentation?: Pick<Presentation, 'title'> }
+
+/** What the row is about: its title, else the counterparty or the bank text, else honest words when the text is hidden or missing. */
+export function payee(t: Named): string {
+  if (t.presentation?.title) return t.presentation.title.value
   if (t.bank_text_redacted) return 'Bank text hidden'
   return t.counterparty || t.description || 'No bank text'
 }
 
-/** The avatar's letters: from the payee, or "?" when there is no text to take them from. */
-export function payeeInitials(t: Pick<BankTransaction, 'counterparty' | 'description' | 'bank_text_redacted' | 'date'>): string {
-  if (t.bank_text_redacted || (!t.counterparty && !t.description)) return '?'
+/** The tile's letters: from the title, or "?" when there is no text to take them from. */
+export function payeeInitials(t: Named): string {
+  if (!t.presentation?.title && (t.bank_text_redacted || (!t.counterparty && !t.description))) return '?'
   return initials(payee(t))
 }
 
-/** "17 NOV 2026" from an ISO calendar date: the phone feed's day heading, never through a locale formatter. */
-export function dayHeading(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
-  if (!m) return iso
-  const month = MONTH_NAMES[Number(m[2]) - 1]
-  return month ? `${Number(m[3])} ${month.slice(0, 3).toUpperCase()} ${m[1]}` : iso
+export const KIND_WORDS: Record<TxKind, string> = {
+  purchase: 'Purchase',
+  refund: 'Refund',
+  fee: 'Fee',
+  cash: 'Cash',
+  own_transfer: 'Own transfer',
+  transfer: 'Transfer',
+  income: 'Income',
+  interest: 'Interest',
+}
+
+export type SortedBy = 'user' | 'rule' | 'model' | 'asked' | 'waiting' | null
+/** Who sorted a transaction into its category, or where the assistant stands with it. */
+export function sortedBy(p: Presentation): SortedBy {
+  if (p.category) return p.category.origin
+  if (p.question || p.reading === 'asked') return 'asked'
+  return p.reading === 'waiting' ? 'waiting' : null
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+/** "Today", "Yesterday" or the weekday of an ISO date, against today's date in the reporting timezone. */
+export function dayName(iso: string, today?: string): string {
+  const at = Date.parse(iso + 'T00:00:00Z')
+  if (Number.isNaN(at)) return ''
+  const days = today ? (Date.parse(today + 'T00:00:00Z') - at) / 86_400_000 : NaN
+  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : WEEKDAYS[new Date(at).getUTCDay()]!
 }
 
 /** Consecutive transactions of one date, in the server's order (the feed never re-sorts). */

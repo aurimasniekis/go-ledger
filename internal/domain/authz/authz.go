@@ -91,6 +91,11 @@ const (
 	// source of every value, and changing the ones no configuration layer pins.
 	// Administrators only. Secrets are never readable through it.
 	ResourceSettings Resource = "settings"
+	// ResourceSorting is what sorts transactions (ADR-0122, ADR-0123): the
+	// sorting rules, their runs and what each changed. Administrators only: a
+	// rule holds words of bank text. Starting the assistant also needs
+	// integrations:write, because it sends data out of Ledger.
+	ResourceSorting Resource = "sorting"
 	// ResourceTokens is every user's API tokens: listing and revoking them
 	// (task A4). A user manages their own tokens with a session, whatever
 	// their role; this grant is for administering everyone's.
@@ -123,6 +128,7 @@ var vocabulary = []ResourceInfo{
 	{Name: ResourceRates, Description: "Cached exchange rates with provider, source, rate date and freshness; write asks the rate provider for fresh rates.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceRules, Description: "Matching rules: expressions that may hold bank-text fragments, so administrators only.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceSettings, Description: "Runtime settings (reporting, banking, rates, sign-in, MCP, logging, alerts and more): read them with the source of each value, and change those no configuration layer pins.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
+	{Name: ResourceSorting, Description: "Sorting rules, the runs of the rules and the assistant, and what each run changed. Starting the assistant also needs integrations:write.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceTokens, Description: "Every user's API tokens: list them and revoke them. Never the tokens themselves.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceUsers, Description: "User accounts, their roles and whether they are disabled.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 }

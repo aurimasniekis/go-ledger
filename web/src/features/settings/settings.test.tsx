@@ -94,7 +94,7 @@ describe('settings list', () => {
     })
     renderApp('/settings')
     const sorting = await screen.findByRole('region', { name: 'Sorting' })
-    expect(within(sorting).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/settings/merchants', '/settings/model-providers'])
+    expect(within(sorting).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/settings/assistant', '/settings/merchants', '/settings/model-providers'])
     for (const name of ['Money and banks', 'People and access', 'This installation']) expect(screen.queryByRole('region', { name })).not.toBeInTheDocument()
     expect(calls.some((c) => c.path === '/api/v1/rates/status')).toBe(false)
   })
