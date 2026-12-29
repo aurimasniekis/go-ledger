@@ -278,7 +278,7 @@ function HowItWorks({ alerts }: { alerts: boolean }) {
     ? [
         [Bell, "An alert is Ledger's own notice about your data, worded from its facts."],
         [Bot, 'Wording a model adds is labelled with its provider and model and never replaces the message.'],
-        [BellOff, 'An alert closes by itself once it is no longer true.'],
+        [BellOff, 'An alert closes by itself once it no longer applies.'],
       ]
     : [
         [Sparkles, "A suggestion is a model's proposal: nothing is assigned until you accept it or give your own answer."],

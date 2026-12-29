@@ -45,6 +45,9 @@ const TONE: Record<AlertKind, { Icon: LucideIcon; tone: string }> = {
   job_failing: { Icon: CircleAlert, tone: 'bg-status-overdue-bg text-status-overdue' },
 }
 
+/** A cost that became a commitment is still paid, so its alert does not say that it stopped being true. */
+const RESOLVED = (kind: AlertKind) => (kind === 'recurring_found' ? 'Resolved' : 'Resolved: no longer true')
+
 /** How often a proposed cost repeats, in words. */
 const every = (n: number) => (n === 1 ? 'Every month' : n === 12 ? 'Every year' : `Every ${n} months`)
 
@@ -220,7 +223,7 @@ export function AlertCard({
               a.state !== 'open' && (
                 <span data-state={a.state} className="inline-flex items-center gap-1 rounded-sm border border-border px-1.5 py-0.5 text-xs font-medium">
                   <BellOff aria-hidden className="size-3.5" />
-                  {a.state === 'dismissed' ? 'Dismissed' : 'Resolved: no longer true'}
+                  {a.state === 'dismissed' ? 'Dismissed' : RESOLVED(a.kind)}
                 </span>
               )
             )}
@@ -253,7 +256,7 @@ export function AlertCard({
           {result.text}
         </div>
       ) : (
-        gone && a.state === 'open' && <p role="status" className="mt-2 text-small text-muted-foreground">It was closed elsewhere or is no longer true. Nothing was done from this card.</p>
+        gone && a.state === 'open' && <p role="status" className="mt-2 text-small text-muted-foreground">It was closed elsewhere or {a.kind === 'recurring_found' ? 'the cost is no longer proposed' : 'is no longer true'}. Nothing was done from this card.</p>
       )}
     </article>
   )

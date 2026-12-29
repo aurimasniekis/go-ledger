@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
@@ -52,7 +53,8 @@ func (s *Store) Texts(ctx context.Context) (map[banking.TransactionID]proposals.
 	out := map[banking.TransactionID]proposals.Text{}
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, "SELECT t.id, coalesce(t.counterparty_name, ''), coalesce(t.raw_description, ''),"+
-			" EXISTS (SELECT 1 FROM payment_matches m WHERE m.transaction_id = t.id AND m.state = 'confirmed'),"+
+			" (SELECT group_concat(DISTINCT o.commitment_id) FROM payment_matches m JOIN commitment_occurrences o ON o.id = m.occurrence_id"+
+			" WHERE m.transaction_id = t.id AND m.state = 'confirmed'),"+
 			" t.account_id, coalesce(t.booking_date, t.value_date, t.transaction_date), t.source_amount, t.source_currency FROM bank_transactions t")
 		if err != nil {
 			return err
@@ -61,7 +63,8 @@ func (s *Store) Texts(ctx context.Context) (map[banking.TransactionID]proposals.
 		for rows.Next() {
 			var id, date, amount, currency string
 			var t proposals.Text
-			if err := rows.Scan(&id, &t.Counterparty, &t.Description, &t.Matched, &t.AccountID, &date, &amount, &currency); err != nil {
+			var paidFor sql.NullString
+			if err := rows.Scan(&id, &t.Counterparty, &t.Description, &paidFor, &t.AccountID, &date, &amount, &currency); err != nil {
 				return err
 			}
 			if date != "" {
@@ -71,6 +74,9 @@ func (s *Store) Texts(ctx context.Context) (map[banking.TransactionID]proposals.
 			}
 			if t.Amount, err = money.Parse(amount, currency); err != nil {
 				return fmt.Errorf("proposals: amount of %s: %w", id, err)
+			}
+			if paidFor.Valid {
+				t.PaidFor = strings.Split(paidFor.String, ",")
 			}
 			out[banking.TransactionID(id)] = t
 		}

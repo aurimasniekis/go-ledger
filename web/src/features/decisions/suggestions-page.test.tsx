@@ -326,6 +326,20 @@ describe('alerts', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent).filter((t) => t !== 'How alerts work')).toEqual(['Overdue with no matched payment', 'Budget over', 'New recurring cost found'])
   })
 
+  it('does not say a recurring cost that closed stopped being true', async () => {
+    const user = userEvent.setup()
+    alerts = [
+      alert('a', { kind: 'recurring_found', object_type: 'merchant', object_id: 'm-1', state: 'resolved', closed_at: '2026-11-22T10:00:00Z' }),
+      alert('b', { state: 'resolved', closed_at: '2026-11-22T10:00:00Z' }),
+    ]
+    start('/alerts')
+    await user.click(await screen.findByRole('button', { name: 'Closed' }))
+    const cost = await screen.findByRole('article', { name: /New recurring cost found/ })
+    expect(within(cost).getByText('Resolved')).toBeInTheDocument()
+    expect(cost).not.toHaveTextContent('no longer true')
+    expect(screen.getByRole('article', { name: /Overdue/ })).toHaveTextContent('Resolved: no longer true')
+  })
+
   it('hides the figures of an alert in Ghost mode', async () => {
     setGhost(true)
     alerts = [alert('a', { message: '139.50 EUR is outstanding.' })]

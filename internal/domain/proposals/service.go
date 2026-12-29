@@ -2,6 +2,7 @@ package proposals
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
@@ -16,12 +17,13 @@ import (
 // yearly series.
 const historyMonths = 37
 
-// Text is what the bank wrote about a payment, and whether a confirmed payment
-// match already says what it paid.
+// Text is what the bank wrote about a payment, and what confirmed payment
+// matches say it paid.
 type Text struct {
 	Counterparty string
 	Description  string
-	Matched      bool
+	// PaidFor are the commitments it is a confirmed payment of.
+	PaidFor []string
 	// The bank's facts a proposal lists beside the text.
 	AccountID banking.AccountID
 	Date      calendar.Date
@@ -61,30 +63,42 @@ type Service struct {
 }
 
 // payments returns the outgoing payments that count and that no commitment is
-// known to have been paid with.
-func (s Service) payments(ctx context.Context, today calendar.Date) ([]Payment, error) {
+// known to have been paid with, and the payments of the series a running
+// commitment is confirmed to have been paid with: those it names, and those
+// that make a series with one of them.
+func (s Service) payments(ctx context.Context, today calendar.Date, cs []commitments.Commitment) ([]Payment, map[banking.TransactionID]bool, error) {
 	m, err := today.YearMonth().AddMonths(-historyMonths)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	facts, err := s.Facts.Facts(ctx, m.First(), today)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	texts, err := s.Texts.Texts(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	resolved, err := s.Merchants.AllResolved(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	running := map[string]bool{}
+	for _, c := range cs {
+		running[c.ID] = !ended(c, today)
+	}
+	paid := map[banking.TransactionID]bool{}
+	for id, t := range texts {
+		if slices.ContainsFunc(t.PaidFor, func(c string) bool { return running[c] }) {
+			paid[id] = true
+		}
 	}
 	names := map[string]string{}
-	var out []Payment
+	var out, all []Payment
 	transfers := cashflow.FindTransfers(facts.Rows)
 	for _, r := range facts.Rows {
 		t := texts[r.ID]
-		if !transfers.Counts(r) || r.Amount.Sign() >= 0 || t.Matched {
+		if !transfers.Counts(r) || r.Amount.Sign() >= 0 {
 			continue
 		}
 		p := Payment{ID: r.ID, Date: r.Date, Amount: r.Amount.Abs()}
@@ -92,7 +106,7 @@ func (s Service) payments(ctx context.Context, today calendar.Date) ([]Payment, 
 			if _, ok := names[id]; !ok {
 				e, err := s.Merchants.GetEntity(ctx, id)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				names[id] = e.DisplayName
 			}
@@ -104,11 +118,31 @@ func (s Service) payments(ctx context.Context, today calendar.Date) ([]Payment, 
 			}
 			p.Key, p.Name = aliasKey(name), name
 		}
-		if p.Key != "" {
+		if p.Key == "" {
+			continue
+		}
+		all = append(all, p)
+		if len(t.PaidFor) == 0 {
 			out = append(out, p)
 		}
 	}
-	return out, nil
+	for _, series := range Detect(all, today) {
+		if sharesPayment(series, paid) {
+			for _, p := range series.Payments {
+				paid[p.ID] = true
+			}
+		}
+	}
+	return out, paid, nil
+}
+
+// sharesPayment reports whether one of the series' payments is in the set.
+func sharesPayment(s Series, ids map[banking.TransactionID]bool) bool {
+	return slices.ContainsFunc(s.Payments, func(p Payment) bool { return ids[p.ID] })
+}
+
+func ended(c commitments.Commitment, today calendar.Date) bool {
+	return c.EndDate != nil && c.EndDate.Before(today)
 }
 
 // aliasKey is [merchants.AliasKey], empty for a name that makes none.
@@ -120,57 +154,17 @@ func aliasKey(name string) string {
 	return k
 }
 
-// covered reports whether a recorded commitment already stands for the series:
-// one of a similar amount under the payee's name, or, under any name, one of
-// exactly the amount that falls due as often and at the time the payments are
-// made. paid is the date of the latest payment, zero when not known.
-func covered(s Series, paid calendar.Date, cs []commitments.Commitment, today calendar.Date) bool {
+// covered reports whether a recorded commitment stands for the series by name:
+// one of a similar amount under the payee's name. A commitment of another name
+// stands for a series only through a confirmed payment of it.
+func covered(s Series, cs []commitments.Commitment, today calendar.Date) bool {
 	name := aliasKey(s.Name)
 	for _, c := range cs {
-		if c.EndDate != nil && c.EndDate.Before(today) || !Same(c.Amount, s.Amount) {
+		if ended(c, today) || !Same(c.Amount, s.Amount) {
 			continue
 		}
 		other := aliasKey(c.Name)
 		if name != "" && other != "" && (strings.Contains(name, other) || strings.Contains(other, name)) {
-			return true
-		}
-		if exact(c.Amount, s.Amount) && !paid.IsZero() && dueAsPaid(c.Schedule, s.EveryMonths, paid) {
-			return true
-		}
-	}
-	return false
-}
-
-func exact(a, b money.Money) bool {
-	n, err := a.Cmp(b)
-	return err == nil && n == 0
-}
-
-// dueDays is how far from its due day a payment may be made and still be read
-// as that commitment's, under another name.
-const dueDays = 3
-
-// dueAsPaid reports whether the schedule falls due every given number of
-// months, within [dueDays] of the day (and, yearly, in the month) paid.
-func dueAsPaid(s commitments.Schedule, every int, paid calendar.Date) bool {
-	months := s.Interval
-	if s.Frequency == commitments.FrequencyAnnual {
-		months = 12
-	}
-	if months != every {
-		return false
-	}
-	// The due date nearest the payment, also across a month's end.
-	for _, shift := range []int{-1, 0, 1} {
-		ym, err := paid.YearMonth().AddMonths(shift)
-		if err != nil || s.Frequency == commitments.FrequencyAnnual && ym.First().Month() != s.Month {
-			continue
-		}
-		due, err := ym.First().AddDays(min(s.Day, ym.Last().Day()) - 1)
-		if err != nil {
-			continue
-		}
-		if days := due.DaysUntil(paid); days >= -dueDays && days <= dueDays {
 			return true
 		}
 	}
@@ -199,17 +193,17 @@ func (s Service) commitments(ctx context.Context) ([]commitments.Commitment, err
 // proposal, newest first. An open proposal that a recorded commitment now
 // stands for, or whose payments no longer count, is left out.
 func (s Service) Refresh(ctx context.Context, today calendar.Date) ([]Proposal, error) {
-	ps, err := s.payments(ctx, today)
+	cs, err := s.commitments(ctx)
 	if err != nil {
 		return nil, err
 	}
-	cs, err := s.commitments(ctx)
+	ps, paid, err := s.payments(ctx, today, cs)
 	if err != nil {
 		return nil, err
 	}
 	var found []Series
 	for _, series := range Detect(ps, today) {
-		if !covered(series, series.Payments[len(series.Payments)-1].Date, cs, today) {
+		if !sharesPayment(series, paid) && !covered(series, cs, today) {
 			found = append(found, series)
 		}
 	}
@@ -225,28 +219,23 @@ func (s Service) Refresh(ctx context.Context, today calendar.Date) ([]Proposal, 
 		return nil, err
 	}
 	// The payments that still count and that no commitment was paid with.
-	dates := map[banking.TransactionID]calendar.Date{}
+	counted := map[banking.TransactionID]bool{}
 	for _, p := range ps {
-		dates[p.ID] = p.Date
+		counted[p.ID] = true
 	}
 	out := all[:0]
 	for _, p := range all {
-		var last calendar.Date
-		if n := len(p.TransactionIDs); n > 0 {
-			last = dates[p.TransactionIDs[n-1]]
-		}
 		// An open proposal whose payments no longer count (own transfers, or
 		// matched since) is left out; it is back when they count again.
-		counting := 0
+		counting, confirmed := 0, false
 		for _, id := range p.TransactionIDs {
-			if _, ok := dates[id]; ok {
+			if counted[id] {
 				counting++
 			}
+			confirmed = confirmed || paid[id]
 		}
-		if p.State == StateOpen && len(p.TransactionIDs) > 0 && counting < 2 {
-			continue
-		}
-		if p.State == StateOpen && covered(Series{Name: p.Name, Amount: p.Amount, EveryMonths: p.EveryMonths}, last, cs, today) {
+		if p.State == StateOpen && (confirmed || len(p.TransactionIDs) > 0 && counting < 2 ||
+			covered(Series{Name: p.Name, Amount: p.Amount}, cs, today)) {
 			continue
 		}
 		out = append(out, p)
