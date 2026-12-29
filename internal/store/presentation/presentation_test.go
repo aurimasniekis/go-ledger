@@ -215,7 +215,7 @@ func TestResetRestoresTheAutomaticValue(t *testing.T) {
 	at := store.Timestamp{Time: t0}
 	const run = "01JZ0000000000000000000001"
 	f.exec("INSERT INTO sorting_runs (id, kind, trigger, state, planned, started_by_kind, started_by_via, started_at, ended_at) VALUES (?, 'assistant', 'refresh', 'finished', 1, 'system', 'system', ?, ?)", run, at, at)
-	f.exec("INSERT INTO sorting_changes (run_id, transaction_id, field, after_value, source) VALUES (?, ?, 'title', '\"Rent\"', 'assistant:1')", run, id)
+	f.exec("INSERT INTO sorting_changes (run_id, transaction_id, field, after_value, source) VALUES (?, ?, 'title', '[{\"value\":\"Rent\",\"origin\":\"model\",\"source\":\"assistant:1\"}]', 'assistant:1')", run, id)
 	_, err := f.st.ApplyAutomatic(f.ctx, audit.System, id, auto(organisation.OriginModel, "assistant:1", "Rent"))
 	f.must(err)
 	_, err = f.st.Set(f.ctx, alice, id, presentation.FieldTitle, "Our flat")

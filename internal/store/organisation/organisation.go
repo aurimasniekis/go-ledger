@@ -1072,13 +1072,63 @@ func restoreCategory(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef
 	if err != nil || last["replaced"] == "" {
 		return err
 	}
-	id := last["replaced"]
-	if _, err := getDef(ctx, tx, organisation.KindCategory, id); errors.Is(err, resource.ErrNotFound) {
+	was, ok, err := stillGiven(ctx, tx, obj, "category", given{last["replaced"], organisation.Origin(last["replaced_origin"]), last["replaced_source"], false})
+	if err != nil || !ok {
+		return err
+	}
+	if _, err := getDef(ctx, tx, organisation.KindCategory, was.Value); errors.Is(err, resource.ErrNotFound) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	return upsertCategory(ctx, tx, obj, &id, organisation.Origin(last["replaced_origin"]), last["replaced_source"], audit.Actor{Kind: audit.ActorSystem}, at)
+	return upsertCategory(ctx, tx, obj, &was.Value, was.Origin, was.Source, audit.Actor{Kind: audit.ActorSystem}, at)
+}
+
+// given is an automatic value, as the history of the sorting runs holds it
+// (sorting_changes, ADR-0122).
+type given struct {
+	Value     string              `json:"value"`
+	Origin    organisation.Origin `json:"origin"`
+	Source    string              `json:"source"`
+	Inherited bool                `json:"inherited"`
+}
+
+// stillGiven says what to bring back for an automatic value a person's decision
+// replaced. A sorting run that wrote the value may have been undone since (the
+// undo left the person's decision alone): then it is what that undo would have
+// put back, the run's earlier value or nothing. A value no run wrote comes back
+// as it was.
+func stillGiven(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef, field string, v given) (given, bool, error) {
+	if obj.Type != organisation.ObjectTransaction {
+		return v, true, nil
+	}
+	for seen := map[given]bool{}; !seen[v]; {
+		seen[v] = true
+		var before sql.Null[string]
+		var takenBack bool
+		err := tx.QueryRowContext(ctx, "SELECT c.before_value, c.undone = 1 OR r.undone_at IS NOT NULL FROM sorting_changes c JOIN sorting_runs r ON r.id = c.run_id"+
+			" WHERE c.transaction_id = ? AND c.field = ? AND EXISTS (SELECT 1 FROM json_each(c.after_value) WHERE json_extract(value, '$.value') = ? AND json_extract(value, '$.source') = ?)"+
+			" ORDER BY r.started_at DESC, r.id DESC LIMIT 1", obj.ID, field, v.Value, v.Source).Scan(&before, &takenBack)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !takenBack) {
+			return v, true, nil
+		}
+		if err != nil {
+			return v, false, err
+		}
+		var was []given
+		if before.Valid {
+			if err := json.Unmarshal([]byte(before.V), &was); err != nil {
+				return v, false, err
+			}
+		}
+		// One value for a category; for labels, the one of the same label.
+		i := slices.IndexFunc(was, func(g given) bool { return field != "labels" || g.Value == v.Value })
+		if i < 0 || !was[i].Origin.Automatic() || was[i].Inherited {
+			break
+		}
+		v = was[i]
+	}
+	return v, false, nil
 }
 
 // ResetAutomaticCategory resets an object's own category only while it is
@@ -1287,7 +1337,12 @@ func (s *Store) RestoreLabel(ctx context.Context, actor audit.Actor, obj organis
 			return err
 		}
 		if last["replaced"] != "" {
-			err = upsertLabel(ctx, tx, obj, labelID, false, organisation.Origin(last["replaced_origin"]), last["replaced_source"], audit.Actor{Kind: audit.ActorSystem}, now)
+			var was given
+			var ok bool
+			was, ok, err = stillGiven(ctx, tx, obj, "labels", given{labelID, organisation.Origin(last["replaced_origin"]), last["replaced_source"], false})
+			if err == nil && ok {
+				err = upsertLabel(ctx, tx, obj, labelID, false, was.Origin, was.Source, audit.Actor{Kind: audit.ActorSystem}, now)
+			}
 		} else {
 			var e effective
 			if e, err = loadEffective(ctx, tx, obj); err != nil {
