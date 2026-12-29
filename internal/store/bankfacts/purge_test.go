@@ -151,6 +151,10 @@ func TestPurgeRemovesDetailsAndFeeLinks(t *testing.T) {
 		"INSERT INTO sorting_runs (id, kind, trigger, state, planned, started_by_kind, started_by_via, started_at, ended_at) VALUES ('" + run + "', 'rules', 'person', 'finished', 1, 'system', 'system', '" + at + "', '" + at + "')",
 		fmt.Sprintf("INSERT INTO sorting_changes VALUES ('%s', '%s', 'kind', NULL, '\"purchase\"', 'rule:test', 0)", run, here.ID),
 		fmt.Sprintf("INSERT INTO assistant_answers (transaction_id, outcome, answered_at) VALUES ('%s', 'unsure', '%s')", here.ID, at),
+		// Open alerts about a purged transaction and the bank's own refresh job; one about another bank's payment stays.
+		alertRow("0431", "charged_twice", "transaction", string(here.ID)),
+		alertRow("0432", "job_failing", "job", "bank_refresh:"+string(conn.ID)),
+		alertRow("0433", "charged_twice", "transaction", string(there)),
 		fmt.Sprintf(proposal, gone, "open"), fmt.Sprintf(proposal, kept, "open"), fmt.Sprintf(proposal, dismissed, "dismissed"),
 		fmt.Sprintf("INSERT INTO commitment_proposal_transactions VALUES ('%s', '%s'), ('%s', '%s'), ('%s', '%s'), ('%s', '%s')", gone, here.ID, kept, here.ID, kept, there, dismissed, here.ID),
 	} {
@@ -175,4 +179,13 @@ func TestPurgeRemovesDetailsAndFeeLinks(t *testing.T) {
 	if n := e.count("commitment_proposals WHERE id = '" + gone + "'"); n != 0 {
 		t.Error("an open proposal without payments was kept")
 	}
+	if plan.ResolvedAlerts != 2 || e.count("alerts WHERE state = 'resolved'") != 2 || e.count("alerts WHERE state = 'open' AND object_id = '"+string(there)+"'") != 1 {
+		t.Errorf("alerts resolved: %d", plan.ResolvedAlerts)
+	}
+}
+
+// alertRow is an open alert about an object.
+func alertRow(id, kind, objectType, objectID string) string {
+	return fmt.Sprintf("INSERT INTO alerts (id, kind, object_type, object_id, dedupe_key, facts, message, state, created_at)"+
+		" VALUES ('01JZ000000000000000000%s', '%s', '%s', '%s', '%[1]s', '{}', 'Look.', 'open', '2026-11-01T09:00:00.000000000Z')", id, kind, objectType, objectID)
 }
