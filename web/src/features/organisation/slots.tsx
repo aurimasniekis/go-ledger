@@ -1,5 +1,5 @@
+import { SpendingNote } from '@/features/spending/spending-note'
 import type { Definition } from './types'
 
-/** Reserved: what a category or label cost lately, at the end of its row on the organisation page. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export const SpendingSlot = (_: { d: Definition }) => null
+/** What a category or label cost lately, at the end of its row on the organisation page. */
+export const SpendingSlot = ({ d }: { d: Definition }) => <SpendingNote d={d} />

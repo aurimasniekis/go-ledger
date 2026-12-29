@@ -64,7 +64,7 @@ export function Mark({ look, by, size: mark = 'md' }: { look: Look | undefined; 
 export function LineLink({ line, by, month, from, children }: { line: SpendingLine; by: GroupBy; month: string; from?: string; children: ReactNode }) {
   if (line.kind) return <>{children}</>
   return (
-    <Link to="/spending/$group/$id" params={{ group: by, id: lookOfLine(line)?.id ?? 'none' }} search={{ month, ...(from && from !== month ? { from } : {}) }} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <Link to="/spending/$group/$id" params={{ group: by, id: lookOfLine(line)?.id ?? 'none' }} search={{ month, currency: line.money_out.currency, ...(from && from !== month ? { from } : {}) }} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       {children}
     </Link>
   )

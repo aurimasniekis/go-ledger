@@ -2,11 +2,12 @@ import { Workflow } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
+import { ContractNote } from '@/features/spending/contract-note'
 import { openRule } from '@/features/sorting/rule-store'
 import type { BankTransaction } from './types'
 
 // Places in the transaction panel that other work fills: what Ledger may remember from a correction, and the contract a
-// payment belongs to, which is empty until then.
+// payment belongs to.
 
 /** Under what sorted the payment: a rule from the category the person chose, "Always do this" (ADR-0123). */
 export function RememberSlot({ t }: { t: BankTransaction }) {
@@ -24,7 +25,9 @@ export function RememberSlot({ t }: { t: BankTransaction }) {
 }
 
 /** Beside the commitment: the contract this payment is part of (ADR-0124). */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function ContractSlot(_: { t: BankTransaction }) {
-  return null
+export function ContractSlot({ t }: { t: BankTransaction }) {
+  if (t.matches_redacted) return null
+  return (t.matches ?? []).map((m) =>
+    m.state === 'confirmed' && m.commitment_id ? <ContractNote key={m.id} link={{ ...m, commitment_id: m.commitment_id }} /> : null,
+  )
 }

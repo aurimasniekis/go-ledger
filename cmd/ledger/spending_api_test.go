@@ -112,6 +112,10 @@ func TestSpendingAPI(t *testing.T) {
 	if money(rec["year"]) != "3600.00 EUR" || money(rec["average_month"]) != "300.00 EUR" {
 		t.Errorf("recurring: %v", rec)
 	}
+	upcoming := asMap(t, rec["upcoming"])
+	if money(upcoming["total"]) != "300.00 EUR" || len(upcoming["items"].([]any)) != 1 {
+		t.Errorf("upcoming: %v", upcoming)
+	}
 	ok(200, "GET", "/api/v1/recurring-costs?group_by=label", "")
 	ok(204, "DELETE", contract, "", "If-Match", `"2"`)
 

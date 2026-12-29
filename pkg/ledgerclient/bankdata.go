@@ -424,6 +424,10 @@ type BankTransactionFilter struct {
 	Origins []string
 	// Counted keeps what the cash flow counts (true) or the others (false).
 	Counted *bool
+	// SetApart keeps cash and payments read as own transfers (true) or the others (false).
+	SetApart *bool
+	// Currency keeps the amounts in this currency.
+	Currency string
 	// Countable keeps the transactions that count as a payment (booked, still reported and not superseded) when true, the others when false; nil keeps both (ADR-0105).
 	Countable *bool
 	// MerchantIDs keeps transactions whose resolved merchant is one of these
@@ -453,6 +457,8 @@ func (f BankTransactionFilter) filters(q url.Values) {
 	addAll(q, "reading", f.Readings)
 	addAll(q, "origin", f.Origins)
 	addBool(q, "counted", f.Counted)
+	addBool(q, "set_apart", f.SetApart)
+	setIf(q, "currency", f.Currency)
 	addAll(q, "merchant_id", f.MerchantIDs)
 	setIf(q, "q", f.Search)
 }

@@ -2890,6 +2890,10 @@ List imported bank transactions, newest first by date (booking date, else value 
       "description": "true lists what the cash flow counts: countable transactions the person did not mark as their own transfer; false lists the others.",
       "type": "boolean"
     },
+    "currency": {
+      "description": "Only amounts in this currency (ISO 4217).",
+      "type": "string"
+    },
     "cursor": {
       "description": "The next_cursor of the previous page; valid only with the same filters.",
       "type": "string"
@@ -3016,6 +3020,10 @@ List imported bank transactions, newest first by date (booking date, else value 
       "description": "true lists transactions the provider still reports, false those it stopped returning.",
       "type": "boolean"
     },
+    "set_apart": {
+      "description": "true lists cash and payments read as own transfers, which spending by category or merchant sets apart; false lists the others.",
+      "type": "boolean"
+    },
     "status": {
       "description": "Only these booking statuses.",
       "items": {
@@ -3086,6 +3094,10 @@ Count the imported bank transactions the list_bank_transactions filters select: 
     "counted": {
       "description": "true lists what the cash flow counts: countable transactions the person did not mark as their own transfer; false lists the others.",
       "type": "boolean"
+    },
+    "currency": {
+      "description": "Only amounts in this currency (ISO 4217).",
+      "type": "string"
     },
     "date[gte]": {
       "description": "Only transactions placed on or after this date (YYYY-MM-DD).",
@@ -3191,6 +3203,10 @@ Count the imported bank transactions the list_bank_transactions filters select: 
     },
     "reported": {
       "description": "true lists transactions the provider still reports, false those it stopped returning.",
+      "type": "boolean"
+    },
+    "set_apart": {
+      "description": "true lists cash and payments read as own transfers, which spending by category or merchant sets apart; false lists the others.",
       "type": "boolean"
     },
     "status": {

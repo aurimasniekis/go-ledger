@@ -449,6 +449,8 @@ export interface Column {
   /** The column's figures as text, amounts already formatted: read out, and listed for screen readers. */
   readout: string
   strong?: boolean
+  /** A figure under the axis label, already formatted; shown where the columns are wide enough. */
+  under?: string
 }
 
 /**
@@ -509,6 +511,7 @@ export function ColumnChart({ name, columns, line, className }: { name: string; 
             <span key={c.key} className={cn('min-w-0 overflow-hidden', c.strong && 'font-bold text-foreground')}>
               <span className="sm:hidden">{c.short}</span>
               <span className="max-sm:hidden">{c.label}</span>
+              {c.under && <span className="block tabular-nums max-xl:hidden">{c.under}</span>}
             </span>
           ))}
         </div>

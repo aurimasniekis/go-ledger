@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowDownRight, ArrowUpRight, ChartColumn, ChevronRight } from 'lucide-react'
 import { Section, Card, cardLinkClass } from '@/components/card'
@@ -7,13 +8,15 @@ import { EmptyState } from '@/components/state-panels'
 import { ColumnChart, LineChart } from '@/components/charts'
 import { Amount } from '@/components/formatted'
 import { Money } from '@/components/money'
+import { NamedIcon } from '@/components/marks'
+import { SegmentedControl } from '@/components/segmented-control'
 import { formatAmount, formatCount } from '@/lib/format'
 import { useGhost } from '@/lib/ghost'
 import { holds, useMe } from '@/lib/auth'
 import { monthLabel, shiftMonth } from '@/features/month/month'
 import { BudgetRow } from '@/features/budgets/budget-row'
 import { useBudgets, useSpending } from './api'
-import { daysIn, fillOf, KIND_NAMES, largest, monthName, shortMonth, size } from './model'
+import { daysIn, fillOf, KIND_NAMES, largest, lineName, lookOfLine, monthName, shortMonth, size } from './model'
 import { CurrencyPick, LineList, MonthNav, SpendingTabs } from './parts'
 import type { Budget, GroupBy, Spending, SpendingCurrency, SpendingLine } from './types'
 
@@ -64,15 +67,22 @@ function Hero({ data, cur, month, current }: { data: Spending; cur: SpendingCurr
 }
 
 const STACK = 5
+const PLACES = ['blue', 'violet', 'cyan', 'green', 'orange']
 
-function TwelveMonths({ cur, month }: { cur: SpendingCurrency; month: string }) {
+function TwelveMonths({ cur: categories, month, canMerchants }: { cur: SpendingCurrency; month: string; canMerchants: boolean }) {
   useGhost()
+  // Labels overlap, so they are never stacked.
+  const [by, setBy] = useState<'category' | 'merchant'>('category')
+  const merchants = useSpending(shiftMonth(month, -11), month, 'merchant', by === 'merchant')
+  const cur = by === 'merchant' ? (merchants.data?.currencies.find((c) => c.currency === categories.currency) ?? { ...categories, lines: [] }) : categories
   const top = cur.lines.filter((l) => !l.parent_id && size(l.money_out) > 0).slice(0, STACK)
+  // Merchants have no colour of their own: they take one by their place.
+  const colors = top.map((l, i) => fillOf(by === 'merchant' ? { ...lookOfLine(l)!, color: PLACES[i] } : lookOfLine(l)))
   const columns = cur.months.map((m, i) => {
-    const parts = top.map((l) => ({ key: l.category!.id, value: size(l.months[i]?.money_out), color: fillOf(l.category) }))
+    const parts = top.map((l, n) => ({ key: lookOfLine(l)!.id, value: size(l.months[i]?.money_out), color: colors[n]! }))
     // The rest is drawn only, never written: the difference of two geometry numbers.
     const rest = Math.max(0, size(m.money_out) - parts.reduce((s, p) => s + p.value, 0))
-    const named = top.filter((l) => size(l.months[i]?.money_out) > 0).map((l) => `${l.category!.name} ${formatAmount(l.months[i]!.money_out.amount)}`)
+    const named = top.filter((l) => size(l.months[i]?.money_out) > 0).map((l) => `${lineName(l, by)} ${formatAmount(l.months[i]!.money_out.amount)}`)
     return {
       key: m.month,
       label: shortMonth(m.month),
@@ -83,13 +93,29 @@ function TwelveMonths({ cur, month }: { cur: SpendingCurrency; month: string }) 
     }
   })
   return (
-    <Section title="Twelve months" className="lg:col-span-7">
-      <ColumnChart name={`Money spent in each of the twelve months to ${monthLabel(month)}, by category, in ${cur.currency}`} columns={columns} />
+    <Section
+      title="Twelve months"
+      className="lg:col-span-7"
+    >
+      {canMerchants && (
+        <SegmentedControl
+          label="Stack the months by"
+          className="mb-3"
+          value={by}
+          onChange={setBy}
+          segments={[
+            { key: 'category', label: 'By category' },
+            { key: 'merchant', label: 'By merchant' },
+          ]}
+        />
+      )}
+      <ColumnChart name={`Money spent in each of the twelve months to ${monthLabel(month)}, by ${by}, in ${cur.currency}`} columns={columns} />
       <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-        {top.map((l) => (
-          <li key={l.category!.id} className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="size-2.5 rounded-[3px]" style={{ backgroundColor: fillOf(l.category) }} />
-            {l.category!.name}
+        {top.map((l, n) => (
+          <li key={lookOfLine(l)!.id} className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="size-2.5 rounded-[3px]" style={{ backgroundColor: colors[n] }} />
+            <NamedIcon name={lookOfLine(l)!.icon} className="size-3.5" />
+            {lineName(l, by)}
           </li>
         ))}
         <li className="inline-flex items-center gap-1.5">
@@ -267,7 +293,7 @@ function Overview({ month: asked, currency, today, grants }: { month?: string; c
                   <LineList lines={categories.slice(0, TOP)} max={largest(categories)} by="category" month={month} sub="usual" />
                   <SetApart cur={cur} />
                 </Section>
-                {yearCur ? <TwelveMonths cur={yearCur} month={month} /> : <div className="lg:col-span-7">{<QueryState query={year} label="the twelve months">{() => null}</QueryState>}</div>}
+                {yearCur ? <TwelveMonths cur={yearCur} month={month} canMerchants={canMerchants} /> : <div className="lg:col-span-7">{<QueryState query={year} label="the twelve months">{() => null}</QueryState>}</div>}
                 {budgets.data ? (
                   <Budgets items={budgets.data.items.filter((b) => b.currency === cur.currency)} month={month} />
                 ) : (

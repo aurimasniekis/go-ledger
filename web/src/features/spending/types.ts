@@ -11,6 +11,8 @@ export interface Look {
   name: string
   color?: string | null
   icon?: string | null
+  /** A merchant's stored logo, served by Ledger. */
+  logo_url?: string | null
 }
 
 export interface Amounts {
@@ -126,6 +128,7 @@ export interface RecurringCosts {
     average_month: Money
     months: { month: string; monthly: Money; less_often: Money; less_often_commitments: string[] }[]
     groups: { key: string | null; group: Look | null; year: Money; average_month: Money; share_permille: number | null; costs: RecurringCost[] }[]
+    upcoming: { total: Money; items: { commitment_id: string; name: string; date: string; amount: Money }[] } | null
   }[]
   notice: string
 }

@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Amount, DateText } from '@/components/formatted'
 import { FormError } from '@/components/form-error'
+import { MerchantMark } from '@/components/marks'
 import { holds } from '@/lib/auth'
 import { splitErrors } from '@/lib/api'
 import { useSave } from '@/lib/saves'
@@ -25,6 +26,7 @@ function ProposalCard({ proposal: p, canWrite }: { proposal: Proposal; canWrite:
   const titleId = 'proposal-' + p.id
   return (
     <li aria-labelledby={titleId} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-card border border-dashed border-primary bg-surface p-4">
+      {p.merchant && <MerchantMark merchant={p.merchant} size="lg" />}
       <div className="min-w-0 flex-1 basis-64">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-link">
           <Sparkles aria-hidden className="size-3.5" />

@@ -18,6 +18,7 @@ func TestQueryKeeps(t *testing.T) {
 		{"without category, has one", Query{CategoryID: Without}, bread, false},
 		{"label", Query{LabelID: "trip"}, bread, true},
 		{"label and another merchant", Query{LabelID: "trip", MerchantID: "n"}, bread, false},
+		{"a label counts cash, as its line does", Query{LabelID: "trip"}, Info{LabelIDs: []string{"trip"}, Kind: KindCash}, true},
 		{"set apart is not in a group", Query{CategoryID: "food"}, Info{CategoryID: "food", Kind: KindCash}, false},
 	} {
 		if got := c.q.keeps(c.info, parents); got != c.want {

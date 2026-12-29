@@ -138,6 +138,23 @@ func TestTransactionPresentation(t *testing.T) {
 		t.Error("counted does not follow countable")
 	}
 
+	// What a spending line leaves out, and one currency at a time.
+	f.call(t, "PUT", "/transactions/"+rent+"/details/kind", `{"value":"cash"}`, admin, 200, nil)
+	if got := list("set_apart=true"); got != rent {
+		t.Errorf("set apart: %s, want %s", got, rent)
+	}
+	if got := list("limit=200&set_apart=false"); strings.Contains(got, rent) || !strings.Contains(got, shop) {
+		t.Errorf("not set apart: %s", got)
+	}
+	cur := bank.tx(t, "RENT 2026-10").Amount.Currency().Code()
+	if got := list("set_apart=true&currency=" + cur); got != rent {
+		t.Errorf("in %s: %s", cur, got)
+	}
+	if got := list("limit=200&currency=JPY"); got != "" {
+		t.Errorf("in JPY: %s", got)
+	}
+	f.call(t, "GET", "/transactions?currency=euros", "", admin, 400, nil)
+
 	// Refusals.
 	for _, c := range []struct {
 		method, path, body string

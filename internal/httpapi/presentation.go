@@ -11,6 +11,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
+	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/presentation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
@@ -394,7 +395,14 @@ var presentationFilterSpecs = map[string]FilterSpec{
 		}
 		return nil
 	}},
-	"counted": {Ops: []FilterOp{OpEq}, Check: checkBool("counted")},
+	"counted":   {Ops: []FilterOp{OpEq}, Check: checkBool("counted")},
+	"set_apart": {Ops: []FilterOp{OpEq}, Check: checkBool("set_apart")},
+	"currency": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+		if _, err := money.ParseCurrency(v); err != nil {
+			return errors.New("currency must be an ISO 4217 code")
+		}
+		return nil
+	}},
 }
 
 // filters reads the filters above into tq. none is true when
@@ -409,6 +417,14 @@ func (p presenter) filters(r *http.Request, q ListQuery, tq *banking.Transaction
 	}
 	if tq.Counted, err = boolFilter(q, "counted"); err != nil {
 		return false, err
+	}
+	if tq.SetApart, err = boolFilter(q, "set_apart"); err != nil {
+		return false, err
+	}
+	if v := q.Filter("currency", OpEq); len(v) > 1 {
+		return false, Validation("currency", "currency must be given once")
+	} else if len(v) == 1 {
+		tq.Currency = v[0]
 	}
 	readings := q.Filter("reading", OpEq)
 	for _, v := range readings {

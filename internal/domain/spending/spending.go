@@ -77,8 +77,8 @@ type Query struct {
 	Currency money.Currency
 	// CategoryID, LabelID and MerchantID keep only the transactions of one
 	// group (a category's children included), or with [Without] those that
-	// have none. Payments set apart are then left out, as they are from the
-	// group's line.
+	// have none. By category or merchant, payments set apart are then left out,
+	// as they are from the group's line.
 	CategoryID, LabelID, MerchantID string
 }
 
@@ -93,7 +93,8 @@ func (q Query) keeps(info Info, parents map[string]string) bool {
 	if !q.narrowed() {
 		return true
 	}
-	if slices.Contains(SetApartKinds(), info.Kind) {
+	// Labels set nothing apart, so a label's own line counts them.
+	if (q.CategoryID != "" || q.MerchantID != "") && slices.Contains(SetApartKinds(), info.Kind) {
 		return false
 	}
 	match := func(want string, g GroupBy) bool {
