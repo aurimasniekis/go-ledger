@@ -3,10 +3,12 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { RelativeTime } from '@/components/relative-time'
+import { useAlertKinds } from '@/features/alerts/api'
 import { useManagedApplications } from '@/features/bank-applications/api'
 import { useDecisionObjects } from '@/features/decision-settings/api'
 import { PROVIDER_NAME } from '@/features/decision-settings/shared'
 import { PROVIDERS } from '@/features/decision-settings/types'
+import { useJobs } from '@/features/jobs/api'
 import { useRatesStatus } from '@/features/rates/api'
 import { useSettingsGroup } from './api'
 import type { SettingsGroup } from './types'
@@ -53,6 +55,18 @@ export function every(duration: string): string {
   return duration
 }
 
+function JobsHint({ text }: { text: string }) {
+  const jobs = useJobs().data
+  if (!jobs) return <>{text}</>
+  const failed = jobs.filter((j) => j.last_run?.state === 'failed').length
+  return <>{jobs.length + ' jobs' + (failed ? ', ' + failed + ' failed' : '')}</>
+}
+
+function AlertsHint({ text }: { text: string }) {
+  const kinds = useAlertKinds().data
+  return <>{kinds ? kinds.filter((k) => k.enabled).length + ' of ' + kinds.length + ' kinds on' : text}</>
+}
+
 function ApplicationsHint({ text }: { text: string }) {
   const count = useManagedApplications().data?.length
   return <>{count === undefined ? text : count + (count === 1 ? ' application' : ' applications')}</>
@@ -83,6 +97,8 @@ export const HINTS: Partial<Record<string, Hint>> = {
   '/settings/exchange-rates': RatesHint,
   '/settings/merchants': fromGroup('merchant_enrichment', (g) => 'Remote service ' + onOff(g.enabled).toLowerCase()),
   '/settings/model-providers': ProvidersHint,
+  '/settings/jobs': JobsHint,
+  '/settings/alerts': AlertsHint,
   '/settings/events': fromGroup('pulse', (g) => (g.enabled ? 'On, to Pulse' : 'Off')),
   '/settings/users': counted('/users', 'user'),
   '/settings/sign-in': fromGroup('auth', (g) => (g['password.enabled'] ? (g.require_2fa ? 'Password and code' : 'Password') : 'Single sign-on only')),

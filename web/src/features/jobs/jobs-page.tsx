@@ -79,7 +79,7 @@ function RunNow({ job, primary }: { job: Job; primary?: boolean }) {
     <div className="flex flex-col items-end gap-1">
       <Button variant={primary ? 'default' : 'outline'} size="sm" className="min-h-11 lg:min-h-9" disabled={!!why || !online || start.isPending} title={why || undefined} onClick={() => start.mutate()}>
         <Play aria-hidden className="size-4" />
-        Run now<span className="sr-only">: {job.title}</span>
+        <span className="whitespace-nowrap">Run now</span><span className="sr-only">: {job.title}</span>
       </Button>
       {primary && why && <p className="text-right text-xs text-muted-foreground">{why}</p>}
       {start.error && (
