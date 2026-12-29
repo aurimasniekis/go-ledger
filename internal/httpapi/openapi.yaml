@@ -15866,8 +15866,22 @@ components:
     Alert:
       type: object
       description: An in-app alert. message is Ledger's own deterministic text; model_text is optional, labelled extra wording.
-      required: [id, kind, object_type, object_id, facts, message, model_text, state, created_at, closed_at, version]
+      required: [id, kind, object_type, object_id, facts, message, subject, model_text, state, created_at, closed_at, version]
       properties:
+        subject:
+          description: What the alert is about, named for a person; null when there is nothing to name or the caller lacks the grant that shows the name elsewhere. Read when the alert is, never stored with it.
+          oneOf:
+            - type: "null"
+            - type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string }
+                commitment_id: { type: string, description: The commitment of a commitment or occurrence alert. }
+                every_months: { type: integer, description: How often a proposed recurring cost repeats. }
+                logo_url: { type: string }
+                icon: { type: string }
+                color: { type: string }
         id:
           $ref: "#/components/schemas/ID"
         kind:

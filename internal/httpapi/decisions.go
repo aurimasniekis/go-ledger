@@ -176,6 +176,9 @@ type alertJSON struct {
 	// Facts are exact values with their currencies, as text.
 	Facts   map[string]string `json:"facts"`
 	Message string            `json:"message"`
+	// Subject names what the alert is about; null when there is nothing to
+	// name or the caller may not be told.
+	Subject *alertSubjectJSON `json:"subject"`
 	// ModelText is null unless a model worded the alert.
 	ModelText *modelTextJSON `json:"model_text"`
 	// State is open, dismissed (a person closed it) or resolved (the
@@ -329,7 +332,7 @@ func writeGate(r *http.Request, objectType string) error {
 // ADR-0065). Suggestions are model output kept apart from assignments: only
 // the person's accept or correct writes one (as the person's own decision),
 // and every action is audited by the stores.
-func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al AlertStore, facts banking.Reader) {
+func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al AlertStore, facts banking.Reader, subjects Deps) {
 	item := SuggestionsPath + "/{id}"
 	// render converts suggestions, with the bank fact of those about a
 	// transaction for a caller that may read transactions. A fact that cannot
@@ -507,8 +510,12 @@ func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al
 			return
 		}
 		out := make([]alertJSON, len(items))
+		names := &alertSubjects{d: subjects}
 		for i, a := range items {
-			out[i] = toAlertJSON(r.Context(), a)
+			if out[i], err = alertJSONWith(r.Context(), names, a); err != nil {
+				WriteError(w, r, Internal(err))
+				return
+			}
 		}
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(a alertJSON) string { return a.ID }))
 	}))
@@ -519,8 +526,13 @@ func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al
 			WriteError(w, r, decisionError(err))
 			return
 		}
+		out, err := alertJSONWith(r.Context(), &alertSubjects{d: subjects}, a)
+		if err != nil {
+			WriteError(w, r, Internal(err))
+			return
+		}
 		SetVersion(w, a.Version)
-		WriteJSON(w, http.StatusOK, toAlertJSON(r.Context(), a))
+		WriteJSON(w, http.StatusOK, out)
 	}))
 
 	s.HandleAPI("POST "+aitem+"/dismiss", Requires(grantDecisionsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -529,8 +541,13 @@ func registerDecisions(s *Server, rd SuggestionReader, act SuggestionActions, al
 			WriteError(w, r, decisionError(err))
 			return
 		}
+		out, err := alertJSONWith(r.Context(), &alertSubjects{d: subjects}, a)
+		if err != nil {
+			WriteError(w, r, Internal(err))
+			return
+		}
 		SetVersion(w, a.Version)
-		WriteJSON(w, http.StatusOK, toAlertJSON(r.Context(), a))
+		WriteJSON(w, http.StatusOK, out)
 	}))
 }
 
