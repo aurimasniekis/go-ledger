@@ -9,7 +9,7 @@ export function MerchantSettingsPage() {
   return (
     <div>
       <PageHeader title="Merchants and logos" description="Where the names and logos of merchants come from, and how categories look." />
-      {integrations && <SettingsGroupSection name="merchant_enrichment" />}
+      {integrations && <SettingsGroupSection name="merchant_enrichment" legend />}
       {integrations && <SettingsGroupSection name="logos" />}
       {holds(grants, 'settings:read') && <SettingsGroupSection name="appearance" />}
     </div>

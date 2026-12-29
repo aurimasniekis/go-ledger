@@ -457,8 +457,11 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	// The rules and the assistant (ADR-0122) run on a stand-in for its session:
 	// no program is fetched or started.
 	f.assistant = &standInAssistant{}
+	// The sorter works in the background, so its runs are stamped by the real clock: the fixture's is the test's to set.
+	sorterRuns := jobs.New(runnerCtx, jobstore.New(db), slog.New(slog.DiscardHandler), time.Now)
+	t.Cleanup(func() { stopRunner(); sorterRuns.Wait() })
 	base, stopSorter := context.WithCancel(ctx)
-	f.sorter = sorter.New(base, sorter.Options{Store: parts.sorting, Program: f.assistant, Jobs: assistantRuns{Runner: f.runner, runs: parts.sorting}, Log: log, Now: clock,
+	f.sorter = sorter.New(base, sorter.Options{Store: parts.sorting, Program: f.assistant, Jobs: assistantRuns{Runner: sorterRuns, runs: parts.sorting}, Log: log, Now: clock,
 		Settings: func() sorter.Settings { return sorterSettings(f.settings.Snapshot()) }, Read: f.assistant.Read})
 	parts.sorter = f.sorter
 	f.sortingStore = parts.sorting

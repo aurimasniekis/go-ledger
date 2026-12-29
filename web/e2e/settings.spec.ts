@@ -40,6 +40,9 @@ const initial = (): Record<string, G> => ({
     version: 2, updated_at: '2026-11-20T10:00:00Z', enabled: false, url: '', api_key_set: true, api_key_set_at: '2026-11-20T10:00:00Z', api_key_source: 'api', api_key_state: 'ok',
     country: '', timeout: '5s', attribution: '', store_logo_ref: false, retention: '720h', sources: { enabled: 'default', url: 'default', api_key: 'api', timeout: 'api' },
   }),
+  // The sections that share the Merchants and logos page.
+  logos: group({ enabled: false, api_key_set: false, sources: { enabled: 'default' } }),
+  appearance: group({ icons: true, sources: { icons: 'default' } }),
 })
 
 async function stub(page: Page, grants = ADMIN, over: Record<string, G> = {}): Promise<Stub> {
@@ -71,7 +74,7 @@ async function stub(page: Page, grants = ADMIN, over: Record<string, G> = {}): P
     })) })))
   await page.route('**/api/v1/settings', (r) =>
     r.fulfill(json(200, { next_cursor: null, items: Object.entries(s.groups).map(([name, g]) => ({
-      group: name, grant: name === 'merchant_enrichment' ? 'integrations' : 'settings', version: g.version, updated_at: g.updated_at, pinned: (g.pinned as string[]).length > 0, apply_state: g.apply_state,
+      group: name, grant: name === 'merchant_enrichment' || name === 'logos' ? 'integrations' : 'settings', version: g.version, updated_at: g.updated_at, pinned: (g.pinned as string[]).length > 0, apply_state: g.apply_state,
     })) })))
   await page.route(/\/api\/v1\/settings\/[a-z_]+$/, async (r) => {
     const req = r.request()

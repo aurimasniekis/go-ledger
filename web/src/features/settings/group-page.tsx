@@ -190,22 +190,24 @@ function GroupPage({ def }: { def: GroupDef }) {
 }
 
 /** A group's form on a page that holds more than it, under a heading of its own. */
-export function SettingsGroupSection({ name, title }: { name: string; title?: string }) {
+export function SettingsGroupSection({ name, title, legend }: { name: string; title?: string; legend?: boolean }) {
   const def = groupDef(name)!
   const q = useSettingsGroup(def.name)
   return (
-    <section aria-label={title ?? def.title} className="mt-6 first:mt-0">
+    // Not a region: the card inside is one already, under the group's own title.
+    <div className="mt-6 first:mt-0">
       <h2 className="text-heading font-semibold">{title ?? def.title}</h2>
       <p className="mb-3 text-small text-muted-foreground">{def.summary}</p>
-      <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} latest={g} />}</QueryState>
-    </section>
+      <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} latest={g} part={title ?? def.title} legend={legend} />}</QueryState>
+    </div>
   )
 }
 
 /** A new zone or currency changes what other screens show. */
 const refreshOthers = (qc: QueryClient) => void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'settings' && q.queryKey[0] !== 'session' && q.queryKey[0] !== 'me' })
 
-function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
+/** `part` names the group on a page that holds several: its side cards then carry the name, and one of them, `legend`, explains the sources. */
+function GroupForm({ def, latest, part, legend }: { def: GroupDef; latest: SettingsGroup; part?: string; legend?: boolean }) {
   const qc = useQueryClient()
   const me = useMe()
   const unread = useUnread(me, 'your permissions')
@@ -644,8 +646,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
             </Section>
           ))}
         </form>
-        <aside aria-label="About these values" className="space-y-4">
-          <Section title="Status">
+        <aside aria-label={part ? `About the values: ${part}` : 'About these values'} className="space-y-4">
+          <Section title={part ? `Status: ${part}` : 'Status'}>
             <p className="flex items-center gap-2 text-sm font-medium">
               {failedApply ? (
                 <Flag tone="error">Not applied</Flag>
@@ -677,14 +679,14 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
               </div>
             )}
           </Section>
-          <Section title="Where values come from">
+          {(!part || legend) && <Section title="Where values come from">
             <dl className="space-y-3 text-xs text-muted-foreground">
               <Origin source="api">Saved on this page. Clear it to go back to the default.</Origin>
               <Origin source={layer}>Your configuration sets it, so it wins and is read-only here.</Origin>
               {def.members.some((m) => sourceOf(m) === 'captured') && <Origin source="captured">Kept from the first start. A value saved here replaces it.</Origin>}
               <Origin source="default">Built into Ledger.</Origin>
             </dl>
-          </Section>
+          </Section>}
         </aside>
       </div>
       {canWrite && count > 0 && (

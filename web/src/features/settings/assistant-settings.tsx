@@ -11,7 +11,7 @@ export function AssistantSettingsPage() {
     <div>
       <PageHeader title="Assistant" description="Who names and sorts your transactions, and what Ledger learns from your choices." />
       {integrations && <AssistantSettingsCard />}
-      {integrations && <SettingsGroupSection name="assistant" title="Connection and limits" />}
+      {integrations && <SettingsGroupSection name="assistant" title="Connection and limits" legend />}
       {holds(grants, 'settings:read') && <SettingsGroupSection name="learning" />}
     </div>
   )
