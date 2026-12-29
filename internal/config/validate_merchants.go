@@ -10,9 +10,10 @@ import (
 )
 
 // resolveMerchantKeyFile reads merchants.enrichment.remote.api_key_file and
-// merchants.logos.api_key_file into their keys, as the OIDC client secret file is read (ADR-0066 point 13): the
-// file layer pins the secret, so a value written through the API does not
-// replace it. The file is read at startup only.
+// merchants.logos.api_key_file into their keys, as the OIDC client secret file
+// is read (ADR-0066 point 13): the file layer pins the secret, so a value
+// written through the API does not replace it. The files are read at startup
+// only.
 func resolveMerchantKeyFile(c *Config, sources map[string]string, readFile func(string) ([]byte, error)) []Problem {
 	r, l := &c.Merchants.Enrichment.Remote, &c.Merchants.Logos
 	return append(resolveSecretFile("merchants.enrichment.remote.api_key", &r.APIKey, r.APIKeyFile, sources, readFile),

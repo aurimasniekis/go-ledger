@@ -442,16 +442,16 @@ shows a letter.
   sends the website set on the merchant and the key, nothing else. A logo is kept in the database and looked at again after 90 days;
   a website without one is asked again after 90 days, one that failed after a day.
 - When the account is out of credits, look-ups pause until the next month; when the key is refused, until a new one is saved. The
-  merchant sources page says so.
-- logo.dev asks commercial users of its free plan for a link, and Ledger shows it on the merchant sources page while logos are on.
+  merchant sources (on the Merchants page) say so.
+- logo.dev asks commercial users of its free plan for a link, and Ledger shows it with the merchant sources while logos are on.
 
 ## The settings screens (web UI)
 
 Administrators with `settings:read` or `integrations:read` see **Settings** at the foot of the navigation rail (on phones: More, Settings; `/admin/settings`),
 as [ADR-0108](decisions/0108-settings-screens-bento.md) lays it out. The index lists every settings page the caller can read in three cards and speaks up only for
 an exception: some values pinned, not applied, restart needed, the last rate refresh failed. Each group has a page (`/admin/settings/{group}`) for
-`reporting`, `banking`, `rates` (shown as "Exchange-rate provider"), `merchant_enrichment`, `auth`, `oidc`, `pulse`, `mcp`, `logging` and
-`alerts`; `/admin/settings/deployment` is the read-only view of the configuration-only keys.
+`reporting`, `banking`, `rates` (shown as "Exchange-rate provider"), `merchant_enrichment`, `auth`, `oidc`, `pulse`, `mcp`, `logging`,
+`alerts`, `appearance` ("Appearance") and `logos` ("Company logos"); `/admin/settings/deployment` is the read-only view of the configuration-only keys.
 
 - Every value has a **source chip**: Stored here, Pinned with its layer (flag, environment, `.env` file, YAML file or secret file), Default or
   Captured at first start. A pinned value is text and names the variable, flag or key that sets it; the person changes it there and restarts.

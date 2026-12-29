@@ -413,7 +413,7 @@ export function TxFeed({ items, accounts, search, today, editing, edit, list, on
               >
                 {payee(t)}
               </Link>
-              <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode className="shrink-0 text-sm @min-[17rem]:whitespace-nowrap" />
+              <Money amount={t.amount.amount} currency={t.amount.currency} signed direction wrapCode className="max-w-full text-sm @min-[17rem]:shrink-0 @min-[17rem]:whitespace-nowrap" />
             </div>
             <Meta t={t} items={items} date={byAmount} account={account ? accountTitle(account) : 'Unknown account'} />
             <div className="mt-2 flex flex-wrap items-center gap-1.5">

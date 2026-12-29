@@ -6,6 +6,13 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Transactions you can read** ([ADR-0121](docs/decisions/0121-readable-transactions.md)): each payment is shown by what it was, with its shop's logo or category icon, a title, category and labels in their colours, and the amount, under a heading for each day. Category, labels, merchant and title are changed in the row, by mouse or keyboard, with Undo. The bank's own text is kept unchanged and stands in the payment's panel. What a person set is kept through later refreshes and when a pending payment is booked. A fee can name the payment it belongs to. The same is in the API (`presentation` on every transaction, `PUT` and `DELETE /api/v1/transactions/{id}/details/{field}` and `/fee-of`, new filters), the CLI and the MCP server.
+- **Colours and icons for categories and labels**: twelve colours for both themes and icons from Iconify, which the browser fetches by name; `appearance.icons` turns that off.
+- **Company logos** from logo.dev for merchants with a website, off by default and only with your own key (`logos`). The server asks and keeps the logo; the browser never contacts logo.dev.
+- This adds a migration, which runs at the first start.
+
 ### Fixed
 
 - **A refused question says why**: the run panel, `ledger suggestions run-status`, `GET /api/v1/suggestion-runs/latest` (`tasks[].refusal`) and the server log name an unknown model, a refused key, a spend or quota limit or a refused request where the provider's documented status or error code supports it, and otherwise the HTTP status. The provider's response text is never shown. The model field in the task settings gives an example name for the chosen provider. OpenAI's API key spend limit is no longer retried.
