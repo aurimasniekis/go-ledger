@@ -428,7 +428,7 @@ type BankTransactionFilter struct {
 	Origins []string
 	// Counted keeps what the cash flow counts (true) or the others (false).
 	Counted *bool
-	// SetApart keeps cash and payments read as own transfers (true) or the others (false).
+	// SetApart keeps cash payments (true) or the others (false).
 	SetApart *bool
 	// Currency keeps the amounts in this currency.
 	Currency string

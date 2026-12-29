@@ -32,7 +32,7 @@ What your recorded [commitments](/guide/commitments) come to in an average month
 
 ## Seen in your transactions
 
-At least three payments to one payee, of nearly the same amount and a month or more apart, are offered as a commitment. **Weekly series are not proposed.** Own transfers are not, and a series is no longer offered once a commitment stands for it: one of a similar amount under the payee's name, or one of exactly the amount that falls due as often and within three days of the day paid. Nothing is created until you save it:
+At least three payments to one payee, of nearly the same amount and a month or more apart, are offered as a commitment. **Weekly series are not proposed.** Own transfers are not, and a series is no longer offered once a commitment stands for it: one of a similar amount under the payee's name, or, under any name, one that at least one of its payments is confirmed to have paid. Two costs of the same amount stay two proposals. Nothing is created until you save it:
 
 - **Add as recurring** fills in the commitment form, which you check and save.
 - **It has an end** does the same and then opens the contract.

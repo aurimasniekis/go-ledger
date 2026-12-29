@@ -37,7 +37,7 @@ func cashFlowTools() []Tool {
 		{
 			Name: "clear_transaction_transfer_mark", Title: "Remove a transaction's own-transfer mark", Method: "DELETE", Path: "/transactions/{id}/transfer-mark",
 			Grant: grantConnectionsWrite, IfMatchArg: "version", Kind: KindDestructive,
-			Description: "Remove the person's own-transfer mark, so the transaction counts as the bank reported it again. The mark cannot be restored except by marking again. Confirm with the person first." + person,
+			Description: "Remove the person's own-transfer mark, so the usual rule applies to the transaction again: it counts, unless its kind says own transfer and its other side is found (get_cash_flow). The mark cannot be restored except by marking again. Confirm with the person first." + person,
 			Schema:      object(map[string]any{"id": idArg("bank transaction"), "version": versionArg("transfer mark")}, "id", "version"),
 		},
 	}

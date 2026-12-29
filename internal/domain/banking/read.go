@@ -136,11 +136,10 @@ type TransactionListQuery struct {
 	Kinds, Origins []string
 	Readings       []TransactionReading
 	// Counted keeps what the cash flow counts when true: countable and not
-	// marked own_transfer; the others when false.
+	// left out as a move between own accounts; the others when false.
 	Counted *bool
-	// SetApart keeps cash and payments read as own transfers when true, the
-	// others when false: what a spending line by category or merchant leaves out
-	// (ADR-0124).
+	// SetApart keeps cash payments when true, the others when false: what a
+	// spending line by category or merchant leaves out (ADR-0124).
 	SetApart *bool
 	// Currency keeps the amounts in this currency; empty keeps all.
 	Currency string

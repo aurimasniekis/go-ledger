@@ -9985,7 +9985,7 @@ components:
       name: counted
       in: query
       required: false
-      description: true lists what the cash flow counts, the countable transactions the person did not mark as their own transfer; false lists the others.
+      description: true lists what the cash flow counts, the countable transactions that are not left out as a move between own accounts; false lists the others.
       schema:
         type: boolean
     CategoryFilter:

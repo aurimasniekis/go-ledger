@@ -120,9 +120,10 @@ mark and need `connections:write`. Rules a client must keep:
 
 - Amounts are never converted or added across currencies, and the cash flow is never money that is safe to spend: show its
   `notice`.
-- Own transfers are not recognised automatically (`transfer_detection.automatic` is `false`). `possible_own_transfers` are
-  suggestions that still count; mark a transaction only on the person's instruction, never because of a pair, a similar
-  amount or similar text.
+- A transfer between the person's own accounts is left out when the person marked it, or when its kind says own transfer
+  **and** the other side is found in another of their accounts (`transfer_detection.automatic` is `true`).
+  `possible_own_transfers` have only one of the two proofs and still count; mark a transaction only on the person's
+  instruction, never because of a pair, a similar amount or similar text.
 - Read `coverage` before comparing figures: stale accounts and a history that starts after the month or comparison start
   make a figure incomplete.
 
@@ -2887,7 +2888,7 @@ List imported bank transactions, newest first by date (booking date, else value 
       "type": "boolean"
     },
     "counted": {
-      "description": "true lists what the cash flow counts: countable transactions the person did not mark as their own transfer; false lists the others.",
+      "description": "true lists what the cash flow counts: countable transactions that are not left out as a move between own accounts; false lists the others.",
       "type": "boolean"
     },
     "currency": {
@@ -3021,7 +3022,7 @@ List imported bank transactions, newest first by date (booking date, else value 
       "type": "boolean"
     },
     "set_apart": {
-      "description": "true lists cash and payments read as own transfers, which spending by category or merchant sets apart; false lists the others.",
+      "description": "true lists cash payments, which spending by category or merchant sets apart; false lists the others.",
       "type": "boolean"
     },
     "status": {
@@ -3093,7 +3094,7 @@ Count the imported bank transactions the list_bank_transactions filters select: 
       "type": "boolean"
     },
     "counted": {
-      "description": "true lists what the cash flow counts: countable transactions the person did not mark as their own transfer; false lists the others.",
+      "description": "true lists what the cash flow counts: countable transactions that are not left out as a move between own accounts; false lists the others.",
       "type": "boolean"
     },
     "currency": {
@@ -3207,7 +3208,7 @@ Count the imported bank transactions the list_bank_transactions filters select: 
       "type": "boolean"
     },
     "set_apart": {
-      "description": "true lists cash and payments read as own transfers, which spending by category or merchant sets apart; false lists the others.",
+      "description": "true lists cash payments, which spending by category or merchant sets apart; false lists the others.",
       "type": "boolean"
     },
     "status": {
@@ -3565,7 +3566,7 @@ Record the person's decision that a booked bank transaction moved money between 
 
 ### `clear_transaction_transfer_mark`
 
-Remove the person's own-transfer mark, so the transaction counts as the bank reported it again. The mark cannot be restored except by marking again. Confirm with the person first. Use it only on the person's instruction: a possible transfer pair, a similar amount or a similar text proves nothing.
+Remove the person's own-transfer mark, so the usual rule applies to the transaction again: it counts, unless its kind says own transfer and its other side is found (get_cash_flow). The mark cannot be restored except by marking again. Confirm with the person first. Use it only on the person's instruction: a possible transfer pair, a similar amount or a similar text proves nothing.
 
 - Kind: destructive
 - Operation: `DELETE /api/v1/transactions/{id}/transfer-mark`
@@ -3600,7 +3601,7 @@ Remove the person's own-transfer mark, so the transaction counts as the bank rep
 
 ### `set_transaction_detail`
 
-Set the title, branch or kind a bank transaction is shown with. The bank's description, counterparty and amount never change. kind is one of purchase, refund, fee, cash, own_transfer, transfer, income or interest; it moves no amount and is no own-transfer mark. Last write wins. Also needs banking:read: the server refuses without it. Use it only on the person's instruction: what it sets counts as the person's own word, and no rule or assistant replaces it.
+Set the title, branch or kind a bank transaction is shown with. The bank's description, counterparty and amount never change. kind is one of purchase, refund, fee, cash, own_transfer, transfer, income or interest; it changes no amount and records no own-transfer mark, but own_transfer takes this payment and its other side out of money in, money out, spending and budgets when that side is found in another of the person's accounts (get_cash_flow). Last write wins. Also needs banking:read: the server refuses without it. Use it only on the person's instruction: what it sets counts as the person's own word, and no rule or assistant replaces it.
 
 - Kind: write
 - Operation: `PUT /api/v1/transactions/{id}/details/{field}`

@@ -13,7 +13,7 @@ func transactionTools() []Tool {
 		{
 			Name: "set_transaction_detail", Title: "Set a transaction's title, branch or kind", Method: "PUT", Path: "/transactions/{id}/details/{field}",
 			Grant: grantOrganisationWrite, Kind: KindWrite,
-			Description: "Set the title, branch or kind a bank transaction is shown with. The bank's description, counterparty and amount never change. kind is one of purchase, refund, fee, cash, own_transfer, transfer, income or interest; it moves no amount and is no own-transfer mark. Last write wins." + needs + person,
+			Description: "Set the title, branch or kind a bank transaction is shown with. The bank's description, counterparty and amount never change. kind is one of purchase, refund, fee, cash, own_transfer, transfer, income or interest; it changes no amount and records no own-transfer mark, but own_transfer takes this payment and its other side out of money in, money out, spending and budgets when that side is found in another of the person's accounts (get_cash_flow). Last write wins." + needs + person,
 			Schema: object(map[string]any{
 				"id": idArg("bank transaction"), "field": field,
 				"value": map[string]any{"type": "string", "minLength": 1, "maxLength": presentation.MaxValue, "description": "The new value."},

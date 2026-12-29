@@ -59,7 +59,7 @@ type CashFlowPair struct {
 }
 
 // CashFlowPossible are the period's transactions in a possible own-transfer
-// pair; they still count until the person marks them.
+// pair and not left out; they still count.
 type CashFlowPossible struct {
 	Count    int            `json:"count"`
 	MoneyIn  Money          `json:"money_in"`
