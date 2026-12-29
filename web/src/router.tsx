@@ -269,6 +269,10 @@ const spendingGroupRoute = createRoute({
     ...monthParam(s.month),
     ...(isMonth(s.from) ? { from: s.from } : {}),
     ...(typeof s.currency === 'string' && /^[A-Z]{3}$/.test(s.currency) ? { currency: s.currency } : {}),
+    // What the line that led here was narrowed to.
+    ...(s.category_id === 'none' || isULID(s.category_id) ? { category_id: s.category_id } : {}),
+    ...(isULID(s.label_id) ? { label_id: s.label_id } : {}),
+    ...(isULID(s.merchant_id) ? { merchant_id: s.merchant_id } : {}),
   }),
   component: function SpendingGroupRoute() {
     const { group, id } = spendingGroupRoute.useParams()

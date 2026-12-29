@@ -64,5 +64,6 @@ export function useObjectOrganisation(t: ObjectType, id: string, enabled: boolea
 export const setObjectCategory = (t: ObjectType, id: string, categoryId: string | null) =>
   apiFetch<ObjectAssignments>(`${obj(t, id)}/category`, { method: 'PUT', json: { category_id: categoryId } })
 export const resetObjectCategory = (t: ObjectType, id: string) => apiFetch<ObjectAssignments>(`${obj(t, id)}/category`, { method: 'DELETE' })
-export const addObjectLabel = (t: ObjectType, id: string, labelId: string) => apiFetch<ObjectAssignments>(`${obj(t, id)}/labels/${enc(labelId)}`, { method: 'PUT' })
+/** restore: takes back a removal, so that an automatic label comes back as automatic. */
+export const addObjectLabel = (t: ObjectType, id: string, labelId: string, restore?: boolean) => apiFetch<ObjectAssignments>(`${obj(t, id)}/labels/${enc(labelId)}${restore ? '?restore=true' : ''}`, { method: 'PUT' })
 export const removeObjectLabel = (t: ObjectType, id: string, labelId: string) => apiFetch<ObjectAssignments>(`${obj(t, id)}/labels/${enc(labelId)}`, { method: 'DELETE' })

@@ -75,6 +75,17 @@ const WITH_CODE = /(?<![\d.,-])[-+\u{2212}]?\d[\d\u{202f}\u{a0},.]*(?=[ \u{a0}\u
 const ANY_NUMBER = /\d{4}-\d{2}(?:-\d{2})?|[-+\u{2212}]?\d+(?:[\u{202f}\u{a0},.]\d+)*/gu
 const ISO_START = /^\d{4}-\d{2}(-\d{2})?$/
 
+// A number with two decimals, grouped or not: "86,45", "1 234.56". A full date ("29.12.2026") is not one.
+const TWO_DECIMALS = /(?<![\d.,])\d+(?:[ \u{a0}\u{202f},.]\d{3})*[.,]\d{2}(?![.,]?\d)/gu
+
+/**
+ * A title made from the bank's text, or that text itself, shown as a payee: in Ghost mode without its amounts, with or
+ * without a currency beside them.
+ */
+export function hideFigures(text: string): string {
+  return ghostOn() ? hideAmounts(text).replace(TWO_DECIMALS, HIDDEN) : text
+}
+
 /**
  * A finished sentence with its amounts hidden in Ghost mode: the server's own wording, or text kept from before the mode
  * was switched on. `every`: hide every number but dates, for text whose amounts may stand without a currency.

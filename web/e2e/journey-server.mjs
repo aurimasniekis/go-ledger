@@ -8,7 +8,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -77,7 +77,9 @@ const spendingTransactions = (now) => {
   }
   return out
 }
-const transactions = scenario === 'deferral' ? deferralTransactions : scenario === 'spending' ? [] : mainTransactions(d)
+// JOURNEY_BANK_FILE names a JSON file with more transactions of the same account; only site/scripts/screenshots.mjs sets it.
+const more = process.env.JOURNEY_BANK_FILE ? JSON.parse(readFileSync(process.env.JOURNEY_BANK_FILE, 'utf8')) : []
+const transactions = scenario === 'deferral' ? deferralTransactions : scenario === 'spending' ? [] : [...mainTransactions(d), ...more]
 
 // The Home scenario (S1b, e2e/home.spec.ts and the design captures): one bank with six invented accounts in two
 // currencies, so Home shows a day-to-day balance, savings, an emergency fund, a card that is owed, an account whose

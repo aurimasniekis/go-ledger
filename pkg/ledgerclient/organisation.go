@@ -306,6 +306,19 @@ func (c *Client) AddObjectLabel(ctx context.Context, objectType, objectID, label
 	return &a, nil
 }
 
+// RestoreObjectLabel takes back the person's removal of a label: an automatic
+// label the removal replaced comes back as automatic, an inherited one shows
+// again, and otherwise the label is added as the person's.
+func (c *Client) RestoreObjectLabel(ctx context.Context, objectType, objectID, labelID string) (*ObjectAssignments, error) {
+	var a ObjectAssignments
+	p := objParams(objectType, objectID)
+	p["label_id"] = labelID
+	if err := c.do(ctx, request{op: opAddObjectLabel, params: p, query: url.Values{"restore": {"true"}}}, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 // RemoveObjectLabel takes a label off an object; automatic runs do not add it back.
 func (c *Client) RemoveObjectLabel(ctx context.Context, objectType, objectID, labelID string) (*ObjectAssignments, error) {
 	var a ObjectAssignments

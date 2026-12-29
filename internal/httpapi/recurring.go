@@ -58,8 +58,8 @@ type recurringCurrencyJSON struct {
 // upcomingPayments is how many next payments Upcoming lists.
 const upcomingPayments = 3
 
-// recurringUpcomingJSON is the next payments to fall due, at most one of a
-// commitment, and what those listed come to.
+// recurringUpcomingJSON is the next payments to fall due, of all commitments
+// together, and what those listed come to.
 type recurringUpcomingJSON struct {
 	Total money.Money             `json:"total"`
 	Items []recurringUpcomingItem `json:"items"`
@@ -72,21 +72,14 @@ type recurringUpcomingItem struct {
 	Amount       money.Money   `json:"amount"`
 }
 
-// upcomingOf picks them from a currency's groups, which may list a commitment
-// more than once.
-func upcomingOf(groups []recurringGroupJSON) (*recurringUpcomingJSON, error) {
-	var items []recurringUpcomingItem
-	seen := map[string]bool{}
-	for _, g := range groups {
-		for _, c := range g.Costs {
-			if c.NextDate != nil && !seen[c.CommitmentID] {
-				seen[c.CommitmentID] = true
-				items = append(items, recurringUpcomingItem{CommitmentID: c.CommitmentID, Name: c.Name, Date: *c.NextDate, Amount: c.Amount})
-			}
-		}
-	}
-	if len(items) == 0 {
+// upcomingOf picks the soonest of a currency's scheduled payments.
+func upcomingOf(all []spending.Upcoming, byID map[string]commitments.Commitment) (*recurringUpcomingJSON, error) {
+	if len(all) == 0 {
 		return nil, nil
+	}
+	items := make([]recurringUpcomingItem, len(all))
+	for i, u := range all {
+		items[i] = recurringUpcomingItem{CommitmentID: u.CommitmentID, Name: byID[u.CommitmentID].Name, Date: u.Date, Amount: u.Amount}
 	}
 	slices.SortFunc(items, func(a, b recurringUpcomingItem) int {
 		return cmp.Or(a.Date.Compare(b.Date), strings.Compare(a.Name, b.Name), strings.Compare(a.CommitmentID, b.CommitmentID))
@@ -235,7 +228,7 @@ func registerRecurringCosts(s *Server, d Deps, todayFn today) {
 				}
 				cj.Groups = append(cj.Groups, gj)
 			}
-			if cj.Upcoming, err = upcomingOf(cj.Groups); err != nil {
+			if cj.Upcoming, err = upcomingOf(c.Upcoming, byID); err != nil {
 				WriteError(w, r, err)
 				return
 			}

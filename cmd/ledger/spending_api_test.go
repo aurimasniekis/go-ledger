@@ -147,7 +147,8 @@ func TestSpendingAPI(t *testing.T) {
 		t.Errorf("recurring: %v", rec)
 	}
 	upcoming := asMap(t, rec["upcoming"])
-	if money(upcoming["total"]) != "300.00 EUR" || len(upcoming["items"].([]any)) != 1 {
+	// The next three payments, of one commitment too.
+	if money(upcoming["total"]) != "900.00 EUR" || len(upcoming["items"].([]any)) != 3 {
 		t.Errorf("upcoming: %v", upcoming)
 	}
 	ok(200, "GET", "/api/v1/recurring-costs?group_by=label", "")

@@ -2,7 +2,7 @@ import { AxeBuilder } from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { JOURNEY_PASSWORD, JOURNEY_USER, SPENDING_LEDGER_PORT } from './journey-data.mjs'
-import { ICONS, LOGOS } from './readable-data'
+import { ICONS, LOGOS } from './readable-shops.mjs'
 
 // Spending, budgets, recurring costs, proposals and contracts (ADR-0124) against the real binary and a simulated bank
 // with a year of invented payments (journey-server.mjs, scenario "spending"). SPENDING_SHOTS=<dir> also captures the
@@ -187,6 +187,20 @@ test('spending, budgets, proposals and a contract', async ({ page }) => {
       expect(counted, line).toBeGreaterThan(0)
       await expect(page.getByTestId('group-payments').getByRole('listitem'), line).toHaveCount(counted)
     }
+    // A line beside a category opens what it counted, not the merchant's other payments.
+    await page.goto(`/spending/category/${groceries}?month=${month}`)
+    const where = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Where' }) })
+    const beside = where.getByRole('listitem').filter({ hasText: 'Greenbasket' })
+    const said = Number((await beside.textContent())!.match(/(\d+) payments?/)![1])
+    const figure = await beside.locator('[data-amount="visual"]').textContent()
+    await beside.getByRole('link', { name: 'Greenbasket' }).click()
+    await expect(page.getByTestId('narrowed')).toContainText('in Groceries')
+    await capture(page, '2d-spending-narrowed', page.url().replace(/^https?:\/\/[^/]+/, ''))
+    await expect(title).toHaveText(said === 1 ? 'The 1 payment' : `The ${said} payments`)
+    await expect(page.getByTestId('group-payments').getByRole('listitem')).toHaveCount(said)
+    await expect(page.getByRole('heading', { name: /^Spent in / }).locator('xpath=..').locator('[data-amount="visual"]').first()).toHaveText(figure!)
+    await axe(page)
+    await fits(page)
     await page.goto('/organisation')
     await expect(page.getByTestId('spending-note').filter({ hasText: 'of 25.00' })).toBeVisible()
     await capture(page, 'organisation-spending', '/organisation')

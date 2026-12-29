@@ -7,6 +7,7 @@ import { Chip, SuggestionChip } from '@/components/chips'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { payee } from '@/features/bank-data/transactions-model'
+import { useGhost } from '@/lib/ghost'
 import { TxMark } from '@/features/bank-data/tx-mark'
 import type { BankTransaction } from '@/features/bank-data/types'
 import type { Outlook } from '@/features/outlook/types'
@@ -17,6 +18,7 @@ import { shortDay } from './home-model'
  * chip (a suggestion is a question, never a payment). Account names come from the outlook's accounts.
  */
 export function LatestTransactions({ query, outlook, className }: { query: UseQueryResult<BankTransaction[]>; outlook?: Outlook; className?: string }) {
+  useGhost() // the payee hides its amounts in Ghost mode
   const action = (
     <Link to="/transactions" className={cardLinkClass}>
       View all

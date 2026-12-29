@@ -9,8 +9,9 @@ import { CategoryMark, MerchantMark } from '@/components/marks'
 import { formatAmount } from '@/lib/format'
 import { useGhost } from '@/lib/ghost'
 import { monthLabel, shiftMonth } from '@/features/month/month'
+import type { Narrow } from './api'
 import { fillOf, largest, lineName, lookOfLine, payments, size, usualText } from './model'
-import type { GroupBy, Look, SpendingCurrency, SpendingLine } from './types'
+import type { GroupBy, Look, Money as MoneyValue, SpendingCurrency, SpendingLine } from './types'
 
 /** Previous and next month; never past `max`. */
 export function MonthNav({ month, max, onChange }: { month: string; max: string; onChange: (m: string) => void }) {
@@ -60,11 +61,22 @@ export function Mark({ look, by, size: mark = 'md' }: { look: Look | undefined; 
   return by === 'merchant' && look ? <MerchantMark merchant={shown} size={mark} /> : <CategoryMark category={shown} size={mark} />
 }
 
-/** Where a line leads: the payments behind it. A line set apart has no page. */
-export function LineLink({ line, by, month, from, children }: { line: SpendingLine; by: GroupBy; month: string; from?: string; children: ReactNode }) {
+/** "10.00 came back": money back is shown beside the money out, never taken off it. Nothing when there is none. */
+export function CameBack({ money }: { money: MoneyValue }) {
+  useGhost()
+  if (!/[1-9]/.test(money.amount)) return null
+  return (
+    <span data-testid="came-back" className="block text-xs text-muted-foreground">
+      {formatAmount(money.amount)} {money.currency} came back
+    </span>
+  )
+}
+
+/** Where a line leads: the payments behind it, within what narrowed the line. A line set apart has no page. */
+export function LineLink({ line, by, month, from, within, children }: { line: SpendingLine; by: GroupBy; month: string; from?: string; within?: Narrow; children: ReactNode }) {
   if (line.kind) return <>{children}</>
   return (
-    <Link to="/spending/$group/$id" params={{ group: by, id: lookOfLine(line)?.id ?? 'none' }} search={{ month, currency: line.money_out.currency, ...(from && from !== month ? { from } : {}) }} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <Link to="/spending/$group/$id" params={{ group: by, id: lookOfLine(line)?.id ?? 'none' }} search={{ month, currency: line.money_out.currency, ...(from && from !== month ? { from } : {}), ...within }} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       {children}
     </Link>
   )
@@ -74,7 +86,7 @@ export function LineLink({ line, by, month, from, children }: { line: SpendingLi
  * Lines of a breakdown, largest first: the name, what it is against usual or how many payments, a bar against the
  * largest line, and the amount as the server sent it.
  */
-export function LineList({ lines, by, month, from, sub = 'count', max }: { lines: SpendingLine[]; by: GroupBy; month: string; from?: string; sub?: 'count' | 'usual'; max?: number }) {
+export function LineList({ lines, by, month, from, within, sub = 'count', max }: { lines: SpendingLine[]; by: GroupBy; month: string; from?: string; within?: Narrow; sub?: 'count' | 'usual'; max?: number }) {
   useGhost()
   const top = max ?? largest(lines)
   return (
@@ -89,7 +101,7 @@ export function LineList({ lines, by, month, from, sub = 'count', max }: { lines
             <div className="min-w-0 flex-1 basis-24">
               <p className="flex flex-wrap items-baseline justify-between gap-x-2">
                 <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
-                  <LineLink line={l} by={by} month={month} from={from}>
+                  <LineLink line={l} by={by} month={month} from={from} within={within}>
                     {lineName(l, by)}
                   </LineLink>
                 </span>

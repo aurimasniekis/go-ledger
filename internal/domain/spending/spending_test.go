@@ -128,6 +128,39 @@ func TestPreviousToSameDayAndMonthEnds(t *testing.T) {
 	}
 }
 
+// The month of today is compared to the same day of the month before, on its
+// last day too: what a longer month paid after that day is not in it.
+func TestPreviousToSameDayOnTheLastDay(t *testing.T) {
+	for _, c := range []struct{ today, month, sameDay, after string }{
+		{"2026-02-28", "2026-02", "2026-01-28", "2026-01-29"},
+		{"2028-02-29", "2028-02", "2028-01-29", "2028-01-30"},
+		{"2026-11-30", "2026-11", "2026-10-30", "2026-10-31"},
+		{"2026-03-31", "2026-03", "2026-02-28", ""},
+		{"2026-12-31", "2026-12", "2026-11-30", ""},
+		// A month that is over is compared with the whole month before.
+		{"2026-12-05", "2026-11", "2026-10-31", ""},
+	} {
+		var rows []cashflow.Row
+		for _, cur := range []string{"EUR", "USD"} {
+			rows = append(rows, row("now"+cur, c.month+"-10", "-150.00", cur), row("a"+cur, c.sameDay, "-100.00", cur))
+			if c.after != "" {
+				rows = append(rows, row("b"+cur, c.after, "-500.00", cur))
+			}
+		}
+		res := compute(t, spending.Query{From: month(c.month), To: month(c.month), GroupBy: spending.ByCategory}, c.today, rows, nil, nil)
+		if len(res.Currencies) != 2 {
+			t.Fatalf("%s: %v", c.today, res.Currencies)
+		}
+		for _, cur := range res.Currencies {
+			p := cur.Previous
+			want(t, c.today+" "+cur.Currency.Code()+" to the same day", p.ToSameDay, "100.00")
+			if p.Change.Direction != spending.ChangeMore {
+				t.Errorf("%s %s: %s", c.today, cur.Currency.Code(), p.Change.Direction)
+			}
+		}
+	}
+}
+
 func TestByLabelOverlaps(t *testing.T) {
 	rows := []cashflow.Row{row("t1", "2026-11-01", "-10.00", "EUR"), row("t2", "2026-11-02", "-4.00", "EUR")}
 	info := map[banking.TransactionID]spending.Info{"t1": {LabelIDs: []string{"trip", "shared"}}, "t2": {Kind: spending.KindCash, LabelIDs: []string{"trip"}}}

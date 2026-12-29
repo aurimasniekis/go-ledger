@@ -284,8 +284,8 @@ type RecurringCurrency struct {
 	Upcoming *RecurringUpcoming `json:"upcoming"`
 }
 
-// RecurringUpcoming is the next payments to fall due, at most one of a
-// commitment, and what those listed come to.
+// RecurringUpcoming is the next payments to fall due, of all commitments
+// together, and what those listed come to.
 type RecurringUpcoming struct {
 	Total Money `json:"total"`
 	Items []struct {

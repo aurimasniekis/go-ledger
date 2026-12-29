@@ -9,7 +9,7 @@ import { holds, useMe } from '@/lib/auth'
 import { monthLabel, shiftMonth } from '@/features/month/month'
 import { useSpending } from './api'
 import { largest, NONE_NAMES, size } from './model'
-import { CurrencyPick, LineList, MonthNav } from './parts'
+import { CameBack, CurrencyPick, LineList, MonthNav } from './parts'
 import { Caveats, NothingSpent, SetApart, SPENDING_WORDS, useMonth } from './spending-page'
 import type { GroupBy, SpendingLine } from './types'
 
@@ -93,6 +93,7 @@ function Breakdown({ group = 'category', month: asked, range = 1, currency, toda
                     Spent in all: <Amount amount={cur.money_out.amount} currency={cur.currency} className="font-semibold text-foreground" />
                   </p>
                 )}
+                <CameBack money={cur.money_back} />
                 {lines.length === 0 && !none && <p className="text-small text-muted-foreground">{NONE_NAMES[group]} payments only: nothing to list here.</p>}
                 <ul className="space-y-3">
                   {lines.map(({ top: line, children }) => (

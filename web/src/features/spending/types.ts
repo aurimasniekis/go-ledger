@@ -137,13 +137,15 @@ export interface RecurringCosts {
 
 export type ContractKind = 'lease' | 'loan' | 'installments' | 'fixed_term'
 
+export type ContractPaymentStatus = 'paid' | 'paid_before' | 'open' | 'to_come'
+
 export interface ContractPayment {
   occurrence_id: string | null
   month: string
   date: string
   amount: Money
   number: number
-  status: string
+  status: ContractPaymentStatus
   outstanding: Money
 }
 

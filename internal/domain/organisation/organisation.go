@@ -475,6 +475,9 @@ type Store interface {
 	// remembers that, so automatic origins do not add it back.
 	AddLabel(ctx context.Context, actor audit.Actor, obj ObjectRef, labelID string) (Assignments, error)
 	RemoveLabel(ctx context.Context, actor audit.Actor, obj ObjectRef, labelID string) (Assignments, error)
+	// RestoreLabel takes back the person's removal: what the removal replaced
+	// comes back as it was.
+	RestoreLabel(ctx context.Context, actor audit.Actor, obj ObjectRef, labelID string) (Assignments, error)
 	// AddToBucket and RemoveFromBucket manage membership (commitments and
 	// accounts); ListMembers pages through a bucket.
 	AddToBucket(ctx context.Context, actor audit.Actor, bucketID string, obj ObjectRef) error
