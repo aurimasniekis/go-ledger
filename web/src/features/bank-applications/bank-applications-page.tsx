@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react'
-import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link2, Plus } from 'lucide-react'
 import { holds, useMe } from '@/lib/auth'
@@ -9,7 +8,6 @@ import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
 import { useAnnounce } from '@/components/announcer'
 import { useToast } from '@/components/toast'
 import { goneToast, isGone } from '@/lib/saves'
-import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FormError } from '@/components/form-error'
@@ -168,9 +166,6 @@ export function BankApplicationsPage() {
   if ((open?.what === 'disable' || open?.what === 'delete') && shown && (asked?.key !== open.key || asked.name !== shown.name)) setAsked({ key: open.key, name: shown.name, ref: refOf(q.data, shown) })
   return (
     <section aria-labelledby="apps-title">
-      <Breadcrumb>
-        <Link to="/admin/settings">Settings</Link>
-      </Breadcrumb>
       <PageHeader
         title="Bank applications"
         titleId="apps-title"

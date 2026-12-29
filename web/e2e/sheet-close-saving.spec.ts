@@ -67,6 +67,10 @@ async function stub(page: Page): Promise<Saves> {
   await context.route('**/api/v1/settings', (r) =>
     answer(r, 200, { items: [{ group: 'merchant_enrichment', grant: 'integrations', version: 1, updated_at: now, pinned: false, apply_state: { state: 'applied' } }], next_cursor: null }))
   await context.route('**/api/v1/settings/merchant_enrichment', (r) => (r.request().method() === 'PATCH' ? save(r) : answer(r, 200, merchants())))
+  // The other sections of the page.
+  const off = { version: 1, updated_at: now, pinned: [], apply_state: { state: 'applied' }, sources: {} }
+  await context.route('**/api/v1/settings/logos', (r) => answer(r, 200, { ...off, enabled: false, api_key_set: false }))
+  await context.route('**/api/v1/settings/appearance', (r) => answer(r, 200, { ...off, icons: true }))
   return saves
 }
 
@@ -88,9 +92,9 @@ const forms = {
     unconfirmed: 'The payment for Electricity due 2026-11-22 is not confirmed as saved',
   },
   secret: {
-    path: '/admin/settings/merchant_enrichment',
-    from: '/admin/settings',
-    link: (page: Page) => page.getByRole('main').locator('a[href="/admin/settings/merchant_enrichment"]').first(),
+    path: '/settings/merchants',
+    from: '/settings/deployment',
+    link: (page: Page) => page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Merchants and logos' }),
     page: (page: Page) => page.getByRole('button', { name: 'Replace API key' }),
     async fill(page: Page) {
       await page.getByRole('button', { name: 'Replace API key' }).click()

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/alerts"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
@@ -66,7 +67,7 @@ func alertOutbox(t *testing.T, db *store.DB, enabled bool) *outbox.Outbox {
 func TestPulseAlertChannelRecordsAnOutboxEventWhenEnabled(t *testing.T) {
 	db := alertTestDB(t)
 	st := alertstore.New(db, store.NewAuditLog(db), func() time.Time { return time.Date(2026, 11, 22, 9, 0, 0, 0, time.UTC) }, nil)
-	svc := alerts.New(st, nil, pulseAlertChannel(db, alertOutbox(t, db, true)))
+	svc := alerts.New(st, nil, pulseAlertChannel(db, alertOutbox(t, db, true), always))
 	today := calendar.MustDate(2026, 11, 22)
 	cond, _ := alerts.UnmatchedOverdue("01JD3Y4C8V9M2Q7W5R6T0XZBNB", calendar.MustDate(2026, 10, 20), today, moneypkg.MustParse("12.50", "EUR"))
 	res, err := svc.Raise(t.Context(), audit.System, cond)
@@ -110,12 +111,39 @@ func TestPulseAlertChannelRecordsAnOutboxEventWhenEnabled(t *testing.T) {
 func TestPulseAlertChannelRecordsNothingWhenPulseIsOff(t *testing.T) {
 	db := alertTestDB(t)
 	st := alertstore.New(db, store.NewAuditLog(db), nil, nil)
-	svc := alerts.New(st, nil, pulseAlertChannel(db, alertOutbox(t, db, false)))
+	svc := alerts.New(st, nil, pulseAlertChannel(db, alertOutbox(t, db, false), always))
 	cond, _ := alerts.AmountChanged("01JD3Y4C8V9M2Q7W5R6T0XZBNC", "o1", moneypkg.MustParse("10.00", "EUR"), moneypkg.MustParse("12.00", "EUR"))
 	if res, err := svc.Raise(t.Context(), audit.System, cond); err != nil || !res.Created || len(res.Delivery) != 0 {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if n := len(outboxRows(t, db)); n != 0 {
 		t.Fatalf("outbox rows %d while publishing is off", n)
+	}
+}
+
+func always(alerts.Kind) bool { return true }
+
+// The older keys stay the defaults of the per-kind ones.
+func TestAlertSettingsFollowTheOlderKeys(t *testing.T) {
+	cfg := config.Alerts{ConsentHorizonDays: 30, Channels: []string{config.AlertChannelPulse}}
+	got := alertSettings(cfg)
+	if got[alerts.KindConsentExpiring].Value != 30 || !got[alerts.KindConsentExpiring].Enabled {
+		t.Errorf("consent %+v", got[alerts.KindConsentExpiring])
+	}
+	cfg.Kinds.ConsentExpiring = config.AlertConsentExpiring{Enabled: true, Pulse: config.AlertPulseDefault, Days: 7}
+	cfg.Kinds.JobFailing = config.AlertJobFailing{Enabled: true, Pulse: config.AlertPulseOff, Times: 5}
+	cfg.Kinds.LowBalance = config.AlertLowBalance{Enabled: true, Pulse: config.AlertPulseDefault, Amount: "50.00", Currency: "EUR"}
+	got = alertSettings(cfg)
+	if k := got[alerts.KindConsentExpiring]; k.Value != 7 || !k.Pulse {
+		t.Errorf("consent %+v", k)
+	}
+	if k := got[alerts.KindJobFailing]; k.Value != 5 || k.Pulse {
+		t.Errorf("job failing %+v", k)
+	}
+	if k := got[alerts.KindLowBalance]; k.Amount.String() != moneypkg.MustParse("50.00", "EUR").String() || !k.Pulse {
+		t.Errorf("low balance %+v", k)
+	}
+	if got[alerts.KindBudgetOver].Enabled {
+		t.Error("a kind the configuration switches off is off")
 	}
 }

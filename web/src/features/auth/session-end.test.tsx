@@ -171,7 +171,7 @@ describe('a session that ends under an open page, with nothing typed', () => {
         return ok({ ...stored, consent_ttl: saved, version: 2 })
       },
     })
-    const { client, user } = open('/admin/settings/banking')
+    const { client, user } = open('/settings/bank-refresh')
     const ttl = await screen.findByLabelText('Consent lifetime')
     await user.clear(ttl)
     await user.type(ttl, '48h')
@@ -184,7 +184,7 @@ describe('a session that ends under an open page, with nothing typed', () => {
 
   it('closes the More sheet, which has no place for the notice', async () => {
     const api = server(banking)
-    const { client, user } = open('/admin/settings/banking')
+    const { client, user } = open('/settings/bank-refresh')
     await user.type(await screen.findByLabelText('Consent lifetime'), '0m')
     await user.click(screen.getByRole('button', { name: /^More/ }))
     await screen.findByRole('dialog', { name: 'More' })
@@ -200,7 +200,7 @@ describe('a session that ends under typed text', () => {
   it('keeps a settings page after a refused save, read-only and silent, until the person signs in again', async () => {
     // The save itself is what the server refuses.
     const api = server({ ...banking, 'PATCH /api/v1/settings/banking': ok({}) })
-    const { history, user } = open('/admin/settings/banking')
+    const { history, user } = open('/settings/bank-refresh')
     const ttl = await screen.findByLabelText('Consent lifetime')
     await user.clear(ttl)
     await user.type(ttl, '48h')
@@ -210,7 +210,7 @@ describe('a session that ends under typed text', () => {
     expect(n).toHaveTextContent('Your session ended')
     expect(n).toHaveAttribute('role', 'alert')
     await waitFor(() => expect(n).toHaveFocus())
-    expect(history.location.pathname).toBe('/admin/settings/banking')
+    expect(history.location.pathname).toBe('/settings/bank-refresh')
     expect(n).toHaveTextContent('Your changes on this page were not saved. Copy what you need before you sign in again.')
     expect(n).not.toHaveTextContent('cleared')
     // The notice says why; the server's words for the refusal would read as a second problem.
@@ -232,7 +232,7 @@ describe('a session that ends under typed text', () => {
     await user.click(within(n).getByRole('button', { name: 'Sign in again' }))
     await signInPage()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(new URLSearchParams(history.location.search).get('redirect')).toBe('/admin/settings/banking')
+    expect(new URLSearchParams(history.location.search).get('redirect')).toBe('/settings/bank-refresh')
     await signBackIn(user)
     expect(await screen.findByLabelText('Consent lifetime')).toHaveValue('720h')
     expect(screen.getByRole('button', { name: 'Account menu' })).toBeEnabled()
@@ -241,7 +241,7 @@ describe('a session that ends under typed text', () => {
 
   it('leaves for sign-in by a link, without the leave question', async () => {
     const api = server(banking)
-    const { client, history, user } = open('/admin/settings/banking')
+    const { client, history, user } = open('/settings/bank-refresh')
     const ttl = await screen.findByLabelText('Consent lifetime')
     await user.type(ttl, '0m')
     api.end()
@@ -250,12 +250,12 @@ describe('a session that ends under typed text', () => {
     await user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Settings' }))
     await signInPage()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(new URLSearchParams(history.location.search).get('redirect')).toBe('/admin/settings')
+    expect(new URLSearchParams(history.location.search).get('redirect')).toBe('/settings')
   })
 
   it('takes a question that is open out of the way of the notice', async () => {
     const api = server(banking)
-    const { client, user } = open('/admin/settings/banking')
+    const { client, user } = open('/settings/bank-refresh')
     await user.type(await screen.findByLabelText('Consent lifetime'), '0m')
     await user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Settings' }))
     await screen.findByRole('alertdialog', { name: 'Leave without saving?' })
@@ -369,7 +369,7 @@ describe('a session that ends under typed text', () => {
 
   it('empties a bank application’s private key and says that it did', async () => {
     const api = server({ 'GET /api/v1/bank-applications': ok({ items: [] }), 'GET /api/v1/bank-connections': ok({ items: [], next_cursor: null }), 'GET /api/v1/settings/deployment': ok({ items: [], next_cursor: null }) })
-    const { client, user } = open('/admin/bank-applications')
+    const { client, user } = open('/settings/bank-applications')
     await user.click(await screen.findByRole('button', { name: 'Add application' }))
     const dlg = await screen.findByRole('dialog', { name: 'Add a bank application' })
     await user.type(within(dlg).getByLabelText('Name'), 'personal')
@@ -388,7 +388,7 @@ describe('a session that ends under typed text', () => {
       'GET /api/v1/settings': ok({ next_cursor: null, items: [] }),
       'GET /api/v1/settings/pulse': ok({ version: 1, updated_at: null, sources: {}, pinned: [], apply_state: { state: 'applied' }, enabled: false, url: '', source: '', name: '', creds_set: false, ca_pem: '' }),
     })
-    const { client, user } = open('/admin/settings/pulse')
+    const { client, user } = open('/settings/events')
     await user.click(await screen.findByRole('button', { name: 'Add Credentials (.creds content)' }))
     await user.type(within(await screen.findByRole('dialog')).getByLabelText(/redentials \(\.creds content\)/), 'secret line')
     api.end()
@@ -482,7 +482,7 @@ describe('what the notice says about a save', () => {
   ]
   const forms = [
     { form: 'a commitment', path: '/commitments/c-rent', write: 'PATCH /api/v1/commitments/c-rent', field: 'Name', typed: ' two', routes: { 'GET /api/v1/commitments/c-rent': ok(commitment()), 'GET /api/v1/commitments': ok({ items: [], next_cursor: null }) } },
-    { form: 'a settings group', path: '/admin/settings/banking', write: 'PATCH /api/v1/settings/banking', field: 'Consent lifetime', typed: '0m', routes: banking },
+    { form: 'a settings group', path: '/settings/bank-refresh', write: 'PATCH /api/v1/settings/banking', field: 'Consent lifetime', typed: '0m', routes: banking },
   ]
   const save = async (f: (typeof forms)[number], reply: Handler) => {
     const api = server({ ...signedIn(), ...f.routes, [f.write]: reply })
@@ -531,8 +531,8 @@ describe('what the notice says about a save', () => {
     const { end, user, history } = await save(forms[1]!, lost)
     await user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Settings' }))
     await user.click(await screen.findByRole('button', { name: 'Leave anyway' }))
-    await waitFor(() => expect(history.location.pathname).toBe('/admin/settings'))
-    await act(async () => history.push('/admin/settings/banking'))
+    await waitFor(() => expect(history.location.pathname).toBe('/settings'))
+    await act(async () => history.push('/settings/bank-refresh'))
     await user.type(await screen.findByLabelText('Consent lifetime'), '0m')
     expect(await end()).toHaveTextContent(TYPED)
   })
@@ -580,7 +580,7 @@ describe('what the notice says after a password check', () => {
 
   it.each(retries)('says a settings group that %s is not confirmed', async (_, reply) => {
     const api = server({ ...signedIn(), ...banking, ...check, 'PATCH /api/v1/settings/banking': afterCheck(reply) })
-    const { client, user } = open('/admin/settings/banking')
+    const { client, user } = open('/settings/bank-refresh')
     const field = await screen.findByLabelText('Consent lifetime')
     await waitFor(() => expect(field).toBeEnabled())
     await user.type(field, '0m')
@@ -595,7 +595,7 @@ describe('what the notice says after a password check', () => {
 
   it('does not say that a save Ledger answered "not found" may be saved', async () => {
     const api = server({ ...signedIn(), ...banking, ...check, 'PATCH /api/v1/settings/banking': afterCheck(fail(404, 'not_found', 'no such resource')) })
-    const { client, user } = open('/admin/settings/banking')
+    const { client, user } = open('/settings/bank-refresh')
     const field = await screen.findByLabelText('Consent lifetime')
     await waitFor(() => expect(field).toBeEnabled())
     await user.type(field, '0m')

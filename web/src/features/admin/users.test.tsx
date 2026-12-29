@@ -38,7 +38,7 @@ describe('users', () => {
           ? fail(400, 'validation_failed', 'invalid', { field: 'username', errors: [{ field: 'username', message: 'username may not contain upper-case letters' }] })
           : ok(mkUser({ id: 'x', username: 'carol' }), 201),
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     expect(await screen.findByRole('table', { name: 'Users' })).toHaveTextContent('bob')
     await user.click(screen.getByRole('button', { name: 'Add user' }))
     const dlg = await screen.findByRole('dialog', { name: 'Add a user' })
@@ -60,7 +60,7 @@ describe('users', () => {
       'GET /api/v1/users': fail(400, 'list_failed', 'the list could not be read'),
       'POST /api/v1/users': ok(mkUser({ id: 'x', username: 'carol' }), 201),
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     expect(await screen.findByText('Could not load users')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Add user' }))
     const dlg = await screen.findByRole('dialog', { name: 'Add a user' })
@@ -82,7 +82,7 @@ describe('users', () => {
         return ok({ ...BOB, disabled, version: disabled ? 2 : 3 })
       },
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'bob', 'Disable')
     const notice = (await screen.findByText(/bob is disabled/)).closest('[role="status"]')
     // The notice can be far above the row, so the focus goes there.
@@ -106,7 +106,7 @@ describe('users', () => {
       'GET /api/v1/users': ok({ items: [ALICE, BOB], next_cursor: null }),
       ['PATCH /api/v1/users/' + BOB.id]: fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 5 } }),
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'bob', 'Disable')
     expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere')
     // The message says the list is refreshed, and it is.
@@ -115,7 +115,7 @@ describe('users', () => {
 
   it('hides write actions without users:write', async () => {
     installApi({ ...signedIn(undefined, ['users:read']), 'GET /api/v1/users': ok({ items: [ALICE], next_cursor: null }) })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await screen.findByRole('table', { name: 'Users' })
     expect(await screen.findByText('You can read the users but not change them.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add user' })).not.toBeInTheDocument()
@@ -129,7 +129,7 @@ describe('users', () => {
       'GET /api/v1/users': ok({ items: [ALICE, BOB], next_cursor: null }),
       ['PUT /api/v1/users/' + BOB.id + '/password']: fail(400, 'validation_failed', 'too short', { field: 'password' }),
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'bob', 'Set password')
     const dlg = await screen.findByRole('dialog')
     await user.type(within(dlg).getByLabelText('New password'), 'x{Enter}')
@@ -142,7 +142,7 @@ describe('users', () => {
       ...signedIn(),
       'GET /api/v1/users': ok({ items: [mkUser({ two_factor_enabled: true, sso_linked: true, last_sign_in_at: '2026-01-02T03:04:00Z' }), { ...BOB, disabled: true, disabled_at: '2026-10-01T10:00:00Z' }], next_cursor: null }),
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     const row = async (name: RegExp) => screen.findByRole('row', { name })
     const alice = await row(/alice/)
     expect(alice).toHaveTextContent('(you)')
@@ -159,7 +159,7 @@ describe('users', () => {
     const user = userEvent.setup()
     // carol is an administrator too, but disabled, so alice is the only one who counts.
     const calls = installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, BOB, { ...CAROL, disabled: true, disabled_at: '2026-10-01T10:00:00Z' }], next_cursor: null }) })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await user.click(await screen.findByRole('button', { name: 'Actions for alice' }))
     const off = await screen.findByRole('menuitem', { name: /Disable/ })
     expect(off).toHaveAttribute('aria-disabled', 'true')
@@ -175,7 +175,7 @@ describe('users', () => {
       'GET /api/v1/users': ok({ items: [CAROL, BOB], next_cursor: 'more' }),
       ['PATCH /api/v1/users/' + CAROL.id]: fail(409, 'conflict', LAST),
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'carol', 'Disable')
     expect(await screen.findByRole('alert')).toHaveTextContent('carol was not disabled. The last active administrator cannot be disabled or given another role. Make someone else an administrator first.')
   })
@@ -183,7 +183,7 @@ describe('users', () => {
   it.each(foreign)('does not say that a user was not disabled after a 404 %s', async (_, reply) => {
     const user = userEvent.setup()
     installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [CAROL, BOB], next_cursor: 'more' }), ['PATCH /api/v1/users/' + CAROL.id]: reply })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'carol', 'Disable')
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Not confirmed that carol was disabled.')
@@ -193,7 +193,7 @@ describe('users', () => {
   it('says that a user was not disabled after Ledger’s own 404', async () => {
     const user = userEvent.setup()
     installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [CAROL, BOB], next_cursor: 'more' }), ['PATCH /api/v1/users/' + CAROL.id]: fail(404, 'not_found', 'no such user') })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'carol', 'Disable')
     expect(await screen.findByRole('alert')).toHaveTextContent('carol was not disabled.')
   })
@@ -201,7 +201,7 @@ describe('users', () => {
   it('shows the refusal of another role for the last administrator in the form', async () => {
     const user = userEvent.setup()
     installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, BOB], next_cursor: null }), ['PATCH /api/v1/users/' + ALICE.id]: fail(409, 'conflict', LAST) })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'alice', 'Edit')
     const dlg = await screen.findByRole('dialog', { name: 'Edit alice' })
     expect(within(dlg).getByLabelText('Role')).toHaveAccessibleDescription(/only enabled administrator/)
@@ -223,7 +223,7 @@ describe('users', () => {
         return ok({ ...ALICE, disabled: true, version: 2 })
       },
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'alice', 'Disable')
     const ask = await screen.findByRole('alertdialog', { name: 'Disable your own account?' })
     expect(ask).toHaveAccessibleDescription(/signed out at once.*API tokens stop working.*Only another administrator/)
@@ -237,7 +237,7 @@ describe('users', () => {
     const user = userEvent.setup()
     let reply = fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 5 } })
     const calls = installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, CAROL], next_cursor: null }), ['GET /api/v1/users/' + ALICE.id]: ok(ALICE), ['PATCH /api/v1/users/' + ALICE.id]: () => reply })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'alice', 'Disable')
     const ask = await screen.findByRole('alertdialog')
     const disable = within(ask).getByRole('button', { name: 'Disable my account' })
@@ -254,7 +254,7 @@ describe('users', () => {
     let down = false
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     installApi({ ...signedIn(), 'GET /api/v1/users': () => (down ? fail(503, 'unavailable', 'database is busy') : ok({ items: [ALICE, BOB], next_cursor: null })) })
-    renderApp('/admin/users', client)
+    renderApp('/settings/users', client)
     await screen.findByRole('table', { name: 'Users' })
     down = true
     await client.invalidateQueries({ queryKey: ['users'] })
@@ -274,7 +274,7 @@ describe('users', () => {
         return ok({ ...ALICE, display_name: name, version: 2 })
       },
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'alice', 'Edit')
     const asked = calls.filter((c) => c.path === '/api/v1/me').length
     await user.type(within(await screen.findByRole('dialog')).getByLabelText('Display name (optional)'), ' B{Enter}')
@@ -294,7 +294,7 @@ describe('users', () => {
         return ok({ ...ALICE, role: 'read-only', version: 2 })
       },
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'alice', 'Edit')
     await user.selectOptions(within(await screen.findByRole('dialog')).getByLabelText('Role'), 'read-only')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -306,14 +306,14 @@ describe('users', () => {
 
   it('loads the list, and claims neither grant, when who you are cannot be read', async () => {
     installApi({ ...signedIn(), 'GET /api/v1/me': fail(503, 'unavailable', 'database is busy'), 'GET /api/v1/users': ok({ items: [ALICE, BOB], next_cursor: null }) })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     expect(await screen.findByRole('table', { name: 'Users' })).toBeInTheDocument()
     expect(screen.queryByText(/You (cannot|can) read the users/)).not.toBeInTheDocument()
   })
 
   it.each([
-    ['/admin/users', 'You cannot read the users.', '/api/v1/users'],
-    ['/admin/tokens', 'You cannot read the tokens.', '/api/v1/tokens'],
+    ['/settings/users', 'You cannot read the users.', '/api/v1/users'],
+    ['/settings/api-tokens', 'You cannot read the tokens.', '/api/v1/tokens'],
   ])('says so on %s without the read grant, and asks the server for nothing', async (path, text, list) => {
     const calls = installApi(signedIn(undefined, ['commitments:read']))
     renderApp(path)
@@ -329,7 +329,7 @@ describe('users', () => {
   ])('says whose sessions a new password for %s ends', async (name, text) => {
     const user = userEvent.setup()
     installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, BOB], next_cursor: null }) })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, name, 'Set password')
     expect(await screen.findByRole('dialog', { name: 'Set a password for ' + name })).toHaveAccessibleDescription(text)
   })
@@ -337,7 +337,7 @@ describe('users', () => {
   it('does not warn about your own role when it is someone else’s', async () => {
     const user = userEvent.setup()
     installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, CAROL], next_cursor: null }) })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'carol', 'Edit')
     const dlg = await screen.findByRole('dialog', { name: 'Edit carol' })
     await user.selectOptions(within(dlg).getByLabelText('Role'), 'read-only')
@@ -347,7 +347,7 @@ describe('users', () => {
   it('warns that giving up your own administrator role cannot be taken back by you', async () => {
     const user = userEvent.setup()
     installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, CAROL], next_cursor: null }) })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'alice', 'Edit')
     const dlg = await screen.findByRole('dialog', { name: 'Edit alice' })
     expect(within(dlg).queryByRole('alert')).not.toBeInTheDocument()
@@ -367,7 +367,7 @@ describe('users', () => {
         return fail(502, 'bad_gateway', 'bad gateway')
       },
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'bob', 'Edit')
     const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
     await user.type(dlg.getByLabelText('Display name (optional)'), 'Bobby{Enter}')
@@ -398,7 +398,7 @@ describe('users', () => {
         return now.version === 2 ? fail(502, 'bad_gateway', 'bad gateway') : ok(now)
       },
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'bob', 'Edit')
     const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
     const field = () => dlg.getByLabelText('Display name (optional)')
@@ -427,7 +427,7 @@ describe('users', () => {
         return ++sends <= 2 ? fail(502, 'bad_gateway', 'bad gateway') : stale ? fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: now.version } }) : ok(now)
       },
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'bob', 'Edit')
     const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
     const field = () => dlg.getByLabelText('Display name (optional)')
@@ -458,7 +458,7 @@ describe('users', () => {
         return ok({ ...now, version: 3 })
       },
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await choose(user, 'bob', 'Edit')
     const dlg = await screen.findByRole('dialog', { name: 'Edit bob' })
     await user.clear(within(dlg).getByLabelText('Display name (optional)'))
@@ -486,7 +486,7 @@ describe('roles and all tokens', () => {
         roles: [vocab.roles[0]!, { name: 'read-only', grants: ['commitments:read', 'exports:read'] }],
       }),
     })
-    renderApp('/admin/roles')
+    renderApp('/settings/roles')
     const cells = async (name: RegExp) => within(await screen.findByRole('row', { name })).getAllByRole('cell').map((c) => c.textContent)
     expect(await cells(/commitments/)).toEqual(['Read and change', 'Read'])
     expect(await cells(/users/)).toEqual(['Read and change', 'No access'])
@@ -512,7 +512,7 @@ describe('roles and all tokens', () => {
         return { status: 204 }
       },
     })
-    renderApp('/admin/tokens')
+    renderApp('/settings/api-tokens')
     const table = await screen.findByRole('table', { name: 'All API tokens' })
     expect(await within(table).findByText('bob')).toBeInTheDocument()
     await user.click(within(table).getByRole('button', { name: /Revoke/ }))
@@ -524,7 +524,7 @@ describe('roles and all tokens', () => {
 
   it('reads every token without tokens:write, and revokes none', async () => {
     installApi({ ...signedIn(undefined, ['tokens:read']), 'GET /api/v1/tokens': ok({ items: [token()], next_cursor: null }) })
-    renderApp('/admin/tokens')
+    renderApp('/settings/api-tokens')
     await screen.findByRole('table', { name: 'All API tokens' })
     expect(await screen.findByText('You can read the tokens but not change them.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Revoke/ })).not.toBeInTheDocument()

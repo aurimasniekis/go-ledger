@@ -260,6 +260,10 @@ func TestTypesMatchSchemas(t *testing.T) {
 	}{
 		{"Principal", reflect.TypeFor[Principal](), ref("Principal"), false},
 		{"User", reflect.TypeFor[User](), ref("User"), false},
+		{"Job", reflect.TypeFor[Job](), ref("Job"), false},
+		{"JobRun", reflect.TypeFor[JobRun](), ref("JobRun"), false},
+		{"JobRunLine", reflect.TypeFor[JobRunLine](), ref("JobRunLine"), false},
+		{"JobStart", reflect.TypeFor[JobStart](), body("/jobs/{job}/runs", "post"), true},
 		{"ListedUser", reflect.TypeFor[ListedUser](), ref("ListedUser"), false},
 		{"Commitment", reflect.TypeFor[Commitment](), ref("Commitment"), false},
 		{"ListedCommitment", reflect.TypeFor[ListedCommitment](), ref("ListedCommitment"), false},

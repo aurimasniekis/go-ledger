@@ -73,7 +73,7 @@ const CASES: Case[] = [
     open: (u) => press(u, /^Revoke/), confirm: 'Revoke token', check: 'It is not known whether this token was revoked: check the list before you try again.',
   },
   {
-    dialog: "revoke anybody's token", path: '/admin/tokens', routes: { 'GET /api/v1/tokens': page([TOKEN]), 'GET /api/v1/users': page([]) }, action: 'DELETE /api/v1/tokens/' + TOKEN.id,
+    dialog: "revoke anybody's token", path: '/settings/api-tokens', routes: { 'GET /api/v1/tokens': page([TOKEN]), 'GET /api/v1/users': page([]) }, action: 'DELETE /api/v1/tokens/' + TOKEN.id,
     open: (u) => press(u, /^Revoke/), confirm: 'Revoke token', check: 'It is not known whether this token was revoked: check the list before you try again.',
   },
   {
@@ -98,35 +98,35 @@ const CASES: Case[] = [
     open: factor('New recovery codes'), confirm: 'Replace codes', check: 'It is not known whether your codes were replaced, and new ones cannot be shown again. Replace them again before you rely on a recovery code.',
   },
   {
-    dialog: 'clear a secret', path: '/admin/settings/merchant_enrichment', routes: enrichment, action: 'PATCH /api/v1/settings/merchant_enrichment',
+    dialog: 'clear a secret', path: '/settings/merchants', routes: enrichment, action: 'PATCH /api/v1/settings/merchant_enrichment',
     open: (u) => press(u, 'Clear API key'), confirm: 'Clear secret', check: 'It is not known whether the secret was cleared: check its row before you try again.',
   },
   {
-    dialog: 'reset settings', path: '/admin/settings/merchant_enrichment', routes: enrichment, action: 'DELETE /api/v1/settings/merchant_enrichment',
+    dialog: 'reset settings', path: '/settings/merchants', routes: enrichment, action: 'DELETE /api/v1/settings/merchant_enrichment',
     open: (u) => press(u, 'Reset stored values'), confirm: 'Reset stored values', check: 'It is not known whether the stored values were reset: check them on this page before you try again.',
   },
   {
-    dialog: 'clear a provider key', waits: true, path: '/settings/decisions', routes: decisions, action: 'PATCH /api/v1/decision-providers/openai',
+    dialog: 'clear a provider key', waits: true, path: '/settings/model-providers', routes: decisions, action: 'PATCH /api/v1/decision-providers/openai',
     open: (u) => pick(u, 'Actions for OpenAI', 'Clear stored key'), confirm: 'Clear key', check: "It is not known whether the key was cleared: check the provider's key before you try again.",
   },
   {
-    dialog: 'reset a provider', waits: true, path: '/settings/decisions', routes: decisions, action: 'DELETE /api/v1/decision-providers/openai',
+    dialog: 'reset a provider', waits: true, path: '/settings/model-providers', routes: decisions, action: 'DELETE /api/v1/decision-providers/openai',
     open: (u) => pick(u, 'Actions for OpenAI', /Reset/), confirm: 'Reset', check: 'It is not known whether the provider was reset: check it before you try again.',
   },
   {
-    dialog: 'reset a task', waits: true, path: '/settings/decisions?tab=tasks', routes: decisions, action: 'DELETE /api/v1/decision-tasks/alerts',
+    dialog: 'reset a task', waits: true, path: '/settings/model-providers#tasks', routes: decisions, action: 'DELETE /api/v1/decision-tasks/alerts',
     open: (u) => pick(u, /^Actions for Alert/, /Reset/), confirm: 'Reset', check: 'It is not known whether the task was reset: check it before you try again.',
   },
   {
-    dialog: 'revoke a consent', waits: true, path: '/settings/decisions?tab=consents', routes: decisions, action: `POST /api/v1/decision-consents/${consent().id}/revoke`,
+    dialog: 'revoke a consent', waits: true, path: '/settings/model-providers#consents', routes: decisions, action: `POST /api/v1/decision-consents/${consent().id}/revoke`,
     open: (u) => press(u, /^Revoke/), confirm: 'Revoke consent', check: 'It is not known whether the consent was revoked: treat it as still given until the list shows otherwise.',
   },
   {
-    dialog: 'disable a bank application', path: '/admin/bank-applications', routes: apps, action: 'PATCH /api/v1/bank-applications/' + app.name,
+    dialog: 'disable a bank application', path: '/settings/bank-applications', routes: apps, action: 'PATCH /api/v1/bank-applications/' + app.name,
     open: (u) => pick(u, /personal, stored here/, /^Disable/), confirm: 'Disable application', check: 'It is not known whether the application was disabled: check the list before you try again.',
   },
   {
-    dialog: 'delete a bank application', path: '/admin/bank-applications', routes: apps, action: 'DELETE /api/v1/bank-applications/' + app.name,
+    dialog: 'delete a bank application', path: '/settings/bank-applications', routes: apps, action: 'DELETE /api/v1/bank-applications/' + app.name,
     open: (u) => pick(u, /personal, stored here/, /^Delete/), confirm: 'Delete application', check: 'It is not known whether the application was deleted: check the list before you try again.',
   },
   {
@@ -170,7 +170,7 @@ const CASES: Case[] = [
     open: (u) => pick(u, /^Actions for Lidl/, /^Delete/), confirm: 'Delete Lidl', check: 'It is not known whether the merchant was deleted: check the list of merchants before you try again.',
   },
   {
-    dialog: 'disable your own account', path: '/admin/users', routes: { 'GET /api/v1/users': page([me, other]), ['GET /api/v1/users/' + me.id]: ok(me) }, action: 'PATCH /api/v1/users/' + me.id,
+    dialog: 'disable your own account', path: '/settings/users', routes: { 'GET /api/v1/users': page([me, other]), ['GET /api/v1/users/' + me.id]: ok(me) }, action: 'PATCH /api/v1/users/' + me.id,
     open: (u) => pick(u, 'Actions for alice', 'Disable'), confirm: 'Disable my account', check: 'It is not known whether your account was disabled: reload the page to check.',
   },
 ]

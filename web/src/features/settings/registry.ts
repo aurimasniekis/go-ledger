@@ -40,7 +40,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'reporting',
     prefix: 'reporting.',
-    title: 'Reporting',
+    title: 'Currency and time zone',
     grant: 'settings',
     summary: 'The time zone that decides which day and month a due date belongs to, and the currency totals are converted to.',
     caution:
@@ -58,7 +58,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'banking',
     prefix: 'banking.',
-    title: 'Banking',
+    title: 'Bank refresh',
     grant: 'settings',
     summary: 'Consent, refresh and freshness settings shared by every bank connection. Bank applications and their keys are managed elsewhere.',
     members: [
@@ -79,10 +79,10 @@ export const GROUPS: GroupDef[] = [
     grant: 'settings',
     summary: 'The exchange-rate provider and how fresh its cached rates must be. A stale rate is never used in a converted total.',
     members: [
-      { name: 'enabled', label: 'Fetch exchange rates', kind: 'bool', section: 'Provider' },
-      { name: 'base_url', label: 'Provider address', kind: 'url', section: 'Provider', sensitive: true },
-      { name: 'source', label: 'Rate source', kind: 'text', section: 'Provider' },
-      { name: 'timeout', label: 'Request timeout', kind: 'duration', section: 'Provider' },
+      { name: 'enabled', label: 'Fetch exchange rates', kind: 'bool', section: 'Fetching' },
+      { name: 'base_url', label: 'Provider address', kind: 'url', section: 'Fetching', sensitive: true },
+      { name: 'source', label: 'Rate source', kind: 'text', section: 'Fetching' },
+      { name: 'timeout', label: 'Request timeout', kind: 'duration', section: 'Fetching' },
       { name: 'refresh_interval', label: 'Refresh interval', kind: 'duration', section: 'Freshness' },
       { name: 'stale_after', label: 'Treat rates as stale after', kind: 'duration', section: 'Freshness' },
     ],
@@ -143,7 +143,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'pulse',
     prefix: 'events.pulse.',
-    title: 'Pulse events',
+    title: 'Event publishing',
     grant: 'integrations',
     summary: 'Optional publishing of Ledger events to a Pulse server. Changing a connection setting reconnects at once.',
     members: [
@@ -158,7 +158,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'mcp',
     prefix: 'mcp.',
-    title: 'MCP server',
+    title: 'MCP access',
     grant: 'settings',
     summary: 'The MCP server and its request limits.',
     members: [
@@ -184,7 +184,7 @@ GROUPS.push(
   {
     name: 'auth',
     prefix: 'auth.',
-    title: 'Sign-in and sessions',
+    title: 'Sign-in',
     grant: 'settings',
     signIn: true,
     summary: 'Password rules, session lifetimes, sign-in limits and required two-factor authentication.',
@@ -226,20 +226,29 @@ GROUPS.push(
   {
     name: 'alerts',
     prefix: 'alerts.',
-    title: 'Alerts',
+    title: 'Where and how often',
     grant: 'settings',
-    summary: 'When Ledger raises alerts for expiring consents and overdue commitments, and where a new alert is also sent.',
+    summary: 'Where a new alert is also sent, and how often Ledger checks. Each alert above has its own limit and switch.',
     members: [
       {
         name: 'channels',
+        section: 'Delivery and checks',
         label: 'Also send new alerts to',
         kind: 'list',
         sensitive: true,
         hint: 'Empty keeps alerts in the app: nothing leaves this machine. The only channel is pulse, which needs Pulse publishing; it sends the kind and the object, never the message or an amount.',
       },
-      { name: 'consent_horizon_days', label: 'Warn about a consent ending within (days)', kind: 'int', hint: 'A whole number from 1 to 365.' },
-      { name: 'interval', label: 'Check for alerts every', kind: 'duration', hint: 'From 1m to 24h.' },
+      { name: 'consent_horizon_days', label: 'Warn about a consent ending within (days)', kind: 'int', section: 'Delivery and checks', hint: 'A whole number from 1 to 365.' },
+      { name: 'interval', label: 'Check for alerts every', kind: 'duration', section: 'Delivery and checks', hint: 'From 1m to 24h.' },
     ],
+  },
+  {
+    name: 'jobs',
+    prefix: 'jobs.',
+    title: 'Job history',
+    grant: 'settings',
+    summary: 'How long Ledger keeps the runs of its background jobs. The newest runs of each job are always kept.',
+    members: [{ name: 'retention', label: 'Keep runs for', kind: 'duration', section: 'Retention', hint: 'From 24h to 8760h.' }],
   },
 )
 

@@ -9,7 +9,7 @@ import { setCsrfToken } from '@/lib/api'
 import { leavingAsTold, navigation } from '@/lib/oidc'
 import { makeQueryClient } from '@/lib/query'
 import { GROUPS } from './registry'
-import { INDEX_CARDS } from './settings-pages'
+import { SETTINGS_PAGES } from './nav'
 import { UnsavedBar } from './shared'
 import type { SettingsGroup } from './types'
 
@@ -60,75 +60,64 @@ const merchants = (over: Record<string, unknown> = {}) =>
   })
 const patches = (calls: { method: string }[]) => calls.filter((c) => c.method === 'PATCH') as unknown as { body: Record<string, unknown>; headers: Record<string, string> }[]
 
-describe('settings index', () => {
-  it('lists the groups the caller can read with their state and pins, and links the deployment view', async () => {
+describe('settings list', () => {
+  const summary = (name: string, grant: string, state = 'applied') => ({ group: name, grant, version: 1, updated_at: null, pinned: false, apply_state: { state } })
+  const row = (region: HTMLElement, name: RegExp) => within(region).getByRole('link', { name })
+
+  it('lists every page in its group, says what is wrong and what the value is now', async () => {
     installApi({
       ...signedIn(),
-      'GET /api/v1/settings': ok({
-        next_cursor: null,
-        items: [
-          { group: 'reporting', grant: 'settings', version: 1, updated_at: null, pinned: false, apply_state: { state: 'applied' } },
-          { group: 'banking', grant: 'settings', version: 3, updated_at: '2026-11-20T10:00:00Z', pinned: true, apply_state: { state: 'failed', code: 'adapter_rebuild_failed' } },
-          { group: 'pulse', grant: 'integrations', version: 2, updated_at: null, pinned: false, apply_state: { state: 'restart_required' } },
-          { group: 'auth', grant: 'settings', version: 1, updated_at: null, pinned: false, apply_state: { state: 'applied' } },
-        ],
-      }),
+      'GET /api/v1/settings': ok({ next_cursor: null, items: [summary('reporting', 'settings'), summary('banking', 'settings', 'failed'), summary('pulse', 'integrations', 'restart_required')] }),
+      'GET /api/v1/settings/reporting': ok(reporting()),
+      'GET /api/v1/settings/logging': ok(group({ level: 'info' })),
+      'GET /api/v1/rates/status': ok({ enabled: true, last_run: { outcome: 'failed' }, last_success_at: null }),
+      'GET /api/v1/users': ok({ next_cursor: null, items: [{}] }),
     })
-    renderApp('/admin/settings')
+    renderApp('/settings')
     const money = await screen.findByRole('region', { name: 'Money and banks' })
-    const row = (name: RegExp) => within(screen.getByRole('main')).getAllByRole('link', { name }).find((l) => l.closest('section, [data-index-row]'))!
-    expect(within(money).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/admin/settings/reporting', '/admin/settings/purposes', '/admin/settings/banking', '/admin/bank-applications', '/rates'])
-    expect(row(/^Banking/)).toHaveTextContent('Not applied')
-    expect(row(/^Banking/)).toHaveTextContent('Some values pinned')
-    expect(row(/^Banking/)).toHaveTextContent('Changed 2026-11-20')
-    expect(row(/^Pulse events/)).toHaveTextContent('Restart needed')
-    // A healthy row says nothing about its state, and a page without a cheap date has no meta line.
-    expect(row(/^Reporting/)).toHaveTextContent(/^ReportingTime zone and currency of every total$/)
-    expect(row(/^Users/)).toHaveTextContent(/^UsersWho can sign in, and as what$/)
+    await waitFor(() => expect(row(money, /^Currency and time zone/)).toHaveTextContent('Euro, Europe/Vilnius'))
+    expect(row(money, /^Bank refresh/)).toHaveTextContent('Not applied')
+    await waitFor(() => expect(row(money, /^Exchange rates/)).toHaveTextContent('Last refresh failed'))
+    const does = screen.getByRole('region', { name: 'What Ledger does' })
+    expect(row(does, /^Event publishing/)).toHaveTextContent('Restart needed')
+    await waitFor(() => expect(row(screen.getByRole('region', { name: 'People and access' }), /^Users/)).toHaveTextContent('1 user'))
+    await waitFor(() => expect(row(screen.getByRole('region', { name: 'This installation' }), /^Logging/)).toHaveTextContent('Normal'))
     const band = screen.getByRole('alert')
-    expect(band).toHaveTextContent('Banking: the last change is stored but not applied')
-    expect(within(band).getByRole('link', { name: 'Open Banking' })).toHaveAttribute('href', '/admin/settings/banking')
-    expect(screen.getByRole('link', { name: /^Deployment/ })).toHaveAttribute('href', '/admin/settings/deployment')
+    expect(band).toHaveTextContent('Bank refresh: the last change is stored but not applied')
+    expect(within(band).getByRole('link', { name: 'Open Bank refresh' })).toHaveAttribute('href', '/settings/bank-refresh')
   })
 
-  it('has a row for every settings group, each once', () => {
-    expect(INDEX_CARDS.flatMap(([, rows]) => rows.flatMap((r) => r.group ?? [])).sort()).toEqual(GROUPS.map((g) => g.name).sort())
-  })
-
-  it('reads the exchange-rate row from the rates status, loads no list for a count, and flags a failed refresh', async () => {
-    const calls = installApi({
-      ...signedIn(),
-      'GET /api/v1/settings': ok({ next_cursor: null, items: [] }),
-      'GET /api/v1/rates/status': ok({ enabled: true, last_run: { outcome: 'failed' }, last_success_at: new Date(Date.now() - 3 * 3_600_000).toISOString() }),
-    })
-    renderApp('/admin/settings')
-    expect(await screen.findByText('Last refresh failed')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /^Exchange rates.*Refreshed/ })).toHaveTextContent('Refreshed 3 h ago')
-    for (const list of ['/users', '/tokens', '/bank-applications', '/bank-account-purposes', '/rates']) expect(calls.some((c) => c.path === '/api/v1' + list)).toBe(false)
-  })
-
-  it('leaves out rows and cards the caller cannot read', async () => {
+  it('leaves out the pages and groups the caller cannot read', async () => {
     const calls = installApi({
       ...signedIn(undefined, ['integrations:read']),
-      'GET /api/v1/settings': ok({ next_cursor: null, items: [{ group: 'pulse', grant: 'integrations', version: 1, updated_at: null, pinned: false, apply_state: { state: 'applied' } }] }),
+      'GET /api/v1/settings': ok({ next_cursor: null, items: [summary('pulse', 'integrations')] }),
     })
-    renderApp('/admin/settings')
-    const card = await screen.findByRole('region', { name: 'Automation and integrations' })
-    expect(within(card).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/settings/decisions', '/admin/settings/pulse'])
-    expect(screen.queryByRole('region', { name: 'Money and banks' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'People and access' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /^Deployment/ })).not.toBeInTheDocument()
+    renderApp('/settings')
+    const sorting = await screen.findByRole('region', { name: 'Sorting' })
+    expect(within(sorting).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/settings/assistant', '/settings/merchants', '/settings/model-providers'])
+    for (const name of ['Money and banks', 'People and access', 'This installation']) expect(screen.queryByRole('region', { name })).not.toBeInTheDocument()
     expect(calls.some((c) => c.path === '/api/v1/rates/status')).toBe(false)
   })
 
-  it('says when the groups could not be loaded and keeps the other pages reachable', async () => {
+  it('keeps every page reachable when the groups could not be loaded', async () => {
     installApi({ ...signedIn(), 'GET /api/v1/settings': fail(400, 'validation_failed', 'boom') })
-    renderApp('/admin/settings')
+    renderApp('/settings')
     expect(await screen.findByText('Could not load settings')).toBeInTheDocument()
-    expect(screen.getByText(/boom/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'People and access' })).getAllByRole('link')).toHaveLength(3)
+    expect(within(screen.getByRole('region', { name: 'People and access' })).getAllByRole('link')).toHaveLength(6)
   })
+
+  it('has a page for every settings group, each once', () => {
+    expect(SETTINGS_PAGES.flatMap((p) => p.groups ?? []).sort()).toEqual(GROUPS.map((g) => g.name).sort())
+  })
+
+  it.each(SETTINGS_PAGES.flatMap((p) => (p.old ?? []).map((from) => [from, p.to])).concat([['/admin/settings', '/settings'], ['/settings/decisions?tab=tasks', '/settings/model-providers']]))(
+    'leads from the old address %s to %s',
+    async (from, to) => {
+      installApi({ ...signedIn() })
+      const { history } = renderApp(from!)
+      await waitFor(() => expect(history.location.pathname).toBe(to))
+    },
+  )
 
   it('shows the deployment settings read-only, secrets only as set or unset', async () => {
     installApi({
@@ -142,7 +131,7 @@ describe('settings index', () => {
         ],
       }),
     })
-    renderApp('/admin/settings/deployment')
+    renderApp('/settings/deployment')
     const table = await screen.findByRole('table', { name: /Deployment settings/ })
     expect(within(table).getByText('/data/ledger.db')).toBeInTheDocument()
     expect(within(table).getByText('Set, not shown')).toBeInTheDocument()
@@ -171,7 +160,7 @@ describe('settings group', () => {
       'GET /api/v1/settings/reporting': ok(reporting()),
       'PATCH /api/v1/settings/reporting': ok(reporting({ version: 2, timezone: 'UTC', sources: { timezone: 'api', currency: 'default' } })),
     })
-    renderApp('/admin/settings/reporting')
+    renderApp('/settings/currency')
     const zone = await screen.findByLabelText('Reporting time zone')
     expect(within(zone.closest('li')!).getByText('Captured at first start')).toBeInTheDocument()
     await user.clear(zone)
@@ -204,7 +193,7 @@ describe('settings group', () => {
           ? fail(409, 'reclassification_required', 'reclassify', { reclassification: { key: 'reporting.timezone', current: 'UTC', resulting: 'Europe/Vilnius' } })
           : ok(reporting({ version: 5 })),
     })
-    renderApp('/admin/settings/reporting')
+    renderApp('/settings/currency')
     // Clearing a stored zone removes it, which the server treats as a change of zone.
     await user.clear(await screen.findByLabelText('Reporting time zone'))
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -227,7 +216,7 @@ describe('settings group', () => {
       'GET /api/v1/settings/banking': ok(banking()),
       'PATCH /api/v1/settings/banking': ok(banking({ version: 2, consent_ttl: '48h' })),
     })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     // A pinned value is text, not a greyed input, and says where to change it.
     const redirect = await screen.findByRole('group', { name: 'Redirect URL' })
     expect(redirect).toHaveTextContent('https://ledger.example/connections/callback')
@@ -247,7 +236,7 @@ describe('settings group', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(patches(calls)).toHaveLength(1))
     expect(patches(calls)[0]!.body).toEqual({ consent_ttl: '48h' })
-    expect(await screen.findByText('Banking settings saved')).toBeInTheDocument()
+    expect(await screen.findByText('Bank refresh settings saved')).toBeInTheDocument()
   })
 
   it('shows a save as not saved yet while it is pending, and a failed save with its field errors, keeping the edit', async () => {
@@ -255,7 +244,7 @@ describe('settings group', () => {
     let release: (r: ReturnType<typeof fail>) => void = () => {}
     const h: Handler = () => new Promise((res) => (release = res))
     installApi({ ...signedIn(), 'GET /api/v1/settings/banking': ok(banking()), 'PATCH /api/v1/settings/banking': h })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     const ttl = await screen.findByLabelText('Consent lifetime')
     await user.clear(ttl)
     await user.type(ttl, '1000000h')
@@ -279,7 +268,7 @@ describe('settings group', () => {
       'PATCH /api/v1/settings/banking': () =>
         ++n === 1 ? fail(409, 'setting_pinned', 'banking.redirect_url is set by the environment') : fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 9 } }),
     })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     const ttl = await screen.findByLabelText('Consent lifetime')
     await user.clear(ttl)
     await user.type(ttl, '48h')
@@ -292,7 +281,7 @@ describe('settings group', () => {
 
   it('shows a group whose last change could not be applied, and a pending restart', async () => {
     installApi({ ...signedIn(), 'GET /api/v1/settings/banking': ok(banking({ apply_state: { state: 'failed', code: 'adapter_rebuild_failed', at: '2026-11-20T10:00:00Z' } })) })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Stored, but not applied (adapter_rebuild_failed)')
     expect(within(screen.getByRole('region', { name: 'Status' })).getByText('Not applied')).toBeInTheDocument()
@@ -300,18 +289,12 @@ describe('settings group', () => {
 
   it('offers no editing without the group grant, and never offers the other grant', async () => {
     installApi({ ...signedIn(undefined, ['settings:read', 'integrations:write']), 'GET /api/v1/settings/banking': ok(banking()) })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     expect(await screen.findByRole('group', { name: 'Consent lifetime' })).toHaveTextContent('720h')
     expect(within(screen.getByRole('main')).queryByRole('textbox')).not.toBeInTheDocument()
     expect(within(screen.getByRole('main')).queryByRole('switch')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Save changes|Discard|Reset stored values/ })).not.toBeInTheDocument()
     expect(screen.getByRole('note')).toHaveTextContent(/You can read these settings but not change them\. ?Changing needs the settings:write grant\./)
-  })
-
-  it('says so for a group this screen does not have', async () => {
-    installApi({ ...signedIn() })
-    renderApp('/admin/settings/nonsense')
-    expect(await screen.findByRole('heading', { name: 'Settings group not found' })).toBeInTheDocument()
   })
 
   it('resets stored values after a confirmation', async () => {
@@ -321,7 +304,7 @@ describe('settings group', () => {
       'GET /api/v1/settings/banking': ok(banking()),
       'DELETE /api/v1/settings/banking': ok(banking({ version: 3 })),
     })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     await user.click(await screen.findByRole('button', { name: 'Reset stored values' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset stored values' }))
     await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1))
@@ -343,7 +326,7 @@ describe('settings secrets', () => {
         return ok(current)
       },
     })
-    renderApp('/admin/settings/merchant_enrichment')
+    renderApp('/settings/merchants')
     const row = await screen.findByRole('group', { name: 'API key' })
     expect(within(row).getByText('Set')).toBeInTheDocument()
     expect(row).toHaveTextContent('Never shown.')
@@ -378,7 +361,7 @@ describe('settings secrets', () => {
         return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 9 } })
       },
     })
-    renderApp('/admin/settings/merchant_enrichment')
+    renderApp('/settings/merchants')
     await user.click(await screen.findByRole('button', { name: 'Replace API key' }))
     const dlg = await screen.findByRole('dialog', { name: 'Replace API key' })
     await user.type(within(dlg).getByLabelText('New API key'), SENTINEL)
@@ -397,7 +380,7 @@ describe('settings secrets', () => {
       'GET /api/v1/settings/merchant_enrichment': ok(merchants({ api_key_set: false, api_key_source: undefined, api_key_state: undefined })),
       'PATCH /api/v1/settings/merchant_enrichment': fail(409, 'secret_unreadable', 'a stored secret this group needs cannot be opened'),
     })
-    renderApp('/admin/settings/merchant_enrichment')
+    renderApp('/settings/merchants')
     await user.click(await screen.findByRole('button', { name: 'Add API key' }))
     const dlg = await screen.findByRole('dialog', { name: 'Add API key' })
     await user.type(within(dlg).getByLabelText('API key'), SENTINEL)
@@ -408,7 +391,7 @@ describe('settings secrets', () => {
 
   it('shows an unreadable stored secret as a failure with the way to repair it', async () => {
     installApi({ ...signedIn(), 'GET /api/v1/settings/merchant_enrichment': ok(merchants({ api_key_state: 'unreadable' })) })
-    renderApp('/admin/settings/merchant_enrichment')
+    renderApp('/settings/merchants')
     const row = await screen.findByRole('group', { name: 'API key' })
     expect(within(row).getByText('Unreadable')).toBeInTheDocument()
     expect(within(row).getByRole('alert')).toHaveTextContent('nothing falls back to another source')
@@ -420,7 +403,7 @@ describe('settings secrets', () => {
       ...signedIn(),
       'GET /api/v1/settings/pulse': ok(group({ enabled: true, url: 'tls://pulse.example', source: 'ledger', name: 'ledger', creds_set: true, creds_source: 'environment', creds_state: 'ok', ca_pem: '', pinned: ['creds'], sources: { creds: 'environment' } })),
     })
-    renderApp('/admin/settings/pulse')
+    renderApp('/settings/events')
     const row = await screen.findByRole('group', { name: 'Credentials (.creds content)' })
     expect(row).toHaveTextContent('Environment')
     expect(row).toHaveTextContent('Set outside Ledger as LEDGER_EVENTS_PULSE_CREDS. Change it there and restart.')
@@ -434,7 +417,7 @@ describe('settings secrets', () => {
       'GET /api/v1/settings/pulse': ok(group({ enabled: false, url: '', source: '', name: '', creds_set: false, ca_pem: '', sources: {} })),
       'PATCH /api/v1/settings/pulse': ok(group({ version: 2, creds_set: true, creds_source: 'api', creds_state: 'ok', creds_set_at: '2026-11-21T10:00:00Z' })),
     })
-    renderApp('/admin/settings/pulse')
+    renderApp('/settings/events')
     await user.click(await screen.findByRole('button', { name: 'Add Credentials (.creds content)' }))
     const dlg = await screen.findByRole('dialog')
     const area = within(dlg).getByLabelText(/redentials \(\.creds content\)/)
@@ -465,7 +448,7 @@ describe('settings review fixes (R211)', () => {
         return ok(merchants({ version: 6, api_key_set: false, api_key_source: undefined, api_key_state: undefined }))
       },
     })
-    renderApp('/admin/settings/merchant_enrichment')
+    renderApp('/settings/merchants')
     await user.click(await screen.findByRole('button', { name: 'Clear API key' }))
     const dlg = await screen.findByRole('alertdialog')
     await user.click(within(dlg).getByRole('button', { name: 'Clear secret' }))
@@ -493,7 +476,7 @@ describe('settings review fixes (R211)', () => {
         return ok(banking({ version: 8, sources: { stale_after: 'default' } }))
       },
     })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     await user.click(await screen.findByRole('button', { name: 'Reset stored values' }))
     const dlg = await screen.findByRole('alertdialog')
     await user.click(within(dlg).getByRole('button', { name: 'Reset stored values' }))
@@ -518,7 +501,7 @@ describe('settings review fixes (R211)', () => {
       },
       'DELETE /api/v1/settings/merchant_enrichment': () => ok(merchants({ version: 3, api_key_set: false, api_key_source: undefined, sources: {} })),
     })
-    renderApp('/admin/settings/merchant_enrichment')
+    renderApp('/settings/merchants')
     await user.click(await screen.findByRole('button', { name: 'Clear API key' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear secret' }))
     const set = await screen.findByRole('button', { name: 'Add API key' })
@@ -536,10 +519,10 @@ describe('settings review fixes (R211)', () => {
         return ok(current)
       },
     })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     await user.click(await screen.findByRole('button', { name: 'Reset stored values' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset stored values' }))
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Banking' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Bank refresh' })).toHaveFocus())
   })
 
   it('hints how to clear a member stored here, refuses clearing one that is not and names where it comes from, and says where a cleared one now comes from', async () => {
@@ -553,7 +536,7 @@ describe('settings review fixes (R211)', () => {
         return ok(current)
       },
     })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     const stale = await screen.findByLabelText('Treat data as stale after')
     expect(screen.getByRole('region', { name: 'Where values come from' })).toHaveTextContent('Clear it to go back to the default.')
     const ttl = screen.getByLabelText('Consent lifetime')
@@ -581,7 +564,7 @@ describe('settings review fixes (R211)', () => {
         ],
       }),
     })
-    renderApp('/admin/settings/mcp')
+    renderApp('/settings/mcp')
     const rpm = await screen.findByLabelText('Requests per minute')
     await user.clear(rpm)
     await user.type(rpm, '0')
@@ -601,14 +584,14 @@ describe('settings review fixes (R211)', () => {
       ...signedIn(),
       'GET /api/v1/settings/merchant_enrichment': ok(merchants({ api_key_state: 'unreadable', apply_state: { state: 'failed', code: 'secret_unreadable' } })),
     })
-    renderApp('/admin/settings/merchant_enrichment')
+    renderApp('/settings/merchants')
     await screen.findByText(/nothing falls back to another source/)
     expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 })
 
 describe('unsaved changes', () => {
-  const open = async (patch: Handler = ok(banking({ version: 2 })), path = '/admin/settings/banking') => {
+  const open = async (patch: Handler = ok(banking({ version: 2 })), path = '/settings/bank-refresh') => {
     const user = userEvent.setup()
     const calls = installApi({
       ...signedIn(),
@@ -713,7 +696,7 @@ describe('unsaved changes', () => {
       'GET /api/v1/settings/banking': (r) => (++reads === 1 ? ok(banking()) : (reread.handler as (q: typeof r) => Promise<Reply>)(r)),
       'PATCH /api/v1/settings/banking': ok(banking({ version: 2, consent_ttl: '48h' })),
     })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     const ttl = await screen.findByLabelText('Consent lifetime')
     await user.clear(ttl)
     await user.type(ttl, '48h')
@@ -731,7 +714,7 @@ describe('unsaved changes', () => {
     let current = banking()
     const user = userEvent.setup()
     const calls = installApi({ ...signedIn(), 'GET /api/v1/settings/banking': () => ok(current), 'PATCH /api/v1/settings/banking': save.handler })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     const ttl = await screen.findByLabelText('Consent lifetime')
     const interval = screen.getByLabelText('Refresh interval')
     await user.clear(ttl)
@@ -742,7 +725,7 @@ describe('unsaved changes', () => {
     await user.type(ttl, '30m')
     current = banking({ version: 2, consent_ttl: '48h' })
     await save.answer(ok(current))
-    expect(await screen.findByText('Banking settings saved')).toBeInTheDocument()
+    expect(await screen.findByText('Bank refresh settings saved')).toBeInTheDocument()
     expect(interval).toHaveValue('4h')
     expect(ttl).toHaveValue('48h30m')
     expect(bar()).toHaveTextContent('2 unsaved changes')
@@ -786,7 +769,7 @@ describe('unsaved changes', () => {
       'GET /api/v1/settings/banking': () => ok(current),
       'DELETE /api/v1/settings/banking': () => ok((current = banking({ version: 3, stale_after: '12h', sources: { ...banking().sources, stale_after: 'default' } }))),
     })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     const ttl = await screen.findByLabelText('Consent lifetime')
     await user.clear(ttl)
     await user.type(ttl, '4 hours')
@@ -814,10 +797,10 @@ describe('unsaved changes', () => {
   it('names the secret in the general failed-apply text only for a group that has one', async () => {
     const failed = { apply_state: { state: 'failed', code: 'adapter_rebuild_failed' } }
     installApi({ ...signedIn(), 'GET /api/v1/settings/banking': ok(banking(failed)), 'GET /api/v1/settings/merchant_enrichment': ok(merchants(failed)) })
-    const first = renderApp('/admin/settings/banking')
+    const first = renderApp('/settings/bank-refresh')
     expect(await screen.findByRole('alert')).toHaveTextContent('Check the values, then save.')
     first.unmount()
-    renderApp('/admin/settings/merchant_enrichment')
+    renderApp('/settings/merchants')
     expect(await screen.findByRole('alert')).toHaveTextContent('Check the values, or write the secret again if one is unreadable, then save.')
   })
 
@@ -845,7 +828,7 @@ describe('unsaved changes', () => {
     if (how === 'after Discard') await user.click(screen.getByRole('button', { name: 'Discard' }))
     if (how === 'after a save') {
       await user.click(screen.getByRole('button', { name: 'Save changes' }))
-      await screen.findByText('Banking settings saved')
+      await screen.findByText('Bank refresh settings saved')
     }
     await waitFor(() => expect(bar()).not.toBeInTheDocument())
     await user.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Settings' }))
@@ -876,7 +859,7 @@ describe('unsaved changes', () => {
         return none()
       },
     })
-    renderApp('/admin/settings/banking')
+    renderApp('/settings/bank-refresh')
     await user.type(await screen.findByLabelText('Consent lifetime'), '0m')
     expect(bar()).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Account menu' }))
@@ -895,7 +878,7 @@ describe('the secret Sheet asks before it drops what was typed (C-S10-UI-8)', ()
       'GET /api/v1/settings/merchant_enrichment': ok(merchants()),
       'PATCH /api/v1/settings/merchant_enrichment': ok(merchants({ version: 2 })),
     })
-    renderApp('/admin/settings/merchant_enrichment')
+    renderApp('/settings/merchants')
     const replace = async () => {
       await user.click(await screen.findByRole('button', { name: 'Replace API key' }))
       return screen.findByRole('dialog', { name: 'Replace API key' })
@@ -928,7 +911,7 @@ describe('closing the secret Sheet while its save waits or runs (C-S10-UI-10)', 
   const replace = async (user: ReturnType<typeof userEvent.setup>, routes: Record<string, Handler>) => {
     const calls = installApi({ ...signedIn(), 'GET /api/v1/settings/merchant_enrichment': ok(merchants()), ...routes })
     const client = makeQueryClient()
-    renderApp('/admin/settings/merchant_enrichment', client)
+    renderApp('/settings/merchants', client)
     return { calls, client, open: async () => {
       await user.click(await screen.findByRole('button', { name: 'Replace API key' }))
       const sheet = await screen.findByRole('dialog', { name: 'Replace API key' })
@@ -1063,7 +1046,7 @@ describe('closing the secret Sheet while its save waits or runs (C-S10-UI-10)', 
     const { user, server, savePage, sentAs } = await secretOut()
     await user.click(screen.getAllByRole('link', { name: 'Settings' }).at(-1)!)
     await waitFor(() => expect(screen.queryByLabelText('Country')).toBeNull())
-    await user.click(await screen.findByRole('link', { name: /^Merchant enrichment/ }))
+    await user.click(within(await screen.findByRole('region', { name: 'Sorting' })).getByRole('link', { name: /^Merchants and logos/ }))
     await user.type(await screen.findByLabelText('Country'), 'LT')
     await act(async () => server.answer(ok((server.current = written(2)))))
     await screen.findAllByText('API key was saved')

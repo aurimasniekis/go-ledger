@@ -5,12 +5,25 @@ import (
 	"database/sql"
 	"testing"
 	"time"
+
+	"github.com/aurimasniekis/go-ledger/internal/domain/alerts"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/store"
+	commitmentstore "github.com/aurimasniekis/go-ledger/internal/store/commitments"
 )
 
 // TestSpendingAPI drives the spending, budget, recurring-cost, contract and
 // proposal routes (ADR-0124) as ledger serve wires them, over the fake bank's
 // October data.
 func TestSpendingAPI(t *testing.T) {
+	month, err := calendar.ParseYearMonth("2026-10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day, err := calendar.ParseDate("2026-11-21")
+	if err != nil {
+		t.Fatal(err)
+	}
 	f := newAPIFixture(t)
 	f.now = time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	b := importFakeBank(t, f)
@@ -51,7 +64,7 @@ func TestSpendingAPI(t *testing.T) {
 	food := ok(201, "POST", "/api/v1/categories", `{"name":"Home"}`)["id"].(string)
 	rent, stream := string(b.tx(t, "RENT 2026-10").ID), string(b.tx(t, "STREAMING SERVICE").ID)
 	ok(200, "PUT", "/api/v1/organisation/transaction/"+rent+"/category", `{"category_id":"`+food+`"}`)
-	err := f.db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+	err = f.db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "INSERT INTO transaction_details (transaction_id, field, value, set_by_kind, set_by_via, set_at, origin, source)"+
 			" VALUES (?, 'kind', 'cash', 'system', 'system', '2026-11-01T00:00:00.000000000Z', 'model', 'test')", stream)
 		return err
@@ -75,6 +88,18 @@ func TestSpendingAPI(t *testing.T) {
 		ok(400, "GET", "/api/v1/spending"+q, "")
 	}
 
+	// What the budget alerts read: nothing for a budget switched off.
+	spent := spendingDeps(f.db, store.NewAuditLog(f.db), commitmentstore.New(f.db, store.NewAuditLog(f.db), nil, nil), func() time.Time { return f.now })
+	used := func() []alerts.BudgetUse {
+		t.Helper()
+		got, err := (alertBudgets{budgets: spent.Budgets, query: spent.Query}).Use(context.Background(),
+			month, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
 	// A budget from October, changed from November; October keeps its amount.
 	bud := ok(201, "POST", "/api/v1/budgets", `{"category_id":"`+food+`","from_month":"2026-10","amount":{"amount":"1000.00","currency":"EUR"}}`)
 	id := bud["id"].(string)
@@ -92,8 +117,17 @@ func TestSpendingAPI(t *testing.T) {
 	if total := asMap(t, asList(t, list["totals"])[0]); money(total["used"]) != "800.00 EUR" {
 		t.Errorf("totals: %v", total)
 	}
+	if got := used(); len(got) != 1 || got[0].ID != id || got[0].Used.String() != "800.00 EUR" || got[0].Limit.String() != "1000.00 EUR" {
+		t.Errorf("what the alerts read: %v", got)
+	}
+	if off := ok(200, "PATCH", "/api/v1/budgets/"+id, `{"from_month":"2026-11","amount":{"amount":"900.00","currency":"EUR"},"notify":false}`, "If-Match", `"2"`); off["notify"] != false {
+		t.Errorf("switched off: %v", off)
+	}
+	if got := used(); len(got) != 0 {
+		t.Errorf("a switched off budget is told about: %v", got)
+	}
 	ok(409, "DELETE", "/api/v1/categories/"+food, "", "If-Match", `"1"`)
-	ok(204, "DELETE", "/api/v1/budgets/"+id, "", "If-Match", `"2"`)
+	ok(204, "DELETE", "/api/v1/budgets/"+id, "", "If-Match", `"3"`)
 
 	// A contract on a commitment with an end.
 	car := ok(201, "POST", "/api/v1/commitments", `{"name":"Car lease","kind":"service","amount":{"amount":"300.00","currency":"EUR"},`+
@@ -143,6 +177,12 @@ func TestSpendingAPI(t *testing.T) {
 	}
 	f.now = time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)
 	admin.hdr = f.signIn(t, "alice")
+	// The alerts find the series without anybody opening the page.
+	looked, err := (alertProposals{found: proposalService(f.db, store.NewAuditLog(f.db), commitmentstore.New(f.db, store.NewAuditLog(f.db), nil, nil), func() time.Time { return f.now }),
+		zone: calendar.FixedZone(calendar.MustLoadZone("UTC")), now: func() time.Time { return f.now }}).Open(context.Background())
+	if err != nil || len(looked) != 1 || looked[0].Amount.String() != "12.99 EUR" {
+		t.Fatalf("what the alerts read: %v %v", looked, err)
+	}
 	found := asList(t, ok(200, "GET", "/api/v1/commitment-proposals", "")["items"])
 	if len(found) != 1 {
 		t.Fatalf("proposals: %v", found)

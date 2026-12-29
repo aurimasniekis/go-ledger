@@ -35,10 +35,10 @@ export function useBudgets(month: string, enabled = true) {
   })
 }
 
-export const createBudget = (body: { category_id?: string; label_id?: string; from_month: string; amount: Money }) =>
+export const createBudget = (body: { category_id?: string; label_id?: string; from_month: string; amount: Money; notify?: boolean }) =>
   apiFetch('/api/v1/budgets', { method: 'POST', json: body })
 /** A null amount ends the budget from that month; earlier months keep theirs. */
-export const changeBudget = (id: string, version: number, body: { from_month: string; amount: Money | null }) =>
+export const changeBudget = (id: string, version: number, body: { from_month: string; amount: Money | null; notify?: boolean }) =>
   apiFetch(`/api/v1/budgets/${enc(id)}`, { method: 'PATCH', headers: ifMatch(version), json: body })
 export const deleteBudget = (id: string, version: number) => apiFetch<void>(`/api/v1/budgets/${enc(id)}`, { method: 'DELETE', headers: ifMatch(version) })
 

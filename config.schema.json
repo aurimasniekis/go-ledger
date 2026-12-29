@@ -39,6 +39,531 @@
           ],
           "x-ledger-env": "LEDGER_ALERTS_INTERVAL",
           "x-ledger-flag": "alerts.interval"
+        },
+        "kinds": {
+          "additionalProperties": false,
+          "properties": {
+            "assistant_stopped": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_ASSISTANT_STOPPED_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.assistant_stopped.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_ASSISTANT_STOPPED_PULSE",
+                  "x-ledger-flag": "alerts.kinds.assistant_stopped.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "bank_refresh_failing": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_BANK_REFRESH_FAILING_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.bank_refresh_failing.enabled"
+                },
+                "hours": {
+                  "default": 48,
+                  "description": "How many hours without new data (1 to 720).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_BANK_REFRESH_FAILING_HOURS",
+                  "x-ledger-flag": "alerts.kinds.bank_refresh_failing.hours"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_BANK_REFRESH_FAILING_PULSE",
+                  "x-ledger-flag": "alerts.kinds.bank_refresh_failing.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "budget_near": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_BUDGET_NEAR_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.budget_near.enabled"
+                },
+                "percent": {
+                  "default": 80,
+                  "description": "The share of a budget used, in percent (1 to 99).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_BUDGET_NEAR_PERCENT",
+                  "x-ledger-flag": "alerts.kinds.budget_near.percent"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_BUDGET_NEAR_PULSE",
+                  "x-ledger-flag": "alerts.kinds.budget_near.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "budget_over": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_BUDGET_OVER_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.budget_over.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_BUDGET_OVER_PULSE",
+                  "x-ledger-flag": "alerts.kinds.budget_over.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "charged_twice": {
+              "additionalProperties": false,
+              "properties": {
+                "days": {
+                  "default": 2,
+                  "description": "How many days apart the two payments may be (1 to 14).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_CHARGED_TWICE_DAYS",
+                  "x-ledger-flag": "alerts.kinds.charged_twice.days"
+                },
+                "enabled": {
+                  "default": false,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_CHARGED_TWICE_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.charged_twice.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_CHARGED_TWICE_PULSE",
+                  "x-ledger-flag": "alerts.kinds.charged_twice.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "commitment_amount_changed": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_COMMITMENT_AMOUNT_CHANGED_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.commitment_amount_changed.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_COMMITMENT_AMOUNT_CHANGED_PULSE",
+                  "x-ledger-flag": "alerts.kinds.commitment_amount_changed.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "commitment_due_soon": {
+              "additionalProperties": false,
+              "properties": {
+                "days": {
+                  "default": 3,
+                  "description": "How many days before the due date (1 to 60).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_COMMITMENT_DUE_SOON_DAYS",
+                  "x-ledger-flag": "alerts.kinds.commitment_due_soon.days"
+                },
+                "enabled": {
+                  "default": false,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_COMMITMENT_DUE_SOON_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.commitment_due_soon.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_COMMITMENT_DUE_SOON_PULSE",
+                  "x-ledger-flag": "alerts.kinds.commitment_due_soon.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "consent_expiring": {
+              "additionalProperties": false,
+              "properties": {
+                "days": {
+                  "default": 0,
+                  "description": "How many days before a consent ends (1 to 365); 0 uses alerts.consent_horizon_days.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_CONSENT_EXPIRING_DAYS",
+                  "x-ledger-flag": "alerts.kinds.consent_expiring.days"
+                },
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_CONSENT_EXPIRING_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.consent_expiring.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_CONSENT_EXPIRING_PULSE",
+                  "x-ledger-flag": "alerts.kinds.consent_expiring.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "contract_ending": {
+              "additionalProperties": false,
+              "properties": {
+                "days": {
+                  "default": 60,
+                  "description": "How many days before a contract ends (1 to 365).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_CONTRACT_ENDING_DAYS",
+                  "x-ledger-flag": "alerts.kinds.contract_ending.days"
+                },
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_CONTRACT_ENDING_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.contract_ending.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_CONTRACT_ENDING_PULSE",
+                  "x-ledger-flag": "alerts.kinds.contract_ending.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "job_failing": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_JOB_FAILING_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.job_failing.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_JOB_FAILING_PULSE",
+                  "x-ledger-flag": "alerts.kinds.job_failing.pulse"
+                },
+                "times": {
+                  "default": 3,
+                  "description": "How many failed runs in a row (1 to 20).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_JOB_FAILING_TIMES",
+                  "x-ledger-flag": "alerts.kinds.job_failing.times"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "low_balance": {
+              "additionalProperties": false,
+              "properties": {
+                "amount": {
+                  "default": "200",
+                  "description": "The balance below which an everyday account is reported, a decimal amount.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_LOW_BALANCE_AMOUNT",
+                  "x-ledger-flag": "alerts.kinds.low_balance.amount"
+                },
+                "currency": {
+                  "default": "EUR",
+                  "description": "The currency of amount (ISO 4217); accounts in another currency are not checked.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_LOW_BALANCE_CURRENCY",
+                  "x-ledger-flag": "alerts.kinds.low_balance.currency"
+                },
+                "enabled": {
+                  "default": false,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_LOW_BALANCE_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.low_balance.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_LOW_BALANCE_PULSE",
+                  "x-ledger-flag": "alerts.kinds.low_balance.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "recurring_found": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_RECURRING_FOUND_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.recurring_found.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_RECURRING_FOUND_PULSE",
+                  "x-ledger-flag": "alerts.kinds.recurring_found.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "unmatched_overdue": {
+              "additionalProperties": false,
+              "properties": {
+                "days": {
+                  "default": 3,
+                  "description": "How many days overdue before it is raised (1 to 90).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_UNMATCHED_OVERDUE_DAYS",
+                  "x-ledger-flag": "alerts.kinds.unmatched_overdue.days"
+                },
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_UNMATCHED_OVERDUE_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.unmatched_overdue.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_UNMATCHED_OVERDUE_PULSE",
+                  "x-ledger-flag": "alerts.kinds.unmatched_overdue.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "unusual_payment": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_UNUSUAL_PAYMENT_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.unusual_payment.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_UNUSUAL_PAYMENT_PULSE",
+                  "x-ledger-flag": "alerts.kinds.unusual_payment.pulse"
+                },
+                "times": {
+                  "default": 3,
+                  "description": "How many times the usual amount at a shop (2 to 100).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_UNUSUAL_PAYMENT_TIMES",
+                  "x-ledger-flag": "alerts.kinds.unusual_payment.times"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
         }
       },
       "type": [
@@ -1733,6 +2258,26 @@
           ],
           "x-ledger-env": "LEDGER_HTTP_WRITE_TIMEOUT",
           "x-ledger-flag": "http.write_timeout"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "jobs": {
+      "additionalProperties": false,
+      "properties": {
+        "retention": {
+          "default": "720h",
+          "description": "How long the history of background job runs is kept (24h to 8760h). The newest 20 runs of each job, and of each bank for the bank refresh, are kept whatever their age.",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ledger-env": "LEDGER_JOBS_RETENTION",
+          "x-ledger-flag": "jobs.retention"
         }
       },
       "type": [

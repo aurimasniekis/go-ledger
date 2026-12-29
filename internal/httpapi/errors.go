@@ -62,6 +62,11 @@ const (
 	// password sign-in and password re-authentication are refused; use
 	// single sign-on (ADR-0033).
 	CodePasswordSignInDisabled Code = "password_sign_in_disabled"
+	// Starting a background job by hand (ADR-0125), all 409.
+	CodeJobRunning      Code = "job_running"       // the job already runs
+	CodeJobNeedsCount   Code = "job_needs_count"   // send the number of items to run for
+	CodeJobNotStartable Code = "job_not_startable" // the job is not started by hand
+	CodeJobUnavailable  Code = "job_unavailable"   // what the job needs is off or not set up
 )
 
 // ErrorBody is the JSON error envelope sent for every non-2xx API response.

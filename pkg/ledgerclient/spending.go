@@ -151,11 +151,13 @@ type BudgetStanding struct {
 // Budget is a monthly limit for a category or a label; never money set aside
 // or safe to spend.
 type Budget struct {
-	ID          string          `json:"id"`
-	Category    *SpendingLook   `json:"category"`
-	Label       *SpendingLook   `json:"label"`
-	Currency    string          `json:"currency"`
-	Amounts     []BudgetAmount  `json:"amounts"`
+	ID       string         `json:"id"`
+	Category *SpendingLook  `json:"category"`
+	Label    *SpendingLook  `json:"label"`
+	Currency string         `json:"currency"`
+	Amounts  []BudgetAmount `json:"amounts"`
+	// Notify says whether the budget alerts speak of this budget.
+	Notify      bool            `json:"notify"`
 	Month       string          `json:"month"`
 	Amount      *Money          `json:"amount"`
 	Standing    *BudgetStanding `json:"standing"`
@@ -188,12 +190,16 @@ type NewBudget struct {
 	LabelID    string `json:"label_id,omitempty"`
 	FromMonth  string `json:"from_month,omitempty"`
 	Amount     Money  `json:"amount"`
+	// Notify nil means yes.
+	Notify *bool `json:"notify,omitempty"`
 }
 
 // BudgetChange changes a budget from a month on; a nil Amount ends it.
 type BudgetChange struct {
 	FromMonth string `json:"from_month,omitempty"`
 	Amount    *Money `json:"amount"`
+	// Notify nil leaves the alerts switch as it is.
+	Notify *bool `json:"notify,omitempty"`
 }
 
 // ListBudgets lists budgets judged for month (YYYY-MM; "" for the current one).

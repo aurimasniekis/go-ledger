@@ -68,7 +68,7 @@ test.describe('desktop, by keyboard only', () => {
     await page.keyboard.press('Escape')
     await expect(find).toBeFocused()
     await page.keyboard.press('Control+k')
-    await page.keyboard.type('currency')
+    await page.keyboard.type('conversion')
     await expect(chosen(page)).toContainText('Exchange rates')
     await page.keyboard.press('Enter')
     await expect(h1(page, 'Exchange rates')).toBeFocused()

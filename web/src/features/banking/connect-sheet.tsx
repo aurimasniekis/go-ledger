@@ -175,7 +175,7 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
     )
     main = (
       <Button asChild>
-        <Link to="/admin/bank-applications">Bank applications</Link>
+        <Link to="/settings/bank-applications">Bank applications</Link>
       </Button>
     )
   } else {

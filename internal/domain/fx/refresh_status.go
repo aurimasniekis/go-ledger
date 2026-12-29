@@ -173,7 +173,18 @@ func (j *RefreshJob) firstWait() time.Duration {
 }
 
 // run is one cycle with its status recorded. The caller holds the run semaphore.
-func (j *RefreshJob) run(ctx context.Context, failures int, trigger string) (Outcome, RunStatus) {
+func (j *RefreshJob) run(ctx context.Context, failures int, trigger string) (out Outcome, st RunStatus) {
+	if j.Around == nil {
+		return j.runCycle(ctx, failures, trigger)
+	}
+	j.Around(ctx, trigger, func(ctx context.Context) RunStatus {
+		out, st = j.runCycle(ctx, failures, trigger)
+		return st
+	})
+	return out, st
+}
+
+func (j *RefreshJob) runCycle(ctx context.Context, failures int, trigger string) (Outcome, RunStatus) {
 	st := RunStatus{Trigger: trigger, StartedAt: j.now().UTC()}
 	out := j.Cycle(ctx, failures)
 	st.FinishedAt = j.now().UTC()
@@ -222,6 +233,23 @@ func (j *RefreshJob) run(ctx context.Context, failures int, trigger string) (Out
 		j.Meter.RatesRefreshed(trigger, st.Outcome == RunSucceeded, st.FinishedAt)
 	}
 	return out, st
+}
+
+// Ready says why [RefreshJob.Request] would refuse now, without running.
+func (j *RefreshJob) Ready() error {
+	if j.Service == nil || j.Currencies == nil || j.CurrentTarget().IsZero() {
+		return ErrRefreshIdle
+	}
+	gap := j.ManualGap
+	if gap <= 0 {
+		gap = DefaultManualGap
+	}
+	j.st.mu.Lock()
+	defer j.st.mu.Unlock()
+	if since := j.now().Sub(j.st.lastManual); !j.st.lastManual.IsZero() && since < gap {
+		return &TooSoonError{RetryAfter: gap - since}
+	}
+	return nil
 }
 
 // Request runs one refresh now, for a person asking for it. It is bounded by

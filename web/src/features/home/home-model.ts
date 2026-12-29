@@ -11,6 +11,7 @@ import type { Attention } from '@/lib/attention'
 import type { CashFlow, CashFlowCurrency, CashFlowFlow, CashFlowWeek, DateSpan } from '@/features/cash-flow/types'
 import { isZeroAmount } from '@/features/month/month'
 import { groupOf } from '@/features/month/month-model'
+import { KIND } from '@/features/decisions/alert-card'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -289,7 +290,7 @@ export interface AttentionChip {
   text: string
   /** An amount shown after the text with the shared Money component ("4 overdue · 1 279.45 EUR"), grouped like every amount. */
   amount?: Money
-  to: '/matches' | '/month' | '/connections' | '/transactions' | '/suggestions'
+  to: '/matches' | '/month' | '/connections' | '/transactions' | '/suggestions' | '/alerts'
   search?: Record<string, string>
   /** An instant shown after the text as relative time ("North Bank: fetched 3 days ago"). */
   since?: string
@@ -374,9 +375,15 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
     out.push({ key: 'suggestions', kind: 'suggestions', tone: 'neutral', to: '/suggestions', text: `${plural(a.suggestions_pending, 'suggestion')} to review` })
   }
   for (const al of a.alerts_open ?? []) {
-    if (al.count > 0) out.push({ key: 'alert-' + al.kind, kind: 'alert', tone: 'neutral', to: '/suggestions', text: `${plural(al.count, humanKind(al.kind) + ' alert')}` })
+    if (al.count > 0) out.push({ key: 'alert-' + al.kind, kind: 'alert', tone: 'neutral', to: '/alerts', text: alertLine(al.kind, al.count) })
   }
   return out
+}
+
+/** "Budget nearly used: 2 alerts"; a kind this build has no title for keeps its words. */
+const alertLine = (kind: string, count: number) => {
+  const title = (KIND as Record<string, string>)[kind]
+  return title ? `${title}: ${plural(count, 'alert')}` : plural(count, humanKind(kind) + ' alert')
 }
 
 const PURPOSE_LABEL: Record<AccountPurpose, string> = {

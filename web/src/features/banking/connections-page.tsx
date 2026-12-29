@@ -212,7 +212,7 @@ export function ConnectionsPage() {
                   Accounts
                 </Link>
                 . The Enable Banking applications and keys that Ledger connects through are under{' '}
-                <Link to="/admin/bank-applications" className="text-link underline underline-offset-4">
+                <Link to="/settings/bank-applications" className="text-link underline underline-offset-4">
                   Settings, Bank applications
                 </Link>
                 .

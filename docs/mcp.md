@@ -5749,9 +5749,29 @@ Take back a categorisation that was applied automatically: the model-origin cate
 
 </details>
 
+### `list_alert_kinds`
+
+List every kind of alert with when it is raised and when it goes away, its setting (enabled, pulse and its one value), when it was last and is next checked and how many alerts of it are open. A kind with available false watches something that is not there, so it is not checked.
+
+- Kind: read
+- Operation: `GET /api/v1/alert-kinds`
+- Grant: `decisions:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
 ### `list_alerts`
 
-List the alerts Ledger raised itself (a bank consent about to expire, a commitment whose amount changed, an overdue occurrence with no matching payment), oldest first, one page at a time. state says whether an alert is open, dismissed (a person closed it) or resolved (the condition stopped holding). message is Ledger's own text; model_text is optional extra wording from a model, labelled with its provider and model, never a replacement.
+List the alerts Ledger raised itself (list_alert_kinds says what each kind means), oldest first, one page at a time. state says whether an alert is open, dismissed (a person closed it) or resolved (the condition stopped holding). message is Ledger's own text; model_text is optional extra wording from a model, labelled with its provider and model, never a replacement. Amounts, balances and names need the grant that shows them elsewhere (organisation:read for a budget, connections:read for an account or transaction, commitments:read for a commitment or occurrence, banking:read for a proposal or merchant); without it facts is empty and message is neutral.
 
 - Kind: read
 - Operation: `GET /api/v1/alerts`
@@ -5773,7 +5793,18 @@ List the alerts Ledger raised itself (a bank consent about to expire, a commitme
         "enum": [
           "consent_expiring",
           "commitment_amount_changed",
-          "unmatched_overdue"
+          "unmatched_overdue",
+          "commitment_due_soon",
+          "bank_refresh_failing",
+          "budget_near",
+          "budget_over",
+          "unusual_payment",
+          "recurring_found",
+          "contract_ending",
+          "assistant_stopped",
+          "low_balance",
+          "charged_twice",
+          "job_failing"
         ],
         "type": "string"
       },
@@ -5793,8 +5824,14 @@ List the alerts Ledger raised itself (a bank consent about to expire, a commitme
       "description": "Only alerts about this kind of object.",
       "enum": [
         "bank_connection",
+        "bank_account",
         "commitment",
-        "occurrence"
+        "occurrence",
+        "commitment_proposal",
+        "budget",
+        "merchant",
+        "transaction",
+        "job"
       ],
       "type": "string"
     },
@@ -5819,7 +5856,7 @@ List the alerts Ledger raised itself (a bank consent about to expire, a commitme
 
 ### `get_alert`
 
-Get one alert with its exact facts (amounts as decimal text with their currency), message, optional model_text and state.
+Get one alert with its exact facts (amounts as decimal text with their currency), message, optional model_text and state. Amounts, balances and names need the grant that shows them elsewhere (organisation:read for a budget, connections:read for an account or transaction, commitments:read for a commitment or occurrence, banking:read for a proposal or merchant); without it facts is empty and message is neutral.
 
 - Kind: read
 - Operation: `GET /api/v1/alerts/{id}`
@@ -5907,6 +5944,7 @@ Get one settings group: every member's effective value, where each value comes f
 - Needs `integrations:read` when group is `assistant`
 - Needs `settings:read` when group is `auth`
 - Needs `settings:read` when group is `banking`
+- Needs `settings:read` when group is `jobs`
 - Needs `settings:read` when group is `learning`
 - Needs `settings:read` when group is `logging`
 - Needs `integrations:read` when group is `logos`
@@ -5936,6 +5974,7 @@ Get one settings group: every member's effective value, where each value comes f
         "mcp",
         "logging",
         "alerts",
+        "jobs",
         "assistant",
         "learning",
         "appearance",
@@ -6786,6 +6825,202 @@ Delete a rule. The suggestions it made stay and are dropped as stale by the next
   "required": [
     "id",
     "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_jobs`
+
+List the background jobs Ledger runs (bank refresh, assistant, sorting rules, payment matching, merchant lookup, logos, exchange rates, alerts, event publishing, clean-up): what each does, whether it runs now, how its last run ended and when it is next due. Jobs cannot be started through MCP.
+
+- Kind: read
+- Operation: `GET /api/v1/jobs`
+- Grant: `jobs:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_job`
+
+Get one background job with its last run.
+
+- Kind: read
+- Operation: `GET /api/v1/jobs/{job}`
+- Grant: `jobs:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "job": {
+      "description": "The job.",
+      "enum": [
+        "bank_refresh",
+        "assistant",
+        "sorting_rules",
+        "payment_matching",
+        "merchant_lookup",
+        "logos",
+        "exchange_rates",
+        "alerts",
+        "assistant_program",
+        "event_publishing",
+        "clean_up"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "job"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_job_runs`
+
+List a job's runs, newest first: trigger, start and end, state (running, succeeded, partial, failed, stopped or interrupted), counts and error code.
+
+- Kind: read
+- Operation: `GET /api/v1/jobs/{job}/runs`
+- Grant: `jobs:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "job": {
+      "description": "The job.",
+      "enum": [
+        "bank_refresh",
+        "assistant",
+        "sorting_rules",
+        "payment_matching",
+        "merchant_lookup",
+        "logos",
+        "exchange_rates",
+        "alerts",
+        "assistant_program",
+        "event_publishing",
+        "clean_up"
+      ],
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "subject": {
+      "description": "The bank connection, for the bank refresh identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "job"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_job_run`
+
+Get one run of a job: trigger, start and end, state, counts and error code.
+
+- Kind: read
+- Operation: `GET /api/v1/job-runs/{id}`
+- Grant: `jobs:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The job run identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_job_run_lines`
+
+Get the log lines of one run, in order. They hold counts, codes and Ledger ids only, never bank text, amounts or secrets; they are stored when the run ends.
+
+- Kind: read
+- Operation: `GET /api/v1/job-runs/{id}/lines`
+- Grant: `jobs:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The job run identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
   ],
   "type": "object"
 }
@@ -7720,6 +7955,10 @@ Make a monthly budget for a category (its children included) or a label: give ex
       "description": "The label identifier (26 upper-case characters).",
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
+    },
+    "notify": {
+      "description": "Whether the budget alerts speak of this budget; true when absent.",
+      "type": "boolean"
     }
   },
   "required": [
@@ -7782,6 +8021,10 @@ Change a budget's amount from a month on, or end it from that month with amount 
       "description": "The budget identifier (26 upper-case characters).",
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
+    },
+    "notify": {
+      "description": "Whether the budget alerts speak of this budget; left as it is when absent.",
+      "type": "boolean"
     },
     "version": {
       "description": "The version of the budget this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",

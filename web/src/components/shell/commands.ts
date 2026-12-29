@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Building2, Eye, EyeOff, FileCog, FolderPlus, Keyboard, KeyRound, LogOut, Monitor, Moon, Plug, Plus, ReceiptText, RefreshCw, ShieldCheck, Store, Sun, Tag, UserPlus, WalletCards } from 'lucide-react'
 import { holds } from '@/lib/auth'
 import type { ThemePreference } from '@/lib/theme'
+import { SETTINGS_PAGES } from '@/features/settings/nav'
 import { ACCOUNT_PAGES, visibleAreas } from './nav-model'
 
 // What the command palette and the letter shortcuts offer (ADR-0091, point 11): the pages of the shell's own navigation
@@ -21,7 +22,7 @@ export interface Command {
   /** In the first two groups when nothing is typed. */
   main?: boolean
   to?: string
-  search?: { tab?: string; kind?: string }
+  search?: { kind?: string }
   /** The page has a button for it (`data-command` with this name), which is pressed there: see press.ts. */
   press?: string
   /** Needs the network, exactly as its button does. */
@@ -39,25 +40,22 @@ const PAGE_WORDS: Record<string, string[]> = {
   '/matches': ['review', 'confirm', 'reject'],
   '/organisation': ['buckets', 'tags'],
   '/admin/rules': ['automatic matching'],
-  '/admin/settings': ['configuration', 'preferences'],
-  '/admin/bank-applications': ['enable banking'],
-  '/rates': ['currency', 'conversion'],
-  '/admin/users': ['people'],
-  '/admin/roles': ['permissions', 'grants'],
+  '/settings': ['configuration', 'preferences'],
+  ...Object.fromEntries(SETTINGS_PAGES.map((p) => [p.to, p.words])),
   '/account/security': ['password', 'two-factor', 'recovery codes'],
   '/account/sessions': ['devices', 'signed in'],
   '/account/tokens': ['api keys'],
 }
-/** G, then this letter. Settings is the first settings page the grants allow. */
+/** G, then this letter. */
 const GO: Record<string, string> = { '/': 'H', '/month': 'M', '/outlook': 'O', '/accounts': 'A', '/transactions': 'T', '/commitments': 'C', '/matches': 'R', '/organisation': 'L' }
 
 export function commandsFor(grants: readonly string[], theme: ThemePreference, ghost = false): Command[] {
   const pages = visibleAreas(grants).flatMap((a) =>
-    a.visiblePages.flatMap((p, i): Command[] => {
-      const letter = a.key === 'settings' ? (i === 0 ? 'S' : undefined) : p.search ? undefined : GO[p.to]
+    a.visiblePages.flatMap((p): Command[] => {
+      const letter = a.key === 'settings' ? (p.to === '/settings' ? 'S' : undefined) : GO[p.to]
       const page: Command = {
-        id: 'page:' + p.to + (p.search ? '?' + p.search.tab : ''), kind: 'page', label: p.label, icon: a.icon, to: p.to, search: p.search,
-        area: p.label === a.label ? undefined : a.label, words: p.search ? undefined : PAGE_WORDS[p.to],
+        id: 'page:' + p.to, kind: 'page', label: p.label, icon: a.icon, to: p.to,
+        area: p.label === a.label ? undefined : a.label, words: PAGE_WORDS[p.to],
         keys: letter ? ['G', letter] : undefined, main: !!letter && a.key !== 'settings' && a.key !== 'organise',
       }
       return a.key === 'accounts' ? [page, { id: 'page:/connections', kind: 'page', label: 'Bank connections', icon: Building2, area: 'Accounts', to: '/connections', words: ['reconnect', 'consent', 'refresh'] }] : [page]
@@ -78,7 +76,7 @@ export function commandsFor(grants: readonly string[], theme: ThemePreference, g
     ...may('organisation:write', act('bucket', 'Add bucket', WalletCards, { to: '/organisation', search: { kind: 'bucket' }, press: 'bucket', words: ['new bucket'] })),
     ...may('merchants:write', act('merchant', 'Add merchant', Store, { to: '/merchants', press: 'merchant', words: ['new merchant'] })),
     ...may('rules:write', act('rule', 'New matching rule', FileCog, { to: '/admin/rules/new', words: ['add rule'] })),
-    ...may('users:write', act('user', 'Add user', UserPlus, { to: '/admin/users', press: 'user', words: ['new user', 'person'] })),
+    ...may('users:write', act('user', 'Add user', UserPlus, { to: '/settings/users', press: 'user', words: ['new user', 'person'] })),
     act('token', 'Create an API token', KeyRound, { to: '/account/tokens', press: 'token', words: ['new token', 'api key'] }),
     ...(['light', 'dark', 'system'] as const).filter((t) => t !== theme).map((t) => act('theme-' + t, t === 'system' ? 'Use the system theme' : 'Use the ' + t + ' theme', { light: Sun, dark: Moon, system: Monitor }[t], { words: ['appearance', 'mode'] })),
     act('ghost', ghost ? 'Show amounts' : 'Hide amounts', ghost ? Eye : EyeOff, { words: ['ghost mode', 'privacy', 'figures', 'money'] }),

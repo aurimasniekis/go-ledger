@@ -27,10 +27,13 @@ func TestSettingsSchemasMatchTheRegistry(t *testing.T) {
 	}
 	var singletons []string
 	for _, g := range reg.Groups() {
+		if g.ByName() {
+			singletons = append(singletons, g.Name)
+		}
+		// The alert kinds share one schema (TestKeyedSettingsSchemasMatchTheRegistry).
 		if g.Kind != reg.Singleton {
 			continue
 		}
-		singletons = append(singletons, g.Name)
 		schema := get("#/components/schemas/Settings" + camel(g.Name))
 		var props map[string]any
 		for _, part := range schema["allOf"].([]any) {
@@ -69,7 +72,7 @@ func TestSettingsSchemasMatchTheRegistry(t *testing.T) {
 	slices.Sort(enum)
 	slices.Sort(singletons)
 	if !slices.Equal(enum, singletons) {
-		t.Errorf("SettingsGroupName enum %v, singleton groups %v", enum, singletons)
+		t.Errorf("SettingsGroupName enum %v, groups named at /settings %v", enum, singletons)
 	}
 	meta := get("#/components/schemas/SettingsGroupMeta")["properties"].(map[string]any)
 	for _, m := range readOnlySettingMembers {

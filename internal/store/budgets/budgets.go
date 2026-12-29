@@ -47,13 +47,13 @@ func New(db *store.DB, aw store.AuditWriter, now func() time.Time, newID func() 
 	return &Store{db: db, audit: aw, now: now, newID: newID}
 }
 
-const columns = "id, coalesce(category_id, ''), coalesce(label_id, ''), currency, version, created_at, updated_at"
+const columns = "id, coalesce(category_id, ''), coalesce(label_id, ''), currency, notify, version, created_at, updated_at"
 
 func scan(row interface{ Scan(...any) error }) (budgets.Budget, error) {
 	var b budgets.Budget
 	var cur sqlvalue.Currency
 	var created, updated store.Timestamp
-	if err := row.Scan(&b.ID, &b.CategoryID, &b.LabelID, &cur, &b.Version, &created, &updated); err != nil {
+	if err := row.Scan(&b.ID, &b.CategoryID, &b.LabelID, &cur, &b.Notify, &b.Version, &created, &updated); err != nil {
 		return budgets.Budget{}, err
 	}
 	b.Currency, b.CreatedAt, b.UpdatedAt = cur.Currency, created.Time, updated.Time
@@ -179,8 +179,8 @@ func (s *Store) Create(ctx context.Context, actor audit.Actor, n budgets.New) (b
 			return budgets.ErrUnknownTarget
 		}
 		ts := store.Timestamp{Time: now}
-		_, err := tx.ExecContext(ctx, "INSERT INTO budgets (id, category_id, label_id, currency, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-			id, orNull(n.CategoryID), orNull(n.LabelID), n.Amount.Currency().Code(), ts, ts)
+		_, err := tx.ExecContext(ctx, "INSERT INTO budgets (id, category_id, label_id, currency, notify, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			id, orNull(n.CategoryID), orNull(n.LabelID), n.Amount.Currency().Code(), n.Notify == nil || *n.Notify, ts, ts)
 		if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
 			return budgets.ErrExists
 		}
@@ -203,7 +203,7 @@ func (s *Store) event(ctx context.Context, tx *sql.Tx, a audit.Action, actor aud
 }
 
 // SetAmount implements [budgets.Store].
-func (s *Store) SetAmount(ctx context.Context, actor audit.Actor, id string, expected int64, from calendar.YearMonth, amount money.Money) (budgets.Budget, error) {
+func (s *Store) SetAmount(ctx context.Context, actor audit.Actor, id string, expected int64, from calendar.YearMonth, amount money.Money, notify *bool) (budgets.Budget, error) {
 	now := s.now().UTC()
 	var out budgets.Budget
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -214,7 +214,7 @@ func (s *Store) SetAmount(ctx context.Context, actor audit.Actor, id string, exp
 		if amount.IsValid() && amount.Currency() != cur.Currency {
 			return budgets.ErrCurrency
 		}
-		if _, err := store.UpdateVersioned(ctx, tx, "budgets", "updated_at = ?", id, expected, store.Timestamp{Time: now}); err != nil {
+		if _, err := store.UpdateVersioned(ctx, tx, "budgets", "updated_at = ?, notify = ?", id, expected, store.Timestamp{Time: now}, notify == nil && cur.Notify || notify != nil && *notify); err != nil {
 			return err
 		}
 		if err := setAmount(ctx, tx, id, from, amount); err != nil {

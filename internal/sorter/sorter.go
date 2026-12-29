@@ -210,8 +210,9 @@ func (s *Service) begin(ctx context.Context, actor audit.Actor, kind sorting.Run
 // endTimeout bounds writing down how a run ended.
 const endTimeout = 10 * time.Second
 
-// end writes down how a run ended, unless whoever stopped it did.
-func (s *Service) end(ctx context.Context, run sorting.Run, state sorting.RunState, reason string) {
+// end writes down how a run ended, unless whoever stopped it did. An error means
+// that it is not written down: the job has failed then.
+func (s *Service) end(ctx context.Context, run sorting.Run, state sorting.RunState, reason string) (err error) {
 	stopped := errors.Is(context.Cause(ctx), errStopped)
 	if !stopped {
 		if ctx.Err() != nil {
@@ -219,7 +220,10 @@ func (s *Service) end(ctx context.Context, run sorting.Run, state sorting.RunSta
 		}
 		endCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
 		defer cancel()
-		if _, err := s.o.Store.EndRun(endCtx, run.StartedBy, run.ID, state, reason); err != nil && !errors.Is(err, sorting.ErrNotRunning) {
+		if _, err = s.o.Store.EndRun(endCtx, run.StartedBy, run.ID, state, reason); errors.Is(err, sorting.ErrNotRunning) {
+			err = nil
+		}
+		if err != nil {
 			s.o.Log.Warn("the end of a sorting run was not stored", "run", run.ID, "error", err.Error())
 		}
 	}
@@ -229,18 +233,21 @@ func (s *Service) end(ctx context.Context, run sorting.Run, state sorting.RunSta
 		a.cancel(nil)
 		delete(s.active, run.Kind)
 	}
+	return err
 }
 
 func (s *Service) applyRules(ctx context.Context, jr *jobs.Run, run sorting.Run, scope sorting.Scope, ids []string) error {
 	err := s.o.Store.ApplyRules(ctx, run, scope, ids)
 	if err != nil {
-		s.end(ctx, run, sorting.RunFailed, "error")
+		ended := s.end(ctx, run, sorting.RunFailed, "error")
 		if ctx.Err() != nil || errors.Is(err, sorting.ErrNotRunning) {
-			return nil
+			return ended
 		}
 		return err
 	}
-	s.end(ctx, run, sorting.RunFinished, "")
+	if err := s.end(ctx, run, sorting.RunFinished, ""); err != nil {
+		return err
+	}
 	jr.Count("transactions", len(ids))
 	jr.Log().Info("rules sorted transactions", "run", run.ID, "transactions", len(ids))
 	return nil
@@ -276,7 +283,7 @@ func (s *Service) background(job jobs.Name, actor audit.Actor, runCtx context.Co
 	s.spawn(func(context.Context) {
 		err := s.o.Jobs.Run(runCtx, job, "", jobs.TriggerPerson, actor, do)
 		if err != nil {
-			s.end(runCtx, run, sorting.RunFailed, "error")
+			_ = s.end(runCtx, run, sorting.RunFailed, "error")
 			if runCtx.Err() == nil {
 				s.o.Log.Warn("a sorting run failed", "run", run.ID, "error", err.Error())
 			}

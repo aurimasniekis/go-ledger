@@ -89,8 +89,8 @@ test('the person keeps the newer value: nothing is left to ask about, and the pa
   await expect(interval).toHaveValue('6h')
   await expect(interval).toBeFocused()
   await expect(note(page).getByRole('button')).toHaveCount(0)
-  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Settings' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Logging' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Logging' })).toBeVisible()
   expect(s.writes).toHaveLength(1)
 })
 

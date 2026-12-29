@@ -38,9 +38,15 @@ type Config struct {
 	MCP        MCP        `cfg:"mcp"`
 	Decisions  Decisions  `cfg:"decisions"`
 	Alerts     Alerts     `cfg:"alerts"`
+	Jobs       Jobs       `cfg:"jobs"`
 	Assistant  Assistant  `cfg:"assistant"`
 	Learning   Learning   `cfg:"learning"`
 	Appearance Appearance `cfg:"appearance"`
+}
+
+// Jobs configures the history of background jobs (ADR-0125).
+type Jobs struct {
+	Retention time.Duration `cfg:"retention" default:"720h" desc:"How long the history of background job runs is kept (24h to 8760h). The newest 20 runs of each job, and of each bank for the bank refresh, are kept whatever their age."`
 }
 
 // Assistant configures the assistant that names and sorts transactions
@@ -90,6 +96,7 @@ type Learning struct {
 // Alerts configures the alert detectors and the channels that carry a newly
 // raised alert beyond the app (task L6, ADR-0065, decision D13).
 type Alerts struct {
+	Kinds              AlertKinds    `cfg:"kinds"`
 	Channels           []string      `cfg:"channels" desc:"Channels that also receive a newly raised alert (a list in YAML, comma separated in the variable). Empty (the default) keeps alerts in the app only: nothing leaves this machine. The only channel is pulse, which records an alert.raised event in the outbox (kind, object type and id only, never the message or any amount) and needs events.pulse.enabled. A dismissed alert is never sent again."`
 	ConsentHorizonDays int           `cfg:"consent_horizon_days" default:"14" desc:"Raise a consent-expiring alert when a bank connection's consent ends within this many days (1 to 365), or has ended."`
 	Interval           time.Duration `cfg:"interval" default:"1h" desc:"How often the alert detectors run (1m to 24h), besides after every bank refresh that stored something. They check bank consent expiry, commitment amount changes and overdue occurrences with no matching payment, and resolve an alert when its condition no longer holds."`

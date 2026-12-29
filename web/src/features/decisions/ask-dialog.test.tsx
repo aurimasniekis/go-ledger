@@ -86,7 +86,7 @@ describe('Ask for suggestions', () => {
     expect(within(dialog).getByRole('radio', { name: 'Last 3 months' })).toBeChecked()
     expect(within(dialog).getByRole('checkbox', { name: 'Categories' })).toBeChecked()
     expect(within(dialog).getByRole('checkbox', { name: 'Labels' })).toBeDisabled()
-    expect(within(dialog).getByRole('link', { name: 'Task settings' })).toHaveAttribute('href', '/settings/decisions?tab=tasks')
+    expect(within(dialog).getByRole('link', { name: 'Task settings' })).toHaveAttribute('href', '/settings/model-providers#tasks')
     expect(within(dialog).getByTestId('ask-sends')).toHaveTextContent('the description, the amount, the currency, the booking date and the names of your categories go to openai/m1.')
     expect(dialog).toHaveTextContent('The provider may charge for each request.')
     await user.click(within(dialog).getByRole('radio', { name: 'Last 30 days' }))
@@ -118,7 +118,7 @@ describe('Ask for suggestions', () => {
     expect(await within(dialog).findByRole('button', { name: 'Ask' })).toBeDisabled()
     expect(dialog).toHaveTextContent('No consent covers what would be sent to the provider.')
     expect(dialog).toHaveTextContent('Nothing can be asked')
-    expect(within(dialog).getByRole('link', { name: 'Consents' })).toHaveAttribute('href', '/settings/decisions?tab=consents')
+    expect(within(dialog).getByRole('link', { name: 'Consents' })).toHaveAttribute('href', '/settings/model-providers#consents')
   })
 
   it('says a refused second start and starts nothing', async () => {
@@ -206,7 +206,7 @@ describe('Ask for suggestions', () => {
     const panel = await screen.findByTestId('run-panel')
     expect(panel).toHaveTextContent('the provider failed several questions in a row. Anthropic refused a question (HTTP 404): check the model name "haiku-5-5". Task settings')
     expect(within(panel).getAllByRole('link')).toHaveLength(1)
-    expect(within(panel).getByRole('link', { name: 'Task settings' })).toHaveAttribute('href', '/settings/decisions?tab=tasks')
+    expect(within(panel).getByRole('link', { name: 'Task settings' })).toHaveAttribute('href', '/settings/model-providers#tasks')
   })
 
   it('says why the list is empty, with a link to fix each reason', async () => {

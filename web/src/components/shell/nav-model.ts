@@ -1,14 +1,13 @@
 import type { LucideIcon } from 'lucide-react'
 import { ArrowLeftRight, CalendarDays, ChartColumn, House, Inbox, Landmark, Repeat, Settings, Tags, TrendingUp } from 'lucide-react'
 import { holds } from '@/lib/auth'
+import { maySee, SETTINGS_PAGES, visibleSettings } from '@/features/settings/nav'
 
 // The information architecture of the shell (spec v2 1.1): one rail item per top-level area, the routes on which it is
 // the current place, and the grants that show it. Pure data and functions, so every role's navigation is unit-tested.
 
 export interface AreaPage {
   to: string
-  /** A page that is a tab of another route's screen (Review › Alerts is /suggestions?tab=alerts). */
-  search?: { tab: string }
   label: string
   /** Shown only when this returns true for the grants. */
   visible: (grants: readonly string[]) => boolean
@@ -66,12 +65,12 @@ export const AREAS: Area[] = [
     key: 'review',
     label: 'Review',
     icon: Inbox,
-    active: /^\/(assistant(\/rules)?|matches|suggestions)$/,
+    active: /^\/(assistant(\/rules)?|matches|suggestions|alerts)$/,
     pages: [
       { to: '/assistant', label: 'Assistant', visible: (g) => holds(g, 'sorting:read') && holds(g, 'banking:read') },
       { to: '/matches', label: 'Payment matches', visible: always },
       { to: '/suggestions', label: 'Suggestions', visible: can('decisions:read') },
-      { to: '/suggestions', search: { tab: 'alerts' }, label: 'Alerts', visible: can('decisions:read') },
+      { to: '/alerts', label: 'Alerts', visible: can('decisions:read') },
     ],
   },
   {
@@ -90,16 +89,10 @@ export const AREAS: Area[] = [
     label: 'Settings',
     icon: Settings,
     foot: true,
-    active: /^\/(admin\/settings(\/.*)?|settings\/decisions|admin\/bank-applications|rates|admin\/users|admin\/roles|admin\/tokens)$/,
+    active: /^\/settings(\/.*)?$/,
     pages: [
-      { to: '/admin/settings', label: 'Runtime settings', visible: (g) => holds(g, 'settings:read') || holds(g, 'integrations:read') },
-      { to: '/admin/settings/purposes', label: 'Purposes', visible: can('connections:read') },
-      { to: '/admin/bank-applications', label: 'Bank applications', visible: can('connections:read') },
-      { to: '/rates', label: 'Exchange rates', visible: can('rates:read') },
-      { to: '/settings/decisions', label: 'Decision settings', visible: can('integrations:read') },
-      { to: '/admin/users', label: 'Users', visible: can('users:read') },
-      { to: '/admin/roles', label: 'Roles', visible: can('users:read') },
-      { to: '/admin/tokens', label: 'All API tokens', visible: can('tokens:read') },
+      { to: '/settings', label: 'Settings', visible: (g) => visibleSettings(g).length > 0 },
+      ...SETTINGS_PAGES.map((p) => ({ to: p.to, label: p.label, visible: (g: readonly string[]) => maySee(p, g) })),
     ],
   },
 ]
@@ -170,25 +163,20 @@ const TITLES: [RegExp, string][] = [
   [/^\/commitments$/, 'Commitments'],
   [/^\/commitments\/new$/, 'New commitment'],
   [/^\/commitments\/[^/]+$/, 'Commitment'],
+  [/^\/assistant$/, 'Assistant'],
+  [/^\/assistant\/rules$/, 'Sorting rules'],
   [/^\/commitments\/[^/]+\/contract$/, 'Contract'],
   [/^\/matches$/, 'Payment matches'],
-  [/^\/suggestions$/, 'Suggestions and alerts'],
+  [/^\/suggestions$/, 'Suggestions'],
+  [/^\/alerts$/, 'Open alerts'],
   [/^\/organisation$/, 'Categories & labels'],
   [/^\/merchants$/, 'Merchants'],
   [/^\/merchants\/[^/]+$/, 'Merchant'],
   [/^\/admin\/rules$/, 'Matching rules'],
   [/^\/admin\/rules\/new$/, 'New matching rule'],
   [/^\/admin\/rules\/[^/]+$/, 'Matching rule'],
-  [/^\/admin\/settings$/, 'Settings'],
-  [/^\/admin\/settings\/deployment$/, 'Deployment settings'],
-  [/^\/admin\/settings\/purposes$/, 'Account purposes'],
-  [/^\/admin\/settings\/[^/]+$/, 'Settings group'],
-  [/^\/settings\/decisions$/, 'Decision settings'],
-  [/^\/admin\/bank-applications$/, 'Bank applications'],
-  [/^\/rates$/, 'Exchange rates'],
-  [/^\/admin\/users$/, 'Users'],
-  [/^\/admin\/roles$/, 'Roles'],
-  [/^\/admin\/tokens$/, 'All API tokens'],
+  [/^\/settings$/, 'Settings'],
+  ...SETTINGS_PAGES.map((p): [RegExp, string] => [new RegExp('^' + p.to + '$'), p.to === '/settings/assistant' ? 'Assistant settings' : p.label]),
   [/^\/account\/security$/, 'Account security'],
   [/^\/account\/sessions$/, 'Sessions'],
   [/^\/account\/tokens$/, 'Your API tokens'],

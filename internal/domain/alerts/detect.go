@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
+	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
@@ -40,26 +42,38 @@ type Months interface {
 	Month(ctx context.Context, month calendar.YearMonth, today calendar.Date) (monthview.Summary, error)
 }
 
-// Detector scans stored data for the three alert conditions (ADR-0065, D13),
-// raises what holds and resolves what stopped holding. It reads only; it
-// never changes a bank fact, a commitment or a payment.
+// Detector scans stored data for the alert kinds (ADR-0065, ADR-0125), raises
+// what holds and resolves what stopped holding. It reads only; it never changes
+// a bank fact, a commitment or a payment.
 //
 // A dismissed alert is never touched: a person's dismissal sticks (ADR-0065
 // section 7), so a condition that still holds is not raised again, and one
-// that stopped holding stays dismissed.
+// that stopped holding stays dismissed. A kind's keys name the stretch of the
+// trouble, so the same trouble coming back later is raised again.
 type Detector struct {
 	Alerts      *Service
 	Store       Store
 	Connections ConnectionLister
 	Commitments CommitmentLister
 	Months      Months
-	// Zone places a consent expiry instant on a date; Now is the clock.
+	Refreshes   Refreshes
+	Balances    Balances
+	Payments    Payments
+	Budgets     Budgets
+	Proposals   Proposals
+	Contracts   Contracts
+	Assistant   Assistant
+	Jobs        Jobs
+	// Zone places an instant on a date.
 	Zone calendar.Zone
-	// Today returns today in the reporting zone.
+	// Today returns today in the reporting zone; Now is the clock.
 	Today func() (calendar.Date, error)
-	// ConsentHorizonDays is how many days before a consent ends the alert is
-	// raised (an ended consent is always raised).
-	ConsentHorizonDays int
+	Now   func() time.Time
+	// Settings returns each kind's settings in force; nil means [Defaults].
+	Settings func() Settings
+
+	mu      sync.Mutex
+	checked map[Kind]time.Time
 }
 
 // Report counts what one run did.
@@ -71,47 +85,147 @@ type Report struct {
 	Delivery []error
 }
 
+// LastChecked is when a run last judged the kind; zero when none did since the
+// server started.
+func (d *Detector) LastChecked(k Kind) time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.checked[k]
+}
+
+// Available reports whether the detector can check the kind here.
+func (d *Detector) Available(k Kind) bool {
+	switch k {
+	case KindConsentExpiring:
+		return d.Connections != nil
+	case KindBankRefreshFailing:
+		return d.Connections != nil && d.Refreshes != nil
+	case KindUnmatchedOverdue, KindDueSoon, KindAmountChanged:
+		return d.Months != nil && d.Commitments != nil
+	case KindLowBalance:
+		return d.Balances != nil
+	case KindUnusualPayment, KindChargedTwice:
+		return d.Payments != nil
+	case KindBudgetNear, KindBudgetOver:
+		return d.Budgets != nil
+	case KindRecurringFound:
+		return d.Proposals != nil
+	case KindContractEnding:
+		return d.Contracts != nil
+	case KindAssistantStopped:
+		return d.Assistant != nil
+	case KindJobFailing:
+		return d.Jobs != nil
+	}
+	return false
+}
+
+// found is what the reads of one run say holds, by kind. A kind that is
+// absent could not be read: its alerts are left as they are.
+type found struct {
+	want map[Kind]map[string]Condition
+	// inScope, when set for a kind, limits resolving to the alerts the run
+	// could see the condition for.
+	inScope map[Kind]func(Alert) bool
+}
+
+func (f found) add(k Kind, c Condition, ok bool) {
+	if ok {
+		f.want[k][c.Key] = c
+	}
+}
+
+func (f found) open(kinds ...Kind) {
+	for _, k := range kinds {
+		f.want[k] = map[string]Condition{}
+	}
+}
+
 // Run runs every detector once. A detector that cannot read its data does not
 // raise or resolve anything of its kind (so a read failure never resolves an
-// alert wrongly); its error is returned after the others have run.
+// alert wrongly); its error is returned after the others have run. A kind that
+// is switched off has no condition, so its open alerts are resolved.
 func (d *Detector) Run(ctx context.Context) (Report, error) {
 	today, err := d.Today()
 	if err != nil {
 		return Report{}, fmt.Errorf("alerts: resolving today: %w", err)
 	}
+	set := Defaults()
+	if d.Settings != nil {
+		set = d.Settings()
+	}
+	f := found{want: map[Kind]map[string]Condition{}, inScope: map[Kind]func(Alert) bool{}}
 	var rep Report
 	var errs []error
-	if want, err := d.consent(ctx, today); err != nil {
-		errs = append(errs, fmt.Errorf("consent expiry: %w", err))
-	} else if err := d.reconcile(ctx, KindConsentExpiring, want, nil, &rep); err != nil {
-		errs = append(errs, err)
+	on := func(k Kind) bool { return d.Available(k) && set[k].Enabled }
+	for _, k := range Kinds() {
+		if d.Available(k) && !set[k].Enabled {
+			f.open(k)
+		}
 	}
-	if overdue, changed, err := d.occurrenceBased(ctx, today); err != nil {
-		errs = append(errs, fmt.Errorf("occurrences: %w", err))
-	} else {
-		first, _ := today.YearMonth().AddMonths(-Lookback)
-		inWindow := func(a Alert) bool {
-			due, err := calendar.ParseDate(a.Facts["due_date"])
-			return err == nil && due.YearMonth().Compare(first) >= 0
+	for _, detect := range []struct {
+		kinds []Kind
+		run   func(context.Context, calendar.Date, Settings, found) error
+	}{
+		{[]Kind{KindConsentExpiring}, d.consent},
+		{[]Kind{KindBankRefreshFailing}, d.refreshFailing},
+		{[]Kind{KindUnmatchedOverdue, KindDueSoon, KindAmountChanged}, d.occurrenceBased},
+		{[]Kind{KindLowBalance}, d.lowBalance},
+		{[]Kind{KindUnusualPayment, KindChargedTwice}, d.paymentBased},
+		{[]Kind{KindBudgetNear, KindBudgetOver}, d.budgets},
+		{[]Kind{KindRecurringFound}, d.recurring},
+		{[]Kind{KindContractEnding}, d.contracts},
+		{[]Kind{KindAssistantStopped}, d.assistant},
+		{[]Kind{KindJobFailing}, d.jobs},
+	} {
+		if !slices.ContainsFunc(detect.kinds, on) {
+			continue
 		}
-		if err := d.reconcile(ctx, KindUnmatchedOverdue, overdue, inWindow, &rep); err != nil {
+		read := found{want: map[Kind]map[string]Condition{}, inScope: map[Kind]func(Alert) bool{}}
+		read.open(detect.kinds...)
+		if err := detect.run(ctx, today, set, read); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", detect.kinds[0], err))
+			continue
+		}
+		for _, k := range detect.kinds {
+			if on(k) {
+				f.want[k], f.inScope[k] = read.want[k], read.inScope[k]
+			}
+		}
+	}
+	for _, k := range Kinds() {
+		want, read := f.want[k]
+		if !read {
+			continue
+		}
+		if err := d.reconcile(ctx, k, want, f.inScope[k], &rep); err != nil {
 			errs = append(errs, err)
+			continue
 		}
-		if err := d.reconcile(ctx, KindAmountChanged, changed, nil, &rep); err != nil {
-			errs = append(errs, err)
+		d.mu.Lock()
+		if d.checked == nil {
+			d.checked = map[Kind]time.Time{}
 		}
+		d.checked[k] = d.now().UTC()
+		d.mu.Unlock()
 	}
 	return rep, errors.Join(errs...)
 }
 
-// consent builds the consent-expiry conditions of the connections that hold a
-// consent (active, or needing a new one), keyed by alert key.
-func (d *Detector) consent(ctx context.Context, today calendar.Date) (map[string]Condition, error) {
+func (d *Detector) now() time.Time {
+	if d.Now != nil {
+		return d.Now()
+	}
+	return time.Now()
+}
+
+// consent finds the connections that hold a consent (active, or needing a new
+// one) that ends soon or has ended.
+func (d *Detector) consent(ctx context.Context, today calendar.Date, set Settings, f found) error {
 	conns, err := d.Connections.Connections(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	want := map[string]Condition{}
 	for _, c := range conns {
 		if c.Status != banking.ConnectionActive && c.Status != banking.ConnectionReconnectRequired {
 			continue
@@ -123,11 +237,10 @@ func (d *Detector) consent(ctx context.Context, today calendar.Date) (map[string
 		if err != nil {
 			continue
 		}
-		if cond, ok := ConsentExpiring(string(c.ID), expires, today, d.ConsentHorizonDays); ok {
-			want[cond.Key] = cond
-		}
+		cond, ok := ConsentExpiring(string(c.ID), expires, today, set[KindConsentExpiring].Value)
+		f.add(KindConsentExpiring, cond, ok)
 	}
-	return want, nil
+	return nil
 }
 
 // occurrenceBased reads the occurrences of the lookback window once and builds
@@ -144,24 +257,28 @@ func (d *Detector) consent(ctx context.Context, today calendar.Date) (map[string
 // C-L6e-amount-change addendum). None of them is a baseline. Amounts compare
 // numerically. Nothing is converted: a different currency is reported as a
 // currency difference.
-func (d *Detector) occurrenceBased(ctx context.Context, today calendar.Date) (overdue, changed map[string]Condition, err error) {
-	overdue, changed = map[string]Condition{}, map[string]Condition{}
+func (d *Detector) occurrenceBased(ctx context.Context, today calendar.Date, set Settings, f found) error {
 	latest := map[string]paidRow{}
-	for i := -Lookback; i <= 0; i++ {
+	// The months ahead that a due-soon window can reach.
+	ahead := set[KindDueSoon].Value/28 + 1
+	for i := -Lookback; i <= ahead; i++ {
 		month, err := today.YearMonth().AddMonths(i)
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
 		sum, err := d.Months.Month(ctx, month, today)
 		if err != nil {
-			return nil, nil, fmt.Errorf("month %s: %w", month, err)
+			return fmt.Errorf("month %s: %w", month, err)
 		}
 		for _, r := range sum.Rows {
 			o := r.Occurrence
-			if r.State.Status == payments.StatusOverdue && r.State.Outstanding.Sign() > 0 {
-				if cond, ok := UnmatchedOverdue(o.ID, o.DueDate, today, r.State.Outstanding); ok {
-					overdue[cond.Key] = cond
-				}
+			if r.State.Status == payments.StatusOverdue && r.State.Outstanding.Sign() > 0 && o.DueDate.DaysUntil(today) >= set[KindUnmatchedOverdue].Value {
+				cond, ok := UnmatchedOverdue(o.ID, o.DueDate, today, r.State.Outstanding)
+				f.add(KindUnmatchedOverdue, cond, ok)
+			}
+			if r.State.Status != payments.StatusCancelled {
+				cond, ok := DueSoon(o.ID, o.DueDate, today, r.State.Outstanding, set[KindDueSoon].Value)
+				f.add(KindDueSoon, cond, ok)
 			}
 			if o.DueDate.Before(today) && isBaseline(r) {
 				if p, ok := latestBankPayment(r); ok {
@@ -176,23 +293,31 @@ func (d *Detector) occurrenceBased(ctx context.Context, today calendar.Date) (ov
 	for {
 		page, err := d.Commitments.List(ctx, commitments.ListFilter{After: after, Limit: 200})
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
 		for _, c := range page {
 			if r, ok := latest[c.ID]; ok {
 				if r.paid.Equal(c.Amount) {
 					continue // the commitment was updated to match
 				}
-				if cond, ok := AmountChanged(c.ID, r.row.Occurrence.ID, r.row.Occurrence.Amount, r.paid); ok {
-					changed[cond.Key] = cond
-				}
+				cond, ok := AmountChanged(c.ID, r.row.Occurrence.ID, r.row.Occurrence.Amount, r.paid)
+				f.add(KindAmountChanged, cond, ok)
 			}
 		}
 		if len(page) <= 200 {
-			return overdue, changed, nil
+			break
 		}
 		after = page[199].ID
 	}
+	first, err := today.YearMonth().AddMonths(-Lookback)
+	if err != nil {
+		return err
+	}
+	f.inScope[KindUnmatchedOverdue] = func(a Alert) bool {
+		due, err := calendar.ParseDate(a.Facts["due_date"])
+		return err == nil && due.YearMonth().Compare(first) >= 0
+	}
+	return nil
 }
 
 // isBaseline reports whether an occurrence's bank payment may be the baseline

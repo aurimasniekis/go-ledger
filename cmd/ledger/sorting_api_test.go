@@ -18,6 +18,8 @@ type standInAssistant struct {
 	ask    func(assistant.Transaction) assistant.Question
 	// sent holds the text of every transaction that a session was given.
 	sent []string
+	// stop ends every run at once, as a refusal of the provider does.
+	stop assistant.Code
 }
 
 func (*standInAssistant) Acquire(context.Context, string) (string, func(), error) {
@@ -28,6 +30,10 @@ func (*standInAssistant) Retry()            {}
 
 func (s *standInAssistant) Read(ctx context.Context, book assistant.Book, o assistant.Options, _ assistant.Limits, most int, _ func() time.Time) (assistant.Result, error) {
 	var res assistant.Result
+	if s.stop != assistant.CodeOK {
+		res.Stop = s.stop
+		return res, nil
+	}
 	for res.Asked < most {
 		b, err := book.Next(ctx, min(20, most-res.Asked))
 		if err != nil || len(b.Transactions) == 0 {

@@ -20,8 +20,8 @@ Inventory of the images on the documentation site ([ADR-0086](decisions/0086-doc
 | `connections` | Bank connections | `/connections` | current |
 | `merchants` | Merchants with their logos and categories | `/merchants` | current |
 | `organisation` | Categories, labels and buckets: the categories in their groups | `/organisation` | current |
-| `rates` | Exchange rates (provider off) | `/rates` | current |
-| `settings` | Settings index: the settings pages in three cards | `/admin/settings` | current |
+| `rates` | Exchange rates (provider off) | `/settings/exchange-rates` | current |
+| `settings` | Settings: the list of pages in five groups | `/settings` | current |
 | `suggestions` | Suggestions and alerts (empty state) | `/suggestions` | current |
 | `rules` | Matching rules (empty) | `/admin/rules` | current |
 | `security` | Account security (two-factor) | `/account/security` | current |

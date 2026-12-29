@@ -96,12 +96,13 @@ export interface LatestRun {
   run: SuggestionRun | null
 }
 
-export type AlertKind = 'consent_expiring' | 'commitment_amount_changed' | 'unmatched_overdue'
+/** One of the kinds GET /alert-kinds lists. */
+export type AlertKind = string
 export type AlertState = 'open' | 'dismissed' | 'resolved'
 export interface Alert {
   id: string
   kind: AlertKind
-  object_type: 'bank_connection' | 'commitment' | 'occurrence'
+  object_type: 'bank_connection' | 'bank_account' | 'commitment' | 'occurrence' | 'commitment_proposal' | 'budget' | 'merchant' | 'transaction' | 'job'
   object_id: string
   /** Exact values with their currencies, as text. */
   facts: Record<string, string>

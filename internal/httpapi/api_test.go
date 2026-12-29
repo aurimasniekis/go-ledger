@@ -25,7 +25,7 @@ func apiServer(t *testing.T, opts ...Option) *Server {
 		t.Fatal(err)
 	}
 	s := New(testConfig(), log, opts...)
-	RegisterAPI(s, Deps{})
+	RegisterAPI(s, Deps{Jobs: &JobsDeps{}})
 	return s
 }
 
@@ -79,7 +79,8 @@ func TestOpenAPIDocumentListsEveryErrorCode(t *testing.T) {
 		CodeSortingRuleConflict, CodeSortingRuleInUse, CodeSortingRunActive, CodeSortingRunEnded, CodeNothingToSort, CodeAlreadyUndone, CodeChangedSince, CodeAssistantNotReady, CodeAssistantConsentChanged, CodeQuestionAnswered,
 		CodeMerchantAliasTaken, CodeMerchantArchived, CodeMerchantInUse,
 		CodeSettingPinned, CodeSecretUnreadable, CodeReclassificationRequired, CodePasswordsRequiredForCredentialChange,
-		CodeSuggestionNotPending, CodeNotReversible, CodeAssignmentChanged, CodeNothingToApply, CodeWrongTask, CodeAlertNotOpen, CodeSuggestionRunActive, CodeConsentExists, CodeConsentRevoked}
+		CodeSuggestionNotPending, CodeNotReversible, CodeAssignmentChanged, CodeNothingToApply, CodeWrongTask, CodeAlertNotOpen, CodeSuggestionRunActive, CodeConsentExists, CodeConsentRevoked,
+		CodeJobRunning, CodeJobNeedsCount, CodeJobNotStartable, CodeJobUnavailable}
 	var doc map[string]any
 	if err := yaml.Unmarshal(OpenAPIYAML(), &doc); err != nil {
 		t.Fatal(err)

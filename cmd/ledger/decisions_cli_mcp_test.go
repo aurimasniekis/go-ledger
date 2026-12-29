@@ -194,3 +194,63 @@ func TestMCPDecisions(t *testing.T) {
 		t.Errorf("reject with a read grant: %s", resultText(r))
 	}
 }
+
+// A token sees amounts, balances and names in an alert only with the grant that
+// shows them elsewhere (ADR-0125); without it the alert keeps its kind and state.
+func TestAlertsKeepAmountsBehindTheirGrant(t *testing.T) {
+	f := newMCPFixture(t, mcpOpts{})
+	al := f.parts.alerts
+	const secretText, wording = "Used 73.21 EUR of Corner Shop.", "A model says 73.21."
+	for object, grant := range map[alerts.ObjectType]string{
+		alerts.ObjectBudget: "organisation:read", alerts.ObjectBankAccount: "connections:read", alerts.ObjectTransaction: "connections:read",
+		alerts.ObjectCommitment: "commitments:read", alerts.ObjectOccurrence: "commitments:read",
+		alerts.ObjectProposal: "banking:read", alerts.ObjectMerchant: "banking:read",
+	} {
+		a, _, err := al.Raise(t.Context(), decisiontasks.SystemActor, alerts.Condition{Kind: alerts.KindBudgetOver, ObjectType: object, ObjectID: resource.NewID(), Key: string(object),
+			Facts: map[string]string{"used": "73.21", "currency": "EUR"}, Message: secretText})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := al.SetWording(t.Context(), a.ID, alerts.Wording{Text: wording, Provider: "openai", Model: "gpt-test"}); err != nil {
+			t.Fatal(err)
+		}
+		without, _ := f.token(t, f.admin, "decisions:write", "jobs:read")
+		with, _ := f.token(t, f.admin, "decisions:write", grant)
+		for secret, shown := range map[string]bool{without: false, with: true} {
+			c := f.connect(t, secret)
+			calls := []string{"get_alert", "list_alerts"}
+			if shown {
+				calls = append(calls, "dismiss_alert")
+			}
+			for _, tool := range calls {
+				args := map[string]any{"id": a.ID}
+				if tool == "list_alerts" {
+					args = map[string]any{"object_type": string(object)}
+				}
+				r := call(t, c, tool, args)
+				text := resultText(r)
+				if r.IsError || !strings.Contains(text, "budget_over") || !strings.Contains(text, `"state":"`) {
+					t.Fatalf("%s %s: %s", object, tool, text)
+				}
+				if strings.Contains(text, "73.21") != shown || strings.Contains(text, "Corner Shop") != shown || !shown && !strings.Contains(text, grant) {
+					t.Errorf("%s with the grant %v, %s: %s", object, shown, tool, text)
+				}
+			}
+		}
+	}
+
+	// Dismissing answers with the alert too, and the web API is the same.
+	a := seedAlert(t, al, "last")
+	secret, _ := f.token(t, f.admin, "decisions:write")
+	if r := call(t, f.connect(t, secret), "dismiss_alert", map[string]any{"id": a.ID}); r.IsError || strings.Contains(resultText(r), "10.00") {
+		t.Errorf("dismiss without the grant: %s", resultText(r))
+	}
+	// Alerts about a bank connection or a job hold nothing to hide.
+	job, _, err := al.Raise(t.Context(), decisiontasks.SystemActor, alerts.Condition{Kind: alerts.KindAssistantStopped, ObjectType: alerts.ObjectJob, ObjectID: "assistant", Key: "job", Message: "The assistant stopped."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := call(t, f.connect(t, secret), "get_alert", map[string]any{"id": job.ID}); !strings.Contains(resultText(r), "The assistant stopped.") {
+		t.Errorf("a job's alert: %s", resultText(r))
+	}
+}

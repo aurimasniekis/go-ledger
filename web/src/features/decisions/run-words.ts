@@ -7,12 +7,13 @@ export const count = (n: number, one: string, many = one + 's') => n + ' ' + (n 
 
 /** Where a person fixes what keeps a task from running. */
 export interface Fix {
-  to: '/settings/decisions' | '/organisation'
-  search?: { tab: 'tasks' | 'consents' }
+  to: '/settings/model-providers' | '/organisation'
+  /** The section of the page. */
+  hash?: 'tasks' | 'consents'
   grant: string
   label: string
 }
-const settings = (label: string, tab?: 'tasks' | 'consents'): Fix => ({ to: '/settings/decisions', search: tab && { tab }, grant: 'integrations:read', label })
+const settings = (label: string, tab?: 'tasks' | 'consents'): Fix => ({ to: '/settings/model-providers', hash: tab, grant: 'integrations:read', label })
 const organisation: Fix = { to: '/organisation', grant: 'organisation:read', label: 'Categories & labels' }
 
 export function reason(task: SuggestionTask, why: RunStopReason): { text: string; fix?: Fix } {

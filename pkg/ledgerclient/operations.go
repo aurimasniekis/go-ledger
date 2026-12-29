@@ -227,9 +227,17 @@ var (
 	opGetDecisionConsent    = operation{ID: "getDecisionConsent", Method: http.MethodGet, Path: "/decision-consents/{id}"}
 	opGrantDecisionConsent  = operation{ID: "grantDecisionConsent", Method: http.MethodPost, Path: "/decision-consents"}
 	opRevokeDecisionConsent = operation{ID: "revokeDecisionConsent", Method: http.MethodPost, Path: "/decision-consents/{id}/revoke"}
+	opListAlertKinds        = operation{ID: "listAlertKinds", Method: http.MethodGet, Path: "/alert-kinds"}
 	opListAlerts            = operation{ID: "listAlerts", Method: http.MethodGet, Path: "/alerts", Query: []string{"limit", "cursor", "state", "kind", "object_type", "object_id"}}
 	opGetAlert              = operation{ID: "getAlert", Method: http.MethodGet, Path: "/alerts/{id}"}
 	opDismissAlert          = operation{ID: "dismissAlert", Method: http.MethodPost, Path: "/alerts/{id}/dismiss"}
+
+	opListJobs        = operation{ID: "listJobs", Method: http.MethodGet, Path: "/jobs", Query: []string{"limit", "cursor"}}
+	opGetJob          = operation{ID: "getJob", Method: http.MethodGet, Path: "/jobs/{job}"}
+	opListJobRuns     = operation{ID: "listJobRuns", Method: http.MethodGet, Path: "/jobs/{job}/runs", Query: []string{"limit", "cursor", "subject"}}
+	opStartJob        = operation{ID: "startJob", Method: http.MethodPost, Path: "/jobs/{job}/runs"}
+	opGetJobRun       = operation{ID: "getJobRun", Method: http.MethodGet, Path: "/job-runs/{id}"}
+	opListJobRunLines = operation{ID: "listJobRunLines", Method: http.MethodGet, Path: "/job-runs/{id}/lines", Query: []string{"limit", "cursor"}}
 
 	opListSettings         = operation{ID: "listSettings", Method: http.MethodGet, Path: "/settings"}
 	opGetDeploymentSetting = operation{ID: "getDeploymentSettings", Method: http.MethodGet, Path: "/settings/deployment"}
@@ -279,8 +287,9 @@ var operations = []operation{
 	opSetTransactionDetail, opResetTransactionDetail, opSetTransactionFeeOf, opResetTransactionFeeOf, opGetMerchantLogo, opDeleteMerchantLogo, opRefreshMerchantLogo,
 	opGetMonthSummary,
 	opGetCashFlow, opGetTransferMark, opSetTransferMark, opClearTransferMark,
-	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlerts, opGetAlert, opDismissAlert,
+	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlertKinds, opListAlerts, opGetAlert, opDismissAlert,
 	opListDecisionConsents, opGetDecisionConsent, opGrantDecisionConsent, opRevokeDecisionConsent,
+	opListJobs, opGetJob, opListJobRuns, opStartJob, opGetJobRun, opListJobRunLines,
 	opGetSpending, opListBudgets, opCreateBudget, opGetBudget, opUpdateBudget, opDeleteBudget, opGetRecurringCosts,
 	opGetContract, opSetContract, opDeleteContract, opListProposals, opAcceptProposal, opDismissProposal,
 	opListSortingRules, opCreateSortingRule, opPreviewSortingRules, opListSortingRuleProposals, opGetSortingRule, opUpdateSortingRule, opDeleteSortingRule, opPreviewSortingRun, opStartSortingRun, opListSortingRuns, opGetSortingRun, opListSortingRunChanges, opStopSortingRun, opUndoSortingRun, opListSortingResults, opGetAssistant, opGetAssistantConsent, opGrantAssistantConsent, opRevokeAssistantConsent, opListAssistantQuestions, opAnswerAssistantQuestion,

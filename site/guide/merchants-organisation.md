@@ -10,13 +10,13 @@ Your merchant assignments are your decisions, kept apart from the bank's own tex
 
 ### Company logos
 
-A merchant with a **website** can show its company's logo. Set the website on the merchant's page, and turn company logos on under **Settings › Company logos** with the secret key of your own [logo.dev](https://logo.dev) account; they are off until you do. Ledger's server asks for the logo and keeps it, so your browser never contacts logo.dev. It sends the website and your key, nothing else. **Get the logo again** fetches a new one and **Take the logo away** goes back to the category's icon. **Where names and logos come from**, on the Merchants page, says what each source is sent.
+A merchant with a **website** can show its company's logo. Set the website on the merchant's page, and turn company logos on under **Settings › Merchants and logos** with the secret key of your own [logo.dev](https://logo.dev) account; they are off until you do. Ledger's server asks for the logo and keeps it, so your browser never contacts logo.dev. It sends the website and your key, nothing else. **Get the logo again** fetches a new one and **Take the logo away** goes back to the category's icon. **Where names and logos come from**, on the Merchants page, says what each source is sent.
 
 ## Organisation
 
 **Categories** (one per item, at most two levels) and **labels** (any number) describe transactions, commitments and bank accounts. **Buckets** group commitments and bank accounts; a bucket holds no money and allocates none, and choosing one narrows the [outlook](/guide/outlook) to that slice. Assign them with **Organise** where the item is shown. A category you set on a payment can teach Ledger a [rule](/guide/assistant#rules) for later ones.
 
-Every category and label has a **colour** and may have an **icon**, so a payment can be recognised at a glance. Edit one to choose among twelve colours, search the open icon sets of [Iconify](https://iconify.design), or press **Surprise me** for both. Each colour has a shade for the light and the dark theme that keeps the words easy to read. Your browser fetches the icons from Iconify by name; an administrator can turn that off under **Settings › Appearance**. Without them, or without a connection, a letter stands in and everything else works.
+Every category and label has a **colour** and may have an **icon**, so a payment can be recognised at a glance. Edit one to choose among twelve colours, search the open icon sets of [Iconify](https://iconify.design), or press **Surprise me** for both. Each colour has a shade for the light and the dark theme that keeps the words easy to read. Your browser fetches the icons from Iconify by name; an administrator can turn that off under **Settings › Merchants and logos**. Without them, or without a connection, a letter stands in and everything else works.
 
 Archiving keeps a definition and everything assigned to it and only stops new use; deleting is for one nothing uses.
 

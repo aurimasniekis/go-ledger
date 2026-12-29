@@ -305,7 +305,7 @@ function Month({ a, canSettings, canWrite, onSort }: { a: Assistant; canSettings
               </>
             )}{' '}
             {words.fix && canSettings && (
-              <Link to="/admin/settings/$group" params={{ group: 'assistant' }} className="font-medium text-link underline underline-offset-4">
+              <Link to="/settings/assistant" className="font-medium text-link underline underline-offset-4">
                 Open its settings
               </Link>
             )}

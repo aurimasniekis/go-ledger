@@ -63,6 +63,8 @@ func TestKeyedSettingsSchemasMatchTheRegistry(t *testing.T) {
 		case strings.HasPrefix(g.Name, "decision_tasks."):
 			tasks = append(tasks, strings.TrimPrefix(g.Name, "decision_tasks."))
 			schema = get("#/components/schemas/DecisionTaskSettings")
+		case strings.HasPrefix(g.Name, reg.AlertKindPrefix):
+			schema = get("#/components/schemas/SettingsAlertKind")
 		default:
 			t.Errorf("keyed group %s has no schema", g.Name)
 			continue

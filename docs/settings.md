@@ -4,9 +4,9 @@ Ledger's settings come in two kinds (ADR-0066).
 
 - **Runtime settings** are stored in the database, managed through the Management API and applied without a restart. Every
   user-configurable product setting is one. They are grouped by the component that uses them: `reporting`, `banking`,
-  `rates`, `merchant_enrichment`, `auth`, `oidc`, `pulse`, `mcp`, `logging`, `alerts`, `assistant`,
-  `learning`, `appearance` and `logos`, plus the keyed objects of the
-  decision layer: one per decision provider and per decision task (below).
+  `rates`, `merchant_enrichment`, `auth`, `oidc`, `pulse`, `mcp`, `logging`, `alerts`, `jobs`, `assistant`, `learning`,
+  `appearance` and `logos`, plus the keyed objects: one per decision provider and per decision task (below) and one per
+  alert kind (`alert_kinds.<kind>`, ADR-0125).
 - **Deployment settings** stay in the configuration files and the environment: the database path, the listeners and their
   timeouts, the trusted proxies, the log format, the key-encryption key, the assistant's Claude account token
   and program path, and every key that names a secret file. The API shows
@@ -461,11 +461,16 @@ shows a letter.
 
 ## The settings screens (web UI)
 
-Administrators with `settings:read` or `integrations:read` see **Settings** at the foot of the navigation rail (on phones: More, Settings; `/admin/settings`),
-as [ADR-0108](decisions/0108-settings-screens-bento.md) lays it out. The index lists every settings page the caller can read in three cards and speaks up only for
-an exception: some values pinned, not applied, restart needed, the last rate refresh failed. Each group has a page (`/admin/settings/{group}`) for
-`reporting`, `banking`, `rates` (shown as "Exchange-rate provider"), `merchant_enrichment`, `auth`, `oidc`, `pulse`, `mcp`, `logging`,
-`alerts`, `appearance` ("Appearance") and `logos` ("Company logos"); `/admin/settings/deployment` is the read-only view of the configuration-only keys.
+**Settings**, at the foot of the navigation rail (on phones: More, Settings), is one list beside the page in five groups
+(ADR-0125, which replaces the cards of [ADR-0108](decisions/0108-settings-screens-bento.md)). Each page is at `/settings/<page>`;
+`web/src/features/settings/nav.ts` is the list of pages, their grants and the older addresses that lead to them.
+`/settings/assistant` holds the `assistant` and `learning` groups under the assistant's state and consent, and
+`/settings/merchants` the `merchant_enrichment`, `logos` and `appearance` groups. `/settings/alerts` sets each alert kind (`/settings/{alert_kinds.<kind>}` in the API, listed by `GET /api/v1/alert-kinds`) and
+the `alerts` group; `/settings/jobs` shows the background jobs and `jobs.retention`; `/settings/deployment` is the read-only
+view of the configuration-only keys.
+
+The older keys `alerts.channels` and `alerts.consent_horizon_days` are still the defaults of each kind's `pulse` and of
+`alerts.kinds.consent_expiring.days`. A kind's `pulse` is sensitive, as `alerts.channels` is.
 
 - Every value has a **source chip**: Stored here, Pinned with its layer (flag, environment, `.env` file, YAML file or secret file), Default or
   Captured at first start. A pinned value is text and names the variable, flag or key that sets it; the person changes it there and restarts.

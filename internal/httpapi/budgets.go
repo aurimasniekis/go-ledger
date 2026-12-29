@@ -35,6 +35,7 @@ type budgetJSON struct {
 	Label    *look              `json:"label"`
 	Currency money.Currency     `json:"currency"`
 	Amounts  []budgetAmountJSON `json:"amounts"`
+	Notify   bool               `json:"notify"`
 	// Month, Amount and Standing describe the month asked for.
 	Month    calendar.YearMonth  `json:"month"`
 	Amount   *money.Money        `json:"amount"`
@@ -170,7 +171,7 @@ func readBudgetLooks(ctx context.Context, st spending.OrganisationReader) (budge
 }
 
 func toBudgetJSON(b budgets.Budget, looks budgetLooks, m calendar.YearMonth, use *budgetUse) (budgetJSON, error) {
-	out := budgetJSON{ID: b.ID, Currency: b.Currency, Month: m, Amounts: []budgetAmountJSON{}, Version: b.Version, CreatedAt: b.CreatedAt.UTC(), UpdatedAt: b.UpdatedAt.UTC()}
+	out := budgetJSON{ID: b.ID, Currency: b.Currency, Notify: b.Notify, Month: m, Amounts: []budgetAmountJSON{}, Version: b.Version, CreatedAt: b.CreatedAt.UTC(), UpdatedAt: b.UpdatedAt.UTC()}
 	if b.CategoryID != "" {
 		out.Category = lookOf(looks.categories, b.CategoryID)
 	} else {
@@ -280,6 +281,7 @@ type budgetBody struct {
 	FromMonth  *string         `json:"from_month"`
 	Amount     json.RawMessage `json:"amount"`
 	Version    *int64          `json:"version"`
+	Notify     *bool           `json:"notify"`
 }
 
 // terms decodes the amount (the zero Money for null) and the month it applies
@@ -421,7 +423,7 @@ func registerBudgets(s *Server, d SpendingDeps, todayFn today) {
 			WriteError(w, r, fieldErrors(errs))
 			return
 		}
-		n := budgets.New{From: from, Amount: amount}
+		n := budgets.New{From: from, Amount: amount, Notify: body.Notify}
 		if body.CategoryID != nil {
 			n.CategoryID = *body.CategoryID
 		}
@@ -470,7 +472,7 @@ func registerBudgets(s *Server, d SpendingDeps, todayFn today) {
 			WriteError(w, r, err)
 			return
 		}
-		b, err := d.Budgets.SetAmount(r.Context(), matchActor(r), r.PathValue("id"), expected, from, amount)
+		b, err := d.Budgets.SetAmount(r.Context(), matchActor(r), r.PathValue("id"), expected, from, amount, body.Notify)
 		if err != nil {
 			current(w, r, r.PathValue("id"), t, err)
 			return

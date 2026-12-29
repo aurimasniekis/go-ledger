@@ -6,8 +6,9 @@ import type { DeploymentSetting, SettingsGroup, SettingsGroupSummary } from './t
 export const settingsKey = ['settings'] as const
 export const groupKey = (group: string) => [...settingsKey, 'group', group] as const
 
-export function useSettingsList() {
+export function useSettingsList(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [...settingsKey, 'list'],
     queryFn: ({ signal }) => apiFetch<{ items: SettingsGroupSummary[] }>(api('/settings'), { signal }).then((p) => p.items),
   })

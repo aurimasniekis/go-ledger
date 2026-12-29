@@ -94,8 +94,14 @@ func (r *Retention) Run(ctx context.Context) {
 	}
 }
 
+// PassResult counts what one pass did; OK is false when part of it failed.
+type PassResult struct {
+	Expired, Published, Failed int
+	OK                         bool
+}
+
 // Pass runs one expiry and purge pass.
-func (r *Retention) Pass(ctx context.Context) {
+func (r *Retention) Pass(ctx context.Context) (out PassResult) {
 	start := time.Now()
 	jl, _ := logging.Job(r.log, RetentionJobName)
 	now := r.cfg.Now().UTC()
@@ -121,8 +127,9 @@ func (r *Retention) Pass(ctx context.Context) {
 	case n > 0:
 		jl.Warn("pending events marked failed", "count", n, "reason", reason)
 	}
+	out.Expired = int(n)
 	if ctx.Err() != nil {
-		return
+		return out
 	}
 	var res PurgeResult
 	err = r.cfg.DB.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
@@ -138,4 +145,6 @@ func (r *Retention) Pass(ctx context.Context) {
 		jl.Info("old events purged", "published", res.Published, "failed", res.Failed)
 	}
 	r.meter.JobDone(RetentionJobName, ok, time.Since(start))
+	out.Published, out.Failed, out.OK = int(res.Published), int(res.Failed), ok
+	return out
 }

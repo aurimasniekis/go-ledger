@@ -47,6 +47,9 @@ type RefreshJob struct {
 	// ManualGap is the least time between manual refreshes
 	// ([RefreshJob.Request]); defaults to [DefaultManualGap].
 	ManualGap time.Duration
+	// Around, when set, is handed every cycle to run: the server records each
+	// as a job run. It must call cycle once.
+	Around func(ctx context.Context, trigger string, cycle func(context.Context) RunStatus)
 
 	st runState // st.sem: one run at a time, scheduled or manual
 	// deferFirst: Inherit saw a success, so the first cycle waits out the rest of Interval.

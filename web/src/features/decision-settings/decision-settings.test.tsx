@@ -18,7 +18,7 @@ function routes(over: Record<string, Handler> = {}, grants = GRANTS): Record<str
   return { ...r, ...over }
 }
 const row = async (name: string) => within(await screen.findByRole('row', { name: new RegExp('^' + name) }))
-const at = (tab: 'tasks' | 'consents') => renderApp('/settings/decisions?tab=' + tab)
+const at = (tab: 'tasks' | 'consents') => renderApp('/settings/model-providers?tab=' + tab)
 const editTask = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
   await user.click(await screen.findByRole('button', { name: 'Edit ' + name }))
   return within(await screen.findByRole('dialog', { name: 'Edit ' + name }))
@@ -30,16 +30,14 @@ describe('decision settings page', () => {
   it('says that it is read-only, offers no write control, and opens every value as text', async () => {
     const reader = ['integrations:read']
     installApi(routes({ 'GET /api/v1/decision-tasks/categorisation': ok(task({ provider: 'openai', model: 'm-1', capability: 'decide', sources: { provider: 'yaml', timeout: 'api' }, pinned: ['provider'] })) }, reader))
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     const user = userEvent.setup()
     expect(await screen.findByText('You can read these settings but not change them.')).toBeInTheDocument()
     expect(screen.getByText('integrations:write')).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^(Edit|Add key|Actions)/ })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Consents' }))
     expect(await screen.findByTestId('consents-empty')).toHaveTextContent('nothing is sent to any provider')
     expect(screen.queryByRole('button', { name: /Record a consent/ })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Tasks' }))
     await user.click(await screen.findByRole('button', { name: 'Categorisation' }))
     const sheet = await screen.findByRole('dialog', { name: 'Categorisation' })
     expect(within(sheet).queryByRole('textbox')).toBeNull()
@@ -51,18 +49,17 @@ describe('decision settings page', () => {
 
   it('refuses a person without the integrations grant', async () => {
     installApi(routes({}, ['commitments:read']))
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     expect(await screen.findByText(/You are not permitted to see this page/)).toBeInTheDocument()
   })
 
-  it('takes the segment from the address, and an unknown one is the first', async () => {
+  it('shows providers, tasks and consents together, with no segment to choose', async () => {
     installApi(routes())
-    renderApp('/settings/decisions?tab=nonsense')
-    const user = userEvent.setup()
+    renderApp('/settings/model-providers#tasks')
     expect(await screen.findByRole('table', { name: 'Decision providers' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Tasks' }))
     expect(await screen.findByRole('table', { name: 'Decision tasks' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Tasks' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('region', { name: 'Consents' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(Providers|Tasks|Consents)$/ })).toBeNull()
   })
 
   it('shows the key status and origin without ever showing a key, and a failed apply once', async () => {
@@ -74,7 +71,7 @@ describe('decision settings page', () => {
         'GET /api/v1/decision-providers/anthropic': ok(openaiKey({ api_key_state: 'unreadable', ...failed })),
       }),
     )
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     const openai = await row('OpenAI')
     expect(openai.getByText('Key set')).toBeInTheDocument()
     expect(openai.getByText('Set outside Ledger')).toBeInTheDocument()
@@ -93,7 +90,7 @@ describe('decision settings page', () => {
 
   it('says that a stored key cannot be opened even when the last change was applied', async () => {
     installApi(routes({ 'GET /api/v1/decision-providers/anthropic': ok(openaiKey({ api_key_state: 'unreadable' })) }))
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     expect(await screen.findByRole('alert')).toHaveTextContent('Anthropic: the stored key can’t be opened')
   })
 
@@ -104,19 +101,19 @@ describe('decision settings page', () => {
         'GET /api/v1/decision-tasks/alerts': ok(task({ provider: 'openrouter', model: 'm' })),
       }),
     )
-    const view = renderApp('/settings/decisions')
+    const view = renderApp('/settings/model-providers')
     expect(await (await row('OpenRouter')).findByText('Categorisation, Alert wording')).toBeInTheDocument()
     expect((await row('Anthropic')).getByText('Categorisation')).toBeInTheDocument()
     expect((await row('OpenAI')).getByText('No task')).toBeInTheDocument()
     view.unmount()
     installApi(routes({ 'GET /api/v1/decision-tasks/alerts': fail(400, 'broken', 'no') }))
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     expect(await (await row('OpenAI')).findByText(/Not known/)).toBeInTheDocument()
   })
 
   it('keeps the other providers usable when one cannot be read', async () => {
     installApi(routes({ 'GET /api/v1/decision-providers/openai': fail(400, 'broken', 'no such thing') }))
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     expect(await screen.findByText('Could not load OpenAI settings')).toBeInTheDocument()
     expect(screen.getByText(/no such thing/)).toBeInTheDocument()
     expect((await row('Anthropic')).getByRole('button', { name: 'Add key for Anthropic' })).toBeEnabled()
@@ -134,7 +131,7 @@ describe('decision settings page', () => {
         },
       }),
     )
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     const user = userEvent.setup()
     await user.click((await row('OpenAI')).getByRole('button', { name: 'Add key for OpenAI' }))
     const sheet = within(await screen.findByRole('dialog', { name: 'Add a key for OpenAI' }))
@@ -172,7 +169,7 @@ describe('decision settings page', () => {
         },
       }),
     )
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Edit OpenRouter' }))
     const sheet = within(await screen.findByRole('dialog', { name: 'Edit OpenRouter' }))
@@ -204,7 +201,7 @@ describe('decision settings page', () => {
         },
       }),
     )
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Edit OpenRouter' }))
     const sheet = within(await screen.findByRole('dialog', { name: 'Edit OpenRouter' }))
@@ -232,7 +229,7 @@ describe('decision settings page', () => {
         },
       }),
     )
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Edit OpenRouter' }))
     const sheet = within(await screen.findByRole('dialog', { name: 'Edit OpenRouter' }))
@@ -261,7 +258,7 @@ describe('decision settings page', () => {
         },
       }),
     )
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Edit OpenRouter' }))
     const sheet = within(await screen.findByRole('dialog', { name: 'Edit OpenRouter' }))
@@ -278,7 +275,7 @@ describe('decision settings page', () => {
 
   it('leaves Clear out when no key is stored here, and shows a pinned key as text', async () => {
     installApi(routes({ 'GET /api/v1/decision-providers/openai': ok(openaiKey({ api_key_source: 'environment', api_key_set_at: null, pinned: ['api_key'], sources: { api_key: 'environment' } })) }))
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Actions for OpenAI' }))
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Reset to defaults'])
@@ -298,7 +295,7 @@ describe('decision settings page', () => {
         'PATCH /api/v1/decision-providers/openai': () => (refuse ? fail(400, 'validation_failed', 'invalid', { errors: [{ field: 'decisions.providers.openai.api_key', message: 'an enabled task uses this provider' }] }) : ok(openaiKey())),
       }),
     )
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     const user = userEvent.setup()
     const menu = await screen.findByRole('button', { name: 'Actions for OpenAI' })
     await user.click(menu)
@@ -317,7 +314,7 @@ describe('decision settings page', () => {
 
   it('resets a provider with the version it was shown at', async () => {
     const calls = installApi(routes({ 'GET /api/v1/decision-providers/openai': ok(openaiKey({ version: 7 })), 'DELETE /api/v1/decision-providers/openai': ok(provider()) }))
-    renderApp('/settings/decisions')
+    renderApp('/settings/model-providers')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Actions for OpenAI' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Reset to defaults' }))
@@ -543,7 +540,7 @@ function contested(first: Parameters<typeof task>[0], ...theirs: Parameters<type
       },
     }),
   )
-  renderApp('/settings/decisions?tab=tasks', client)
+  renderApp('/settings/model-providers#tasks', client)
   const patches = () => calls.filter((c) => c.method === 'PATCH').map((c) => c.body)
   return { patches, change, reload: () => client.invalidateQueries({ queryKey: ['decision-settings'] }) }
 }
@@ -610,7 +607,7 @@ describe('two people change one task', () => {
         },
       }),
     )
-    renderApp('/settings/decisions?tab=tasks')
+    renderApp('/settings/model-providers#tasks')
     const user = userEvent.setup()
     const cat = await editTask(user, 'Categorisation')
     const timeout = cat.getByLabelText('Time limit per run')
@@ -696,7 +693,7 @@ describe('two people change one task', () => {
   })
 })
 
-describe('data of another segment', () => {
+describe('data of another section', () => {
   it('does not say that a consent covers a task when the consents could not be refreshed', async () => {
     let down = false
     const client = makeQueryClient()
@@ -706,7 +703,7 @@ describe('data of another segment', () => {
         'GET /api/v1/decision-consents': () => (down ? fail(400, 'broken', 'no') : ok({ items: [consent()], next_cursor: null })),
       }),
     )
-    renderApp('/settings/decisions?tab=tasks', client)
+    renderApp('/settings/model-providers#tasks', client)
     const cat = await row('Categorisation')
     expect(await cat.findByText('Consent covers this')).toBeInTheDocument()
     down = true
@@ -719,19 +716,16 @@ describe('data of another segment', () => {
     expect(await cat.findByText('Consent covers this')).toBeInTheDocument()
   })
 
-  it('says on every segment that the tasks could not be refreshed, and that Chosen by is older', async () => {
+  it('says in each section that the tasks could not be refreshed, and that Chosen by is older', async () => {
     let down = false
     const client = makeQueryClient()
     installApi(routes({ 'GET /api/v1/decision-tasks/alerts': () => (down ? fail(400, 'broken', 'no') : ok(task({ provider: 'openai', model: 'm' }))) }))
-    renderApp('/settings/decisions', client)
+    renderApp('/settings/model-providers', client)
     expect(await (await row('OpenAI')).findByText('Alert wording')).toBeInTheDocument()
     down = true
     await client.invalidateQueries({ queryKey: ['decision-settings'] })
     expect(await (await row('OpenAI')).findByText('When last read: the tasks could not be refreshed')).toBeInTheDocument()
-    for (const tab of ['Providers', 'Tasks', 'Consents']) {
-      await userEvent.click(screen.getByRole('button', { name: tab }))
-      expect(await screen.findByText(/Could not refresh Alert wording settings/)).toBeInTheDocument()
-    }
+    expect((await screen.findAllByText(/Could not refresh Alert wording settings/)).length).toBeGreaterThan(0)
   })
 
   it('gives a fallback without a consent its own line, also when it sends the same fields', async () => {
@@ -820,13 +814,14 @@ describe('consents', () => {
       }),
     )
     at('consents')
-    const active = await screen.findByRole('row', { name: /^OpenRouter/ })
+    const table = within(await screen.findByRole('region', { name: 'Consents' }))
+    const active = await table.findByRole('row', { name: /^OpenRouter/ })
     expect(active).toHaveTextContent('for Categorisation')
     expect(active).toHaveTextContent('Description, Amount')
     expect(active).toHaveTextContent('Your statement, not checked: Zero-data-retention only')
     expect(active).toHaveTextContent('By a person · statement version 1')
     expect(within(active).getByRole('button', { name: 'Revoke the OpenRouter consent for Categorisation' })).toBeInTheDocument()
-    const old = screen.getByRole('row', { name: /^OpenAI/ })
+    const old = table.getByRole('row', { name: /^OpenAI/ })
     expect(old).toHaveTextContent('Revoked2026-11-21 09:00 UTCBy an API token')
     expect(old).toHaveTextContent('text other')
     expect(within(old).queryByRole('button')).toBeNull()
@@ -926,11 +921,10 @@ describe('consents', () => {
     renderApp('/month')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Account menu' }))
-    expect(screen.queryByRole('link', { name: 'Decision settings' })).toBeNull() // one place for it: under Settings
+    expect(screen.queryByRole('link', { name: 'Other model providers' })).toBeNull() // one place for it: under Settings
     await user.click(await within(await findRail()).findByRole('link', { name: 'Settings' }))
-    // The Settings page is loaded on demand. Until it is shown, the pages row still sits under the old page's title and is about to be replaced.
-    await screen.findByRole('heading', { level: 1, name: 'Settings' })
-    await user.click(await screen.findByRole('link', { name: 'Decision settings' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Decision settings' })).toBeInTheDocument()
+    const sorting = await screen.findByRole('region', { name: 'Sorting' })
+    await user.click(within(sorting).getByRole('link', { name: /^Other model providers/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Other model providers' })).toBeInTheDocument()
   })
 })

@@ -34,7 +34,7 @@ func settingsGroupGrants() map[string]authz.Grant {
 // name (ADR-0066 point 8), and IntegrationGroups are those of them that need
 // the integrations grant besides settings:read.
 var (
-	SettingsGroups    = []string{"reporting", "banking", "rates", "merchant_enrichment", "auth", "oidc", "pulse", "mcp", "logging", "alerts", "assistant", "learning", "appearance", "logos"}
+	SettingsGroups    = []string{"reporting", "banking", "rates", "merchant_enrichment", "auth", "oidc", "pulse", "mcp", "logging", "alerts", "jobs", "assistant", "learning", "appearance", "logos"}
 	IntegrationGroups = []string{"merchant_enrichment", "pulse", "assistant", "logos"}
 )
 

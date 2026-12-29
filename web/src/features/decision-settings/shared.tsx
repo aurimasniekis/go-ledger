@@ -150,10 +150,7 @@ export function Problems({ sources }: { sources: Source[] }) {
     return { label, query: { ...query, refetch: () => Promise.all(items.map((i) => i.query.refetch())).then((r) => r[0]!) } as Request }
   }
   const failed = (s: Source) => s.items.filter((i) => i.query.isError)
-  const all = sources.flatMap((s) => s.items)
-  const problems = all.every((i) => i.query.isError)
-    ? [as('decision settings', all)]
-    : sources.flatMap((s) => (failed(s).length === s.items.length ? [as(s.label, s.items)] : failed(s)))
+  const problems = sources.flatMap((s) => (failed(s).length === s.items.length ? [as(s.label, s.items)] : failed(s)))
   if (problems.length === 0) return null
   return (
     <div className="space-y-3 border-t border-border px-4 py-3 sm:px-5">

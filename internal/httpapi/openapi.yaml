@@ -5591,7 +5591,7 @@ paths:
       - name: group
         in: path
         required: true
-        description: A singleton settings group name.
+        description: A settings group name; an alert kind's group is `alert_kinds.<kind>`.
         schema:
           $ref: "#/components/schemas/SettingsGroupName"
     get:
@@ -5613,7 +5613,7 @@ paths:
         grant is required: integrations:read for the groups of the
         `integrations` grant (merchant_enrichment, pulse, assistant), settings:read for
         every other group; the other grant does not stand in for it. Unknown
-        groups and keyed objects are 404.
+        groups and keyed objects (decision providers and tasks) are 404.
       tags: [settings]
       responses:
         "200":
@@ -5646,6 +5646,20 @@ paths:
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
+        "alert_kinds.consent_expiring": [pulse]
+        "alert_kinds.commitment_amount_changed": [pulse]
+        "alert_kinds.unmatched_overdue": [pulse]
+        "alert_kinds.commitment_due_soon": [pulse]
+        "alert_kinds.bank_refresh_failing": [pulse]
+        "alert_kinds.budget_near": [pulse]
+        "alert_kinds.budget_over": [pulse]
+        "alert_kinds.unusual_payment": [pulse]
+        "alert_kinds.recurring_found": [pulse]
+        "alert_kinds.contract_ending": [pulse]
+        "alert_kinds.assistant_stopped": [pulse]
+        "alert_kinds.low_balance": [pulse]
+        "alert_kinds.charged_twice": [pulse]
+        "alert_kinds.job_failing": [pulse]
         assistant: [enabled, credential, api_key, model, schedule, send_counterparty, skip_transfers, "allow.titles", "allow.categories", "allow.new_labels", "allow.merchants", "allow.commitments", "limits.batch", "limits.turns", "limits.session_time", "limits.session_cost", "limits.daily", "limits.monthly_cost"]
       summary: Change members of a settings group
       description: |
@@ -5754,6 +5768,20 @@ paths:
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
+        "alert_kinds.consent_expiring": [pulse]
+        "alert_kinds.commitment_amount_changed": [pulse]
+        "alert_kinds.unmatched_overdue": [pulse]
+        "alert_kinds.commitment_due_soon": [pulse]
+        "alert_kinds.bank_refresh_failing": [pulse]
+        "alert_kinds.budget_near": [pulse]
+        "alert_kinds.budget_over": [pulse]
+        "alert_kinds.unusual_payment": [pulse]
+        "alert_kinds.recurring_found": [pulse]
+        "alert_kinds.contract_ending": [pulse]
+        "alert_kinds.assistant_stopped": [pulse]
+        "alert_kinds.low_balance": [pulse]
+        "alert_kinds.charged_twice": [pulse]
+        "alert_kinds.job_failing": [pulse]
         assistant: [enabled, credential, api_key, model, schedule, send_counterparty, skip_transfers, "allow.titles", "allow.categories", "allow.new_labels", "allow.merchants", "allow.commitments", "limits.batch", "limits.turns", "limits.session_time", "limits.session_cost", "limits.daily", "limits.monthly_cost"]
       summary: Reset a settings group to its defaults
       description: |
@@ -8397,16 +8425,212 @@ paths:
                 $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
+  /jobs:
+    get:
+      operationId: listJobs
+      x-ledger-access: jobs:read
+      summary: List the background jobs
+      description: Every job Ledger runs, in a fixed order, with its last run and when it is next due.
+      tags: [jobs]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Job"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /jobs/{job}:
+    parameters:
+      - name: job
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/JobName"
+    get:
+      operationId: getJob
+      x-ledger-access: jobs:read
+      summary: Get a job
+      tags: [jobs]
+      responses:
+        "200":
+          description: The a job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Error"
+  /jobs/{job}/runs:
+    parameters:
+      - name: job
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/JobName"
+    get:
+      operationId: listJobRuns
+      x-ledger-access: jobs:read
+      summary: List the runs of a job
+      description: |
+        Newest first. Runs are kept for jobs.retention, and always the newest 20 of each job (and of each bank for the bank refresh).
+      tags: [jobs]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: subject
+          in: query
+          description: Only runs about this subject, such as one bank connection.
+          schema:
+            $ref: "#/components/schemas/ID"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobRun"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: startJob
+      x-ledger-access: jobs:write
+      summary: Start a job now
+      description: |
+        Starts the job in the background and returns it at once. It runs with the same code, locks and limits as a scheduled run, so a bank in its
+        refresh cool-down is refused. 409 job_running while it already runs, job_needs_count when the job needs count, job_not_startable for a job
+        nobody starts, job_unavailable when what it needs is off. Besides jobs:write it needs the grants of the route that does the same work
+        (needs_grants of the job); without one it is 403. Audited (job.run_requested).
+      tags: [jobs]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobStart"
+      responses:
+        "202":
+          description: The job was started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Error"
+  /job-runs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getJobRun
+      x-ledger-access: jobs:read
+      summary: Get a job run
+      tags: [jobs]
+      responses:
+        "200":
+          description: The a job run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobRun"
+        default:
+          $ref: "#/components/responses/Error"
+  /job-runs/{id}/lines:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: listJobRunLines
+      x-ledger-access: jobs:read
+      summary: List the log lines of a run
+      description: In the order they were logged, at most 500 a run. They are stored when the run ends.
+      tags: [jobs]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobRunLine"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /alert-kinds:
+    get:
+      operationId: listAlertKinds
+      x-ledger-access: decisions:read
+      summary: List the kinds of alert
+      description: |
+        Every kind of alert (ADR-0125), with the sentence that says when it is raised (the setting written in) and when it goes
+        away, its setting in force, when it was last and is next checked and how many alerts of it are open. A kind is changed
+        through the settings group alert_kinds.<kind>.
+      tags: [decisions]
+      responses:
+        "200":
+          description: Every kind, in the order a page shows them.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AlertKind"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
   /alerts:
     get:
       operationId: listAlerts
       x-ledger-access: decisions:read
       summary: List in-app alerts
       description: |
-        Alerts Ledger raised itself (task L6c, ADR-0065): a bank consent about to expire, a commitment whose amount changed, an overdue
-        occurrence with no matching payment. Oldest first (ID order, which is creation order within one Ledger process). state shows whether an alert is open, dismissed (a person closed it
+        Alerts Ledger raised itself (ADR-0065, ADR-0125); GET /alert-kinds says when each kind is raised and when it goes away. Oldest first (ID order, which is creation order within one Ledger process). state shows whether an alert is open, dismissed (a person closed it
         and it stays closed) or resolved (the condition stopped holding). message is Ledger's own wording of the facts; model_text is
         optional extra wording a model wrote, labelled with its provider and model, never a replacement.
+        An open alert follows its situation: facts and message are as of the last check. Amounts, balances and names are shown only with
+        the grant that shows them elsewhere: organisation:read for a budget, connections:read for an account or a transaction,
+        commitments:read for a commitment or an occurrence, banking:read for a proposal or a merchant. Without it facts is empty,
+        model_text is null and message says in neutral words which grant is missing; this holds for every route that answers an alert.
       tags: [decisions]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -8428,14 +8652,14 @@ paths:
             type: array
             items:
               type: string
-              enum: [consent_expiring, commitment_amount_changed, unmatched_overdue]
+              enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
           style: form
           explode: true
         - name: object_type
           in: query
           schema:
             type: string
-            enum: [bank_connection, commitment, occurrence]
+            enum: [bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job]
         - name: object_id
           in: query
           schema:
@@ -9556,6 +9780,8 @@ tags:
     description: The append-only audit log (administrative, read-only).
   - name: commitments
     description: Recurring commitment definitions.
+  - name: jobs
+    description: Background work, the history of its runs and starting a job by hand (administrators).
   - name: decisions
     description: Model suggestions to review (accept, correct, reject, revert) with the provider and model that said them, in-app alerts, and the consents to send data to a decision provider (administrators).
   - name: deferral-plans
@@ -9948,13 +10174,14 @@ components:
     Budget:
       type: object
       additionalProperties: false
-      required: [id, category, label, currency, amounts, month, amount, standing, average_used, version, created_at, updated_at]
+      required: [id, category, label, currency, amounts, notify, month, amount, standing, average_used, version, created_at, updated_at]
       properties:
         id: { $ref: "#/components/schemas/ID" }
         category: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
         label: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
         currency: { $ref: "#/components/schemas/Currency" }
         amounts: { type: array, items: { $ref: "#/components/schemas/BudgetAmount" } }
+        notify: { type: boolean, description: Whether the two budget alerts speak of this budget. }
         month: { $ref: "#/components/schemas/YearMonth" }
         amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
         standing: { oneOf: [{ $ref: "#/components/schemas/BudgetStanding" }, { type: "null" }] }
@@ -9990,6 +10217,7 @@ components:
         label_id: { $ref: "#/components/schemas/ID" }
         from_month: { $ref: "#/components/schemas/YearMonth" }
         amount: { $ref: "#/components/schemas/Money" }
+        notify: { type: boolean, description: "Whether the budget alerts speak of it; true when absent." }
     BudgetChange:
       type: object
       additionalProperties: false
@@ -9997,6 +10225,7 @@ components:
       properties:
         from_month: { $ref: "#/components/schemas/YearMonth" }
         amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        notify: { type: boolean, description: "Whether the budget alerts speak of it; left as it is when absent." }
         version: { type: integer }
     RecurringCost:
       type: object
@@ -12813,7 +13042,7 @@ components:
             maxLength: 256
     SettingsGroupName:
       type: string
-      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, assistant, learning, appearance, logos]
+      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, jobs, alert_kinds.consent_expiring, alert_kinds.commitment_amount_changed, alert_kinds.unmatched_overdue, alert_kinds.commitment_due_soon, alert_kinds.bank_refresh_failing, alert_kinds.budget_near, alert_kinds.budget_over, alert_kinds.unusual_payment, alert_kinds.recurring_found, alert_kinds.contract_ending, alert_kinds.assistant_stopped, alert_kinds.low_balance, alert_kinds.charged_twice, alert_kinds.job_failing, assistant, learning, appearance, logos]
     SettingsApplyState:
       type: object
       required: [state]
@@ -12884,6 +13113,8 @@ components:
         - $ref: "#/components/schemas/SettingsMcp"
         - $ref: "#/components/schemas/SettingsLogging"
         - $ref: "#/components/schemas/SettingsAlerts"
+        - $ref: "#/components/schemas/SettingsJobs"
+        - $ref: "#/components/schemas/SettingsAlertKind"
         - $ref: "#/components/schemas/SettingsAssistant"
         - $ref: "#/components/schemas/SettingsLearning"
         - $ref: "#/components/schemas/SettingsAppearance"
@@ -13513,6 +13744,169 @@ components:
             "interval":
               type: string
               description: "Configuration key `alerts.interval`. A duration with a unit, such as 30s or 6h."
+    SettingsJobs:
+      description: |
+        Runtime settings group `jobs` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "retention":
+              type: string
+              description: "Configuration key `jobs.retention`. A duration with a unit, such as 30s or 6h."
+    SettingsAlertKind:
+      description: |
+        Runtime settings group `alert_kinds.<kind>` (grant settings) of one alert kind (ADR-0125): the effective value of every member of that kind as a top-level member, then the read-only members below. A kind has `enabled`, `pulse` and at most one value of its own (`days`, `hours`, `percent`, `times`, or `amount` with `currency`).
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "enabled":
+              type: boolean
+              description: "Configuration key `alerts.kinds.<kind>.enabled`. Switching a kind off resolves its open alerts at the next check."
+            "pulse":
+              type: string
+              enum: [default, "on", "off"]
+              description: "Configuration key `alerts.kinds.<kind>.pulse`. Whether a newly raised alert is also sent to Pulse; default follows alerts.channels. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "days":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.days`. For consent_expiring, 0 follows alerts.consent_horizon_days."
+            "hours":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.hours`."
+            "percent":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.percent`."
+            "times":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.times`."
+            "amount":
+              type: string
+              description: "Configuration key `alerts.kinds.low_balance.amount`. A decimal amount."
+            "currency":
+              type: string
+              description: "Configuration key `alerts.kinds.low_balance.currency`. ISO 4217."
+    Job:
+      type: object
+      description: One piece of background work as it stands (ADR-0125).
+      required: [name, title, description, when, running, startable, can_start, needs_count, needs_grants, "on", last_run, last_looked_at, next_run_at]
+      properties:
+        name:
+          $ref: "#/components/schemas/JobName"
+        title:
+          type: string
+        description:
+          type: string
+          description: What the job does, in one sentence.
+        when:
+          type: string
+          description: When it runs by itself, in words.
+        running:
+          type: boolean
+        startable:
+          type: boolean
+          description: The job is one a person may start.
+        can_start:
+          type: boolean
+          description: It can be started in this installation now; false when what it needs is off or not set up.
+        needs_count:
+          type: boolean
+          description: Starting it needs count, the number of items the person accepted.
+        needs_grants:
+          type: array
+          description: The grants that starting it needs besides jobs:write, those of the route that does the same work.
+          items:
+            type: string
+        "on":
+          type: [boolean, "null"]
+          description: Whether the job is switched on; off, it does not run by itself. null for a job that cannot be switched off.
+        last_run:
+          oneOf:
+            - $ref: "#/components/schemas/JobRun"
+            - type: "null"
+        last_looked_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the job last checked and found nothing to do, since the server started; such a check is not kept as a run.
+        next_run_at:
+          type: [string, "null"]
+          format: date-time
+          description: When it is next due by itself; null when that is not a known time.
+    JobName:
+      type: string
+      enum: [bank_refresh, assistant, sorting_rules, payment_matching, merchant_lookup, logos, exchange_rates, alerts, assistant_program, event_publishing, clean_up]
+    JobRun:
+      type: object
+      description: One run of a job. It holds counts, codes and Ledger ids only, never bank text, amounts or secrets.
+      required: [id, job, subject, trigger, state, counts, error_code, started_by, started_at, ended_at]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        job:
+          $ref: "#/components/schemas/JobName"
+        subject:
+          type: [string, "null"]
+          description: What the run was about when a job runs once per thing; for a bank refresh the bank connection's id.
+        trigger:
+          type: string
+          enum: [schedule, refresh, startup, person]
+        state:
+          type: string
+          enum: [running, succeeded, partial, failed, stopped, interrupted]
+          description: interrupted means the server ended while the run was going.
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+        error_code:
+          type: [string, "null"]
+        started_by:
+          type: object
+          required: [kind, user_id, via]
+          properties:
+            kind:
+              type: string
+              enum: [user, token, system]
+            user_id:
+              type: [string, "null"]
+            via:
+              type: string
+              enum: [session, token, mcp, system]
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+    JobRunLine:
+      type: object
+      description: One log line of a run, after the log redactor.
+      required: [seq, level, message, attrs, at]
+      properties:
+        seq:
+          type: integer
+        level:
+          type: string
+          enum: [debug, info, warn, error]
+        message:
+          type: string
+        attrs:
+          type: object
+          description: Counts, codes and Ledger ids only.
+          additionalProperties: true
+        at:
+          type: string
+          format: date-time
+    JobStart:
+      type: object
+      additionalProperties: false
+      properties:
+        subject:
+          $ref: "#/components/schemas/ID"
+        count:
+          type: integer
+          minimum: 1
+          description: The number of items the person accepted; required by a job with needs_count.
     CachedRate:
       type: object
       description: One cached exchange rate with its provenance, freshness and revision (FX2c, ADR-0048). One unit of base is worth value units of quote. The fields shared with ExchangeRate have the same meaning.
@@ -14992,7 +15386,7 @@ components:
         alerts_resolved:
           type: integer
           minimum: 0
-          description: Open alerts about the connection, resolved.
+          description: Open alerts about the connection, its accounts and their transactions, resolved.
     BankConnectionPurgePreview:
       type: object
       description: What deleting a bank connection would do, as counts (ADR-0111).
@@ -15146,6 +15540,10 @@ components:
             - review_inherited
             - transaction_not_booked
             - password_sign_in_disabled
+            - job_running
+            - job_needs_count
+            - job_not_startable
+            - job_unavailable
             - rates_refresh_unavailable
             - nothing_outstanding
             - deferral_plan_exists
@@ -15380,6 +15778,60 @@ components:
           format: date-time
         version:
           $ref: "#/components/schemas/Version"
+    AlertKindName:
+      type: string
+      enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
+    AlertKind:
+      type: object
+      description: One kind of alert as it stands (ADR-0125).
+      required: [kind, group, title, raised, template, cleared, unit, value, amount, currency, enabled, pulse, available, last_checked_at, next_check_at, open]
+      properties:
+        kind:
+          $ref: "#/components/schemas/AlertKindName"
+        group:
+          type: string
+          enum: [money, commitments, banks_and_ledger]
+        title:
+          type: string
+        raised:
+          type: string
+          description: When it is raised, with the setting written in.
+        template:
+          type: string
+          description: The same sentence with {value} where the setting goes, for a form that sets it there.
+        cleared:
+          type: string
+          description: When it goes away by itself.
+        unit:
+          type: [string, "null"]
+          enum: [days, hours, percent, times, amount, null]
+          description: What the kind's one value counts, which is also the name of its setting; null when it has none.
+        value:
+          type: [integer, "null"]
+        amount:
+          type: [string, "null"]
+          description: The threshold of a kind whose value is an amount.
+        currency:
+          type: [string, "null"]
+        enabled:
+          type: boolean
+        pulse:
+          type: boolean
+          description: Whether a newly raised alert is also sent to Pulse.
+        available:
+          type: boolean
+          description: False while what the kind watches is not there, so nothing is checked.
+        last_checked_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null when the kind was not checked since the server started.
+        next_check_at:
+          type: [string, "null"]
+          format: date-time
+          description: The next scheduled check; a bank refresh that stores something checks sooner.
+        open:
+          type: integer
+          minimum: 0
     Alert:
       type: object
       description: An in-app alert. message is Ledger's own deterministic text; model_text is optional, labelled extra wording.
@@ -15389,15 +15841,15 @@ components:
           $ref: "#/components/schemas/ID"
         kind:
           type: string
-          enum: [consent_expiring, commitment_amount_changed, unmatched_overdue]
+          enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
         object_type:
           type: string
-          enum: [bank_connection, commitment, occurrence]
+          enum: [bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job]
         object_id:
           type: string
         facts:
           type: object
-          description: Exact values as text, with their currencies (a currency change is shown as itself, never converted).
+          description: Exact values as text, with their currencies (a currency change is shown as itself, never converted). Empty without the grant of what the alert is about (see listAlerts).
           additionalProperties:
             type: string
         message:

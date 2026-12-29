@@ -83,7 +83,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 // raiseAlert records one alert.raised event through the Pulse alert channel.
 func raiseAlert(t *testing.T, f *apiFixture, ob *outbox.Outbox, id string) {
 	t.Helper()
-	err := pulseAlertChannel(f.db, ob).Notify(t.Context(), alerts.Alert{ID: id, Kind: alerts.KindUnmatchedOverdue, ObjectType: alerts.ObjectOccurrence, ObjectID: "01JD3Y4C8V9M2Q7W5R6T0XZBNB"})
+	err := pulseAlertChannel(f.db, ob, always).Notify(t.Context(), alerts.Alert{ID: id, Kind: alerts.KindUnmatchedOverdue, ObjectType: alerts.ObjectOccurrence, ObjectID: "01JD3Y4C8V9M2Q7W5R6T0XZBNB"})
 	if err != nil {
 		t.Fatal(err)
 	}

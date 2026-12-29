@@ -89,7 +89,7 @@ async function go(page: Page, path: string) {
 async function storedKey(page: Page) {
   const now = () => read<{ version: number; api_key_set: boolean }>(page, '/api/v1/decision-providers/openai')
   await send(page, 'PATCH', '/api/v1/decision-providers/openai', { api_key: 'e2e-only-not-a-key', version: (await now()).version })
-  await go(page, '/settings/decisions')
+  await go(page, '/settings/model-providers')
   return async () => {
     const { version, api_key_set } = await now()
     return { version, api_key_set }
@@ -144,9 +144,7 @@ const questions: Question[] = [
     async open(page) {
       const now = () => read<{ version: number; model: string }>(page, '/api/v1/decision-tasks/categorisation')
       await send(page, 'PATCH', '/api/v1/decision-tasks/categorisation', { model: 'e2e-model', version: (await now()).version })
-      await go(page, '/settings/decisions')
-      // Another segment of the same page: Back from it goes to the one before.
-      await page.getByRole('button', { name: /^Tasks/ }).click()
+      await go(page, '/settings/model-providers')
       await page.getByRole('button', { name: 'Actions for Categorisation' }).click()
       await page.getByRole('menuitem', { name: /Reset/ }).click()
       return { confirm: 'Reset', request: /^DELETE \/api\/v1\/decision-tasks\//, state: async () => (await now()).model }
@@ -158,8 +156,7 @@ const questions: Question[] = [
       const all = async () => (await read<{ items: { id: string; state: string }[] }>(page, '/api/v1/decision-consents')).items
       for (const c of await all()) if (c.state === 'active') await send(page, 'POST', `/api/v1/decision-consents/${c.id}/revoke`, {})
       const made = await send<{ id: string }>(page, 'POST', '/api/v1/decision-consents', { provider: 'openai', purpose: 'categorisation', terms: 'ledger-ui-consent-statement-1', fields: ['description'] })
-      await go(page, '/settings/decisions')
-      await page.getByRole('button', { name: /^Consents/ }).click()
+      await go(page, '/settings/model-providers')
       await page.getByRole('button', { name: 'Revoke the OpenAI consent for Categorisation' }).click()
       return { confirm: 'Revoke consent', request: /\/revoke$/, state: async () => (await all()).find((c) => c.id === made.id)?.state }
     },

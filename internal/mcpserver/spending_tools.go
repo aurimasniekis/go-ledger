@@ -43,6 +43,7 @@ func spendingTools() []Tool {
 				"category_id": idArg("category"), "label_id": idArg("label"),
 				"from_month": monthArg("The first month it applies to; the current one when absent."),
 				"amount":     withDescription(moneyArg(), "The most to spend in a month, in one currency."),
+				"notify":     map[string]any{"type": "boolean", "description": "Whether the budget alerts speak of this budget; true when absent."},
 			}, "amount"),
 		},
 		{
@@ -53,6 +54,7 @@ func spendingTools() []Tool {
 				"id": idArg("budget"), "version": versionArg("budget"),
 				"from_month": monthArg("The first month the change applies to; the current one when absent."),
 				"amount":     map[string]any{"oneOf": []any{moneyArg(), map[string]any{"type": "null"}}, "description": "The new amount, or null to end the budget."},
+				"notify":     map[string]any{"type": "boolean", "description": "Whether the budget alerts speak of this budget; left as it is when absent."},
 			}, "id", "version", "amount"),
 		},
 		{

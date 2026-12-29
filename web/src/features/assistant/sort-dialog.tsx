@@ -84,7 +84,7 @@ export function SortDialog({ assistant, today, onClose }: { assistant: Assistant
                     )}
                     <p className="text-xs text-muted-foreground">
                       Their details go to Anthropic, as you agreed in{' '}
-                      <Link to="/admin/settings/$group" params={{ group: 'assistant' }} className="font-medium text-link underline underline-offset-4">
+                      <Link to="/settings/assistant" className="font-medium text-link underline underline-offset-4">
                         Settings
                       </Link>
                       . {assistant.credential === 'api_key' ? `This may cost money: ${usage.monthly_cost} of at most ${usage.monthly_cost_limit} US dollars were used this month.` : 'It counts against the limits of your Claude account.'}

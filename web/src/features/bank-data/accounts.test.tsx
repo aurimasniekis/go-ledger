@@ -183,7 +183,7 @@ describe('/accounts', () => {
     const list = await screen.findByTestId('what-counts')
     const items = within(list).getAllByRole('listitem').map((li) => li.textContent)
     expect(items.slice(0, 4)).toEqual(['Day-to-dayCounts', 'SavingsCounts', 'Emergency fundNot counted', 'Credit cardOwed, not counted'])
-    expect(screen.getByRole('link', { name: /Change in Settings/ })).toHaveAttribute('href', '/admin/settings/purposes')
+    expect(screen.getByRole('link', { name: /Change in Settings/ })).toHaveAttribute('href', '/settings/account-purposes')
   })
 })
 
@@ -502,7 +502,7 @@ describe.each([
 describe('Settings › Purposes', () => {
   it('explains the missing connections:read grant instead of a generic failure', async () => {
     // connections:write also allows reading (ADR-0021), so both go.
-    start('/admin/settings/purposes', {}, ALL_GRANTS.filter((g) => !g.startsWith('connections:')))
+    start('/settings/account-purposes', {}, ALL_GRANTS.filter((g) => !g.startsWith('connections:')))
     expect(await screen.findByTestId('purposes-no-access')).toHaveTextContent('needs the connections:read grant')
     expect(calls.some((c) => c.path === '/api/v1/bank-account-purposes')).toBe(false)
     expect(screen.queryByRole('alert')).toBeNull()
@@ -513,7 +513,7 @@ describe('Settings › Purposes', () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((r) => (release = r))
     let list = purposeSettings()
-    start('/admin/settings/purposes', {
+    start('/settings/account-purposes', {
       'GET /api/v1/bank-account-purposes': () => ok({ items: list }),
       'PUT /api/v1/bank-account-purposes/savings': async (r) => {
         await gate
@@ -543,7 +543,7 @@ describe('Settings › Purposes', () => {
   })
 
   it('shows the settings as text without settings:write', async () => {
-    start('/admin/settings/purposes', {}, ALL_GRANTS.filter((g) => g !== 'settings:write'))
+    start('/settings/account-purposes', {}, ALL_GRANTS.filter((g) => g !== 'settings:write'))
     expect(await screen.findByTestId('counting-day_to_day')).toHaveTextContent('Counts')
     expect(screen.queryByRole('switch')).toBeNull()
     expect(screen.getByRole('note')).toHaveTextContent('Changing needs the settings:write grant.')

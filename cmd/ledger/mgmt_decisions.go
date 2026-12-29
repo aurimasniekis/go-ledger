@@ -33,6 +33,7 @@ func init() {
 		"run-stop":   {"run-stop <run-id>   (stops after the question in hand; needs decisions:write)", suggestionsRunStop},
 	}
 	mgmtVerbs["alerts"] = map[string]verb{
+		"kinds":   {"kinds   (every kind, its setting, last and next check and how many are open; needs decisions:read)", alertKindsList},
 		"list":    {"list [--state S]... [--kind K]... [--object-type TYPE] [--object-id ID] [--limit N] [--cursor C] [--all]   (state: open, dismissed, resolved; needs decisions:read)", alertsList},
 		"get":     {"get <id>", alertsGet},
 		"dismiss": {"dismiss <id>   (a dismissal sticks; needs decisions:write)", alertsDismiss},
@@ -272,6 +273,31 @@ func alertsList(m *mgmt, _ context.Context, args []string) int {
 		return cl.ListAlerts(ctx, f)
 	}, []string{"ID", "KIND", "OBJECT", "STATE", "MESSAGE"}, func(a ledgerclient.Alert) []any {
 		return []any{a.ID, a.Kind, a.ObjectType + " " + a.ObjectID, a.State, a.Message}
+	})
+}
+
+func alertKindsList(m *mgmt, _ context.Context, args []string) int {
+	fs := m.flags("alerts kinds")
+	if _, rc := m.parse(fs, args, false); rc != 0 {
+		return max(rc, 0)
+	}
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		p, err := c.ListAlertKinds(ctx)
+		if err != nil {
+			return err
+		}
+		return m.emit(p, func(w io.Writer) {
+			for _, k := range p.Items {
+				state := "off"
+				if k.Enabled {
+					state = "on"
+				}
+				if !k.Available {
+					state = "not checked"
+				}
+				_, _ = fmt.Fprintf(w, "%s\t%s\topen %d\t%s\n", k.Kind, state, k.Open, k.Raised)
+			}
+		})
 	})
 }
 

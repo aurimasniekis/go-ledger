@@ -1,6 +1,13 @@
-import type { CSSProperties, ReactNode, Ref } from 'react'
+import { createContext, useContext, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
 import { AfterTitle } from '@/components/shell/header-slots'
+
+/**
+ * Where a page's header goes when the page is shown inside a frame: Settings puts it above the list and the page beside
+ * each other (ADR-0125). Undefined outside such a frame.
+ */
+export const HeaderPlace = createContext<HTMLElement | undefined>(undefined)
 
 // The width of a title character in em for the fit (Inter semibold, with a margin: "Commitments" is 6.7 em at 11).
 const TITLE_EM_PER_CHARACTER = 0.65
@@ -41,8 +48,9 @@ export function PageHeader({
   // wide enough. The header is not a size container: that would make it a block formatting context beside the shell's
   // floated avatar. No break-words either: beside the avatar it would break the word instead of moving the title under it.
   // A title that is not plain text keeps the token, as before.
+  const place = useContext(HeaderPlace)
   const longest = typeof title === 'string' ? Math.max(0, ...title.split(/\s+/).map((w) => w.length)) : 0
-  return (
+  const header = (
     <header className={cn('mb-5 space-y-3', className)}>
       <div className="min-w-0">
         <H
@@ -65,4 +73,5 @@ export function PageHeader({
       {actions && <div className="@container flex flex-wrap items-center gap-2 max-lg:*:min-h-11">{actions}</div>}
     </header>
   )
+  return place ? createPortal(header, place) : header
 }

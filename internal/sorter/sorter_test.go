@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	domjobs "github.com/aurimasniekis/go-ledger/internal/domain/jobs"
 	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
@@ -427,5 +429,64 @@ func TestRemember(t *testing.T) {
 	}
 	if rs, err := f.store.Rules(t.Context()); err != nil || !slices.ContainsFunc(rs, func(x sorting.Rule) bool { return x.ID == r.Rule.ID }) {
 		t.Errorf("%+v %v", rs, err)
+	}
+}
+
+// A run that an API token started ends, of either kind, and one that a stopped
+// server left behind ends at the next start (its token is not stored).
+func TestATokensRunEnds(t *testing.T) {
+	f := open(t)
+	f.agree()
+	f.set.Assistant.Schedule = "on_request"
+	token := audit.Actor{Kind: audit.ActorToken, UserID: alice.UserID, TokenID: "01JD3Y4C8V9M2Q7W5R6T0XZBNT"}
+	c, err := f.org.CreateDefinition(t.Context(), alice, organisation.KindCategory, organisation.Fields{Name: "Fuel"})
+	f.ok(err)
+	_, err = f.store.SaveRules(t.Context(), alice, []sorting.Fields{{Match: sorting.Match{Words: "voltra"}, Set: sorting.Set{CategoryID: c.ID}, Enabled: true}}, sorting.MadeByPerson, nil)
+	f.ok(err)
+	for _, kind := range []sorting.RunKind{sorting.RunRules, sorting.RunAssistant} {
+		f.pay("Voltra")
+		_, err := f.Start(t.Context(), token, kind, sorting.Scope{}, 5)
+		f.ok(err)
+		f.idle()
+		if r := f.lastRun(); r.Kind != kind || r.State != sorting.RunFinished || r.Changed == 0 {
+			t.Errorf("%s: %+v", kind, r)
+		}
+	}
+
+	left, err := f.store.StartRun(t.Context(), token, sorting.RunRules, sorting.TriggerPerson, 1)
+	f.ok(err)
+	f.ok(f.Recover(t.Context()))
+	if r := f.lastRun(); r.ID != left.ID || r.State != sorting.RunInterrupted || r.EndedAt == nil {
+		t.Errorf("left behind: %+v", r)
+	}
+	f.pay("Voltra")
+	_, err = f.Start(t.Context(), token, sorting.RunRules, sorting.Scope{}, 5)
+	f.ok(err)
+	f.idle()
+}
+
+type failingJobs struct{ err error }
+
+func (j *failingJobs) Run(ctx context.Context, _ domjobs.Name, _ string, _ domjobs.Trigger, _ audit.Actor, do func(context.Context, *domjobs.Run) error) error {
+	err := do(ctx, domjobs.NewRun(slog.New(slog.DiscardHandler)))
+	j.err = errors.Join(j.err, err) // the pass over what is new follows
+	return err
+}
+
+// The end of a run that cannot be written down makes its job fail.
+func TestAnEndThatIsNotStoredFailsTheJob(t *testing.T) {
+	f := open(t)
+	jobs := &failingJobs{}
+	f.o.Jobs = jobs
+	_, err := f.store.SaveRules(t.Context(), alice, []sorting.Fields{{Match: sorting.Match{Words: "one"}, Set: sorting.Set{Title: "One"}, Enabled: true}}, sorting.MadeByPerson, nil)
+	f.ok(err)
+	f.pay("one")
+	f.exec("CREATE TRIGGER no_end BEFORE UPDATE OF state ON sorting_runs BEGIN SELECT RAISE(ABORT, 'no end'); END")
+	_, err = f.Start(t.Context(), alice, sorting.RunRules, sorting.Scope{}, 5)
+	f.ok(err)
+	f.idle()
+	f.Wait()
+	if jobs.err == nil {
+		t.Error("the job succeeded")
 	}
 }

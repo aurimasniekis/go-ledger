@@ -17,6 +17,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/aurimasniekis/go-ledger/internal/domain/alerts"
 )
 
 // Grant resources a group needs (ADR-0066 point 18). The authorization
@@ -165,6 +167,7 @@ var registry = func() []Group {
 		// written; by its point 1 they are runtime settings. channels is
 		// sensitive because it lets alert events leave the machine (point 19).
 		group("alerts", Singleton, GrantSettings, "alerts", sensitive("channels"), plain("consent_horizon_days", "interval")),
+		group("jobs", Singleton, GrantSettings, "jobs", plain("retention")),
 		// The assistant (ADR-0122) sends data out and costs money, so every
 		// member is sensitive. The token of a Claude account and the path of a
 		// program are deployment settings.
@@ -190,6 +193,18 @@ var registry = func() []Group {
 				gs[gi].Members[mi].Credential = true
 			}
 		}
+	}
+	for _, k := range alerts.Infos() {
+		members := []string{"enabled"}
+		switch k.Unit {
+		case alerts.UnitAmount:
+			members = append(members, "amount", "currency")
+		case alerts.UnitNone:
+		default:
+			members = append(members, string(k.Unit))
+		}
+		// pulse lets alert events leave the machine, so it is sensitive (point 19).
+		gs = append(gs, group(AlertKindPrefix+string(k.Kind), Keyed, GrantSettings, "alerts.kinds."+string(k.Kind), plain(members...), sensitive("pulse")))
 	}
 	for _, p := range decisionProviders {
 		specs := [][]memberSpec{{secret("api_key")}}
@@ -262,4 +277,14 @@ func DeploymentKey(key string) bool {
 		return true
 	}
 	return false
+}
+
+// AlertKindPrefix names the keyed groups of the alert kinds (ADR-0125).
+const AlertKindPrefix = "alert_kinds."
+
+// ByName reports whether the group is read and written at /settings/{group}:
+// every singleton, and the alert kinds, which have no routes of their own. The
+// other keyed groups have (ADR-0066 point 8).
+func (g Group) ByName() bool {
+	return g.Kind == Singleton || strings.HasPrefix(g.Name, AlertKindPrefix)
 }

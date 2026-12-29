@@ -42,7 +42,9 @@ type Budget struct {
 	Target
 	Currency money.Currency
 	// Amounts are in month order.
-	Amounts   []Amount
+	Amounts []Amount
+	// Notify says whether the budget alerts speak of this budget.
+	Notify    bool
 	Version   int64
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -119,6 +121,8 @@ type New struct {
 	Target
 	From   calendar.YearMonth
 	Amount money.Money
+	// Notify nil means yes.
+	Notify *bool
 }
 
 // Validate checks the new budget.
@@ -174,8 +178,8 @@ type Store interface {
 	// SetAmount sets the amount from a month on, replacing later changes; the
 	// zero Money ends the budget from that month. A stale expected version is
 	// a *resource.VersionConflictError; an amount in another currency
-	// [ErrCurrency].
-	SetAmount(ctx context.Context, actor audit.Actor, id string, expected int64, from calendar.YearMonth, amount money.Money) (Budget, error)
+	// [ErrCurrency]. notify nil leaves the alerts switch as it is.
+	SetAmount(ctx context.Context, actor audit.Actor, id string, expected int64, from calendar.YearMonth, amount money.Money, notify *bool) (Budget, error)
 	Delete(ctx context.Context, actor audit.Actor, id string, expected int64) error
 }
 

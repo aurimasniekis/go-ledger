@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
+	domjobs "github.com/aurimasniekis/go-ledger/internal/domain/jobs"
 	"github.com/aurimasniekis/go-ledger/internal/enrichment"
 )
 
@@ -69,9 +70,9 @@ func (failingStore) Pending(context.Context, int, time.Time, bool, time.Time) ([
 // that triggered it.
 func TestEnrichAfterRefreshNeverFailsTheImport(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	enrichAfterRefresh(context.Background(), nil, log)
-	enrichAfterRefresh(context.Background(), &enrichment.Service{Store: failingStore{}, Learned: enrichment.NewLearned()}, log)
-	enrichAfterRefresh(context.Background(), &enrichment.Service{Store: failingStore{}}, log)
+	_, _ = enrichAfterRefresh(context.Background(), nil, log)
+	_, _ = enrichAfterRefresh(context.Background(), &enrichment.Service{Store: failingStore{}, Learned: enrichment.NewLearned()}, log)
+	_, _ = enrichAfterRefresh(context.Background(), &enrichment.Service{Store: failingStore{}}, log)
 }
 
 type slowStore struct {
@@ -100,8 +101,8 @@ func TestEnrichInBackgroundNeverBlocksTheRefresh(t *testing.T) {
 	var wg sync.WaitGroup
 	done := make(chan struct{})
 	go func() {
-		enrichInBackground(context.Background(), svc, log, &running, &wg, func() {})
-		enrichInBackground(context.Background(), svc, log, &running, &wg, func() {}) // overlapping: skipped
+		enrichInBackground(context.Background(), domjobs.NewDirect(log), domjobs.TriggerRefresh, svc, log, &running, &wg, func() {})
+		enrichInBackground(context.Background(), domjobs.NewDirect(log), domjobs.TriggerRefresh, svc, log, &running, &wg, func() {}) // overlapping: skipped
 		close(done)
 	}()
 	select {
@@ -120,7 +121,7 @@ func TestEnrichInBackgroundNeverBlocksTheRefresh(t *testing.T) {
 	if running.Load() {
 		t.Fatal("running flag not cleared")
 	}
-	enrichInBackground(context.Background(), nil, log, &running, &wg, func() {})
+	enrichInBackground(context.Background(), domjobs.NewDirect(log), domjobs.TriggerRefresh, nil, log, &running, &wg, func() {})
 }
 
 // After the application's context is done no pass starts, and Wait covers a
@@ -132,7 +133,7 @@ func TestEnrichInBackgroundDoesNotStartAfterCancelAndWaitCoversARunningPass(t *t
 	var running atomic.Bool
 	var wg sync.WaitGroup
 	ctx, cancel := context.WithCancel(context.Background())
-	enrichInBackground(ctx, svc, log, &running, &wg, func() {})
+	enrichInBackground(ctx, domjobs.NewDirect(log), domjobs.TriggerRefresh, svc, log, &running, &wg, func() {})
 	<-st.started
 	waited := make(chan struct{})
 	go func() { wg.Wait(); close(waited) }()
@@ -147,7 +148,7 @@ func TestEnrichInBackgroundDoesNotStartAfterCancelAndWaitCoversARunningPass(t *t
 	case <-time.After(5 * time.Second):
 		t.Fatal("Wait did not return after the pass ended")
 	}
-	enrichInBackground(ctx, svc, log, &running, &wg, func() {})
+	enrichInBackground(ctx, domjobs.NewDirect(log), domjobs.TriggerRefresh, svc, log, &running, &wg, func() {})
 	wg.Wait()
 	select {
 	case <-st.started:

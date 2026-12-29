@@ -153,8 +153,9 @@ var ErrNotOpen = errors.New("the alert is not open")
 // Store persists alerts (internal/store/alerts).
 type Store interface {
 	// Raise stores the condition as an open alert unless one with its key is
-	// open or dismissed (a dismissal sticks); a resolved alert lets the key be
-	// raised anew. created says which happened.
+	// open, which then takes the facts and the message of the condition, or
+	// dismissed (a dismissal sticks); a resolved alert lets the key be raised
+	// anew. created says which happened.
 	Raise(ctx context.Context, actor audit.Actor, c Condition) (a Alert, created bool, err error)
 	// SetWording attaches wording to an open alert that has none.
 	SetWording(ctx context.Context, id string, w Wording) error

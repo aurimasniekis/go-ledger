@@ -63,6 +63,8 @@ const (
 	// tasks and consents. Administrators only. Settings routes of these groups
 	// need settings:read or settings:write as well as this grant.
 	ResourceIntegrations Resource = "integrations"
+	// ResourceJobs is the background jobs and their history (ADR-0125).
+	ResourceJobs Resource = "jobs"
 	// ResourceMerchants is the merchant identity of bank transactions (task E1,
 	// ADR-0051): reading a transaction's merchant, its enrichment and the
 	// decision about it, and confirming, correcting, rejecting or clearing that
@@ -120,6 +122,7 @@ var vocabulary = []ResourceInfo{
 	{Name: ResourceConnections, Description: "Bank connections: connect, reconnect, refresh, disconnect, and read accounts, balances and freshness.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceDecisions, Description: "Model suggestions and in-app alerts: read them with their provenance; accept, correct, reject or revert a suggestion; dismiss an alert. Accepting or correcting also needs organisation:write.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceIntegrations, Description: "Integration settings and secrets: merchant enrichment and Pulse publishing today; bank applications, decision providers, tasks and consents later. Secrets are write-only.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
+	{Name: ResourceJobs, Description: "Background jobs: what each does, the history of its runs and their log lines; write starts a job now, with the grants of the work it does.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceMerchants, Description: "Merchant identity of bank transactions: the enrichment, and confirming, correcting or rejecting it.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceOrganisation, Description: "Categories, labels and buckets, and assigning them to transactions, commitments, accounts and merchants.", Actions: []Action{ActionRead, ActionWrite}},
 	{Name: ResourceRates, Description: "Cached exchange rates with provider, source, rate date and freshness; write asks the rate provider for fresh rates.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},

@@ -16,7 +16,7 @@ If you sort the same merchant in a second way, Ledger does not guess. It offers 
 
 All rules are under **Review › Assistant › What it learned from you**. There you can change one, switch it off, delete it or write a new one, also for words in the bank's text. Deleting a rule leaves what it sorted as it is. Two rules for exactly the same payments with different categories are refused. When several rules fit, the more exact one decides. When you delete a category or label that a rule uses, Ledger says how many rules use it and asks for a replacement. The rules move to it, and one that then says the same as another is removed. A merchant that a rule uses is merged into another one, which takes the rules over, instead of deleted.
 
-**Settings › Learning from your choices** decides whether Ledger makes a rule and tells you, only offers one, or does neither.
+**After you set a category**, under **Settings › Assistant**, decides whether Ledger makes a rule and tells you, only offers one, or does neither.
 
 ## The assistant
 
@@ -40,7 +40,7 @@ Account numbers and other long numbers are cut out first. Balances, your account
 
 ### Questions
 
-When it is not sure, it asks. A question has two to four answers and one press is enough, on the Assistant page, in the list of transactions or at the transaction itself. A category or label you choose this way is your own choice, so a rule may follow from it as above.
+When it is not sure, it asks. A question has two to four answers and one press is enough, on the Assistant page, in the list of transactions or at the transaction itself. A category or label you choose this way is your own choice. A rule may follow from a category chosen so, as above, but not from a label.
 
 ### See and undo
 

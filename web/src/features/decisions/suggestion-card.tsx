@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { Link } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, CircleCheck, CircleX, FolderTree, History, Tags, Undo2 } from 'lucide-react'
 import { IconBox } from '@/components/card'
 import { SuggestionChip } from '@/components/chips'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Mono } from '@/components/mono'
-import { ApiError } from '@/lib/api'
+import { ApiError, apiFetch } from '@/lib/api'
 import { formatInstantUtc } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SAVE_PENDING } from '@/components/held-height'
@@ -19,6 +19,8 @@ import { useAccountNames } from '@/features/matches/review-queue'
 import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { orgKey } from '@/features/organisation/api'
+import { budgetsPrefix } from '@/features/spending/api'
+import type { Budget } from '@/features/spending/types'
 import type { Definition } from '@/features/organisation/types'
 import { ACTION_ERRORS, correctSuggestion, decisionsKey, suggestionAction } from './api'
 import type { Suggestion, SuggestionState } from './types'
@@ -67,6 +69,17 @@ export function choiceName(id: string, list: Definition[], names: Names, kind: '
   return names.complete ? `an archived or unknown ${kind} (${id})` : `a ${kind} (loading its name)`
 }
 
+/** A budget by what it is for; its panel opens on the budgets page. */
+function BudgetRef({ id }: { id: string }) {
+  const budget = useQuery({ queryKey: [...budgetsPrefix, 'one', id], retry: false, queryFn: ({ signal }) => apiFetch<Budget>('/api/v1/budgets/' + encodeURIComponent(id), { signal }) })
+  const name = budget.data && (budget.data.category ?? budget.data.label)?.name
+  return (
+    <a href={'/spending/budgets?edit=' + encodeURIComponent(id)} className="underline underline-offset-4">
+      {name ? name + ' budget' : 'budget'}
+    </a>
+  )
+}
+
 export function ObjectRef({ type, id }: { type: string; id: string }) {
   const commitment = useCommitmentName(type === 'commitment' ? id : undefined)
   const merchant = useMerchant(id, type === 'merchant')
@@ -87,6 +100,34 @@ export function ObjectRef({ type, id }: { type: string; id: string }) {
           {merchant.data?.display_name ?? <Mono>{id}</Mono>}
         </Link>
       </span>
+    )
+  if (type === 'transaction')
+    return (
+      <span>
+        transaction{' '}
+        <Link to="/transactions/$id" params={{ id }} className="underline underline-offset-4">
+          <Mono>{id}</Mono>
+        </Link>
+      </span>
+    )
+  if (type === 'bank_account')
+    return (
+      <Link to="/accounts/$id" params={{ id }} className="underline underline-offset-4">
+        account
+      </Link>
+    )
+  if (type === 'budget') return <BudgetRef id={id} />
+  if (type === 'commitment_proposal')
+    return (
+      <a href="/spending/recurring" className="underline underline-offset-4">
+        payments that repeat
+      </a>
+    )
+  if (type === 'job')
+    return (
+      <Link to="/settings/jobs" className="underline underline-offset-4">
+        background job
+      </Link>
     )
   if (type === 'bank_connection')
     return (
