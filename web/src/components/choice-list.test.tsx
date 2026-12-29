@@ -64,3 +64,15 @@ it('starts at the chosen one, and says when nothing fits', async () => {
   await user.type(box, 'zzz')
   expect(screen.getByRole('status')).toHaveTextContent('Nothing found.')
 })
+
+it('keeps what was typed when Enter comes before the list has loaded', async () => {
+  const user = userEvent.setup()
+  const props = { label: 'Category', placeholder: '', chosen: [], multiple: true, onChoose: vi.fn(), onCreate: vi.fn() }
+  const { rerender } = render(<ChoiceList {...props} groups={[]} state={<p>Loading…</p>} />)
+  await user.type(screen.getByRole('combobox'), 'trai{Enter}')
+  expect(screen.getByRole('combobox')).toHaveValue('trai')
+  expect(props.onCreate).not.toHaveBeenCalled()
+  rerender(<ChoiceList {...props} groups={GROUPS} />)
+  await user.keyboard('{Enter}')
+  expect(props.onChoose).toHaveBeenCalledWith(expect.objectContaining({ id: 'train' }))
+})

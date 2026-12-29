@@ -138,6 +138,7 @@ test.describe('changing a payment in its row', () => {
     await page.keyboard.press('Enter')
     await expect(page.getByRole('combobox', { name: 'Find or create a category' })).toBeFocused()
     await page.keyboard.type('snack')
+    await expect(page.getByRole('option', { name: /^Snacks and drinks/ })).toBeVisible()
     await page.keyboard.press('Enter')
     await expect(category).toHaveAccessibleName('Change category: Snacks and drinks of Dinner at Noodle Yard')
     await expect(category).toBeFocused()
@@ -147,7 +148,9 @@ test.describe('changing a payment in its row', () => {
 
     await t.getByRole('button', { name: /^Change labels/ }).focus()
     await page.keyboard.press('Enter')
+    await expect(page.getByRole('combobox', { name: 'Find or create a label' })).toBeFocused()
     await page.keyboard.type('coast')
+    await expect(page.getByRole('option', { name: 'coast trip' })).toBeVisible()
     await page.keyboard.press('Enter')
     await expect(t.getByText('coast trip')).toBeVisible()
     await page.keyboard.press('Escape')

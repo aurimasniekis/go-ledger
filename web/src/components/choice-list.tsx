@@ -88,7 +88,8 @@ export function ChoiceList({
     const i = keys.indexOf(at ?? '')
     if (e.key === 'ArrowDown') move(keys[(i + 1) % keys.length])
     else if (e.key === 'ArrowUp') move(keys[(i - 1 + keys.length) % keys.length])
-    else if (e.key === 'Enter') choose(at)
+    // While the list loads there is nothing to choose: what was typed stays for the next Enter.
+    else if (e.key === 'Enter') { if (!state) choose(at) }
     else return
     e.preventDefault()
   }
