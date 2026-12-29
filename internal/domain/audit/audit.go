@@ -117,6 +117,15 @@ const (
 	CommitmentUpdated Action = "commitment.updated" // Details: fields (comma-separated names of changed fields)
 	CommitmentDeleted Action = "commitment.deleted" // Details: kind, unpaid_occurrences_removed
 
+	// Spending (ADR-0124). No entry carries an amount or a name.
+	BudgetCreated     Action = "budget.created"                // Details: currency
+	BudgetUpdated     Action = "budget.updated"                // Details: from_month, ended
+	BudgetDeleted     Action = "budget.deleted"                // Details: currency
+	ContractSet       Action = "contract.set"                  // Details: kind; the target is the commitment
+	ContractRemoved   Action = "contract.removed"              // Details: kind
+	ProposalAccepted  Action = "commitment_proposal.accepted"  // Details: commitment_id
+	ProposalDismissed Action = "commitment_proposal.dismissed" // No details.
+
 	// OccurrencesRegenerated records changed commitment terms reaching stored
 	// occurrences (task C2, ADR-0027); the target is the commitment.
 	// Details: effective_from, created, updated, removed, kept_paid (counts).

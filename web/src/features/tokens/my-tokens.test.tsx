@@ -114,7 +114,7 @@ describe('my API tokens', () => {
       ...signedIn(undefined, ['tokens:read']),
       'GET /api/v1/tokens': ok({ items: [token()], next_cursor: null }),
     })
-    renderApp('/admin/tokens')
+    renderApp('/settings/api-tokens')
     await screen.findByRole('table', { name: 'All API tokens' })
     expect(calls.some((c) => c.path === '/api/v1/users')).toBe(false)
     expect(screen.queryByLabelText('Owner')).not.toBeInTheDocument()

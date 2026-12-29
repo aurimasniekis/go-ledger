@@ -122,7 +122,7 @@ const (
 
 	// Merchant records (task M1, ADR-0058, D-MER 1a). The target is the
 	// merchant (target type "merchant", its id: an identifier, never a name).
-	// Details: via; origin (user or decision) when created; fields when
+	// Details: via; origin (user, decision or assistant) when created; fields when
 	// updated; for a merge, merged_from (the merchant merged away) and the
 	// counts of aliases, decisions, enrichments, categories and labels moved,
 	// of assignments kept and of automatic assignments replaced. Never a name
@@ -136,7 +136,18 @@ const (
 	MerchantAliasAdded   Action = "merchant.alias_added"
 	MerchantAliasRemoved Action = "merchant.alias_removed"
 	MerchantMerged       Action = "merchant.merged"
+	// A person removed a merchant's logo, or asked to look for it again
+	// (ADR-0121). Details: via.
+	MerchantLogoRemoved   Action = "merchant.logo_removed"
+	MerchantLogoRequested Action = "merchant.logo_requested"
 
+	// Transaction details (ADR-0121). The target is the bank transaction whose
+	// title, branch or kind changed, or the fee whose payment did. Details:
+	// field (details only), change (set, none: "belongs to no payment", reset),
+	// origin and from (the origins of the new and the replaced value) and via;
+	// never the value, which comes from bank text.
+	TransactionDetailChanged  Action = "transaction.detail_changed"
+	TransactionFeeLinkChanged Action = "transaction.fee_link_changed"
 	// Organisation (O1, ADR-0053). A definition event targets the category,
 	// label or bucket (target type "category", "label" or "bucket"); details:
 	// kind, via and, as the action says, fields (the members changed, never
@@ -164,6 +175,21 @@ const (
 	RuleArchived   Action = "rule.archived"
 	RuleUnarchived Action = "rule.unarchived"
 	RuleDeleted    Action = "rule.deleted"
+
+	// Sorting (task B, ADR-0122 and ADR-0123). A rule event targets the
+	// sorting rule and says who made it; a run event targets the run with its
+	// kind and counts; a consent event targets the consent, an answered
+	// question the transaction. Never a name, a text, an amount or a value.
+	SortingRuleCreated        Action = "sorting_rule.created"
+	SortingRuleUpdated        Action = "sorting_rule.updated"
+	SortingRuleDeleted        Action = "sorting_rule.deleted"
+	SortingRunStarted         Action = "sorting_run.started"
+	SortingRunEnded           Action = "sorting_run.ended"
+	SortingRunUndone          Action = "sorting_run.undone"
+	SortingValueUndone        Action = "sorting_run.value_undone"
+	AssistantConsentGranted   Action = "assistant.consent_granted"
+	AssistantConsentRevoked   Action = "assistant.consent_revoked"
+	AssistantQuestionAnswered Action = "assistant.question_answered"
 
 	// Bank connections (B4, ADR-0040). The target is the connection. Details:
 	// provider and application (names only: never a session, code, account or
@@ -210,6 +236,7 @@ const (
 	// A person returned a purpose's counting setting to its default (B8a).
 	// Details: previous (true or false, the setting that was removed).
 	AccountPurposeCountingReset Action = "account_purpose.counting_reset"
+	JobRunRequested             Action = "job.run_requested"    // a person started a background job (ADR-0125). Details: subject (a Ledger id), when given
 	PaymentMatchingRun          Action = "payment_matching.run" // Details: confirmed, suggested, dropped, skipped, rules_incomplete (true/false; counts only, no bank text)
 	// A person started a run of the category and label tasks over stored
 	// transactions (ADR-0120). The target is the run (target type
@@ -277,7 +304,7 @@ var (
 	// cannot be imported here, its test checks the lists agree.
 	decisionProviders = []string{"openrouter", "openai", "anthropic", "typesafe"}
 	decisionPurposes  = []string{"categorisation", "label_suggestion", "alerts", "payment_matching"}
-	alertKinds        = []string{"consent_expiring", "commitment_amount_changed", "unmatched_overdue"}
+	alertKinds        = []string{"consent_expiring", "commitment_amount_changed", "unmatched_overdue", "commitment_due_soon", "bank_refresh_failing", "budget_near", "budget_over", "unusual_payment", "recurring_found", "contract_ending", "assistant_stopped", "low_balance", "charged_twice", "job_failing"}
 )
 
 func suggestionFields() []Field {
@@ -386,6 +413,14 @@ var Definitions = map[Action][]Field{
 	CommitmentUpdated: {f("fields")},
 	CommitmentDeleted: {f("kind"), f("unpaid_occurrences_removed"), f("cancelled_referenced"), f("archived")},
 
+	BudgetCreated:     {f("currency")},
+	BudgetUpdated:     {f("from_month"), f("ended", "true", "false")},
+	BudgetDeleted:     {f("currency")},
+	ContractSet:       {f("kind", "lease", "loan", "installments", "fixed_term")},
+	ContractRemoved:   {f("kind", "lease", "loan", "installments", "fixed_term")},
+	ProposalAccepted:  {f("commitment_id")},
+	ProposalDismissed: {},
+
 	OccurrencesRegenerated: {f("effective_from"), f("created"), f("updated"), f("removed"), f("kept_paid"), f("kept_history"), f("removed_out_of_range"), f("kept_override"), f("cancelled_referenced")},
 
 	ManualPaymentRecorded:          {f("payment_id"), f("currency")},
@@ -404,33 +439,50 @@ var Definitions = map[Action][]Field{
 	PaymentMatchUnconfirmed: matchFields(),
 	PaymentMatchUnrejected:  groupMatchFields(),
 
-	MerchantConfirmed:                merchantFields(),
-	MerchantCorrected:                merchantFields(),
-	MerchantRejected:                 merchantFields(),
-	MerchantReviewCleared:            merchantFields(),
-	TransactionTransferMarkSet:       {f("mark", transferMarks...), f("previous", append([]string{"none"}, transferMarks...)...), f("via", matchVias...)},
-	TransactionTransferMarkCleared:   {f("previous", transferMarks...), f("via", matchVias...)},
-	MerchantCreated:                  {f("via", matchVias...), f("origin", "user", "decision")},
-	MerchantUpdated:                  {f("via", matchVias...), f("fields")},
-	MerchantArchived:                 {f("via", matchVias...)},
-	MerchantUnarchived:               {f("via", matchVias...)},
-	MerchantDeleted:                  {f("via", matchVias...), f("label_removals")},
-	MerchantAliasAdded:               {f("via", matchVias...)},
-	MerchantAliasRemoved:             {f("via", matchVias...)},
-	MerchantMerged:                   {f("via", matchVias...), f("merged_from"), f("aliases"), f("decisions"), f("categories"), f("labels"), f("kept"), f("enrichments"), f("replaced")},
+	MerchantConfirmed:              merchantFields(),
+	MerchantCorrected:              merchantFields(),
+	MerchantRejected:               merchantFields(),
+	MerchantReviewCleared:          merchantFields(),
+	TransactionTransferMarkSet:     {f("mark", transferMarks...), f("previous", append([]string{"none"}, transferMarks...)...), f("via", matchVias...)},
+	TransactionTransferMarkCleared: {f("previous", transferMarks...), f("via", matchVias...)},
+	MerchantCreated:                {f("via", matchVias...), f("origin", "user", "decision", "assistant")},
+	MerchantUpdated:                {f("via", matchVias...), f("fields")},
+	MerchantLogoRemoved:            {f("via", matchVias...)},
+	MerchantLogoRequested:          {f("via", matchVias...)},
+	MerchantArchived:               {f("via", matchVias...)},
+	MerchantUnarchived:             {f("via", matchVias...)},
+	MerchantDeleted:                {f("via", matchVias...), f("label_removals")},
+	MerchantAliasAdded:             {f("via", matchVias...)},
+	MerchantAliasRemoved:           {f("via", matchVias...)},
+	MerchantMerged:                 {f("via", matchVias...), f("merged_from"), f("aliases"), f("decisions"), f("categories"), f("labels"), f("kept"), f("enrichments"), f("replaced"), f("sorting_rules")},
+	TransactionDetailChanged: {f("field", "title", "branch", "kind"), f("change", "set", "reset"), f("origin", "user", "rule", "model"),
+		f("from", "none", "user", "rule", "model"), f("via", matchVias...)},
+	TransactionFeeLinkChanged: {f("change", "set", "none", "reset"), f("origin", "user", "rule", "model"),
+		f("from", "none", "user", "rule", "model"), f("via", matchVias...)},
 	OrganisationDefinitionCreated:    definitionFields(),
 	OrganisationDefinitionUpdated:    definitionFields(f("fields")),
 	OrganisationDefinitionArchived:   definitionFields(),
 	OrganisationDefinitionUnarchived: definitionFields(),
-	OrganisationDefinitionDeleted:    definitionFields(f("reassigned")),
+	OrganisationDefinitionDeleted:    definitionFields(f("reassigned"), f("sorting_rules")),
 	OrganisationAssignmentChanged: {f("kind", "category", "label", "bucket"), f("change", "set", "none", "reset", "added", "removed"),
-		f("origin", "user", "rule", "model"), f("from", "none", "user", "rule", "model"), f("via", matchVias...)},
+		f("origin", "user", "rule", "model"), f("from", "none", "user", "rule", "model"), f("via", matchVias...),
+		f("label"), f("replaced"), f("replaced_origin", "rule", "model"), f("replaced_source")},
 	OrganisationAutomaticApplied: {f("origin", "rule", "model"), f("category", "true", "false"), f("labels"), f("via", matchVias...)},
 	RuleCreated:                  ruleFields(),
 	RuleUpdated:                  ruleFields(f("fields")),
 	RuleArchived:                 ruleFields(),
 	RuleUnarchived:               ruleFields(),
 	RuleDeleted:                  ruleFields(),
+	SortingRuleCreated:           {f("made_by", "person", "learned"), f("via", matchVias...)},
+	SortingRuleUpdated:           {f("made_by", "person", "learned"), f("via", matchVias...)},
+	SortingRuleDeleted:           {f("made_by", "person", "learned"), f("via", matchVias...)},
+	SortingRunStarted:            {f("kind", "rules", "assistant"), f("trigger", "refresh", "person"), f("planned"), f("via", matchVias...)},
+	SortingRunEnded:              {f("kind", "rules", "assistant"), f("state", "finished", "stopped", "failed", "interrupted"), f("done"), f("changed"), f("via", matchVias...)},
+	SortingRunUndone:             {f("kind", "rules", "assistant"), f("restored"), f("left"), f("removed"), f("kept"), f("via", matchVias...)},
+	SortingValueUndone:           {f("kind", "rules", "assistant"), f("restored"), f("left"), f("via", matchVias...)},
+	AssistantConsentGranted:      {f("fields"), f("text_version"), f("via", matchVias...)},
+	AssistantConsentRevoked:      {f("via", matchVias...)},
+	AssistantQuestionAnswered:    {f("answer", "category", "label", "kind", "text"), f("via", matchVias...)},
 	DeferralPlanCreated:          deferralFields(),
 	DeferralPlanRevised:          deferralFields(f("fields")),
 	DeferralPlanUndone:           deferralFields(),
@@ -444,12 +496,13 @@ var Definitions = map[Action][]Field{
 	BankConnectionConnected:        {f("provider"), f("application"), f("reconnect", "true", "false")},
 	BankConnectionDisconnected:     {f("provider"), f("application"), f("session_not_ended", "true")},
 	BankRefreshRequested:           {f("provider"), f("application"), f("outcome", refreshOutcomes...)},
+	JobRunRequested:                {f("subject")},
 	BankSessionEndFailed:           {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled")},
 	BankStatusUpdateSkipped:        {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled"), f("status", "reconnect_required", "failed")},
 	BankConnectionPurged: {f("provider"), f("application"), f("by", "host", "api"), f("accounts"), f("balances"), f("transactions"), f("refresh_runs"),
-		f("enrichments"), f("derived_assignments"), f("derived_matches"), f("suggestions_superseded"), f("alerts_resolved"),
+		f("enrichments"), f("derived_assignments"), f("derived_matches"), f("derived_details"), f("suggestions_superseded"), f("alerts_resolved"),
 		f("snapshots_paid"), f("snapshots_tolerance"), f("snapshots_replacing"), f("snapshots_history"), f("suggestions_closed"), f("occurrences"),
-		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed"), f("transfer_marks_removed"), f("account_purposes_removed")},
+		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed"), f("transfer_marks_removed"), f("account_purposes_removed"), f("transaction_details_removed")},
 	BankAccountPurposeSet:         accountPurposeFields(),
 	BankAccountPurposeReset:       accountPurposeFields(),
 	AccountPurposeCountingSet:     {f("counts", "true", "false"), f("previous", "true", "false", "default")},

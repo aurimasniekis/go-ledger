@@ -6,7 +6,7 @@ import type { Fix } from './run-words'
 export function FixLink({ fix, grants }: { fix?: Fix; grants: readonly string[] | undefined }) {
   if (!fix || !holds(grants, fix.grant)) return null
   return (
-    <Link to={fix.to} search={fix.search ?? {}} className="rounded-sm font-medium text-link underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <Link to={fix.to} hash={fix.hash} className="rounded-sm font-medium text-link underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       {fix.label}
     </Link>
   )

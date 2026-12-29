@@ -108,57 +108,57 @@ const contextMenuAllowed = (l: Locator) => l.evaluate((e) => e.dispatchEvent(new
 async function tabNames(page: Page) {
   return bar(page).evaluate((nav) => [...nav.querySelectorAll('[data-tab]')].map((t) => t.getAttribute('aria-label') ?? (t.textContent ?? '').trim()))
 }
-const NAMES = ['Home', 'Accounts', 'Transactions', 'Month', 'More, 2 waiting']
+const NAMES = ['Home', 'Spending', 'Transactions', 'Month', 'More, 2 waiting']
 
 for (const size of [{ width: 320, height: 844 }, { width: 390, height: 844 }]) {
   test.describe(size.width + ' px with 200 % text: the tab label viewer', () => {
     test.use({ viewport: size, hasTouch: true })
 
-    test('holding Accounts shows its label above the bar; releasing navigates exactly once', async ({ page }) => {
+    test('holding Spending shows its label above the bar; releasing navigates exactly once', async ({ page }) => {
       await setUp(page)
       await expect(bar(page)).toHaveAttribute('data-label-viewer', 'on')
       const f = await finger(page)
-      await f.down(await centre(tab(page, 'accounts')))
+      await f.down(await centre(tab(page, 'spending')))
       await page.waitForTimeout(300)
       await expect(viewer(page)).toHaveCount(0)
       await expect(viewer(page)).toBeVisible({ timeout: 1000 })
-      await expect(viewer(page)).toHaveText('Accounts')
+      await expect(viewer(page)).toHaveText('Spending')
       await expect(viewer(page)).toHaveAttribute('aria-hidden', 'true')
       expect(await viewer(page).evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none')
       expect(await viewer(page).evaluate((e) => getComputedStyle(e.querySelector('span')!).fontSize), 'the label at the text size').toBe('30px')
       await expectPlaced(page, 'held')
       // Nothing about the tabs is announced differently, and focus has not moved.
       expect(await tabNames(page)).toEqual(NAMES)
-      await expect(page.getByRole('link', { name: 'Accounts', exact: true })).toHaveCount(1)
+      await expect(page.getByRole('link', { name: 'Spending', exact: true })).toHaveCount(1)
       expect(await page.evaluate(() => document.activeElement?.closest('[data-shell="tabs"]') ?? null)).toBeNull()
       // The long-press menu is cancelled while the finger is down. Headless Chromium sends no contextmenu for a CDP long
       // press (it sends a click on release instead), so one is dispatched on the held tab as a phone would.
-      expect(await contextMenuAllowed(tab(page, 'accounts')), 'contextmenu on a held tab').toBe(false)
+      expect(await contextMenuAllowed(tab(page, 'spending')), 'contextmenu on a held tab').toBe(false)
       expect((await menus(page)).every(Boolean), 'any contextmenu the browser sent was prevented').toBe(true)
       const before = await pushes(page)
       await f.up()
-      await expect(page).toHaveURL(/\/accounts$/)
+      await expect(page).toHaveURL(/\/spending$/)
       await expect(viewer(page)).toBeHidden()
       await page.waitForTimeout(800)
       expect((await pushes(page)) - before, 'one navigation').toBe(1)
       // Chromium follows the release with its own click on the held tab: swallowed, so the tab is activated once.
       expect(await activations(page), 'the tab activated once').toBe(1)
-      await expect(page).toHaveURL(/\/accounts$/)
+      await expect(page).toHaveURL(/\/spending$/)
     })
 
     test('a tap shows nothing and navigates as before', async ({ page }) => {
       await setUp(page)
-      await tab(page, 'accounts').tap()
-      await expect(page).toHaveURL(/\/accounts$/)
+      await tab(page, 'spending').tap()
+      await expect(page).toHaveURL(/\/spending$/)
       await expect(viewer(page)).toHaveCount(0)
     })
 
     test('sliding to More swaps the card; releasing opens the More sheet', async ({ page }) => {
       await setUp(page)
       const f = await finger(page)
-      const from = await centre(tab(page, 'accounts'))
+      const from = await centre(tab(page, 'spending'))
       await f.down(from)
-      await expect(viewer(page)).toHaveText('Accounts', { timeout: 1500 })
+      await expect(viewer(page)).toHaveText('Spending', { timeout: 1500 })
       const to = await centre(tab(page, 'more'))
       for (let i = 1; i <= 4; i++) await f.move({ x: from.x + ((to.x - from.x) * i) / 4, y: from.y })
       await expect(viewer(page)).toHaveText('More2 waiting')
@@ -176,7 +176,7 @@ for (const size of [{ width: 320, height: 844 }, { width: 390, height: 844 }]) {
     test('sliding off the bar and releasing does nothing', async ({ page }) => {
       await setUp(page)
       const f = await finger(page)
-      const from = await centre(tab(page, 'accounts'))
+      const from = await centre(tab(page, 'spending'))
       await f.down(from)
       await expect(viewer(page)).toBeVisible({ timeout: 1500 })
       await f.move({ x: from.x, y: from.y - 60 })
@@ -211,9 +211,9 @@ for (const size of [{ width: 320, height: 844 }, { width: 390, height: 844 }]) {
       await expect(tab(page, 'transactions')).toBeFocused()
       await expect(viewer(page)).toHaveText('Transactions', { timeout: 1500 })
       await page.keyboard.press('Shift+Tab')
-      await expect(viewer(page)).toHaveText('Accounts') // swapped at once
+      await expect(viewer(page)).toHaveText('Spending') // swapped at once
       await page.keyboard.press('Enter')
-      await expect(page).toHaveURL(/\/accounts$/)
+      await expect(page).toHaveURL(/\/spending$/)
       await expect(viewer(page)).toBeHidden()
     })
   })
@@ -225,10 +225,10 @@ test.describe('390 px at 100 % text: no viewer', () => {
     await setUp(page, { text: 100 })
     await expect(bar(page)).not.toHaveAttribute('data-label-viewer', 'on')
     const f = await finger(page)
-    await f.down(await centre(tab(page, 'accounts')))
+    await f.down(await centre(tab(page, 'spending')))
     await page.waitForTimeout(1200)
     await expect(viewer(page)).toHaveCount(0)
-    expect(await contextMenuAllowed(tab(page, 'accounts')), 'contextmenu on a held tab at 100 %').toBe(true)
+    expect(await contextMenuAllowed(tab(page, 'spending')), 'contextmenu on a held tab at 100 %').toBe(true)
     expect((await menus(page)).some(Boolean), 'no contextmenu prevented').toBe(false)
     await f.up()
     await tab(page, 'transactions').focus()
@@ -250,7 +250,7 @@ for (const theme of ['light', 'dark'] as const) {
         const name = (state: string) => shots + '/tab-label-' + state + '-' + c.width + '-' + c.text + '-' + theme + '.png'
         await page.screenshot({ path: name('rest') })
         const f = await finger(page)
-        const from = await centre(tab(page, 'accounts'))
+        const from = await centre(tab(page, 'spending'))
         await f.down(from)
         await page.waitForTimeout(800)
         await page.screenshot({ path: name('held') })

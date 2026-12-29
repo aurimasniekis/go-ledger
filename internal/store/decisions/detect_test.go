@@ -3,6 +3,7 @@ package decisions_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
 	"time"
 
@@ -72,7 +73,7 @@ func newDetectEnv(t *testing.T) *detectEnv {
 	e.st = alertstore.New(e.db, e.rec, func() time.Time { return t0 }, nil)
 	ch := alerts.Channel{Name: "test", Notify: func(_ context.Context, a alerts.Alert) error { e.sent = append(e.sent, a); return nil }}
 	e.det = &alerts.Detector{Alerts: alerts.New(e.st, nil, ch), Store: e.st, Connections: e.conns, Commitments: e.cmts, Months: e.mon,
-		Zone: calendar.MustLoadZone("UTC"), Today: func() (calendar.Date, error) { return today, nil }, ConsentHorizonDays: 14}
+		Zone: calendar.MustLoadZone("UTC"), Today: func() (calendar.Date, error) { return today, nil }}
 	return e
 }
 
@@ -373,5 +374,63 @@ func TestDetectorOldOverdueOutsideTheWindowIsLeftAlone(t *testing.T) {
 	}
 	if rep := e.run(t); rep.Resolved != 0 || e.state(t, alerts.KindUnmatchedOverdue)[alerts.StateOpen] != 1 {
 		t.Fatalf("an alert the run could not see was resolved: %+v", rep)
+	}
+}
+
+// An open alert follows its situation: its amounts and its message are those of
+// the last check, it is told once, and wording of the old message goes. A
+// dismissed alert stays as it was.
+func TestAnOpenAlertFollowsItsAmounts(t *testing.T) {
+	e := newDetectEnv(t)
+	eur := func(s string) money.Money { return money.MustParse(s, "EUR") }
+	month := calendar.MustDate(2026, 11, 1).YearMonth()
+	conds := map[string]func(amount string) alerts.Condition{
+		"budget": func(used string) alerts.Condition {
+			c, ok := alerts.Budget(alerts.BudgetUse{ID: "01JZ00000000000000000000B1", Used: eur(used), Limit: eur("50.00")}, month, 80)
+			if !ok {
+				t.Fatal("no budget alert at", used)
+			}
+			return c
+		},
+		"balance": func(amount string) alerts.Condition {
+			c, ok := alerts.LowBalance(alerts.EverydayAccount{ID: "01JZ00000000000000000000A1", Balances: []alerts.BalancePoint{{Date: today, Amount: eur(amount)}}}, eur("200.00"))
+			if !ok {
+				t.Fatal("no balance alert at", amount)
+			}
+			return c
+		},
+	}
+	for name, cond := range conds {
+		first, created, err := e.st.Raise(e.ctx, audit.System, cond("101.00"))
+		if err != nil || !created {
+			t.Fatal(name, created, err)
+		}
+		if err := e.st.SetWording(e.ctx, first.ID, alerts.Wording{Text: "It is 101.00 EUR.", Provider: "openai", Model: "gpt-test"}); err != nil {
+			t.Fatal(err)
+		}
+		version := first.Version + 1
+		for _, amount := range []string{"120.50", "130.75"} {
+			for again := range 2 {
+				if again == 0 {
+					version++
+				}
+				if _, created, err := e.st.Raise(e.ctx, audit.System, cond(amount)); err != nil || created {
+					t.Fatalf("%s at %s: created %v, %v", name, amount, created, err)
+				}
+				got, err := e.st.Get(e.ctx, first.ID)
+				if err != nil || got.Message != cond(amount).Message || !maps.Equal(got.Facts, cond(amount).Facts) || got.Version != version || got.Wording != nil || got.State != alerts.StateOpen {
+					t.Errorf("%s at %s: %+v %v, want version %d", name, amount, got, err, version)
+				}
+			}
+		}
+		if _, err := e.st.Close(e.ctx, audit.System, first.ID, alerts.StateDismissed); err != nil {
+			t.Fatal(err)
+		}
+		if _, created, err := e.st.Raise(e.ctx, audit.System, cond("140.00")); err != nil || created {
+			t.Errorf("%s dismissed: created %v, %v", name, created, err)
+		}
+		if got, err := e.st.Get(e.ctx, first.ID); err != nil || got.Message != cond("130.75").Message {
+			t.Errorf("%s: a dismissed alert changed: %+v %v", name, got, err)
+		}
 	}
 }

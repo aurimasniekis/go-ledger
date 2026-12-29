@@ -50,6 +50,11 @@ func (s *Store) PendingSuggestions(ctx context.Context) (int, error) {
 	return s.count(ctx, "SELECT count(*) FROM decision_suggestions WHERE state = 'pending'")
 }
 
+// AssistantQuestions is the number of open questions of the assistant.
+func (s *Store) AssistantQuestions(ctx context.Context) (int, error) {
+	return s.count(ctx, "SELECT count(*) FROM assistant_answers WHERE question IS NOT NULL AND resolved_at IS NULL")
+}
+
 // OpenAlerts is the number of open alerts per kind; kinds with none are left
 // out.
 func (s *Store) OpenAlerts(ctx context.Context) (map[string]int, error) {

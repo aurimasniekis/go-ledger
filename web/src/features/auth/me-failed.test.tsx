@@ -76,13 +76,13 @@ const CASES: [string, string, RegExp, () => Promise<unknown>][] = [
   ['the matching rules', '/admin/rules', PERMISSIONS, () => screen.findAllByText('Streaming')],
   ['a new matching rule', '/admin/rules/new', PERMISSIONS, () => screen.findByRole('button', { name: 'Check that it compiles' })],
   ['a matching rule', '/admin/rules/' + RULE, PERMISSIONS, () => screen.findByDisplayValue('Streaming')],
-  ['Decision settings', '/settings/decisions', PERMISSIONS, () => screen.findByRole('button', { name: 'Consents' })],
+  ['Other model providers', '/settings/model-providers', PERMISSIONS, () => screen.findByRole('heading', { name: 'Consents' })],
   ['Rates', '/rates', PERMISSIONS, () => screen.findByText(/Published reference rates/)],
   ['Bank connections', '/connections', /Could not load bank connections/, () => screen.findByText('No bank connected yet')],
-  ['Settings, Purposes', '/admin/settings/purposes', /Could not load the purposes/, () => waitFor(() => expect(screen.queryByText(/Could not load the purposes/)).not.toBeInTheDocument())],
+  ['Settings, Purposes', '/settings/account-purposes', /Could not load the purposes/, () => waitFor(() => expect(screen.queryByText(/Could not load the purposes/)).not.toBeInTheDocument())],
   ['a new commitment', '/commitments/new', PERMISSIONS, () => waitFor(() => expect(screen.getByLabelText('Name')).not.toHaveAttribute('readonly'))],
   ['a commitment', '/commitments/c1', PERMISSIONS, () => waitFor(() => expect(screen.getByLabelText('Name')).not.toHaveAttribute('readonly'))],
-  ['a settings group', '/admin/settings/reporting', PERMISSIONS, () => waitFor(() => expect(screen.getByLabelText(/Reporting currency/)).toBeEnabled())],
+  ['a settings group', '/settings/currency', PERMISSIONS, () => waitFor(() => expect(screen.getByLabelText(/Reporting currency/)).toBeEnabled())],
 ]
 
 describe.each(CASES)('%s when /me fails', (_, path, words, recovered) => {
@@ -102,9 +102,9 @@ describe.each(CASES)('%s when /me fails', (_, path, words, recovered) => {
 const HELD: [string, string, RegExp, RegExp, () => Promise<unknown>][] = [
   ['a new commitment', '/commitments/new', /The form cannot be changed until they load\./, /$^/, () => screen.findByLabelText('Name')],
   ['a commitment', '/commitments/c1', /The form cannot be changed until they load\./, /$^/, () => screen.findByLabelText('Name')],
-  ['a settings group', '/admin/settings/reporting', /The settings cannot be changed until they load\./, /$^/, () => screen.findByLabelText(/Reporting currency/)],
+  ['a settings group', '/settings/currency', /The settings cannot be changed until they load\./, /$^/, () => screen.findByLabelText(/Reporting currency/)],
   ['an open suggestion', '/suggestions', /Suggestions cannot be decided until they load\./, /grants do not allow|read grant|archived or unknown/, () => screen.findByRole('article')],
-  ['an open alert', '/suggestions?tab=alerts', /Alerts cannot be dismissed until they load\./, /decisions write grant/, () => screen.findByText(/Rent is 4 days overdue/)],
+  ['an open alert', '/alerts', /Alerts cannot be dismissed until they load\./, /decisions write grant/, () => screen.findByText(/Rent is 4 days overdue/)],
 ]
 
 describe.each(HELD)('%s when /me fails', (_, path, held, reason, content) => {
@@ -120,7 +120,7 @@ describe.each(HELD)('%s when /me fails', (_, path, held, reason, content) => {
 describe('Deciding when /me fails', () => {
   it.each([
     ['Suggestions', '/suggestions', 'Accept'],
-    ['Alerts', '/suggestions?tab=alerts', 'Dismiss'],
+    ['Alerts', '/alerts', 'Dismiss'],
   ])('%s offers its action again after Try again', async (_, path, action) => {
     const { up } = open(path, '500')
     await failure(PERMISSIONS)
@@ -133,12 +133,12 @@ describe('Deciding when /me fails', () => {
 })
 
 describe('A form while /me is on its way', () => {
-  it.each(['/commitments/new', '/commitments/c1', '/admin/settings/reporting'])('%s puts no panel over it that would go again', async (path) => {
+  it.each(['/commitments/new', '/commitments/c1', '/settings/currency'])('%s puts no panel over it that would go again', async (path) => {
     let answer = () => {}
     const held = new Promise<void>((r) => void (answer = r))
     installApi({ ...signedIn(undefined, GRANTS), ...ROUTES, 'GET /api/v1/me': () => held.then(() => ok(admin(GRANTS))) })
     renderApp(path, makeQueryClient())
-    await screen.findByLabelText(path === '/admin/settings/reporting' ? /Reporting currency/ : 'Name')
+    await screen.findByLabelText(path === '/settings/currency' ? /Reporting currency/ : 'Name')
     expect(screen.queryByText(/your permissions/)).not.toBeInTheDocument()
     answer()
   })
@@ -147,9 +147,9 @@ describe('A form while /me is on its way', () => {
 describe.each([
   ['a new commitment', '/commitments/new', () => screen.findByLabelText('Name')],
   ['a commitment', '/commitments/c1', () => screen.findByLabelText('Name')],
-  ['a settings group', '/admin/settings/reporting', () => screen.findByLabelText(/Reporting currency/)],
+  ['a settings group', '/settings/currency', () => screen.findByLabelText(/Reporting currency/)],
   ['an open suggestion', '/suggestions', () => screen.findByRole('article')],
-  ['an open alert', '/suggestions?tab=alerts', () => screen.findByText(/Rent is 4 days overdue/)],
+  ['an open alert', '/alerts', () => screen.findByText(/Rent is 4 days overdue/)],
 ] as [string, string, () => Promise<unknown>][])('%s while /me is slow', (_, path, content) => {
   const sign = () => screen.queryByText('Loading your permissions…', { ignore: '[data-announcer]' })
   const spoken = () => document.querySelector('[data-announcer="polite"]')?.textContent ?? ''
@@ -214,7 +214,8 @@ describe('Transactions when /me fails', () => {
   it('does not call the category of a transaction hidden for a role that is not known', async () => {
     open('/transactions/t1', '403')
     const panel = await screen.findByRole('complementary', { name: 'Transaction details' })
-    expect(await within(panel).findByText('Not loaded')).toBeInTheDocument()
+    // Read again on every check: a part that mounts later asks for /me once more.
+    await waitFor(() => expect(within(panel).getAllByText('Not loaded')[0]).toBeInTheDocument())
     expect(within(panel).queryByText('Hidden for your role')).not.toBeInTheDocument()
   })
 })
@@ -236,7 +237,7 @@ describe('A transaction on a phone when /me fails', () => {
 describe('The shared line when /me fails', () => {
   const line = () => screen.queryByText(ME_UNREAD, { ignore: '[data-announcer]' })
   const spoken = () => document.querySelector('[data-announcer="polite"]')?.textContent ?? ''
-  const PAGES = ['/month', '/accounts', '/accounts/' + ACC1, '/merchants/01JD3Y4C8V9M2Q7W5R6T0XZM01', '/admin/users', '/admin/tokens', '/admin/settings', '/merchants', '/admin/bank-applications', '/outlook', '/matches']
+  const PAGES = ['/month', '/accounts', '/accounts/' + ACC1, '/merchants/01JD3Y4C8V9M2Q7W5R6T0XZM01', '/settings/users', '/settings/api-tokens', '/admin/settings', '/merchants', '/settings/bank-applications', '/outlook', '/matches']
 
   it.each(PAGES)('%s says that actions are missing, speaks it, and drops it after Try again', async (path) => {
     const { up, settled } = open(path, '500')

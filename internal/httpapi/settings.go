@@ -49,7 +49,7 @@ var (
 func SettingsSensitiveMembers() map[string][]string {
 	out := map[string][]string{}
 	for _, g := range reg.Groups() {
-		if g.Kind != reg.Singleton {
+		if !g.ByName() {
 			continue
 		}
 		for _, m := range g.Members {
@@ -187,11 +187,12 @@ func deploymentReadOnly(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, r, MethodNotAllowed("GET"))
 }
 
-// singletonGroup returns the singleton group the path names. Keyed objects
-// (one decision task, one provider) have routes of their own (ADR-0066 point 8).
+// singletonGroup returns the group /settings/{group} names: a singleton, or an
+// alert kind. The other keyed objects (one decision task, one provider) have
+// routes of their own (ADR-0066 point 8).
 func singletonGroup(name string) (reg.Group, bool) {
 	g, ok := reg.Lookup(name)
-	if !ok || g.Kind != reg.Singleton {
+	if !ok || !g.ByName() {
 		return reg.Group{}, false
 	}
 	return g, true
@@ -305,7 +306,7 @@ type deploymentItemJSON struct {
 // withheld reports whether a deployment key's value stays out of the API:
 // secrets, host file paths and the Enable Banking application identifiers.
 func withheld(f config.Field) bool {
-	return f.Secret || strings.HasSuffix(f.Path, "_file") || strings.HasSuffix(f.Path, ".app_id")
+	return f.Secret || strings.HasSuffix(f.Path, "_file") || strings.HasSuffix(f.Path, "_path") || strings.HasSuffix(f.Path, ".app_id")
 }
 
 func deploymentItems(snap *settings.Snapshot) ([]deploymentItemJSON, error) {
@@ -345,7 +346,7 @@ func registerSettings(s *Server, svc SettingsService) {
 		WriteError(w, r, Unavailable("runtime settings are not available", nil))
 	}
 	// held reports whether the caller holds the group's own grant: settings
-	// for most groups, integrations for merchant_enrichment and pulse. The
+	// for most groups, integrations for merchant_enrichment, pulse and assistant. The
 	// other grant does not stand in for it.
 	held := func(r *http.Request, g reg.Group, write bool) bool {
 		res := authz.Resource(g.Grant)

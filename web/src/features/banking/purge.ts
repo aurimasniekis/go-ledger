@@ -9,8 +9,8 @@ import type { BankConnection } from './types'
 
 /** What a deletion deletes, removes, keeps and changes: counts only. */
 export interface PurgeCounts {
-  deleted: { accounts: number; balances: number; transactions: number; refresh_runs: number; merchant_enrichments: number; derived_assignments: number; derived_matches: number }
-  removed_decisions: { merchant_decisions: number; assignments: number; bucket_members: number; transfer_marks: number; account_purposes: number }
+  deleted: { accounts: number; balances: number; transactions: number; refresh_runs: number; merchant_enrichments: number; derived_assignments: number; derived_matches: number; derived_details: number }
+  removed_decisions: { merchant_decisions: number; assignments: number; bucket_members: number; transfer_marks: number; account_purposes: number; transaction_details: number }
   kept_matches: { paid_evidence: number; within_tolerance: number; replacing_manual_payments: number; other_history: number; closed_suggestions: number; occurrences: number }
   changed: { suggestions_superseded: number; alerts_resolved: number }
 }

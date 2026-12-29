@@ -91,7 +91,7 @@ test('review: provenance is visible, accept and reject by keyboard-reachable but
   await expect(page.getByRole('article')).toHaveCount(2)
   // Alerts are the third Review segment, a tab of the same route (spec v2 6.5, 6.8).
   await reviewPages.getByRole('link', { name: 'Alerts', exact: true }).click()
-  await expect(page).toHaveURL(/suggestions[?]tab=alerts$/)
+  await expect(page).toHaveURL(/\/alerts$/)
   await expect(reviewPages.getByRole('link', { name: 'Alerts', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('button', { name: 'Open', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('article')).toContainText('ends in 5 days')

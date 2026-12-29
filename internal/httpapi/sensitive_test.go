@@ -192,7 +192,7 @@ func TestSettingsSensitiveMembersFollowTheRegistry(t *testing.T) {
 			for _, n := range m[g.Name] {
 				listed = listed || n == mem.Name
 			}
-			if want := g.Kind == reg.Singleton && (mem.Sensitive || mem.Secret); listed != want {
+			if want := g.ByName() && (mem.Sensitive || mem.Secret); listed != want {
 				t.Errorf("%s.%s: listed %v, want %v", g.Name, mem.Name, listed, want)
 			}
 		}

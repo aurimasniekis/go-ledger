@@ -119,35 +119,26 @@ async function stub(page: Page, s: State = initial(), grants = ADMIN): Promise<S
   })
   return s
 }
-const PATH = '/settings/decisions'
-const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Decision settings' })
+const PATH = '/settings/model-providers'
+const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Other model providers' })
 
-test('the three segments: the address, Back, and every tab within one 900 px screen', async ({ page }) => {
+test('one page with providers, tasks and consents, reached from the list and from the old address', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await stub(page)
-  await page.goto('/admin/settings')
-  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Decision settings' }).click()
-  await expect(page).toHaveURL(/\/settings\/decisions$/)
-  const height = () => page.evaluate(() => document.querySelector('main')!.getBoundingClientRect().bottom + window.scrollY)
-  await expect(page.getByRole('table', { name: 'Decision providers' })).toBeVisible()
-  expect(await height(), 'Providers fits the screen').toBeLessThanOrEqual(900)
-  await page.getByRole('button', { name: 'Tasks' }).click()
-  await expect(page).toHaveURL(/\?tab=tasks$/)
-  await expect(page.getByRole('table', { name: 'Decision tasks' })).toBeVisible()
-  expect(await height(), 'Tasks fits the screen').toBeLessThanOrEqual(900)
-  await page.getByRole('button', { name: 'Consents' }).click()
-  await expect(page.getByRole('table', { name: 'Consents, active and revoked' })).toBeVisible()
-  expect(await height(), 'Consents fits the screen').toBeLessThanOrEqual(900)
-  await page.goBack()
-  await expect(page.getByRole('table', { name: 'Decision tasks' })).toBeVisible()
-  await page.goto(PATH + '?tab=consents')
-  await expect(page.getByRole('button', { name: 'Consents' })).toHaveAttribute('aria-pressed', 'true')
+  await page.goto('/settings/sign-in')
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Other model providers' }).click()
+  await expect(page).toHaveURL(/\/settings\/model-providers$/)
+  await expect(page.locator('[data-segmented]')).toHaveCount(0)
+  for (const name of ['Decision providers', 'Decision tasks', 'Consents, active and revoked']) await expect(page.getByRole('table', { name })).toBeAttached()
+  await page.goto('/settings/decisions?tab=consents')
+  await expect(page).toHaveURL(/\/settings\/model-providers#consents$/)
+  await expect(page.getByRole('region', { name: 'Consents' })).toBeInViewport()
 })
 
 test('what a task sends: covered, a field the consent lacks, a fallback without consent, and unknown', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const s = await stub(page)
-  await page.goto(PATH + '?tab=tasks')
+  await page.goto(PATH + '#tasks')
   const row = (name: string) => page.getByRole('row', { name: new RegExp('^' + name) })
   await expect(row('Categorisation').getByText('Consent covers this')).toHaveCount(1)
   await expect(row('Label suggestions')).toContainText('Consent lacks Merchant name: refused')
@@ -176,14 +167,14 @@ test('a key is written by keyboard, never shown again, and the focus returns to 
   await page.keyboard.press('Enter')
   await expect(sheet).toBeHidden()
   await expect(page.getByRole('button', { name: 'Edit OpenAI' })).toBeFocused()
-  await expect(page.getByRole('row', { name: /^OpenAI/ })).toContainText('Written 2026-12-21 15:30 UTC')
+  await expect(page.getByRole('region', { name: 'Providers' }).getByRole('row', { name: /^OpenAI/ })).toContainText('Written 2026-12-21 15:30 UTC')
   expect(s.writes).toEqual([{ method: 'PATCH', url: 'decision-providers/openai', body: { api_key: SENTINEL, version: 1 } }])
   expect(await page.content()).not.toContain(SENTINEL)
 })
 
 test('a refused save focuses the first refused field; after a conflict the edits stay and the newer values load', async ({ page }) => {
   const s = await stub(page)
-  await page.goto(PATH + '?tab=tasks')
+  await page.goto(PATH + '#tasks')
   await page.getByRole('button', { name: 'Edit Categorisation' }).click()
   const sheet = page.getByRole('dialog', { name: 'Edit Categorisation' })
   // The pinned member is text with its source; the others are fields.
@@ -208,7 +199,7 @@ test('a refused save focuses the first refused field; after a conflict the edits
 
 test('a consent is recorded with the exact statement, then revoked after a confirmation', async ({ page }) => {
   const s = await stub(page)
-  await page.goto(PATH + '?tab=consents')
+  await page.goto(PATH + '#consents')
   await page.getByRole('button', { name: 'Record a consent' }).click()
   const sheet = page.getByRole('dialog', { name: 'Record a consent' })
   await sheet.getByLabel('Provider').selectOption('openai')
@@ -227,7 +218,7 @@ test('a consent is recorded with the exact statement, then revoked after a confi
   await dlg.getByRole('button', { name: 'Revoke consent' }).click()
   await expect(page.getByTestId('revoke-status')).toBeFocused()
   await expect(page.getByTestId('revoke-status')).toContainText('data already sent cannot be recalled')
-  await expect(page.getByRole('row', { name: /^OpenAI/ })).toContainText('Revoked')
+  await expect(page.getByRole('region', { name: 'Consents' }).getByRole('row', { name: /^OpenAI/ })).toContainText('Revoked')
 })
 
 const typed = async (page: Page) => {
@@ -239,14 +230,14 @@ const question = (page: Page) => page.getByRole('alertdialog', { name: 'Close wi
 test('a sheet with unsaved changes asks before it closes: outside, Escape, the close button, Back and reload', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await stub(page)
-  await page.goto(PATH)
-  await page.getByRole('button', { name: 'Tasks' }).click()
+  await page.goto('/settings/sign-in')
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Other model providers' }).click()
   await typed(page)
   const model = page.getByRole('dialog', { name: 'Edit Alert wording' }).getByLabel('Model')
   const kept = async () => {
     await expect(model).toHaveValue('m-typed')
     await expect(model).toBeFocused()
-    await expect(page).toHaveURL(/\?tab=tasks$/)
+    await expect(page).toHaveURL(/\/settings\/model-providers$/)
   }
   for (const close of [() => page.mouse.click(300, 700), () => page.keyboard.press('Escape'), () => page.getByRole('button', { name: 'Close', exact: true }).click(), () => page.evaluate(() => history.back())]) {
     await close()
@@ -266,15 +257,15 @@ test('a sheet with unsaved changes asks before it closes: outside, Escape, the c
   await page.evaluate(() => history.back())
   await question(page).getByRole('button', { name: 'Close without saving' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page).toHaveURL(/\/settings\/decisions$/)
-  await expect(page.getByRole('table', { name: 'Decision providers' })).toBeVisible()
+  // Back was asked for, so leaving goes where Back leads.
+  await expect(page).toHaveURL(/\/settings\/sign-in$/)
 })
 
 // Radix listens for Escape on the question one render after it appears, and focus is on Keep editing before that. The key
 // is pressed at exactly that point, forced from inside the page, so the order does not depend on how loaded the host is.
 test('Escape closes the close question the instant it has the focus', async ({ page }) => {
   await stub(page)
-  await page.goto(PATH + '?tab=tasks')
+  await page.goto(PATH + '#tasks')
   await typed(page)
   await page.evaluate(() => {
     const on = (e: FocusEvent) => {
@@ -295,7 +286,7 @@ test('Escape closes the close question the instant it has the focus', async ({ p
 test('the buttons of the close question are equally wide when they stack', async ({ page }) => {
   await reflowSetUp(page, 'dark')
   await stub(page)
-  await page.goto(PATH + '?tab=tasks')
+  await page.goto(PATH + '#tasks')
   await typed(page)
   await page.keyboard.press('Escape')
   await expectStackedButtonsEqual(page, 'the close question, 320 px')
@@ -304,7 +295,7 @@ test('the buttons of the close question are equally wide when they stack', async
 test('the buttons of the close question are equally wide on a 390 px phone, side by side or stacked', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await stub(page)
-  await page.goto(PATH + '?tab=tasks')
+  await page.goto(PATH + '#tasks')
   await typed(page)
   await page.keyboard.press('Escape')
   const [a, b] = await question(page).getByRole('button').evaluateAll((bs) => bs.map((x) => x.getBoundingClientRect().width))
@@ -314,7 +305,7 @@ test('the buttons of the close question are equally wide on a 390 px phone, side
 test('a sheet closes at once without changes, on Cancel and after a save, and gives the focus back', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await stub(page)
-  await page.goto(PATH + '?tab=tasks')
+  await page.goto(PATH + '#tasks')
   const button = page.getByRole('button', { name: 'Edit Alert wording' })
   const closed = async () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -342,7 +333,7 @@ test('with password sign-in off, saving a sheet goes to the provider without a s
   await page.route('**/api/v1/auth/methods', (r) => r.fulfill(body({ password: { enabled: false }, oidc: { enabled: true, name: 'Example', authorize_url: '/x' } })))
   await page.route('**/api/v1/auth/oidc/reauthenticate', (r) => r.fulfill(body({ authorization_url: '/idp-stub' })))
   await page.route('**/idp-stub', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Provider</h1>' }))
-  await page.goto(PATH + '?tab=tasks')
+  await page.goto(PATH + '#tasks')
   await typed(page)
   s.refuse = refused(403, 'reauthentication_required')
   await page.getByRole('button', { name: 'Save changes' }).click()
@@ -354,24 +345,6 @@ test('with password sign-in off, saving a sheet goes to the provider without a s
   await page.getByRole('button', { name: 'Continue to your provider' }).click()
   await expect(page.getByRole('heading', { name: 'Provider' })).toBeVisible()
   expect(asked).toEqual([])
-})
-
-test('the chosen segment is in view with 200 % text', async ({ page }) => {
-  await reflowSetUp(page, 'light')
-  await stub(page)
-  for (const width of [320, 390])
-    for (const tab of ['providers', 'tasks', 'consents']) {
-      await page.setViewportSize({ width, height: 640 })
-      await page.goto(PATH + '?tab=' + tab)
-      const on = page.locator('[data-segmented] [aria-pressed="true"]')
-      await expect(on).toHaveAttribute('data-segment', tab)
-      await expect
-        .poll(() => on.evaluate((el) => {
-          const [a, b] = [el.getBoundingClientRect(), el.closest('[data-segmented]')!.parentElement!.getBoundingClientRect()]
-          return a.left >= b.left && a.right <= b.right
-        }), tab + ' at ' + width)
-        .toBe(true)
-    }
 })
 
 /** Someone else stops sending the description, changes the model and the time limit while this person adds a field and types another model. */
@@ -391,7 +364,7 @@ const conflict = async (page: Page, s: State) => {
 
 test('a conflict lists what changed elsewhere, and a second save undoes none of it unasked', async ({ page }) => {
   const s = await stub(page)
-  await page.goto(PATH + '?tab=tasks')
+  await page.goto(PATH + '#tasks')
   const dlg = await conflict(page, s)
   await expect(dlg.locator('[data-changed="fields"]')).toContainText('Description was removed. With your changes: Amount, Currency, Names to choose from, Booking date.')
   await expect(dlg.locator('[data-changed="model"]')).toContainText('Now mistral-medium (was mistral-small). You had: mistral-large.')
@@ -402,7 +375,7 @@ test('a conflict lists what changed elsewhere, and a second save undoes none of 
 
 const open = (tab: string, s: () => State = initial, grants?: string[], act?: (p: Page, s: State) => Promise<unknown>) => async (page: Page) => {
   const state = await stub(page, s(), grants)
-  await page.goto(PATH + (tab === 'providers' ? '' : '?tab=' + tab))
+  await page.goto(PATH + (tab === 'providers' ? '' : '#' + tab))
   await expect(heading(page)).toBeVisible()
   await expect(page.locator('[data-record]').first()).toBeVisible()
   await act?.(page, state)
@@ -466,8 +439,6 @@ test('a reader sees every value and no control that writes', async ({ page }) =>
 })
 
 test('the text doubles with the browser\'s text size', async ({ page }) => {
-  for (const tab of ['providers', 'tasks', 'consents']) {
-    await open(tab)(page)
-    await expectTextScales(page, tab)
-  }
+  await open('providers')(page)
+  await expectTextScales(page, 'other model providers')
 })

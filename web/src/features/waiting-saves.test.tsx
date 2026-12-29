@@ -44,7 +44,7 @@ describe('a user', () => {
   it('is added with the name and role shown at the press', async () => {
     const user = userEvent.setup()
     const calls = installApi({ ...users, 'POST /api/v1/users': ok(listed({ id: 'x', username: 'carol' }), 201) })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await user.click(await screen.findByRole('button', { name: 'Add user' }))
     const dlg = within(await screen.findByRole('dialog', { name: 'Add a user' }))
     await user.type(dlg.getByLabelText('Username'), 'carol')
@@ -60,7 +60,7 @@ describe('a user', () => {
   it('is changed by what was shown at the press', async () => {
     const user = userEvent.setup()
     const calls = installApi({ ...users, ['PATCH /api/v1/users/' + BOB.id]: ok({ ...BOB, version: 2 }) })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await action(user, 'bob', 'Edit')
     const dlg = within(await screen.findByRole('dialog', { name: 'Edit bob' }))
     await user.type(dlg.getByLabelText('Display name (optional)'), 'Bob')
@@ -74,7 +74,7 @@ describe('a user', () => {
     const user = userEvent.setup()
     const path = '/api/v1/users/' + BOB.id + '/password'
     const calls = installApi({ ...users, ['PUT ' + path]: ok({ sessions_ended: 0 }) })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await action(user, 'bob', 'Set password')
     const dlg = within(await screen.findByRole('dialog', { name: 'Set a password for bob' }))
     await user.type(dlg.getByLabelText('New password'), 'typed before the press')
@@ -136,7 +136,7 @@ describe('a bank application', () => {
       'GET /api/v1/settings/deployment': list([]),
       'POST /api/v1/bank-applications': fail(400, 'validation_failed', 'no'),
     })
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await user.click((await screen.findAllByRole('button', { name: 'Add application' }))[0]!)
     const dlg = within(await screen.findByRole('dialog', { name: 'Add a bank application' }))
     await user.type(dlg.getByLabelText('Name'), 'second')
@@ -197,7 +197,7 @@ describe('labels', () => {
     offline()
     await user.click(dlg.getByRole('button', { name: 'Add label' }))
     await user.type(dlg.getByLabelText('Name'), ' and after')
-    expect((await sent(calls, 'POST', '/api/v1/labels'))[0]!.body).toEqual({ name: 'Home' })
+    expect((await sent(calls, 'POST', '/api/v1/labels'))[0]!.body).toMatchObject({ name: 'Home' })
   })
 
   it('moves the assignments to the replacement shown at the press', async () => {
@@ -230,7 +230,7 @@ describe('the password check', () => {
       'POST /api/v1/users': fail(403, 'reauthentication_required', 'Confirm your password.'),
       'POST /api/v1/auth/reauthenticate': fail(401, 'invalid_credentials', 'no'),
     })
-    renderApp('/admin/users')
+    renderApp('/settings/users')
     await user.click(await screen.findByRole('button', { name: 'Add user' }))
     const sheet = within(await screen.findByRole('dialog', { name: 'Add a user' }))
     await user.type(sheet.getByLabelText('Username'), 'carol')

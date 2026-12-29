@@ -371,7 +371,7 @@ const reconnectError = (e: unknown) => (e ? bankProblem(e, 'Your bank could not 
 
 const ApplicationsLink = ({ className }: { className?: string }) => (
   <Button asChild variant="outline" className={className}>
-    <Link to="/admin/bank-applications">Bank applications</Link>
+    <Link to="/settings/bank-applications">Bank applications</Link>
   </Button>
 )
 

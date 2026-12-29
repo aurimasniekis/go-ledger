@@ -1,21 +1,20 @@
 import type { LucideIcon } from 'lucide-react'
-import { ArrowLeftRight, CalendarDays, House, Inbox, Landmark, Repeat, Settings, Tags, TrendingUp } from 'lucide-react'
+import { ArrowLeftRight, CalendarDays, ChartColumn, House, Inbox, Landmark, Repeat, Settings, Tags, TrendingUp } from 'lucide-react'
 import { holds } from '@/lib/auth'
+import { maySee, SETTINGS_PAGES, visibleSettings } from '@/features/settings/nav'
 
 // The information architecture of the shell (spec v2 1.1): one rail item per top-level area, the routes on which it is
 // the current place, and the grants that show it. Pure data and functions, so every role's navigation is unit-tested.
 
 export interface AreaPage {
   to: string
-  /** A page that is a tab of another route's screen (Review › Alerts is /suggestions?tab=alerts). */
-  search?: { tab: string }
   label: string
   /** Shown only when this returns true for the grants. */
   visible: (grants: readonly string[]) => boolean
 }
 
 export interface Area {
-  key: 'home' | 'month' | 'outlook' | 'accounts' | 'transactions' | 'commitments' | 'review' | 'organise' | 'settings'
+  key: 'home' | 'month' | 'outlook' | 'spending' | 'accounts' | 'transactions' | 'commitments' | 'review' | 'organise' | 'settings'
   /** The visible label; it is also the link's accessible name (WCAG 2.5.3) and the e2e selector. */
   label: string
   icon: LucideIcon
@@ -35,6 +34,13 @@ export const AREAS: Area[] = [
   { key: 'month', label: 'Month', icon: CalendarDays, active: /^\/month$/, pages: [{ to: '/month', label: 'Month', visible: always }] },
   { key: 'outlook', label: 'Outlook', icon: TrendingUp, active: /^\/outlook$/, pages: [{ to: '/outlook', label: 'Outlook', visible: always }] },
   {
+    key: 'spending',
+    label: 'Spending',
+    icon: ChartColumn,
+    active: /^\/spending(\/.*)?$/,
+    pages: [{ to: '/spending', label: 'Spending', visible: (g) => holds(g, 'connections:read') && holds(g, 'organisation:read') }],
+  },
+  {
     key: 'accounts',
     label: 'Accounts',
     icon: Landmark,
@@ -52,18 +58,19 @@ export const AREAS: Area[] = [
     key: 'commitments',
     label: 'Commitments',
     icon: Repeat,
-    active: /^\/commitments(\/[^/]+)?$/,
+    active: /^\/commitments(\/[^/]+(\/contract)?)?$/,
     pages: [{ to: '/commitments', label: 'Commitments', visible: can('commitments:read') }],
   },
   {
     key: 'review',
     label: 'Review',
     icon: Inbox,
-    active: /^\/(matches|suggestions)$/,
+    active: /^\/(assistant(\/rules)?|matches|suggestions|alerts)$/,
     pages: [
+      { to: '/assistant', label: 'Assistant', visible: (g) => holds(g, 'sorting:read') && holds(g, 'banking:read') },
       { to: '/matches', label: 'Payment matches', visible: always },
       { to: '/suggestions', label: 'Suggestions', visible: can('decisions:read') },
-      { to: '/suggestions', search: { tab: 'alerts' }, label: 'Alerts', visible: can('decisions:read') },
+      { to: '/alerts', label: 'Alerts', visible: can('decisions:read') },
     ],
   },
   {
@@ -82,16 +89,10 @@ export const AREAS: Area[] = [
     label: 'Settings',
     icon: Settings,
     foot: true,
-    active: /^\/(admin\/settings(\/.*)?|settings\/decisions|admin\/bank-applications|rates|admin\/users|admin\/roles|admin\/tokens)$/,
+    active: /^\/settings(\/.*)?$/,
     pages: [
-      { to: '/admin/settings', label: 'Runtime settings', visible: (g) => holds(g, 'settings:read') || holds(g, 'integrations:read') },
-      { to: '/admin/settings/purposes', label: 'Purposes', visible: can('connections:read') },
-      { to: '/admin/bank-applications', label: 'Bank applications', visible: can('connections:read') },
-      { to: '/rates', label: 'Exchange rates', visible: can('rates:read') },
-      { to: '/settings/decisions', label: 'Decision settings', visible: can('integrations:read') },
-      { to: '/admin/users', label: 'Users', visible: can('users:read') },
-      { to: '/admin/roles', label: 'Roles', visible: can('users:read') },
-      { to: '/admin/tokens', label: 'All API tokens', visible: can('tokens:read') },
+      { to: '/settings', label: 'Settings', visible: (g) => visibleSettings(g).length > 0 },
+      ...SETTINGS_PAGES.map((p) => ({ to: p.to, label: p.label, visible: (g: readonly string[]) => maySee(p, g) })),
     ],
   },
 ]
@@ -126,13 +127,13 @@ export function activeArea(pathname: string): Area['key'] | undefined {
   return AREAS.find((a) => a.active.test(p))?.key
 }
 
-/** The phone tabs: Home, Accounts, Transactions, Month (spec v2 1.2), with Outlook and Commitments filling a hidden slot. */
+/** The phone tabs: Home, Spending, Transactions, Month (ADR-0124), with Accounts, Outlook and Commitments filling a hidden slot. */
 export function phoneTabs(areas: VisibleArea[]): VisibleArea[] {
   const byKey = new Map(areas.map((a) => [a.key, a]))
-  const main = (['home', 'accounts', 'transactions', 'month'] as const).flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []))
-  const fill = (['outlook', 'commitments'] as const).flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []))
+  const main = (['home', 'spending', 'transactions', 'month'] as const).flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []))
+  const fill = (['accounts', 'outlook', 'commitments'] as const).flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []))
   const tabs = [...main, ...fill].slice(0, 4)
-  // Keep the spec order (Home, Accounts, Transactions, Month) and put any filler after it.
+  // Keep the order (Home, Spending, Transactions, Month) and put any filler after it.
   return tabs
 }
 
@@ -148,6 +149,11 @@ const TITLES: [RegExp, string][] = [
   [/^\/$/, 'Home'],
   [/^\/month$/, 'Month'],
   [/^\/outlook$/, 'Outlook'],
+  [/^\/spending$/, 'Spending'],
+  [/^\/spending\/budgets$/, 'Budgets'],
+  [/^\/spending\/recurring$/, 'Recurring costs'],
+  [/^\/spending\/by$/, 'Spending breakdown'],
+  [/^\/spending\/(category|label|merchant)\/[^/]+$/, 'Spending detail'],
   [/^\/accounts$/, 'Accounts'],
   [/^\/accounts\/[^/]+$/, 'Account'],
   [/^\/transactions$/, 'Transactions'],
@@ -157,24 +163,20 @@ const TITLES: [RegExp, string][] = [
   [/^\/commitments$/, 'Commitments'],
   [/^\/commitments\/new$/, 'New commitment'],
   [/^\/commitments\/[^/]+$/, 'Commitment'],
+  [/^\/assistant$/, 'Assistant'],
+  [/^\/assistant\/rules$/, 'Sorting rules'],
+  [/^\/commitments\/[^/]+\/contract$/, 'Contract'],
   [/^\/matches$/, 'Payment matches'],
-  [/^\/suggestions$/, 'Suggestions and alerts'],
+  [/^\/suggestions$/, 'Suggestions'],
+  [/^\/alerts$/, 'Open alerts'],
   [/^\/organisation$/, 'Categories & labels'],
   [/^\/merchants$/, 'Merchants'],
   [/^\/merchants\/[^/]+$/, 'Merchant'],
   [/^\/admin\/rules$/, 'Matching rules'],
   [/^\/admin\/rules\/new$/, 'New matching rule'],
   [/^\/admin\/rules\/[^/]+$/, 'Matching rule'],
-  [/^\/admin\/settings$/, 'Settings'],
-  [/^\/admin\/settings\/deployment$/, 'Deployment settings'],
-  [/^\/admin\/settings\/purposes$/, 'Account purposes'],
-  [/^\/admin\/settings\/[^/]+$/, 'Settings group'],
-  [/^\/settings\/decisions$/, 'Decision settings'],
-  [/^\/admin\/bank-applications$/, 'Bank applications'],
-  [/^\/rates$/, 'Exchange rates'],
-  [/^\/admin\/users$/, 'Users'],
-  [/^\/admin\/roles$/, 'Roles'],
-  [/^\/admin\/tokens$/, 'All API tokens'],
+  [/^\/settings$/, 'Settings'],
+  ...SETTINGS_PAGES.map((p): [RegExp, string] => [new RegExp('^' + p.to + '$'), p.to === '/settings/assistant' ? 'Assistant settings' : p.label]),
   [/^\/account\/security$/, 'Account security'],
   [/^\/account\/sessions$/, 'Sessions'],
   [/^\/account\/tokens$/, 'Your API tokens'],

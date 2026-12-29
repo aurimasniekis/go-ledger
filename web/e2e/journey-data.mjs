@@ -4,6 +4,7 @@
 
 export const LEDGER_PORT = 18081
 export const BANK_PORT = 18082
+export const SPENDING_LEDGER_PORT = 18231 // spending.spec.ts; its bank double is on the next port, management on +10
 export const JOURNEY_USER = 'journey'
 // The Home server's second person, with the read-only role (same password).
 export const HOME_READER = 'reader'

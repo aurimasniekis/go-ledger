@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 
@@ -71,9 +72,10 @@ func who(a audit.Actor) string {
 	return string(a.Channel())
 }
 
-// Raise implements [alerts.Store]. An open alert, or one a person dismissed,
-// for the same key already exists (created is false and nothing is written):
-// a dismissal sticks. Only a resolved alert lets the key be raised again.
+// Raise implements [alerts.Store]. When an open alert, or one a person
+// dismissed, for the same key exists, created is false: the open one takes the
+// facts and the message as they are now, the dismissed one stays as it is (a
+// dismissal sticks). Only a resolved alert lets the key be raised again.
 func (s *Store) Raise(ctx context.Context, actor audit.Actor, c alerts.Condition) (alerts.Alert, bool, error) {
 	facts, err := json.Marshal(c.Facts)
 	if err != nil {
@@ -89,7 +91,16 @@ func (s *Store) Raise(ctx context.Context, actor audit.Actor, c alerts.Condition
 		existing, err := scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM alerts WHERE dedupe_key = ? AND state IN ('open', 'dismissed') ORDER BY state = 'open' DESC LIMIT 1", c.Key))
 		if err == nil {
 			out, created = existing, false
-			return nil
+			if existing.State != alerts.StateOpen || (existing.Message == c.Message && maps.Equal(existing.Facts, c.Facts)) {
+				return nil
+			}
+			// A model worded the old message, so its text goes with it.
+			if _, err := tx.ExecContext(ctx, "UPDATE alerts SET facts = ?1, message = ?2, version = version + 1, model_text = iif(message = ?2, model_text, NULL),"+
+				" model_provider = iif(message = ?2, model_provider, NULL), model_name = iif(message = ?2, model_name, NULL) WHERE id = ?3", string(facts), c.Message, existing.ID); err != nil {
+				return err
+			}
+			out, err = scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM alerts WHERE id = ?", existing.ID))
+			return err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err

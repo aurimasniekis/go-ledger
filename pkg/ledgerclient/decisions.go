@@ -194,11 +194,24 @@ type Alert struct {
 	ObjectID   string            `json:"object_id"`
 	Facts      map[string]string `json:"facts"`
 	Message    string            `json:"message"`
-	ModelText  *AlertModelText   `json:"model_text"`
-	State      string            `json:"state"`
-	CreatedAt  string            `json:"created_at"`
-	ClosedAt   *string           `json:"closed_at"`
-	Version    int64             `json:"version"`
+	// Subject names what the alert is about; nil when there is nothing to
+	// name or the caller may not be told.
+	Subject   *AlertSubject   `json:"subject"`
+	ModelText *AlertModelText `json:"model_text"`
+	State     string          `json:"state"`
+	CreatedAt string          `json:"created_at"`
+	ClosedAt  *string         `json:"closed_at"`
+	Version   int64           `json:"version"`
+}
+
+// AlertSubject names what an alert is about.
+type AlertSubject struct {
+	Name         string  `json:"name"`
+	CommitmentID string  `json:"commitment_id,omitempty"`
+	EveryMonths  int     `json:"every_months,omitempty"`
+	LogoURL      *string `json:"logo_url,omitempty"`
+	Icon         string  `json:"icon,omitempty"`
+	Color        string  `json:"color,omitempty"`
 }
 
 // AlertFilter filters ListAlerts; empty fields match everything.
@@ -222,6 +235,34 @@ func (f AlertFilter) query() url.Values {
 	setIf(q, "object_type", f.ObjectType)
 	setIf(q, "object_id", f.ObjectID)
 	return q
+}
+
+// AlertKind is one kind of alert as it stands. Value or Amount and Currency
+// are its setting, by Unit; a kind without one has none of them.
+type AlertKind struct {
+	Kind          string  `json:"kind"`
+	Group         string  `json:"group"`
+	Title         string  `json:"title"`
+	Raised        string  `json:"raised"`
+	Template      string  `json:"template"`
+	Cleared       string  `json:"cleared"`
+	Unit          *string `json:"unit"`
+	Value         *int    `json:"value"`
+	Amount        *string `json:"amount"`
+	Currency      *string `json:"currency"`
+	Enabled       bool    `json:"enabled"`
+	Pulse         bool    `json:"pulse"`
+	Available     bool    `json:"available"`
+	LastCheckedAt *string `json:"last_checked_at"`
+	NextCheckAt   *string `json:"next_check_at"`
+	Open          int     `json:"open"`
+}
+
+// ListAlertKinds returns every kind of alert; it is one page.
+func (c *Client) ListAlertKinds(ctx context.Context) (Page[AlertKind], error) {
+	var p Page[AlertKind]
+	err := c.do(ctx, request{op: opListAlertKinds}, &p)
+	return p, err
 }
 
 // ListAlerts returns one page of alerts, oldest first.
@@ -314,6 +355,19 @@ type SuggestionTaskRun struct {
 	Failed    int            `json:"failed"`
 	Skipped   map[string]int `json:"skipped"`
 	Stopped   *string        `json:"stopped"`
+	// Refusal is the latest refused question of this task, nil when none was.
+	Refusal *SuggestionRefusal `json:"refusal"`
+}
+
+// SuggestionRefusal says why a provider refused. Reason is model_not_found,
+// key_refused, spend_limit, request_refused or refused; Message says it in
+// plain words with what to do. HTTPStatus is nil when there was none.
+type SuggestionRefusal struct {
+	Reason     string `json:"reason"`
+	HTTPStatus *int   `json:"http_status"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model"`
+	Message    string `json:"message"`
 }
 
 // SuggestionRun is a run; State is running, stopping or finished.

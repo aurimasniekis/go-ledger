@@ -1789,15 +1789,19 @@ paths:
         month"; a completed month is compared with the whole previous month.
         A month after the current one is refused (400).
 
-        Transfers between the person's own accounts are not recognised
-        automatically (transfer_detection.automatic is false): the banks'
-        counterparty account numbers are not imported. A transaction the
-        person marked own_transfer (PUT /transactions/{id}/transfer-mark) is
-        left out of both spans and counted in own_transfers_excluded.
-        possible_own_transfers lists pairs that look like one (an amount
-        leaving one account and the same amount in the same currency
-        arriving in another within 3 days, each the other's only candidate,
-        neither marked); they still count. coverage says how complete each
+        A transfer between the person's own accounts is left out of both
+        spans (own_transfers_excluded; by_assistant is the part the
+        assistant's kind left out) when the person marked it own_transfer
+        (PUT /transactions/{id}/transfer-mark), or when both hold: its kind of
+        payment, the assistant's or the person's, is own_transfer, and the
+        pairing finds its other side in another account (an amount leaving
+        one account and the same amount in the same currency arriving in
+        another within 3 days, each the other's only candidate). Then both
+        sides are left out. A not_own_transfer mark keeps a transaction
+        counted, and so does a kind the person chose that says something else.
+        possible_own_transfers are the transactions with only one of the two
+        proofs, with the pairs that have only the pairing; they still count.
+        coverage says how complete each
         currency's figures can be: the accounts in it, how many are stale,
         how many have no counterparty identifiers (every account, today), and
         how many have no imported transaction before the start of the month
@@ -1915,7 +1919,8 @@ paths:
         GET /payment-matches/counts.
         suggestions_pending and alerts_open (decisions:read) are the pending
         model suggestions and the open alerts per kind (kinds with none are
-        left out). connections (connections:read): needs_action counts
+        left out). assistant_questions (sorting:read) are the assistant's open
+        questions. connections (connections:read): needs_action counts
         connections whose status is reconnect_required or failed;
         consent_expiring those whose consent ends soon (consent_expires_soon).
         unmatched_outgoing (connections:read and commitments:read) counts
@@ -4379,14 +4384,17 @@ paths:
         (booked, pending, cancelled, other; repeat for any), reported (false lists
         what the provider stopped returning), countable (true: booked, still reported and not superseded, the rows that count as a payment; false: the others; ADR-0105), direction (in or out, by the sign of the source amount), match_state (confirmed, suggested or
         unmatched; repeat for any; needs commitments:read, else 403), transfer
-        (own_transfer or not_own_transfer: the person's mark; possible: one side of a
-        possible transfer as the cash flow pairs them; repeat for any), category_id
-        (the effective category, a parent matching its children; repeat for any;
-        needs organisation:read, else 403), merchant_id (the transaction's resolved
+        (own_transfer or not_own_transfer: the person's mark; left_out: left out as
+        a move between own accounts; possible: still counted but may be one;
+        repeat for any), category_id
+        (the effective category, a parent matching its children, or none; repeat for any;
+        needs organisation:read, else 403), label_id, origin (both need organisation:read), kind,
+        reading, counted (what the cash flow counts), merchant_id (the transaction's resolved
         merchant, as GET /transactions/{id}/merchant shows it; repeat for any; needs
-        merchants:read, else 403; ADR-0105) and q (text the description or the
-        counterparty contains, ignoring case; needs banking:read, else 403; never
-        logged). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
+        merchants:read, else 403; ADR-0105) and q (text the description, the
+        counterparty, the readable title or branch or, with merchants:read, the merchant's name
+        contains, ignoring case; needs banking:read, else 403; never
+        logged). presentation is how the transaction is shown (ADR-0121). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
         null unless the caller holds banking:read (bank_text_redacted says so), as in
         payment matches; the category is null unless the caller holds organisation:read
         (category_redacted says so). order=amount_asc or amount_desc sorts by currency
@@ -4414,7 +4422,14 @@ paths:
         - $ref: "#/components/parameters/TransactionDirection"
         - $ref: "#/components/parameters/TransactionMatchState"
         - $ref: "#/components/parameters/TransactionTransfer"
-        - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/TransactionCategory"
+        - $ref: "#/components/parameters/TransactionLabel"
+        - $ref: "#/components/parameters/TransactionKind"
+        - $ref: "#/components/parameters/TransactionReading"
+        - $ref: "#/components/parameters/TransactionOrigin"
+        - $ref: "#/components/parameters/TransactionCounted"
+        - $ref: "#/components/parameters/TransactionSetApart"
+        - $ref: "#/components/parameters/TransactionCurrency"
         - $ref: "#/components/parameters/TransactionMerchant"
         - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
@@ -4444,8 +4459,9 @@ paths:
         How many transactions the list's filters select (ADR-0099), with the same
         filters and grants as GET /transactions: total, pending (booking status
         pending), suggested and unmatched (match state), own_transfer (marked by the
-        person) and possible_own_transfer (one side of a possible transfer, a
-        suggestion only). The counts equal what walking the list with the same
+        person), own_transfer_left_out (left out as a move between own accounts,
+        by a mark or by the two proofs) and possible_own_transfer (still counted,
+        may be one; a suggestion only). The counts equal what walking the list with the same
         filters returns. order, cursor and limit are refused. suggested and
         unmatched are null without commitments:read (matches_redacted).
       tags: [bank-data]
@@ -4458,7 +4474,14 @@ paths:
         - $ref: "#/components/parameters/TransactionDirection"
         - $ref: "#/components/parameters/TransactionMatchState"
         - $ref: "#/components/parameters/TransactionTransfer"
-        - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/TransactionCategory"
+        - $ref: "#/components/parameters/TransactionLabel"
+        - $ref: "#/components/parameters/TransactionKind"
+        - $ref: "#/components/parameters/TransactionReading"
+        - $ref: "#/components/parameters/TransactionOrigin"
+        - $ref: "#/components/parameters/TransactionCounted"
+        - $ref: "#/components/parameters/TransactionSetApart"
+        - $ref: "#/components/parameters/TransactionCurrency"
         - $ref: "#/components/parameters/TransactionMerchant"
         - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
@@ -4490,6 +4513,221 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Transaction"
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions/{id}/details/{field}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+      - name: field
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [title, branch, kind]
+    put:
+      operationId: setTransactionDetail
+      x-ledger-access: organisation:write
+      summary: Set a transaction's title, branch or kind
+      description: |
+        Records the person's word for how a transaction is shown (ADR-0121). It is stored apart from the
+        bank's facts, which never change, and no rule or assistant replaces it. White space is collapsed.
+        Setting the same value again changes nothing. Needs banking:read as well, else 403. Audited
+        (transaction.detail_changed, never the value).
+      tags: [presentation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [value]
+              properties:
+                value:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                  description: The title or branch, or for kind one of the TransactionKind values.
+      responses:
+        "200":
+          description: The transaction as it is shown now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPresented"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetTransactionDetail
+      x-ledger-access: organisation:write
+      summary: Undo a transaction's title, branch or kind
+      description: |
+        Takes the stored value away. The last value a rule or the assistant had given comes back, if there
+        is one. Taking an automatic value away keeps the same run from writing it again. 404 when nothing is stored. Needs
+        banking:read as well, else 403. Audited (transaction.detail_changed).
+      tags: [presentation]
+      responses:
+        "200":
+          description: The transaction as it is shown now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPresented"
+        "409":
+          description: detail_inherited, the value was set on the pending transaction this one replaced; reset it there.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions/{id}/fee-of:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    put:
+      operationId: setTransactionFeeOf
+      x-ledger-access: organisation:write
+      summary: Say which payment a fee belongs to
+      description: |
+        Records the person's word that this transaction is a fee charged for another one, or with null that it
+        belongs to no payment. It moves no money and adds nothing up. The payment may be at another bank. Needs
+        banking:read as well, else 403. Audited (transaction.fee_link_changed).
+      tags: [presentation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [payment_id]
+              properties:
+                payment_id:
+                  oneOf:
+                    - $ref: "#/components/schemas/ID"
+                    - type: "null"
+      responses:
+        "200":
+          description: The transaction as it is shown now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPresented"
+        "409":
+          description: fee_of_fee, a fee has no fees of its own and a payment with fees is not a fee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetTransactionFeeOf
+      x-ledger-access: organisation:write
+      summary: Undo which payment a fee belongs to
+      description: As for a detail, the last link a rule or the assistant had made comes back if there is one. 404 when nothing is stored. Needs banking:read as well, else 403.
+      tags: [presentation]
+      responses:
+        "200":
+          description: The transaction as it is shown now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPresented"
+        "409":
+          description: detail_inherited, the link was set on the pending transaction this one replaced; reset it there.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /merchants/{id}/logo:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getMerchantLogo
+      x-ledger-access: merchants:read
+      summary: A merchant's logo
+      description: |
+        The stored picture (ADR-0121), a PNG Ledger decoded and encoded itself. Ledger's server got it from logo.dev; a
+        browser never contacts logo.dev. With v, the version in logo_url, it may be cached for good, privately. 404 without a logo.
+      tags: [merchants]
+      parameters:
+        - name: v
+          in: query
+          required: false
+          description: The picture's version, as in logo_url.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The picture.
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: The picture's own version, for If-None-Match.
+          content:
+            image/png:
+              schema:
+                type: string
+                contentMediaType: image/png
+        "304":
+          description: The picture has not changed (If-None-Match).
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteMerchantLogo
+      x-ledger-access: merchants:write
+      summary: Remove a merchant's logo
+      description: Takes the picture away. It is not looked up again unless the website changes or a person asks. Audited (merchant.logo_removed).
+      tags: [merchants]
+      responses:
+        "204":
+          description: Removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /merchants/{id}/logo/refresh:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: refreshMerchantLogo
+      x-ledger-access: merchants:write
+      summary: Look for a merchant's logo again
+      description: |
+        Asks logo.dev for the merchant's website now, also when the logo was removed. Only the website's name and the
+        operator's key are sent. 503 while logo.dev is still preparing it. Audited (merchant.logo_requested).
+      tags: [merchants]
+      responses:
+        "200":
+          description: What was found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantLogo"
+        "409":
+          description: logos_off, logos_paused (out of credits, or the key was refused) or merchant_no_domain.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
   /transactions/{id}/merchant:
@@ -4645,7 +4883,8 @@ paths:
       description: |
         Records the person's decision: own_transfer leaves the transaction out
         of money in and money out (GET /cash-flow); not_own_transfer keeps it
-        counted and stops it being offered as a possible transfer. The mark is
+        counted, also where the kind and the pairing would leave it out, and
+        stops it being offered as a possible transfer. The mark is
         a correction kept apart from the bank fact, which never changes.
         Only a booked transaction can be marked (409 transaction_not_booked).
         A new mark needs no version; replacing one needs its version in
@@ -4819,9 +5058,10 @@ paths:
     patch:
       operationId: updateMerchant
       x-ledger-access: merchants:write
-      summary: Rename a merchant
+      summary: Change a merchant
       description: |
-        A JSON Merge Patch (RFC 7396) of display_name. The id never changes, so every decision and
+        A JSON Merge Patch (RFC 7396) of display_name and domain, the merchant's website (a pasted address is cut
+        down to its host name; null takes it away). A new website gets the merchant a new logo while logos are on. The id never changes, so every decision and
         assignment follows the rename. The new name also becomes an alias unless the merchant has it
         already; when another merchant has it the rename is refused (409 merchant_alias_taken: merge
         the two instead). Requires the version in If-Match or the body; a stale version is a 409
@@ -4844,9 +5084,12 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 200
+                domain:
+                  type: [string, "null"]
+                  maxLength: 2000
       responses:
         "200":
-          description: The renamed merchant.
+          description: The changed merchant.
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
@@ -5296,7 +5539,7 @@ paths:
         member is pinned by a configuration layer, and their apply state. Needs
         settings:read or integrations:read; each caller sees only the groups
         whose own grant it holds: the groups of the `integrations` grant
-        (merchant_enrichment, pulse) with integrations:read, every other group
+        (merchant_enrichment, pulse, assistant) with integrations:read, every other group
         with settings:read. Always one page: the set is
         fixed. Keyed objects (decision providers and tasks), bank applications,
         consents and rules have routes of their own.
@@ -5355,7 +5598,7 @@ paths:
       - name: group
         in: path
         required: true
-        description: A singleton settings group name.
+        description: A settings group name; an alert kind's group is `alert_kinds.<kind>`.
         schema:
           $ref: "#/components/schemas/SettingsGroupName"
     get:
@@ -5375,9 +5618,9 @@ paths:
         `<name>_source` and `<name>_state` (`unreadable` when a stored value
         does not open with the configured key-encryption key). The group's own
         grant is required: integrations:read for the groups of the
-        `integrations` grant (merchant_enrichment, pulse), settings:read for
+        `integrations` grant (merchant_enrichment, pulse, assistant), settings:read for
         every other group; the other grant does not stand in for it. Unknown
-        groups and keyed objects are 404.
+        groups and keyed objects (decision providers and tasks) are 404.
       tags: [settings]
       responses:
         "200":
@@ -5405,10 +5648,26 @@ paths:
         banking: [redirect_url, "enable_banking.base_url"]
         rates: [base_url]
         merchant_enrichment: [enabled, url, api_key, country, timeout, attribution, store_logo_ref, retention]
+        logos: [enabled, api_key]
         auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
+        "alert_kinds.consent_expiring": [pulse]
+        "alert_kinds.commitment_amount_changed": [pulse]
+        "alert_kinds.unmatched_overdue": [pulse]
+        "alert_kinds.commitment_due_soon": [pulse]
+        "alert_kinds.bank_refresh_failing": [pulse]
+        "alert_kinds.budget_near": [pulse]
+        "alert_kinds.budget_over": [pulse]
+        "alert_kinds.unusual_payment": [pulse]
+        "alert_kinds.recurring_found": [pulse]
+        "alert_kinds.contract_ending": [pulse]
+        "alert_kinds.assistant_stopped": [pulse]
+        "alert_kinds.low_balance": [pulse]
+        "alert_kinds.charged_twice": [pulse]
+        "alert_kinds.job_failing": [pulse]
+        assistant: [enabled, credential, api_key, model, schedule, send_counterparty, skip_transfers, "allow.titles", "allow.categories", "allow.new_labels", "allow.merchants", "allow.commitments", "limits.batch", "limits.turns", "limits.session_time", "limits.session_cost", "limits.daily", "limits.monthly_cost"]
       summary: Change members of a settings group
       description: |
         A JSON Merge Patch (RFC 7396, ADR-0015) naming members exactly as the
@@ -5426,7 +5685,7 @@ paths:
         is pinned: 409 setting_pinned names the keys and layers, never a value.
         Read-only members (version aside) are 400. A patch that names a
         sensitive member (x-ledger-sensitive-members: every member of auth,
-        oidc, merchant_enrichment and pulse, every secret, every URL that
+        oidc, merchant_enrichment, pulse and assistant, every secret, every URL that
         sends data out, alert channels) is a sensitive write (ADR-0066 point
         19): from a session it needs recent authentication (403
         reauthentication_required), from an API token the root token of the
@@ -5474,7 +5733,7 @@ paths:
         request. After the commit the group's component is notified; a
         failure to apply does not roll the setting back and is reported in
         apply_state. The group's own grant is required:
-        integrations:write for merchant_enrichment and pulse, settings:write
+        integrations:write for merchant_enrichment, pulse and assistant, settings:write
         for every other group.
       tags: [settings]
       parameters:
@@ -5511,10 +5770,26 @@ paths:
         banking: [redirect_url, "enable_banking.base_url"]
         rates: [base_url]
         merchant_enrichment: [enabled, url, api_key, country, timeout, attribution, store_logo_ref, retention]
+        logos: [enabled, api_key]
         auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
+        "alert_kinds.consent_expiring": [pulse]
+        "alert_kinds.commitment_amount_changed": [pulse]
+        "alert_kinds.unmatched_overdue": [pulse]
+        "alert_kinds.commitment_due_soon": [pulse]
+        "alert_kinds.bank_refresh_failing": [pulse]
+        "alert_kinds.budget_near": [pulse]
+        "alert_kinds.budget_over": [pulse]
+        "alert_kinds.unusual_payment": [pulse]
+        "alert_kinds.recurring_found": [pulse]
+        "alert_kinds.contract_ending": [pulse]
+        "alert_kinds.assistant_stopped": [pulse]
+        "alert_kinds.low_balance": [pulse]
+        "alert_kinds.charged_twice": [pulse]
+        "alert_kinds.job_failing": [pulse]
+        assistant: [enabled, credential, api_key, model, schedule, send_counterparty, skip_transfers, "allow.titles", "allow.categories", "allow.new_labels", "allow.merchants", "allow.commitments", "limits.batch", "limits.turns", "limits.session_time", "limits.session_cost", "limits.daily", "limits.monthly_cost"]
       summary: Reset a settings group to its defaults
       description: |
         Removes every stored member that no configuration layer pins, so each
@@ -6666,6 +6941,11 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 80
+                color:
+                  description: Without one it gets the color the fewest others have.
+                  $ref: "#/components/schemas/PaletteColor"
+                icon:
+                  $ref: "#/components/schemas/IconName"
                 parent_id:
                   oneOf:
                     - $ref: "#/components/schemas/ID"
@@ -6718,9 +6998,9 @@ paths:
     patch:
       operationId: updateCategory
       x-ledger-access: organisation:write
-      summary: Rename or move a category
+      summary: Change or move a category
       description: |
-        A JSON Merge Patch (RFC 7396) of the writable members: name, and parent_id (null makes it a top-level category). The id never
+        A JSON Merge Patch (RFC 7396) of the writable members: name, color, icon (null for none) and parent_id (null makes it a top-level category). The id never
         changes, so every assignment follows a rename. An archived one may be
         renamed (that frees its name). The merged result is validated as a whole; a category with
         children cannot become a child. Requires the version in If-Match or the body;
@@ -6744,6 +7024,11 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 80
+                color:
+                  description: Its color.
+                  $ref: "#/components/schemas/PaletteColor"
+                icon:
+                  $ref: "#/components/schemas/IconName"
                 parent_id:
                   oneOf:
                     - $ref: "#/components/schemas/ID"
@@ -6775,10 +7060,13 @@ paths:
         is for a category that nothing is assigned to; one that is still assigned is refused with
         409 definition_in_use unless reassign_to names an active category that the
         assignments move to (they become the person's own, origin user).
+        A sorting rule that uses the category counts as well: with reassign_to it moves along, and one that then says
+        the same as another rule is removed. A rule that would contradict another one is refused with 409
+        sorting_rule_conflict, and nothing changes.
         A category with children is never deleted (409 conflict): delete or move the
         children first.
         Requires If-Match; a stale version is a 409 version_conflict. Audited
-        (organisation.definition_deleted with kind, via and reassigned).
+        (organisation.definition_deleted with kind, via, reassigned and sorting_rules).
       tags: [organisation]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -6794,14 +7082,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [reassigned]
+                required: [reassigned, sorting_rules]
                 properties:
                   reassigned:
                     type: integer
                     minimum: 0
                     description: How many assignments moved to the replacement.
+                  sorting_rules:
+                    type: integer
+                    minimum: 0
+                    description: How many sorting rules moved to the replacement, with those removed as equal to another. Always 0 for a bucket.
         "409":
-          description: version_conflict, definition_in_use, definition_archived (the replacement) or conflict (a category with children).
+          description: version_conflict, definition_in_use (sorting_rules names the rules that use it), definition_archived (the replacement), sorting_rule_conflict or conflict (a category with children).
           content:
             application/json:
               schema:
@@ -6943,6 +7235,11 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 80
+                color:
+                  description: Without one it gets the color the fewest others have.
+                  $ref: "#/components/schemas/PaletteColor"
+                icon:
+                  $ref: "#/components/schemas/IconName"
       responses:
         "201":
           description: The created label.
@@ -6991,9 +7288,9 @@ paths:
     patch:
       operationId: updateLabel
       x-ledger-access: organisation:write
-      summary: Rename a label
+      summary: Change a label
       description: |
-        A JSON Merge Patch (RFC 7396) of the writable members: name. The id never
+        A JSON Merge Patch (RFC 7396) of the writable members: name, color and icon (null for none). The id never
         changes, so every assignment follows a rename. An archived one may be
         renamed (that frees its name). The merged result is validated as a whole. Requires the version in If-Match or the body;
         a stale version is a 409 version_conflict with reconciliation. A patch that changes
@@ -7016,6 +7313,11 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 80
+                color:
+                  description: Its color.
+                  $ref: "#/components/schemas/PaletteColor"
+                icon:
+                  $ref: "#/components/schemas/IconName"
       responses:
         "200":
           description: The changed label.
@@ -7043,10 +7345,13 @@ paths:
         is for a label that nothing is assigned to; one that is still assigned is refused with
         409 definition_in_use unless reassign_to names an active label that the
         assignments move to (they become the person's own, origin user).
+        A sorting rule that uses the label counts as well: with reassign_to it moves along, and one that then says
+        the same as another rule is removed. A rule that would contradict another one is refused with 409
+        sorting_rule_conflict, and nothing changes.
         Where the person removed this label from an object (remembered so automatic runs
         do not add it back), that record goes with the label.
         Requires If-Match; a stale version is a 409 version_conflict. Audited
-        (organisation.definition_deleted with kind, via and reassigned).
+        (organisation.definition_deleted with kind, via, reassigned and sorting_rules).
       tags: [organisation]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -7062,14 +7367,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [reassigned]
+                required: [reassigned, sorting_rules]
                 properties:
                   reassigned:
                     type: integer
                     minimum: 0
                     description: How many assignments moved to the replacement.
+                  sorting_rules:
+                    type: integer
+                    minimum: 0
+                    description: How many sorting rules moved to the replacement, with those removed as equal to another. Always 0 for a bucket.
         "409":
-          description: version_conflict, definition_in_use or definition_archived (the replacement).
+          description: version_conflict, definition_in_use (sorting_rules names the rules that use it), definition_archived (the replacement) or sorting_rule_conflict.
           content:
             application/json:
               schema:
@@ -7311,7 +7620,7 @@ paths:
         409 definition_in_use unless reassign_to names an active bucket that the
         assignments move to (they become the person's own, origin user).
         Requires If-Match; a stale version is a 409 version_conflict. Audited
-        (organisation.definition_deleted with kind, via and reassigned).
+        (organisation.definition_deleted with kind, via, reassigned and sorting_rules).
       tags: [organisation]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -7327,12 +7636,16 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [reassigned]
+                required: [reassigned, sorting_rules]
                 properties:
                   reassigned:
                     type: integer
                     minimum: 0
                     description: How many assignments moved to the replacement.
+                  sorting_rules:
+                    type: integer
+                    minimum: 0
+                    description: How many sorting rules moved to the replacement, with those removed as equal to another. Always 0 for a bucket.
         "409":
           description: version_conflict, definition_in_use or definition_archived (the replacement).
           content:
@@ -7588,7 +7901,18 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ObjectAssignments"
+                allOf:
+                  - $ref: "#/components/schemas/ObjectAssignments"
+                  - type: object
+                    required: [remembered]
+                    properties:
+                      remembered:
+                        description: |
+                          For a transaction whose merchant is known: the sorting rule Ledger made of this choice, or the rules it
+                          proposes (ADR-0123). Null when there is nothing to remember, or for a caller without sorting:write.
+                        oneOf:
+                          - $ref: "#/components/schemas/Remembered"
+                          - type: "null"
         "409":
           description: definition_archived.
           content:
@@ -7603,7 +7927,8 @@ paths:
       summary: Forget the person's category choice
       description: |
         Removes the object's own category row (a category or "none"), so a rule or a model may assign
-        again, and a pending transaction's assignment applies again to its booking. 404 when the
+        again (an automatic category that the person's choice replaced comes back with its origin
+        and source), and a pending transaction's assignment applies again to its booking. 404 when the
         object has no category. 409 review_inherited when the category is only inherited from the pending
         transaction it replaces: reset it there. Audited (organisation.assignment_changed, change reset).
       tags: [organisation]
@@ -7653,7 +7978,19 @@ paths:
         Adds the label as the person's (origin user); it replaces an automatic assignment of the same
         label and a removal the person made earlier. An archived label is refused (409
         definition_archived). Audited (organisation.assignment_changed, kind label, change added).
+
+        With restore=true the request takes back the person's removal instead: an automatic
+        assignment that the removal replaced comes back with its origin and source, and an
+        inherited one shows again (change reset). Where there is nothing to bring back, the label
+        is added as above.
       tags: [organisation]
+      parameters:
+        - name: restore
+          in: query
+          required: false
+          description: true takes back the person's removal of the label.
+          schema:
+            type: boolean
       responses:
         "200":
           description: The assignments.
@@ -8095,16 +8432,212 @@ paths:
                 $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
+  /jobs:
+    get:
+      operationId: listJobs
+      x-ledger-access: jobs:read
+      summary: List the background jobs
+      description: Every job Ledger runs, in a fixed order, with its last run and when it is next due.
+      tags: [jobs]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Job"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /jobs/{job}:
+    parameters:
+      - name: job
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/JobName"
+    get:
+      operationId: getJob
+      x-ledger-access: jobs:read
+      summary: Get a job
+      tags: [jobs]
+      responses:
+        "200":
+          description: The a job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Error"
+  /jobs/{job}/runs:
+    parameters:
+      - name: job
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/JobName"
+    get:
+      operationId: listJobRuns
+      x-ledger-access: jobs:read
+      summary: List the runs of a job
+      description: |
+        Newest first. Runs are kept for jobs.retention, and always the newest 20 of each job (and of each bank for the bank refresh).
+      tags: [jobs]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: subject
+          in: query
+          description: Only runs about this subject, such as one bank connection.
+          schema:
+            $ref: "#/components/schemas/ID"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobRun"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: startJob
+      x-ledger-access: jobs:write
+      summary: Start a job now
+      description: |
+        Starts the job in the background and returns it at once. It runs with the same code, locks and limits as a scheduled run, so a bank in its
+        refresh cool-down is refused. 409 job_running while it already runs, job_needs_count when the job needs count, job_not_startable for a job
+        nobody starts, job_unavailable when what it needs is off. Besides jobs:write it needs the grants of the route that does the same work
+        (needs_grants of the job); without one it is 403. Audited (job.run_requested).
+      tags: [jobs]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobStart"
+      responses:
+        "202":
+          description: The job was started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Error"
+  /job-runs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getJobRun
+      x-ledger-access: jobs:read
+      summary: Get a job run
+      tags: [jobs]
+      responses:
+        "200":
+          description: The a job run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobRun"
+        default:
+          $ref: "#/components/responses/Error"
+  /job-runs/{id}/lines:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: listJobRunLines
+      x-ledger-access: jobs:read
+      summary: List the log lines of a run
+      description: In the order they were logged, at most 500 a run. They are stored when the run ends.
+      tags: [jobs]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobRunLine"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /alert-kinds:
+    get:
+      operationId: listAlertKinds
+      x-ledger-access: decisions:read
+      summary: List the kinds of alert
+      description: |
+        Every kind of alert (ADR-0125), with the sentence that says when it is raised (the setting written in) and when it goes
+        away, its setting in force, when it was last and is next checked and how many alerts of it are open. A kind is changed
+        through the settings group alert_kinds.<kind>.
+      tags: [decisions]
+      responses:
+        "200":
+          description: Every kind, in the order a page shows them.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AlertKind"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
   /alerts:
     get:
       operationId: listAlerts
       x-ledger-access: decisions:read
       summary: List in-app alerts
       description: |
-        Alerts Ledger raised itself (task L6c, ADR-0065): a bank consent about to expire, a commitment whose amount changed, an overdue
-        occurrence with no matching payment. Oldest first (ID order, which is creation order within one Ledger process). state shows whether an alert is open, dismissed (a person closed it
+        Alerts Ledger raised itself (ADR-0065, ADR-0125); GET /alert-kinds says when each kind is raised and when it goes away. Oldest first (ID order, which is creation order within one Ledger process). state shows whether an alert is open, dismissed (a person closed it
         and it stays closed) or resolved (the condition stopped holding). message is Ledger's own wording of the facts; model_text is
         optional extra wording a model wrote, labelled with its provider and model, never a replacement.
+        An open alert follows its situation: facts and message are as of the last check. Amounts, balances and names are shown only with
+        the grant that shows them elsewhere: organisation:read for a budget, connections:read for an account or a transaction,
+        commitments:read for a commitment or an occurrence, banking:read for a proposal or a merchant. Without it facts is empty,
+        model_text is null and message says in neutral words which grant is missing; this holds for every route that answers an alert.
       tags: [decisions]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -8126,14 +8659,14 @@ paths:
             type: array
             items:
               type: string
-              enum: [consent_expiring, commitment_amount_changed, unmatched_overdue]
+              enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
           style: form
           explode: true
         - name: object_type
           in: query
           schema:
             type: string
-            enum: [bank_connection, commitment, occurrence]
+            enum: [bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job]
         - name: object_id
           in: query
           schema:
@@ -8213,7 +8746,1036 @@ paths:
                 $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
+  /sorting-rules:
+    get:
+      operationId: listSortingRules
+      x-ledger-access: sorting:read
+      summary: List sorting rules
+      description: |
+        The rules that give payments a category, labels, a title or a merchant (ADR-0123), oldest first. used counts the
+        transactions that hold a value of the rule now. Administrators only: words are parts of bank text.
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: merchant_id
+          in: query
+          description: Only rules for this merchant (repeat for any of several).
+          schema: {$ref: "#/components/schemas/ID"}
+        - name: category_id
+          in: query
+          description: Only rules that give this category (repeat for any of several).
+          schema: {$ref: "#/components/schemas/ID"}
+      responses:
+        "200":
+          description: One page of rules.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/SortingRule"}
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSortingRule
+      x-ledger-access: sorting:write
+      summary: Create sorting rules
+      description: |
+        Creates one rule from match and set, or with rules several at once: all or none. replaces names rules that go in the
+        same step, as when a merchant's one rule becomes two with an amount limit. A rule changes nothing by itself: it
+        applies to payments that come later, and to stored ones in a run (POST /sorting-runs).
+        A rule that is as specific as another one, can match the same payment and sets something else is refused with 409
+        sorting_rule_conflict; sorting_rules names the other. One rule answers with the rule, several with items.
+        Audited (sorting_rule.created).
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SortingRulesCreate"}
+      responses:
+        "201":
+          description: The rule, or items with the rules.
+          headers:
+            Location:
+              schema:
+                type: string
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema: {oneOf: [{$ref: "#/components/schemas/SortingRule"}, {$ref: "#/components/schemas/SortingRuleItems"}]}
+        "409":
+          description: sorting_rule_conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-rules/preview:
+    post:
+      operationId: previewSortingRules
+      x-ledger-access: sorting:write
+      summary: Try sorting rules
+      description: |
+        Tries rules, saved or not, against the stored transactions and changes nothing. It also needs banking:read (403
+        otherwise). changes counts the transactions whose values would change, fits those that hold them already, kept those
+        that stay because a person set them, other_rule those where another rule decides. When all rules are for one merchant,
+        limit is the amount that tells the categories a person chose there apart.
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              required: [rules]
+              properties:
+                rules: {type: array, minItems: 1, maxItems: 100, items: {$ref: "#/components/schemas/SortingRuleFields"}}
+                replaces: {type: array, items: {$ref: "#/components/schemas/ID"}, description: "Saved rules to leave out while trying."}
+      responses:
+        "200":
+          description: What the rules would do.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingPreview"}
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-rules/proposals:
+    get:
+      operationId: listSortingRuleProposals
+      x-ledger-access: sorting:read
+      summary: Rules from earlier choices
+      description: |
+        Ready rules for merchants where a person chose the same category at least twice and never another one, and that have no
+        rule yet. Create them with POST /sorting-rules and rules.
+      tags: [sorting]
+      responses:
+        "200":
+          description: The proposed rules.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/SortingRuleProposal"}
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-rules/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getSortingRule
+      x-ledger-access: sorting:read
+      summary: Get a sorting rule
+      description: |
+        One rule with its ETag.
+      tags: [sorting]
+      responses:
+        "200":
+          description: The rule.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingRule"}
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateSortingRule
+      x-ledger-access: sorting:write
+      summary: Change a sorting rule
+      description: |
+        A JSON merge patch whose match and set replace the stored ones as a whole. What the rule gave before stays until a run
+        changes it. A learned rule becomes the person's (made_by person). Needs the version in If-Match or the body.
+        Audited (sorting_rule.updated).
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: "#/components/schemas/SortingRulePatch"}
+          application/json:
+            schema: {$ref: "#/components/schemas/SortingRulePatch"}
+      responses:
+        "200":
+          description: The rule.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingRule"}
+        "409":
+          description: version_conflict or sorting_rule_conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSortingRule
+      x-ledger-access: sorting:write
+      summary: Delete a sorting rule
+      description: |
+        The values it gave to transactions stay. Needs If-Match. Audited (sorting_rule.deleted).
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Deleted.
+        "409":
+          description: version_conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs/preview:
+    post:
+      operationId: previewSortingRun
+      x-ledger-access: sorting:write
+      summary: Count what a run would handle
+      description: |
+        Counts the stored transactions a run would handle; nothing is changed or sent. today is how many of them the daily
+        limit of the assistant leaves room for today. For the assistant this also needs integrations:write.
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind: {$ref: "#/components/schemas/SortingRunKind"}
+                rule_ids: {type: array, items: {$ref: "#/components/schemas/ID"}, description: "Only these rules; a run of rules only. Without it, every enabled rule."}
+                from: {type: [string, "null"], format: date, description: "Only transactions placed on this date or later; absent or null for all."}
+      responses:
+        "200":
+          description: The count.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [transactions, today]
+                properties:
+                  transactions: {type: integer, minimum: 0}
+                  today: {type: integer, minimum: 0}
+        "409":
+          description: assistant_not_ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs:
+    post:
+      operationId: startSortingRun
+      x-ledger-access: sorting:write
+      summary: Sort stored transactions
+      description: |
+        Starts a run in the background. confirmed is the number that the person saw in the preview; the run never handles more.
+        kind rules applies the rules. kind assistant lets the assistant read the transactions: **this sends their details to
+        Anthropic, which may charge for it** (ADR-0122), and also needs integrations:write. What a person set is never
+        changed, nor what a rule set by the assistant, and a value that was undone is not written again. One run of a kind goes at a
+        time. Audited (sorting_run.started).
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              required: [kind, confirmed]
+              properties:
+                kind: {$ref: "#/components/schemas/SortingRunKind"}
+                rule_ids: {type: array, items: {$ref: "#/components/schemas/ID"}, description: "Only these rules; a run of rules only. Without it, every enabled rule."}
+                from: {type: [string, "null"], format: date, description: "Only transactions placed on this date or later; absent or null for all."}
+                confirmed: {type: integer, minimum: 1}
+      responses:
+        "202":
+          description: The run.
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingRun"}
+        "409":
+          description: sorting_run_active, nothing_to_sort or assistant_not_ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listSortingRuns
+      x-ledger-access: sorting:read
+      summary: List sorting runs
+      description: |
+        Runs of the rules and of the assistant, newest first, those after a bank refresh included when they changed something.
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: kind
+          in: query
+          description: Only runs of this kind.
+          schema: {$ref: "#/components/schemas/SortingRunKind"}
+      responses:
+        "200":
+          description: One page of runs.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/SortingRun"}
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getSortingRun
+      x-ledger-access: sorting:read
+      summary: Get a sorting run
+      description: |
+        Its progress or its end.
+      tags: [sorting]
+      responses:
+        "200":
+          description: The run.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingRun"}
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs/{id}/changes:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: listSortingRunChanges
+      x-ledger-access: sorting:read
+      summary: What a run changed
+      description: |
+        Every value that the run wrote with the one it replaced, by transaction and field. It also needs banking:read (403
+        otherwise).
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of changes.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/SortingChange"}
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs/{id}/stop:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: stopSortingRun
+      x-ledger-access: sorting:write
+      summary: Stop a sorting run
+      description: |
+        Ends the run at once. What it changed so far stays and can be undone. The body is an empty object. Audited
+        (sorting_run.stopped).
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        "200":
+          description: The run.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingRun"}
+        "409":
+          description: sorting_run_ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-runs/{id}/undo:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: undoSortingRun
+      x-ledger-access: sorting:write
+      summary: Undo a sorting run
+      description: |
+        Writes the earlier values back where a field still holds what the run wrote; what was changed since stays and is
+        counted in left. Undoing the whole run also removes the labels, merchants and spellings it made, unless something uses
+        them. With transaction_id only that transaction is undone, with field as well only that value. An undone value is never
+        written again by a run. Audited (sorting_run.undone).
+      tags: [sorting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              properties:
+                transaction_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+                field: {oneOf: [{$ref: "#/components/schemas/SortingField"}, {type: "null"}]}
+      responses:
+        "200":
+          description: What was undone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingUndo"}
+        "409":
+          description: sorting_run_active (it has not ended), already_undone or changed_since.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /sorting-results:
+    get:
+      operationId: listSortingResults
+      x-ledger-access: sorting:read
+      summary: How a month was sorted
+      description: |
+        The transactions of a month that a rule, the assistant or a person sorted, newest first, and the counts of the whole
+        month. It also needs banking:read (403 otherwise).
+      tags: [sorting]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: month
+          in: query
+          description: The month, YYYY-MM; this month in the reporting time zone without it.
+          schema: {type: string, pattern: "^[0-9]{4}-[0-9]{2}$"}
+        - name: by
+          in: query
+          description: Only what was sorted by this.
+          schema: {$ref: "#/components/schemas/SortingBy"}
+      responses:
+        "200":
+          description: One page of transactions.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SortingResults"}
+        default:
+          $ref: "#/components/responses/Error"
+  /assistant:
+    get:
+      operationId: getAssistant
+      x-ledger-access: integrations:read
+      summary: The state of the assistant
+      description: |
+        Whether the assistant reads transactions and why not, what waits, what was used and the latest run. It never holds a
+        credential: key_set and token_set only say which exist.
+      tags: [assistant]
+      responses:
+        "200":
+          description: The state.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Assistant"}
+        default:
+          $ref: "#/components/responses/Error"
+  /assistant/consent:
+    get:
+      operationId: getAssistantConsent
+      x-ledger-access: integrations:read
+      summary: What the assistant sends
+      description: |
+        The list of what is sent with the settings in force, and the consent if a person gave one.
+      tags: [assistant]
+      responses:
+        "200":
+          description: The list and the consent.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AssistantTerms"}
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: grantAssistantConsent
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Agree to what the assistant sends
+      description: |
+        Records that the person agrees to exactly this list and text. When either is not the one in force, it is refused with
+        409 assistant_consent_changed. When the list grows later, the assistant stops until someone agrees again. Audited
+        (assistant_consent.granted).
+      tags: [assistant]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              required: [fields, text_version]
+              properties:
+                fields: {type: array, minItems: 1, items: {type: string}, description: "The ids of sends that the person saw, in order."}
+                text_version: {type: integer, minimum: 1}
+      responses:
+        "200":
+          description: The list and the consent.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AssistantTerms"}
+        "409":
+          description: assistant_consent_changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /assistant/consent/revoke:
+    post:
+      operationId: revokeAssistantConsent
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Take the consent back
+      description: |
+        Stops the assistant at once; a run that goes on ends. What it sorted stays. Audited (assistant_consent.revoked).
+      tags: [assistant]
+      responses:
+        "200":
+          description: The list, without a consent.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AssistantTerms"}
+        default:
+          $ref: "#/components/responses/Error"
+  /assistant/questions:
+    get:
+      operationId: listAssistantQuestions
+      x-ledger-access: sorting:read
+      summary: Open questions of the assistant
+      description: |
+        Questions about single transactions that wait for a person, with their answers. It also needs banking:read (403 otherwise).
+      tags: [assistant]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: transaction_id
+          in: query
+          description: Only the question about this transaction (repeat for any of several).
+          schema: {$ref: "#/components/schemas/ID"}
+      responses:
+        "200":
+          description: One page of questions.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/AssistantQuestion"}
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions/{id}/question/answer:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: answerAssistantQuestion
+      x-ledger-access: organisation:write
+      summary: Answer a question of the assistant
+      description: |
+        option is the place of the answer in the question's list, counted from 0. A category, label or kind becomes the
+        person's own value; a text answer only closes the question. The transaction is not sent again. It also needs
+        banking:read (403 otherwise).
+      tags: [assistant]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: 
+              type: object
+              additionalProperties: false
+              required: [option]
+              properties:
+                option: {type: integer, minimum: 0, maximum: 3}
+      responses:
+        "200":
+          description: The chosen answer.
+          content:
+            application/json:
+              schema: 
+                type: object
+                required: [option, remembered]
+                properties:
+                  option: {$ref: "#/components/schemas/AssistantOption"}
+                  remembered: {oneOf: [{$ref: "#/components/schemas/Remembered"}, {type: "null"}]}
+        "409":
+          description: question_answered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /spending:
+    get:
+      operationId: getSpending
+      x-ledger-access: connections:read
+      summary: Get what was spent, by category, label or merchant
+      description: |
+        Booked bank transactions of whole months, per currency, exact and never
+        converted or added across currencies (ADR-0124). It counts what GET
+        /cash-flow counts, on the same date, so for a month and currency the
+        top-level category lines, uncategorised and set_apart add up to its
+        money_out. Own transfers, by the cash flow's rule, are in none of them:
+        own_transfers_left_out says how much. A parent category's line includes its children's, which are
+        also listed. By category and merchant, cash withdrawals are
+        set_apart instead of spent in a shop. By
+        label overlapping is true: a transaction can be in several lines, which
+        never add up to a total. A span of one month also carries days and
+        previous. Needs organisation:read as well; by merchant also
+        merchants:read.
+      tags: [spending]
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: "The first month, YYYY-MM; to when absent."
+          schema:
+            $ref: "#/components/schemas/YearMonth"
+        - name: to
+          in: query
+          required: false
+          description: "The last month, not after the current one; the current month when absent. At most 24 months from from."
+          schema:
+            $ref: "#/components/schemas/YearMonth"
+        - name: group_by
+          in: query
+          required: false
+          description: "category (default), label or merchant."
+          schema:
+            type: string
+            enum: [category, label, merchant]
+        - name: account_id
+          in: query
+          required: false
+          description: Only these accounts; repeatable.
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/ID"
+        - name: currency
+          in: query
+          required: false
+          description: "Only this currency."
+          schema:
+            $ref: "#/components/schemas/Currency"
+        - name: category_id
+          in: query
+          required: false
+          description: "Only what is in this category, its children included, or none for what has none. Payments set apart are then left out."
+          schema:
+            type: string
+        - name: label_id
+          in: query
+          required: false
+          description: "Only what carries this label, or none for what has none. Payments set apart are then left out."
+          schema:
+            type: string
+        - name: merchant_id
+          in: query
+          required: false
+          description: "Only what is of this merchant (needs merchants:read), or none for what has none. Payments set apart are then left out."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The spending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spending"
+        default:
+          $ref: "#/components/responses/Error"
+  /budgets:
+    get:
+      operationId: listBudgets
+      x-ledger-access: organisation:read
+      summary: List budgets and how a month stands against them
+      description: |
+        A budget is a limit for a month, never money set aside or safe to
+        spend; nothing is carried over. standing and average_used need
+        connections:read as well and are null without it, and for a month
+        after the current one. totals add up the category budgets that are
+        inside no other budgeted category; label budgets overlap and are left
+        out.
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: month
+          in: query
+          required: false
+          description: "The month to judge, YYYY-MM; the current one when absent."
+          schema:
+            $ref: "#/components/schemas/YearMonth"
+      responses:
+        "200":
+          description: A page of budgets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetPage"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createBudget
+      x-ledger-access: organisation:write
+      summary: Make a budget for a category or a label
+      description: |
+        Name exactly one of category_id and label_id. One budget per category
+        or label and currency (409 conflict). A category or label with a budget
+        cannot be deleted until the budget is. Audited (budget.created).
+      tags: [spending]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewBudget"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+        default:
+          $ref: "#/components/responses/Error"
+  /budgets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getBudget
+      x-ledger-access: organisation:read
+      summary: Get a budget, judged for the current month
+      tags: [spending]
+      responses:
+        "200":
+          description: The budget.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateBudget
+      x-ledger-access: organisation:write
+      summary: Change or end a budget from a month on
+      description: |
+        The amount applies from from_month (default the current month) and
+        replaces later changes; earlier months keep theirs. null ends the
+        budget. The currency cannot change. Audited (budget.updated).
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/BudgetChange"
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BudgetChange"
+      responses:
+        "200":
+          description: The budget.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteBudget
+      x-ledger-access: organisation:write
+      summary: Remove a budget and its history
+      description: Audited (budget.deleted).
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /recurring-costs:
+    get:
+      operationId: getRecurringCosts
+      x-ledger-access: commitments:read
+      summary: Get what the commitments come to in twelve months
+      description: |
+        What the schedules of the recorded commitments come to in the current
+        month and the eleven after it, per currency, with a twelfth of it as
+        the average month. A forecast from the schedules, not a record of
+        payments. Grouping by category, label or bucket needs
+        organisation:read as well.
+      tags: [spending]
+      parameters:
+        - name: group_by
+          in: query
+          required: false
+          description: "kind (default), category, label or bucket."
+          schema:
+            type: string
+            enum: [kind, category, label, bucket]
+      responses:
+        "200":
+          description: The recurring costs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecurringCosts"
+        default:
+          $ref: "#/components/responses/Error"
+  /commitments/{id}/contract:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getCommitmentContract
+      x-ledger-access: commitments:read
+      summary: Get a commitment's contract and its figures
+      description: |
+        404 when the commitment has none. figures are worked out from the
+        commitment's occurrences and payments: paid, left, progress and the
+        calendar of payments. They are null when the commitment no longer has
+        an end date.
+      tags: [spending]
+      responses:
+        "200":
+          description: The contract.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentContract"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setCommitmentContract
+      x-ledger-access: commitments:write
+      summary: Set a commitment's contract
+      description: |
+        Replaces the whole contract. The commitment needs an end date; every
+        amount is in its currency. Without a contract yet, send no version;
+        otherwise If-Match or version (428 without). A contract never changes
+        an occurrence or a payment. Audited (contract.set).
+      tags: [spending]
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: The contract's version, when it exists.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommitmentContractInput"
+      responses:
+        "200":
+          description: The contract.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentContract"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteCommitmentContract
+      x-ledger-access: commitments:write
+      summary: Remove a commitment's contract
+      description: The commitment and its payments stay. Audited (contract.removed).
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /commitment-proposals:
+    get:
+      operationId: listCommitmentProposals
+      x-ledger-access: banking:read
+      summary: List series of payments that look like commitments
+      description: |
+        At least three payments to one payee in one currency (two when the
+        assistant proposed it), amounts within 10 %, a whole number of months
+        apart. Weekly series are not proposed. The first page looks for series
+        again, which records derived data and decides nothing. Needs
+        commitments:read as well.
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: state
+          in: query
+          required: false
+          description: "open (default), accepted or dismissed; repeatable."
+          schema:
+            type: string
+            enum: [open, accepted, dismissed]
+      responses:
+        "200":
+          description: A page of proposals, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentProposalPage"
+        default:
+          $ref: "#/components/responses/Error"
+  /commitment-proposals/{id}/accept:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: acceptCommitmentProposal
+      x-ledger-access: commitments:write
+      summary: Record that a proposal became a commitment
+      description: |
+        Create the commitment first (the proposal's draft fills it in), then
+        name it here. Needs banking:read as well. Audited
+        (commitment_proposal.accepted).
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptProposal"
+      responses:
+        "200":
+          description: The proposal.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentProposal"
+        default:
+          $ref: "#/components/responses/Error"
+  /commitment-proposals/{id}/dismiss:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: dismissCommitmentProposal
+      x-ledger-access: commitments:write
+      summary: Dismiss a proposal, so that it does not come back
+      description: Needs banking:read as well. Audited (commitment_proposal.dismissed).
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The proposal.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentProposal"
+        default:
+          $ref: "#/components/responses/Error"
 tags:
+  - name: spending
+    description: What was spent, budgets, recurring costs, contracts and proposed commitments.
   - name: mcp
     description: Model Context Protocol server.
   - name: meta
@@ -8226,6 +9788,8 @@ tags:
     description: The append-only audit log (administrative, read-only).
   - name: commitments
     description: Recurring commitment definitions.
+  - name: jobs
+    description: Background work, the history of its runs and starting a job by hand (administrators).
   - name: decisions
     description: Model suggestions to review (accept, correct, reject, revert) with the provider and model that said them, in-app alerts, and the consents to send data to a decision provider (administrators).
   - name: deferral-plans
@@ -8240,12 +9804,18 @@ tags:
     description: Money in and money out per currency per month from booked bank transactions, and the person's own-transfer marks.
   - name: bank-data
     description: Imported bank accounts, their balance snapshots and freshness, and bank transactions, read-only, with the bank text behind banking:read.
+  - name: presentation
+    description: How a bank transaction is shown (title, branch, kind and which payment a fee belongs to), kept apart from the bank's facts.
   - name: merchants
     description: Merchant identity of bank transactions, the enrichment, and confirming, correcting or rejecting it (administrators).
   - name: organisation
     description: Categories (two levels, single-valued), labels (flat, many-valued) and buckets (groupings of commitments and accounts), and assigning them to transactions, commitments, accounts and merchants, with the origin of every assignment.
   - name: rules
     description: Optional user-defined expr-lang matching rules that create suggestions (administrators), with a dry run.
+  - name: sorting
+    description: Rules that give payments a category, labels, a title or a merchant, the runs over stored transactions, and what each changed (administrators).
+  - name: assistant
+    description: The optional assistant that reads transactions, its state, its questions, and the consent to what it is sent.
   - name: attention
     description: Counts of what needs the person's attention, each only for the grants the caller holds.
   - name: outlook
@@ -8319,12 +9889,12 @@ components:
       name: transfer
       in: query
       description: |
-        own_transfer and not_own_transfer keep the transactions the person marked so; possible keeps the ones that are one side of a
-        possible transfer as the cash flow pairs them (a suggestion only: booked, still reported, not superseded, unmarked). Repeat for any of
+        own_transfer and not_own_transfer keep the transactions the person marked so; left_out keeps the ones left out of the money figures
+        as moves between own accounts; possible keeps the unmarked ones that still count and may be one (a suggestion only). Repeat for any of
         several.
       schema:
         type: string
-        enum: [own_transfer, not_own_transfer, possible]
+        enum: [own_transfer, not_own_transfer, possible, left_out]
     TransactionCountable:
       name: countable
       in: query
@@ -8350,13 +9920,74 @@ components:
       name: q
       in: query
       description: |
-        Only transactions whose description or counterparty contains this text, ignoring case and runs of white space (at most 200 bytes,
-        given once). Needs banking:read; without it the request is refused with 403. The text is bank text: it is never logged and error
+        Only transactions whose description, counterparty, readable title or branch contains this text, or with merchants:read whose
+        merchant's name does, ignoring case and runs of white space (at most 200 bytes, given once). Needs banking:read; without it the request is refused with 403. The text is bank text: it is never logged and error
         messages never repeat it.
       schema:
         type: string
         minLength: 1
         maxLength: 200
+    TransactionCategory:
+      name: category_id
+      in: query
+      required: false
+      description: |
+        Only transactions whose effective category is this one or one of its children, or with none those that have no category (repeat for any
+        of several). Combined with label_id, a transaction must satisfy both. Needs the organisation:read grant as well.
+      schema:
+        oneOf:
+          - $ref: "#/components/schemas/ID"
+          - type: string
+            const: none
+    TransactionLabel:
+      name: label_id
+      in: query
+      required: false
+      description: Only transactions carrying this label (repeat for any of several). Needs the organisation:read grant as well.
+      schema:
+        $ref: "#/components/schemas/ID"
+    TransactionKind:
+      name: kind
+      in: query
+      required: false
+      description: Only transactions of this kind (repeat for any of several). A transaction nobody and nothing gave a kind matches none.
+      schema:
+        $ref: "#/components/schemas/TransactionKind"
+    TransactionReading:
+      name: reading
+      in: query
+      required: false
+      description: Only transactions where the assistant stands like this (repeat for any of several; ADR-0122).
+      schema:
+        $ref: "#/components/schemas/TransactionReading"
+    TransactionOrigin:
+      name: origin
+      in: query
+      required: false
+      description: Only transactions with a title, branch, kind, category or label that came from here (repeat for any of several). Needs the organisation:read grant as well.
+      schema:
+        $ref: "#/components/schemas/AssignmentOrigin"
+    TransactionSetApart:
+      name: set_apart
+      in: query
+      required: false
+      description: true lists cash withdrawals, which spending by category or merchant sets apart; false lists the others.
+      schema:
+        type: boolean
+    TransactionCurrency:
+      name: currency
+      in: query
+      required: false
+      description: Only amounts in this currency (ISO 4217).
+      schema:
+        type: string
+    TransactionCounted:
+      name: counted
+      in: query
+      required: false
+      description: true lists what the cash flow counts, the countable transactions that are not left out as a move between own accounts; false lists the others.
+      schema:
+        type: boolean
     CategoryFilter:
       name: category_id
       in: query
@@ -8425,6 +10056,391 @@ components:
       schema:
         type: string
   schemas:
+    SpendingLook:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { $ref: "#/components/schemas/ID" }
+        name: { type: string }
+        color: { type: string }
+        icon: { type: string }
+        logo_url: { type: string, description: A merchant's stored logo, served by Ledger; absent without one. }
+    SpendingMonth:
+      type: object
+      additionalProperties: false
+      required: [month, money_out, money_back, count, payments, average]
+      properties:
+        month: { $ref: "#/components/schemas/YearMonth" }
+        money_out: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money", description: "Refunds only: incoming payments of the kind refund." }
+        count: { type: integer }
+        payments: { type: integer, description: The transactions of money_out. }
+        average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+    SpendingLine:
+      type: object
+      additionalProperties: false
+      required: [parent_id, money_out, money_back, count, payments, average, months, usual, change]
+      properties:
+        category: { $ref: "#/components/schemas/SpendingLook" }
+        label: { $ref: "#/components/schemas/SpendingLook" }
+        merchant: { $ref: "#/components/schemas/SpendingLook" }
+        kind: { type: string, enum: [cash] }
+        parent_id: { type: ["string", "null"] }
+        money_out: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money", description: "Refunds only: incoming payments of the kind refund." }
+        count: { type: integer }
+        payments: { type: integer, description: The transactions of money_out. }
+        average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        months: { type: array, items: { $ref: "#/components/schemas/SpendingMonth" } }
+        usual: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        change:
+          description: The last month's money out against usual; same when within 12 percent or 5 units. Null without usual.
+          oneOf: [{ $ref: "#/components/schemas/SpendingChange" }, { type: "null" }]
+    SpendingDay:
+      type: object
+      additionalProperties: false
+      required: [date, money_out, total]
+      properties:
+        date: { $ref: "#/components/schemas/Date" }
+        money_out: { $ref: "#/components/schemas/Money" }
+        total: { $ref: "#/components/schemas/Money" }
+    SpendingChange:
+      type: object
+      additionalProperties: false
+      required: [direction, amount]
+      properties:
+        direction: { type: string, enum: [more, less, same] }
+        amount: { $ref: "#/components/schemas/Money" }
+    SpendingPrevious:
+      type: object
+      additionalProperties: false
+      required: [month, money_out, to_same_day, days, change]
+      properties:
+        month: { $ref: "#/components/schemas/YearMonth" }
+        money_out: { $ref: "#/components/schemas/Money" }
+        to_same_day: { $ref: "#/components/schemas/Money" }
+        change: { description: The compared month's money out against to_same_day., $ref: "#/components/schemas/SpendingChange" }
+        days: { type: array, items: { $ref: "#/components/schemas/SpendingDay" } }
+    SpendingCurrency:
+      type: object
+      additionalProperties: false
+      required: [currency, money_out, money_back, count, payments, average, months, lines, uncategorised, set_apart, possible_own_transfers, own_transfers_left_out]
+      properties:
+        currency: { $ref: "#/components/schemas/Currency" }
+        money_out: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money", description: "Refunds only: incoming payments of the kind refund." }
+        count: { type: integer }
+        payments: { type: integer, description: The transactions of money_out. }
+        average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        months: { type: array, items: { $ref: "#/components/schemas/SpendingMonth" } }
+        lines: { type: array, items: { $ref: "#/components/schemas/SpendingLine" } }
+        uncategorised: { $ref: "#/components/schemas/SpendingLine" }
+        set_apart: { type: array, items: { $ref: "#/components/schemas/SpendingLine" } }
+        possible_own_transfers: { type: integer, description: Payments of the span that still count and may be own transfers. }
+        own_transfers_left_out:
+          description: The own transfers of the span, in no line and not in the total; by_assistant is the part the assistant's kind left out.
+          type: object
+          additionalProperties: false
+          required: [money_out, money_back, count, by_assistant]
+          properties:
+            money_out: { $ref: "#/components/schemas/Money" }
+            money_back: { $ref: "#/components/schemas/Money", description: "Refunds only: incoming payments of the kind refund." }
+            count: { type: integer }
+            by_assistant: { $ref: "#/components/schemas/SpendingLeft" }
+        days: { type: array, items: { $ref: "#/components/schemas/SpendingDay" } }
+        previous: { $ref: "#/components/schemas/SpendingPrevious" }
+    SpendingLeft:
+      type: object
+      additionalProperties: false
+      required: [money_out, money_back, count]
+      properties:
+        money_out: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money", description: "Refunds only: incoming payments of the kind refund." }
+        count: { type: integer }
+    SpendingCoverage:
+      type: object
+      additionalProperties: false
+      required: [history_from, accounts, stale_accounts, accounts_with_short_history]
+      properties:
+        history_from: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+        accounts: { type: integer }
+        stale_accounts: { type: integer }
+        accounts_with_short_history: { type: integer }
+    Spending:
+      type: object
+      additionalProperties: false
+      required: [from, to, through, group_by, overlapping, currencies, coverage, notice]
+      properties:
+        from: { $ref: "#/components/schemas/YearMonth" }
+        to: { $ref: "#/components/schemas/YearMonth" }
+        through: { $ref: "#/components/schemas/Date" }
+        group_by: { type: string, enum: [category, label, merchant] }
+        overlapping: { type: boolean }
+        currencies: { type: array, items: { $ref: "#/components/schemas/SpendingCurrency" } }
+        coverage: { $ref: "#/components/schemas/SpendingCoverage" }
+        notice: { type: string }
+    BudgetAmount:
+      type: object
+      additionalProperties: false
+      required: [from_month, amount]
+      properties:
+        from_month: { $ref: "#/components/schemas/YearMonth" }
+        amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+    BudgetStanding:
+      type: object
+      additionalProperties: false
+      required: [used, left, state, days_passed, days]
+      properties:
+        used: { $ref: "#/components/schemas/Money" }
+        left: { $ref: "#/components/schemas/Money" }
+        state: { type: string, enum: [ok, near, over] }
+        days_passed: { type: integer }
+        days: { type: integer }
+    Budget:
+      type: object
+      additionalProperties: false
+      required: [id, category, label, currency, amounts, notify, month, amount, standing, average_used, version, created_at, updated_at]
+      properties:
+        id: { $ref: "#/components/schemas/ID" }
+        category: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
+        label: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
+        currency: { $ref: "#/components/schemas/Currency" }
+        amounts: { type: array, items: { $ref: "#/components/schemas/BudgetAmount" } }
+        notify: { type: boolean, description: Whether the two budget alerts speak of this budget. }
+        month: { $ref: "#/components/schemas/YearMonth" }
+        amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        standing: { oneOf: [{ $ref: "#/components/schemas/BudgetStanding" }, { type: "null" }] }
+        average_used: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    BudgetTotal:
+      type: object
+      additionalProperties: false
+      required: [currency, amount, used, left]
+      properties:
+        currency: { $ref: "#/components/schemas/Currency" }
+        amount: { $ref: "#/components/schemas/Money" }
+        used: { $ref: "#/components/schemas/Money" }
+        left: { $ref: "#/components/schemas/Money" }
+    BudgetPage:
+      type: object
+      additionalProperties: false
+      required: [month, items, next_cursor, totals, notice]
+      properties:
+        month: { $ref: "#/components/schemas/YearMonth" }
+        items: { type: array, items: { $ref: "#/components/schemas/Budget" } }
+        next_cursor: { type: ["string", "null"] }
+        totals: { type: array, items: { $ref: "#/components/schemas/BudgetTotal" } }
+        notice: { type: string }
+    NewBudget:
+      type: object
+      additionalProperties: false
+      required: [amount]
+      properties:
+        category_id: { $ref: "#/components/schemas/ID" }
+        label_id: { $ref: "#/components/schemas/ID" }
+        from_month: { $ref: "#/components/schemas/YearMonth" }
+        amount: { $ref: "#/components/schemas/Money" }
+        notify: { type: boolean, description: "Whether the budget alerts speak of it; true when absent." }
+    BudgetChange:
+      type: object
+      additionalProperties: false
+      required: [amount]
+      properties:
+        from_month: { $ref: "#/components/schemas/YearMonth" }
+        amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        notify: { type: boolean, description: "Whether the budget alerts speak of it; left as it is when absent." }
+        version: { type: integer }
+    RecurringCost:
+      type: object
+      additionalProperties: false
+      required: [commitment_id, name, kind, amount, schedule, end_date, year, next_date]
+      properties:
+        commitment_id: { $ref: "#/components/schemas/ID" }
+        name: { type: string }
+        kind: { type: string }
+        amount: { $ref: "#/components/schemas/Money" }
+        schedule: { $ref: "#/components/schemas/Schedule" }
+        end_date: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+        year: { $ref: "#/components/schemas/Money" }
+        next_date: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+    RecurringGroup:
+      type: object
+      additionalProperties: false
+      required: [key, group, year, average_month, costs, share_permille]
+      properties:
+        share_permille: { type: ["integer", "null"], description: Thousandths of the year's total; null when groups overlap. }
+        key: { type: ["string", "null"] }
+        group: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
+        year: { $ref: "#/components/schemas/Money" }
+        average_month: { $ref: "#/components/schemas/Money" }
+        costs: { type: array, items: { $ref: "#/components/schemas/RecurringCost" } }
+    RecurringMonth:
+      type: object
+      additionalProperties: false
+      required: [month, monthly, less_often, less_often_commitments]
+      properties:
+        month: { $ref: "#/components/schemas/YearMonth" }
+        monthly: { $ref: "#/components/schemas/Money" }
+        less_often: { $ref: "#/components/schemas/Money" }
+        less_often_commitments: { type: array, items: { $ref: "#/components/schemas/ID" } }
+    RecurringCurrency:
+      type: object
+      additionalProperties: false
+      required: [currency, year, average_month, months, groups, upcoming]
+      properties:
+        currency: { $ref: "#/components/schemas/Currency" }
+        year: { $ref: "#/components/schemas/Money" }
+        average_month: { $ref: "#/components/schemas/Money" }
+        months: { type: array, items: { $ref: "#/components/schemas/RecurringMonth" } }
+        groups: { type: array, items: { $ref: "#/components/schemas/RecurringGroup" } }
+        upcoming: { description: The next three payments to fall due, of all commitments together (one commitment can be listed more than once), and their total; null when nothing falls due any more., oneOf: [{ $ref: "#/components/schemas/RecurringUpcoming" }, { type: "null" }] }
+    RecurringUpcoming:
+      type: object
+      additionalProperties: false
+      required: [total, items]
+      properties:
+        total: { $ref: "#/components/schemas/Money" }
+        items:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [commitment_id, name, date, amount]
+            properties:
+              commitment_id: { $ref: "#/components/schemas/ID" }
+              name: { type: string }
+              date: { $ref: "#/components/schemas/Date" }
+              amount: { $ref: "#/components/schemas/Money" }
+    RecurringCosts:
+      type: object
+      additionalProperties: false
+      required: [from, to, group_by, overlapping, currencies, notice]
+      properties:
+        from: { $ref: "#/components/schemas/YearMonth" }
+        to: { $ref: "#/components/schemas/YearMonth" }
+        group_by: { type: string, enum: [kind, category, label, bucket] }
+        overlapping: { type: boolean }
+        currencies: { type: array, items: { $ref: "#/components/schemas/RecurringCurrency" } }
+        notice: { type: string }
+    ContractPayment:
+      type: object
+      additionalProperties: false
+      required: [occurrence_id, month, date, amount, number, status, outstanding]
+      properties:
+        occurrence_id: { type: ["string", "null"] }
+        month: { $ref: "#/components/schemas/YearMonth" }
+        date: { $ref: "#/components/schemas/Date" }
+        amount: { $ref: "#/components/schemas/Money" }
+        number: { type: integer }
+        status: { type: string, enum: [paid, paid_before, open, to_come] }
+        outstanding: { $ref: "#/components/schemas/Money" }
+    ContractFigures:
+      type: object
+      additionalProperties: false
+      required: [paid, left, calculated_total, difference, progress_permille, paid_count, count, months_left, days_left, unrecorded, marked_without_amount, other_currency, payments, next]
+      properties:
+        paid: { $ref: "#/components/schemas/Money" }
+        left: { $ref: "#/components/schemas/Money" }
+        calculated_total: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        difference: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        progress_permille: { type: integer }
+        paid_count: { type: integer }
+        count: { type: integer }
+        months_left: { type: integer }
+        days_left: { type: integer }
+        unrecorded: { type: integer }
+        marked_without_amount: { type: integer }
+        other_currency: { type: integer }
+        payments: { type: array, items: { $ref: "#/components/schemas/ContractPayment" } }
+        next: { oneOf: [{ $ref: "#/components/schemas/ContractPayment" }, { type: "null" }] }
+    CommitmentContract:
+      type: object
+      additionalProperties: false
+      required: [commitment_id, kind, signed_on, paid_before_count, total, deposit, final, paid_before, version, created_at, updated_at, figures]
+      properties:
+        commitment_id: { $ref: "#/components/schemas/ID" }
+        kind: { type: string, enum: [lease, loan, installments, fixed_term] }
+        signed_on: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+        paid_before_count: { type: ["integer", "null"] }
+        total: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        deposit: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        final: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        paid_before: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        figures: { oneOf: [{ $ref: "#/components/schemas/ContractFigures" }, { type: "null" }] }
+    CommitmentContractInput:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [lease, loan, installments, fixed_term] }
+        signed_on: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+        paid_before_count: { type: ["integer", "null"], minimum: 1, maximum: 10000 }
+        total: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        deposit: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        final: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        paid_before: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        version: { type: integer }
+    ProposalPayment:
+      type: object
+      additionalProperties: false
+      required: [transaction_id, account_id, date, amount, description]
+      properties:
+        transaction_id: { $ref: "#/components/schemas/ID" }
+        account_id: { $ref: "#/components/schemas/ID" }
+        date: { $ref: "#/components/schemas/Date" }
+        amount: { $ref: "#/components/schemas/Money" }
+        description: { type: string }
+    ProposalDraft:
+      type: object
+      additionalProperties: false
+      required: [name, kind, amount, schedule, start_date]
+      properties:
+        name: { type: string }
+        kind: { type: string }
+        amount: { $ref: "#/components/schemas/Money" }
+        schedule: { $ref: "#/components/schemas/Schedule" }
+        start_date: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+    CommitmentProposal:
+      type: object
+      additionalProperties: false
+      required: [id, name, merchant, amount, every_months, looks_like, origin, state, commitment_id, payments, draft, version, created_at, updated_at]
+      properties:
+        id: { $ref: "#/components/schemas/ID" }
+        name: { type: string }
+        merchant: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
+        amount: { $ref: "#/components/schemas/Money" }
+        every_months: { type: integer }
+        looks_like: { type: string, enum: [subscription, service, contract] }
+        origin: { type: string, enum: [rule, model] }
+        state: { type: string, enum: [open, accepted, dismissed] }
+        commitment_id: { type: ["string", "null"] }
+        payments: { type: array, items: { $ref: "#/components/schemas/ProposalPayment" } }
+        draft: { $ref: "#/components/schemas/ProposalDraft" }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CommitmentProposalPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, notice]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CommitmentProposal" } }
+        next_cursor: { type: ["string", "null"] }
+        notice: { type: string }
+    AcceptProposal:
+      type: object
+      additionalProperties: false
+      required: [commitment_id]
+      properties:
+        commitment_id: { $ref: "#/components/schemas/ID" }
+        version: { type: integer }
     CommitmentKind:
       type: string
       enum: [service, server, domain, subscription, debt_repayment]
@@ -8828,7 +10844,7 @@ components:
                 $ref: "#/components/schemas/SuggestionRunTaskName"
               state:
                 type: string
-                enum: [ready, task_off, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit]
+                enum: [ready, task_off, paused, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit]
                 description: ready, or why the task cannot run now.
               eligible:
                 type: integer
@@ -8890,7 +10906,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [task, planned, confirmed, total, done, asked, suggested, applied, failed, skipped, stopped]
+            required: [task, planned, confirmed, total, done, asked, suggested, applied, failed, skipped, stopped, refusal]
             properties:
               task:
                 $ref: "#/components/schemas/SuggestionRunTaskName"
@@ -8921,8 +10937,31 @@ components:
                 $ref: "#/components/schemas/SuggestionRunSkipped"
               stopped:
                 type: [string, "null"]
-                enum: [completed, stopped, task_off, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit, settings_changed, provider_failing, interrupted, error, null]
+                enum: [completed, stopped, task_off, paused, unavailable, no_consent, no_candidates, too_many_candidates, monthly_limit, settings_changed, provider_failing, interrupted, error, null]
                 description: Why the task ended; null while it runs.
+              refusal:
+                description: The latest question of this task that a provider refused; null when none was. It never holds the provider's response text.
+                oneOf:
+                  - type: "null"
+                  - type: object
+                    additionalProperties: false
+                    required: [reason, http_status, provider, model, message]
+                    properties:
+                      reason:
+                        type: string
+                        enum: [model_not_found, key_refused, spend_limit, request_refused, refused]
+                        description: Named only where the provider's documented status or error code supports it; refused otherwise.
+                      http_status:
+                        type: [integer, "null"]
+                        description: The provider's HTTP status; null when the refusal had none.
+                      provider:
+                        type: string
+                      model:
+                        type: string
+                        description: The model name that was sent.
+                      message:
+                        type: string
+                        description: The reason in plain words with what to do.
     PaymentMatchingLatestRun:
       type: object
       description: The latest finished payment-matching run since the server started (X2d).
@@ -9470,7 +11509,7 @@ components:
       type: object
       description: Counts of what needs attention. A member is null when the caller lacks its grant (not zero). Never a statement of money that is safe to spend.
       additionalProperties: false
-      required: [as_of, matches, suggestions_pending, alerts_open, connections, unmatched_outgoing, overdue]
+      required: [as_of, matches, suggestions_pending, assistant_questions, alerts_open, connections, unmatched_outgoing, overdue]
       properties:
         as_of:
           $ref: "#/components/schemas/Date"
@@ -9496,6 +11535,10 @@ components:
           type: [integer, "null"]
           minimum: 0
           description: Pending model suggestions. Needs decisions:read.
+        assistant_questions:
+          type: [integer, "null"]
+          minimum: 0
+          description: Open questions of the assistant (GET /assistant/questions). Needs sorting:read.
         alerts_open:
           type: [array, "null"]
           description: Open alerts per kind, kinds with none left out. Needs decisions:read.
@@ -10176,7 +12219,7 @@ components:
     MerchantSource:
       type: object
       additionalProperties: false
-      required: [name, kind, enabled, description, sends_off_machine, attribution, stores_logo_ref, retention_hours]
+      required: [name, kind, enabled, description, sends_off_machine, attribution, stores_logo_ref, retention_hours, paused, paused_until]
       description: One merchant-identification source (task E2, ADR-0054).
       properties:
         name:
@@ -10203,18 +12246,33 @@ components:
         retention_hours:
           type: [integer, "null"]
           description: How long the source's answers are kept; null means until replaced. A person's decisions are never deleted.
+        paused:
+          type: [string, "null"]
+          enum: [out_of_credits, key_refused, null]
+          description: Why the source is not asked now, or null.
+        paused_until:
+          type: [string, "null"]
+          format: date-time
+          description: When the pause ends by itself; null when it needs a new key or there is none.
     MerchantRecord:
       type: object
       description: |
         A merchant record (task M1, ADR-0058): a stable id, the name to show and the alias names a
         transaction's merchant name resolves to it by. Decisions and organisation assignments refer to
         the id.
-      required: [id, display_name, aliases, archived, archived_at, merged_into, version, created_at, updated_at]
+      required: [id, display_name, domain, domain_origin, aliases, archived, archived_at, merged_into, version, created_at, updated_at]
       properties:
         id:
           $ref: "#/components/schemas/ID"
         display_name:
           type: string
+        domain:
+          type: [string, "null"]
+          description: The merchant's website (shop.example), which its logo is looked up by; null when unknown.
+        domain_origin:
+          type: [string, "null"]
+          enum: [user, model, null]
+          description: Who set the website.
         aliases:
           type: array
           description: Sorted by key.
@@ -10245,8 +12303,11 @@ components:
       allOf:
         - $ref: "#/components/schemas/MerchantRecord"
         - type: object
-          required: [usage, category, labels, organisation_redacted]
+          required: [logo_url, usage, category, labels, organisation_redacted]
           properties:
+            logo_url:
+              type: [string, "null"]
+              description: Ledger's own address of the stored logo, with its version; null without one.
             usage:
               $ref: "#/components/schemas/MerchantUsage"
             category:
@@ -10311,8 +12372,8 @@ components:
           description: The name as matched (Unicode NFC, white space collapsed, lower case); unique across merchants.
         origin:
           type: string
-          enum: [user, decision, upgrade]
-          description: user (added through this API), decision (a confirmation or correction named it) or upgrade (made from earlier data by migration 0030).
+          enum: [user, decision, upgrade, assistant]
+          description: user (added through this API), decision (a confirmation or correction named it), upgrade (made from earlier data by migration 0030) or assistant (the assistant named the merchant).
         created_at:
           type: string
           format: date-time
@@ -10441,7 +12502,7 @@ components:
           properties:
             automatic:
               type: boolean
-              description: Whether own transfers are recognised without the person's mark. Always false today.
+              description: Whether own transfers can be left out without the person's mark (when the kind of payment and the pairing agree). Always true.
             note:
               type: string
         currencies:
@@ -10541,10 +12602,15 @@ components:
           items:
             $ref: "#/components/schemas/CashFlowWeek"
         own_transfers_excluded:
-          $ref: "#/components/schemas/CashFlowFlow"
-          description: The period's transactions the person marked own_transfer, left out of money_in and money_out.
+          description: The period's transactions left out of money_in and money_out as own transfers; by_assistant is the part the assistant's kind left out.
+          allOf:
+            - $ref: "#/components/schemas/CashFlowFlow"
+            - type: object
+              required: [by_assistant]
+              properties:
+                by_assistant: { $ref: "#/components/schemas/CashFlowFlow" }
         possible_own_transfers:
-          description: The period's transactions in a possible transfer pair. A suggestion only, so they still count in money_in and money_out until the person marks them.
+          description: The period's transactions that may be own transfers (a possible pair, or the kind says so but no other side is found). A suggestion only, so they still count in money_in and money_out.
           allOf:
             - $ref: "#/components/schemas/CashFlowFlow"
             - type: object
@@ -10592,7 +12658,7 @@ components:
             accounts_without_counterparty_ids:
               type: integer
               minimum: 0
-              description: Accounts whose transactions carry no counterparty account identifier, so own transfers cannot be recognised automatically (every account today).
+              description: Accounts whose transactions carry no counterparty account identifier, so their transfers cannot be recognised by account number (every account today).
             history_starts_after_month_start:
               type: integer
               minimum: 0
@@ -11007,7 +13073,7 @@ components:
             maxLength: 256
     SettingsGroupName:
       type: string
-      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts]
+      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, jobs, alert_kinds.consent_expiring, alert_kinds.commitment_amount_changed, alert_kinds.unmatched_overdue, alert_kinds.commitment_due_soon, alert_kinds.bank_refresh_failing, alert_kinds.budget_near, alert_kinds.budget_over, alert_kinds.unusual_payment, alert_kinds.recurring_found, alert_kinds.contract_ending, alert_kinds.assistant_stopped, alert_kinds.low_balance, alert_kinds.charged_twice, alert_kinds.job_failing, assistant, learning, appearance, logos]
     SettingsApplyState:
       type: object
       required: [state]
@@ -11078,6 +13144,12 @@ components:
         - $ref: "#/components/schemas/SettingsMcp"
         - $ref: "#/components/schemas/SettingsLogging"
         - $ref: "#/components/schemas/SettingsAlerts"
+        - $ref: "#/components/schemas/SettingsJobs"
+        - $ref: "#/components/schemas/SettingsAlertKind"
+        - $ref: "#/components/schemas/SettingsAssistant"
+        - $ref: "#/components/schemas/SettingsLearning"
+        - $ref: "#/components/schemas/SettingsAppearance"
+        - $ref: "#/components/schemas/SettingsLogos"
     SettingsPatch:
       type: object
       description: |
@@ -11322,6 +13394,49 @@ components:
             "timeout":
               type: string
               description: "Configuration key `rates.timeout`. A duration with a unit, such as 30s or 6h."
+    SettingsAppearance:
+      description: |
+        Runtime settings group `appearance` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only. Applied from the next page load.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "icons":
+              type: boolean
+              description: "Configuration key `appearance.icons`. While false the browser never contacts the icon service and tiles show a letter."
+    SettingsLogos:
+      description: |
+        Runtime settings group `logos` (grant integrations): company logos from logo.dev (ADR-0121), the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only. Applied live.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "enabled":
+              type: boolean
+              description: "Configuration key `merchants.logos.enabled`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            api_key:
+              type: string
+              description: "Configuration key `merchants.logos.api_key`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Write-only secret: a non-empty string (at most 64 KiB) sets it, sealed with the key-encryption key; null clears it; never returned. The secret key of a logo.dev account, sent only to logo.dev."
+              writeOnly: true
+            api_key_set:
+              type: boolean
+              readOnly: true
+              description: Whether a value exists, from any source.
+            api_key_set_at:
+              type: [string, "null"]
+              format: date-time
+              readOnly: true
+              description: When the value stored through the API was written; null for a configured value or none.
+            api_key_source:
+              type: string
+              enum: [api, environment, dotenv, file]
+              readOnly: true
+              description: Where the value comes from; absent when none is set. A configured value (environment, dotenv, file) pins the secret.
+            api_key_state:
+              type: string
+              enum: [ok, unreadable]
+              readOnly: true
+              description: Absent when none is set; unreadable when the stored value does not open with the configured key-encryption key (write it again, or run ledger settings reseal on the host).
     SettingsMerchantEnrichment:
       description: |
         Runtime settings group `merchant_enrichment` (grant integrations): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
@@ -11548,6 +13663,100 @@ components:
               type: string
               enum: ["debug", "info", "warn", "error"]
               description: "Configuration key `log.level`."
+    SettingsAssistant:
+      description: |
+        Runtime settings group `assistant` (grant integrations, ADR-0122): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "enabled":
+              type: boolean
+              description: "Configuration key `assistant.enabled`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "credential":
+              type: string
+              enum: [api_key, oauth_token]
+              description: "Configuration key `assistant.credential`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). api_key or oauth_token (the token itself is set on the host only)."
+            api_key:
+              type: string
+              description: "Configuration key `assistant.api_key`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Write-only secret: a non-empty string (at most 64 KiB) sets it, sealed with the key-encryption key; null clears it; never returned. Passed only to the assistant's program."
+              writeOnly: true
+            api_key_set:
+              type: boolean
+              readOnly: true
+              description: Whether a value exists, from any source.
+            api_key_set_at:
+              type: [string, "null"]
+              format: date-time
+              readOnly: true
+              description: When the value stored through the API was written; null for a configured value or none.
+            api_key_source:
+              type: string
+              enum: [api, environment, dotenv, file]
+              readOnly: true
+              description: Where the value comes from; absent when none is set. A configured value (environment, dotenv, file) pins the secret.
+            api_key_state:
+              type: string
+              enum: [ok, unreadable]
+              readOnly: true
+              description: Absent when none is set; unreadable when the stored value does not open with the configured key-encryption key (write it again, or run ledger settings reseal on the host).
+            "model":
+              type: string
+              description: "Configuration key `assistant.model`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "schedule":
+              type: string
+              enum: [after_refresh, on_request]
+              description: "Configuration key `assistant.schedule`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "send_counterparty":
+              type: boolean
+              description: "Configuration key `assistant.send_counterparty`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "skip_transfers":
+              type: boolean
+              description: "Configuration key `assistant.skip_transfers`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "allow.titles":
+              type: boolean
+              description: "Configuration key `assistant.allow.titles`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "allow.categories":
+              type: boolean
+              description: "Configuration key `assistant.allow.categories`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "allow.new_labels":
+              type: boolean
+              description: "Configuration key `assistant.allow.new_labels`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "allow.merchants":
+              type: boolean
+              description: "Configuration key `assistant.allow.merchants`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "allow.commitments":
+              type: boolean
+              description: "Configuration key `assistant.allow.commitments`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "limits.batch":
+              type: integer
+              description: "Configuration key `assistant.limits.batch`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "limits.turns":
+              type: integer
+              description: "Configuration key `assistant.limits.turns`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "limits.session_time":
+              type: string
+              description: "Configuration key `assistant.limits.session_time`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
+            "limits.session_cost":
+              type: string
+              description: "Configuration key `assistant.limits.session_cost`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A decimal in US dollars, such as 0.50."
+            "limits.daily":
+              type: integer
+              description: "Configuration key `assistant.limits.daily`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "limits.monthly_cost":
+              type: string
+              description: "Configuration key `assistant.limits.monthly_cost`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A decimal in US dollars, such as 10.00."
+    SettingsLearning:
+      description: |
+        Runtime settings group `learning` (grant settings, ADR-0123): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "mode":
+              type: string
+              enum: [automatic, ask, "off"]
+              description: "Configuration key `learning.mode`."
     SettingsAlerts:
       description: |
         Runtime settings group `alerts` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
@@ -11566,6 +13775,169 @@ components:
             "interval":
               type: string
               description: "Configuration key `alerts.interval`. A duration with a unit, such as 30s or 6h."
+    SettingsJobs:
+      description: |
+        Runtime settings group `jobs` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "retention":
+              type: string
+              description: "Configuration key `jobs.retention`. A duration with a unit, such as 30s or 6h."
+    SettingsAlertKind:
+      description: |
+        Runtime settings group `alert_kinds.<kind>` (grant settings) of one alert kind (ADR-0125): the effective value of every member of that kind as a top-level member, then the read-only members below. A kind has `enabled`, `pulse` and at most one value of its own (`days`, `hours`, `percent`, `times`, or `amount` with `currency`).
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "enabled":
+              type: boolean
+              description: "Configuration key `alerts.kinds.<kind>.enabled`. Switching a kind off resolves its open alerts at the next check."
+            "pulse":
+              type: string
+              enum: [default, "on", "off"]
+              description: "Configuration key `alerts.kinds.<kind>.pulse`. Whether a newly raised alert is also sent to Pulse; default follows alerts.channels. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "days":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.days`. For consent_expiring, 0 follows alerts.consent_horizon_days."
+            "hours":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.hours`."
+            "percent":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.percent`."
+            "times":
+              type: integer
+              description: "Configuration key `alerts.kinds.<kind>.times`."
+            "amount":
+              type: string
+              description: "Configuration key `alerts.kinds.low_balance.amount`. A decimal amount."
+            "currency":
+              type: string
+              description: "Configuration key `alerts.kinds.low_balance.currency`. ISO 4217."
+    Job:
+      type: object
+      description: One piece of background work as it stands (ADR-0125).
+      required: [name, title, description, when, running, startable, can_start, needs_count, needs_grants, "on", last_run, last_looked_at, next_run_at]
+      properties:
+        name:
+          $ref: "#/components/schemas/JobName"
+        title:
+          type: string
+        description:
+          type: string
+          description: What the job does, in one sentence.
+        when:
+          type: string
+          description: When it runs by itself, in words.
+        running:
+          type: boolean
+        startable:
+          type: boolean
+          description: The job is one a person may start.
+        can_start:
+          type: boolean
+          description: It can be started in this installation now; false when what it needs is off or not set up.
+        needs_count:
+          type: boolean
+          description: Starting it needs count, the number of items the person accepted.
+        needs_grants:
+          type: array
+          description: The grants that starting it needs besides jobs:write, those of the route that does the same work.
+          items:
+            type: string
+        "on":
+          type: [boolean, "null"]
+          description: Whether the job is switched on; off, it does not run by itself. null for a job that cannot be switched off.
+        last_run:
+          oneOf:
+            - $ref: "#/components/schemas/JobRun"
+            - type: "null"
+        last_looked_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the job last checked and found nothing to do, since the server started; such a check is not kept as a run.
+        next_run_at:
+          type: [string, "null"]
+          format: date-time
+          description: When it is next due by itself; null when that is not a known time.
+    JobName:
+      type: string
+      enum: [bank_refresh, assistant, sorting_rules, payment_matching, merchant_lookup, logos, exchange_rates, alerts, assistant_program, event_publishing, clean_up]
+    JobRun:
+      type: object
+      description: One run of a job. It holds counts, codes and Ledger ids only, never bank text, amounts or secrets.
+      required: [id, job, subject, trigger, state, counts, error_code, started_by, started_at, ended_at]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        job:
+          $ref: "#/components/schemas/JobName"
+        subject:
+          type: [string, "null"]
+          description: What the run was about when a job runs once per thing; for a bank refresh the bank connection's id.
+        trigger:
+          type: string
+          enum: [schedule, refresh, startup, person]
+        state:
+          type: string
+          enum: [running, succeeded, partial, failed, stopped, interrupted]
+          description: interrupted means the server ended while the run was going.
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+        error_code:
+          type: [string, "null"]
+        started_by:
+          type: object
+          required: [kind, user_id, via]
+          properties:
+            kind:
+              type: string
+              enum: [user, token, system]
+            user_id:
+              type: [string, "null"]
+            via:
+              type: string
+              enum: [session, token, mcp, system]
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+    JobRunLine:
+      type: object
+      description: One log line of a run, after the log redactor.
+      required: [seq, level, message, attrs, at]
+      properties:
+        seq:
+          type: integer
+        level:
+          type: string
+          enum: [debug, info, warn, error]
+        message:
+          type: string
+        attrs:
+          type: object
+          description: Counts, codes and Ledger ids only.
+          additionalProperties: true
+        at:
+          type: string
+          format: date-time
+    JobStart:
+      type: object
+      additionalProperties: false
+      properties:
+        subject:
+          $ref: "#/components/schemas/ID"
+        count:
+          type: integer
+          minimum: 1
+          description: The number of items the person accepted; required by a job with needs_count.
     CachedRate:
       type: object
       description: One cached exchange rate with its provenance, freshness and revision (FX2c, ADR-0048). One unit of base is worth value units of quote. The fields shared with ExchangeRate have the same meaning.
@@ -11692,8 +14064,16 @@ components:
           format: date-time
     Principal:
       type: object
-      required: [kind, user_id, token_id, role, grants, username, display_name, password_changed_at, reporting]
+      required: [kind, user_id, token_id, role, grants, username, display_name, password_changed_at, reporting, appearance]
       properties:
+        appearance:
+          description: What every page needs to draw itself (the appearance settings group).
+          type: object
+          required: [icons]
+          properties:
+            icons:
+              description: Whether the browser may fetch icon drawings (ADR-0121).
+              type: boolean
         password_changed_at:
           description: UTC time the user's current password was set (for an API token, its owner's); null when the user has no password.
           type: [string, "null"]
@@ -12130,7 +14510,7 @@ components:
       description: |
         A category, label or bucket (decision D12, ADR-0053). Names are free text: never an identifier.
         A bucket groups commitments and accounts to slice the outlook and never holds or allocates money.
-      required: [id, kind, name, parent_id, archived, archived_at, version, created_at, updated_at]
+      required: [id, kind, name, parent_id, color, icon, archived, archived_at, version, created_at, updated_at]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -12144,6 +14524,13 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ID"
             - type: "null"
+        color:
+          description: The color it is shown in (ADR-0121); null for a bucket.
+          oneOf:
+            - $ref: "#/components/schemas/PaletteColor"
+            - type: "null"
+        icon:
+          $ref: "#/components/schemas/IconName"
         archived:
           type: boolean
         archived_at:
@@ -12173,6 +14560,334 @@ components:
                 How many assignments the definition has, counted as a delete counts them before answering definition_in_use: for a
                 category, the objects assigned it (not its children's); for a label, the objects carrying it (a person's stored removal
                 is not one); for a bucket, its members. Counted for the whole page in one query.
+    SortingRunKind:
+      type: string
+      description: "What sorts: the rules, or the assistant."
+      enum: [rules, assistant]
+    SortingField:
+      type: string
+      description: "A value that a run can write."
+      enum: [title, branch, kind, merchant, category, labels, fee_of]
+    SortingBy:
+      type: string
+      description: "Who sorted a transaction."
+      enum: [rule, assistant, person]
+    SortingMatch:
+      type: object
+      description: "When a rule applies."
+      additionalProperties: false
+      properties:
+        merchant_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        words: {type: [string, "null"], description: "Words of the bank text, 3 to 200 characters; compared as whole words, ignoring case. Exactly one of merchant_id and words."}
+        direction: {type: [string, "null"], enum: [in, out, null], description: "Only money in or only money out."}
+        amount_from: {description: "From this amount, included; compared without its sign.", oneOf: [{$ref: "#/components/schemas/Money"}, {type: "null"}]}
+        amount_below: {description: "Below this amount, not included.", oneOf: [{$ref: "#/components/schemas/Money"}, {type: "null"}]}
+    SortingSet:
+      type: object
+      description: "What a rule gives. At least one member."
+      additionalProperties: false
+      properties:
+        category_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        label_ids: {type: array, items: {$ref: "#/components/schemas/ID"}}
+        title: {type: [string, "null"], maxLength: 120}
+        merchant_id: {description: "Only for a rule with words.", oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+    SortingRuleFields:
+      type: object
+      description: "When and what (ADR-0123)."
+      additionalProperties: false
+      required: [match, set]
+      properties:
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+    SortingRulesCreate:
+      type: object
+      description: "match and set for one rule, or rules for several."
+      additionalProperties: false
+      properties:
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+        enabled: {type: boolean, default: true}
+        rules: {type: array, minItems: 1, maxItems: 100, items: {$ref: "#/components/schemas/SortingRuleFields"}}
+        replaces: {type: array, items: {$ref: "#/components/schemas/ID"}, description: "Rules that these take the place of; they are deleted in the same step."}
+    SortingRulePatch:
+      type: object
+      description: "match and set replace the stored ones as a whole."
+      additionalProperties: false
+      properties:
+        version: {$ref: "#/components/schemas/Version"}
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+        enabled: {type: boolean}
+    SortingRule:
+      type: object
+      description: "A rule that sorts payments (ADR-0123). It holds words of bank text, so it is for administrators."
+      required: [id, match, set, enabled, merchant_name, set_merchant_name, made_by, used, created_at, updated_at, version]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+        enabled: {type: boolean}
+        merchant_name: {type: [string, "null"], description: "The name of match.merchant_id."}
+        set_merchant_name: {type: [string, "null"], description: "The name of set.merchant_id."}
+        made_by: {type: string, enum: [person, learned], description: "learned: Ledger made it from a choice of the person."}
+        used: {type: integer, minimum: 0, description: "Transactions that hold a value of the rule now."}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        version: {$ref: "#/components/schemas/Version"}
+    SortingRuleItems:
+      type: object
+      description: "Rules that were created together."
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/SortingRule"}}
+    SortingRuleRef:
+      type: object
+      description: "A rule that stands in the way. match and set are there when it contradicts."
+      required: [id]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        merchant_name: {type: string}
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+    SortingRuleProposal:
+      type: object
+      description: "A rule that earlier choices add up to."
+      required: [match, set, merchant_name, choices]
+      properties:
+        match: {$ref: "#/components/schemas/SortingMatch"}
+        set: {$ref: "#/components/schemas/SortingSet"}
+        merchant_name: {type: string}
+        choices: {type: integer, minimum: 2}
+    SortingLimit:
+      type: object
+      description: "An amount that tells two categories of a merchant apart."
+      required: [at, below_category_id, from_category_id, rounder]
+      properties:
+        at: {$ref: "#/components/schemas/Money"}
+        below_category_id: {$ref: "#/components/schemas/ID"}
+        from_category_id: {$ref: "#/components/schemas/ID"}
+        rounder: {oneOf: [{$ref: "#/components/schemas/SortingRounderLimit"}, {type: "null"}]}
+    SortingRounderLimit:
+      type: object
+      description: "A rounder limit that puts some payments on the wrong side."
+      required: [at, wrong, example_amount]
+      properties:
+        at: {$ref: "#/components/schemas/Money"}
+        wrong: {type: integer, minimum: 0}
+        example_amount: {$ref: "#/components/schemas/SignedMoney"}
+    Remembered:
+      type: object
+      description: "What Ledger made of a category that a person set: a rule, or rules it proposes in place of the ones in replaces (ADR-0123)."
+      required: [rule, proposed, limit, replaces]
+      properties:
+        rule: {oneOf: [{$ref: "#/components/schemas/SortingRule"}, {type: "null"}]}
+        proposed: {type: array, items: {$ref: "#/components/schemas/SortingRuleFields"}}
+        limit: {oneOf: [{$ref: "#/components/schemas/SortingLimit"}, {type: "null"}]}
+        replaces: {type: array, items: {$ref: "#/components/schemas/ID"}}
+    SortedTransaction:
+      type: object
+      description: "A transaction with what it holds now."
+      required: [id, date, text, amount, title, branch, kind, merchant_id, merchant_name, category_id, category_origin, label_ids]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        date: {type: string, format: date}
+        text: {type: string, description: "The text of the bank."}
+        amount: {$ref: "#/components/schemas/SignedMoney"}
+        title: {type: [string, "null"]}
+        branch: {type: [string, "null"]}
+        kind: {type: [string, "null"]}
+        merchant_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        merchant_name: {type: [string, "null"]}
+        category_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        category_origin: {type: [string, "null"], enum: [user, rule, model, null]}
+        label_ids: {type: array, items: {$ref: "#/components/schemas/ID"}}
+    SortingTried:
+      type: object
+      description: "A transaction that a tried rule matches."
+      required: [transaction, verdict, rule, category_id, differs]
+      properties:
+        transaction: {$ref: "#/components/schemas/SortedTransaction"}
+        verdict: {type: string, enum: [changes, fits, kept, other_rule]}
+        rule: {type: integer, minimum: 0, description: "The place of the rule in the request."}
+        category_id: {description: "The category that all rules together give.", oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        differs: {type: boolean, description: "A person chose another category than the rule gives."}
+    SortingPreview:
+      type: object
+      description: "What tried rules would do."
+      required: [changes, fits, kept, other_rule, limit, items, truncated]
+      properties:
+        changes: {type: integer, minimum: 0}
+        fits: {type: integer, minimum: 0}
+        kept: {type: integer, minimum: 0}
+        other_rule: {type: integer, minimum: 0}
+        limit: {oneOf: [{$ref: "#/components/schemas/SortingLimit"}, {type: "null"}]}
+        items: {type: array, maxItems: 500, items: {$ref: "#/components/schemas/SortingTried"}}
+        truncated: {type: boolean, description: "There are more transactions than items; the counts are complete."}
+    SortingRun:
+      type: object
+      description: "One pass over transactions."
+      required: [id, kind, trigger, state, reason, planned, done, changed, started_by, started_at, ended_at, undone_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        kind: {$ref: "#/components/schemas/SortingRunKind"}
+        trigger: {type: string, enum: [refresh, person]}
+        state: {type: string, enum: [running, finished, stopped, failed, interrupted]}
+        reason: {type: [string, "null"], description: "Why it stopped or failed: person, consent_revoked, settings_changed, a limit (limit_daily, limit_monthly_cost, limit_session_cost, limit_turns, limit_time), or what the assistant ran into. More can be added."}
+        planned: {type: integer, minimum: 0}
+        done: {type: integer, minimum: 0}
+        changed: {type: integer, minimum: 0}
+        started_by: {$ref: "#/components/schemas/MatchActor"}
+        started_at: {type: string, format: date-time}
+        ended_at: {type: [string, "null"], format: date-time}
+        undone_at: {type: [string, "null"], format: date-time}
+    SortingChangeValue:
+      type: object
+      description: "A value and its name, when it is an identifier."
+      required: [value, name]
+      properties:
+        value: {type: string}
+        name: {type: [string, "null"]}
+    SortingChange:
+      type: object
+      description: "A value that a run wrote."
+      required: [transaction_id, field, before, after, source, undone, stands]
+      properties:
+        transaction_id: {$ref: "#/components/schemas/ID"}
+        field: {$ref: "#/components/schemas/SortingField"}
+        before: {type: array, items: {$ref: "#/components/schemas/SortingChangeValue"}}
+        after: {type: array, items: {$ref: "#/components/schemas/SortingChangeValue"}}
+        source: {type: string, description: "The rule (rule:<id>), the commitment (commitment:<id>) or the model."}
+        undone: {type: boolean}
+        stands: {type: boolean, description: "The transaction still holds the value."}
+    SortingUndo:
+      type: object
+      description: "What an undo did."
+      required: [restored, left, removed, kept]
+      properties:
+        restored: {type: integer, minimum: 0, description: "Values written back."}
+        left: {type: integer, minimum: 0, description: "Values changed since, which stay."}
+        removed: {type: integer, minimum: 0, description: "Labels, merchants and spellings of the run that were removed."}
+        kept: {type: integer, minimum: 0, description: "Those that stay because something uses them."}
+    SortingResult:
+      type: object
+      description: "A sorted transaction."
+      required: [id, date, text, amount, title, branch, kind, merchant_id, merchant_name, category_id, category_origin, label_ids, by, rule_id, run_id, said_category_id, said_by, new_merchant, new_label_ids]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        date: {type: string, format: date}
+        text: {type: string, description: "The text of the bank."}
+        amount: {$ref: "#/components/schemas/SignedMoney"}
+        title: {type: [string, "null"]}
+        branch: {type: [string, "null"]}
+        kind: {type: [string, "null"]}
+        merchant_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        merchant_name: {type: [string, "null"]}
+        category_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        category_origin: {type: [string, "null"], enum: [user, rule, model, null]}
+        label_ids: {type: array, items: {$ref: "#/components/schemas/ID"}}
+        by: {$ref: "#/components/schemas/SortingBy"}
+        rule_id: {oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        run_id: {description: "The last run that changed it.", oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        said_category_id: {description: "The automatic category that the person replaced.", oneOf: [{$ref: "#/components/schemas/ID"}, {type: "null"}]}
+        said_by: {description: "Who gave said_category_id: rule or assistant. Null without one, and when it came from the commitment of a confirmed payment.", type: [string, "null"], enum: [rule, assistant, null]}
+        new_merchant: {type: boolean, description: "The run made the merchant."}
+        new_label_ids: {type: array, items: {$ref: "#/components/schemas/ID"}}
+    SortingResults:
+      type: object
+      description: "A month of sorted transactions."
+      required: [month, counts, items, next_cursor]
+      properties:
+        month: {type: string}
+        counts: 
+          type: object
+          required: [transactions, rules, assistant, person, asked]
+          properties:
+            transactions: {type: integer, minimum: 0}
+            rules: {type: integer, minimum: 0}
+            assistant: {type: integer, minimum: 0}
+            person: {type: integer, minimum: 0}
+            asked: {type: integer, minimum: 0}
+        items: {type: array, items: {$ref: "#/components/schemas/SortingResult"}}
+        next_cursor: {type: [string, "null"]}
+    Assistant:
+      type: object
+      description: "The assistant that reads transactions (ADR-0122)."
+      required: [enabled, reason, until, model, credential, key_set, token_set, after_refresh, program, waiting, usage, run]
+      properties:
+        enabled: {type: boolean}
+        reason: {type: string, description: "ready, or why it does not read: off, no_credential, key_unreadable, no_consent, consent_changed, credential_refused, billing, rate_limited, service_unavailable, program_missing, program_failed, unexpected_tools, limit_daily, limit_monthly_cost, unknown. More can be added."}
+        until: {type: [string, "null"], format: date-time}
+        model: {type: string}
+        credential: {type: string, enum: [api_key, oauth_token]}
+        key_set: {type: boolean}
+        token_set: {type: boolean, description: "A token of a Claude account is set on the server."}
+        after_refresh: {type: boolean}
+        program: 
+          type: object
+          required: [version, state]
+          properties:
+            version: {type: [string, "null"]}
+            state: {type: string, enum: [missing, fetching, ready, own]}
+        waiting: 
+          type: object
+          required: [new, old, tried]
+          properties:
+            new: {type: integer, minimum: 0, description: Came since the consent and not read.}
+            old: {type: integer, minimum: 0, description: Came before the consent; they wait for a run a person starts.}
+            tried: {type: integer, minimum: 0, description: Read before and not settled; in neither new nor old.}
+        usage: 
+          type: object
+          description: Transactions sent today and this month, where repeats count, and the month's cost in US dollars as Claude Code reports it. A session without a report counts as its maximum.
+          required: [today, daily_limit, month, monthly_cost, monthly_cost_limit]
+          properties:
+            today: {type: integer, minimum: 0}
+            daily_limit: {type: integer, minimum: 0}
+            month: {type: integer, minimum: 0}
+            monthly_cost: {type: string}
+            monthly_cost_limit: {type: string}
+        run: {oneOf: [{$ref: "#/components/schemas/SortingRun"}, {type: "null"}]}
+    AssistantTerms:
+      type: object
+      description: "What the assistant sends and whether a person agreed."
+      required: [sends, text_version, consent, covers]
+      properties:
+        sends: 
+          type: array
+          items:
+            type: object
+            required: [id, by_program]
+            properties:
+              id: {type: string}
+              by_program: {type: boolean, description: Claude Code adds it by itself.}
+        text_version: {type: integer, minimum: 1}
+        consent: 
+          oneOf:
+            - type: object
+              required: [fields, text_version, granted_by, granted_at]
+              properties:
+                fields: {type: array, items: {type: string}}
+                text_version: {type: integer}
+                granted_by: {$ref: "#/components/schemas/MatchActor"}
+                granted_at: {type: string, format: date-time}
+            - type: "null"
+        covers: {type: boolean, description: "The consent holds for what is sent now."}
+    AssistantOption:
+      type: object
+      description: "An answer to a question."
+      required: [type, id, name]
+      properties:
+        type: {type: string, enum: [category, label, kind, text]}
+        id: {type: [string, "null"]}
+        name: {type: string}
+    AssistantQuestion:
+      type: object
+      description: "A question of the assistant about a transaction."
+      required: [transaction, question, options, asked_at]
+      properties:
+        transaction: {$ref: "#/components/schemas/SortedTransaction"}
+        question: {type: string}
+        options: {type: array, minItems: 2, maxItems: 4, items: {$ref: "#/components/schemas/AssistantOption"}}
+        asked_at: {type: string, format: date-time}
     MatchingRule:
       type: object
       description: |
@@ -12599,7 +15314,7 @@ components:
     BankPurgeDeleted:
       type: object
       description: Bank facts and derived rows deleted for good.
-      required: [accounts, balances, transactions, refresh_runs, merchant_enrichments, derived_assignments, derived_matches]
+      required: [accounts, balances, transactions, refresh_runs, merchant_enrichments, derived_assignments, derived_matches, derived_details]
       properties:
         accounts:
           type: integer
@@ -12629,10 +15344,14 @@ components:
           type: integer
           minimum: 0
           description: Payment-match suggestions only automation touched.
+        derived_details:
+          type: integer
+          minimum: 0
+          description: Titles, branches, kinds and fee links a rule or model set, and what sorting and commitment proposals kept about the transactions.
     BankPurgeRemovedDecisions:
       type: object
       description: The person's own decisions on the deleted data, removed with it.
-      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes]
+      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes, transaction_details]
       properties:
         merchant_decisions:
           type: integer
@@ -12654,6 +15373,10 @@ components:
           type: integer
           minimum: 0
           description: Account purposes a person chose.
+        transaction_details:
+          type: integer
+          minimum: 0
+          description: Titles, branches, kinds and fee links a person set.
     BankPurgeKeptMatches:
       type: object
       description: Payment matches kept as history with an evidence snapshot. They can no longer be changed.
@@ -12695,7 +15418,7 @@ components:
         alerts_resolved:
           type: integer
           minimum: 0
-          description: Open alerts about the connection, resolved.
+          description: Open alerts about the connection, its accounts and their transactions, resolved.
     BankConnectionPurgePreview:
       type: object
       description: What deleting a bank connection would do, as counts (ADR-0111).
@@ -12849,6 +15572,10 @@ components:
             - review_inherited
             - transaction_not_booked
             - password_sign_in_disabled
+            - job_running
+            - job_needs_count
+            - job_not_startable
+            - job_unavailable
             - rates_refresh_unavailable
             - nothing_outstanding
             - deferral_plan_exists
@@ -12861,6 +15588,16 @@ components:
             - bank_application_name_in_use
             - definition_archived
             - definition_in_use
+            - sorting_rule_conflict
+            - sorting_rule_in_use
+            - sorting_run_active
+            - sorting_run_ended
+            - nothing_to_sort
+            - already_undone
+            - changed_since
+            - assistant_not_ready
+            - assistant_consent_changed
+            - question_answered
             - duplicate_name
             - merchant_alias_taken
             - merchant_archived
@@ -12896,6 +15633,11 @@ components:
           $ref: "#/components/schemas/Reconciliation"
         reclassification:
           $ref: "#/components/schemas/Reclassification"
+        sorting_rules:
+          type: array
+          description: With sorting_rule_conflict the rule that sets something else for the same payments; with sorting_rule_in_use the rules that use the merchant; with definition_in_use those that use the category or label.
+          items:
+            $ref: "#/components/schemas/SortingRuleRef"
     ModelRef:
       type: object
       description: The provider and model that said something.
@@ -13068,24 +15810,92 @@ components:
           format: date-time
         version:
           $ref: "#/components/schemas/Version"
+    AlertKindName:
+      type: string
+      enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
+    AlertKind:
+      type: object
+      description: One kind of alert as it stands (ADR-0125).
+      required: [kind, group, title, raised, template, cleared, unit, value, amount, currency, enabled, pulse, available, last_checked_at, next_check_at, open]
+      properties:
+        kind:
+          $ref: "#/components/schemas/AlertKindName"
+        group:
+          type: string
+          enum: [money, commitments, banks_and_ledger]
+        title:
+          type: string
+        raised:
+          type: string
+          description: When it is raised, with the setting written in.
+        template:
+          type: string
+          description: The same sentence with {value} where the setting goes, for a form that sets it there.
+        cleared:
+          type: string
+          description: When it goes away by itself.
+        unit:
+          type: [string, "null"]
+          enum: [days, hours, percent, times, amount, null]
+          description: What the kind's one value counts, which is also the name of its setting; null when it has none.
+        value:
+          type: [integer, "null"]
+        amount:
+          type: [string, "null"]
+          description: The threshold of a kind whose value is an amount.
+        currency:
+          type: [string, "null"]
+        enabled:
+          type: boolean
+        pulse:
+          type: boolean
+          description: Whether a newly raised alert is also sent to Pulse.
+        available:
+          type: boolean
+          description: False while what the kind watches is not there, so nothing is checked.
+        last_checked_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null when the kind was not checked since the server started.
+        next_check_at:
+          type: [string, "null"]
+          format: date-time
+          description: The next scheduled check; a bank refresh that stores something checks sooner.
+        open:
+          type: integer
+          minimum: 0
     Alert:
       type: object
       description: An in-app alert. message is Ledger's own deterministic text; model_text is optional, labelled extra wording.
-      required: [id, kind, object_type, object_id, facts, message, model_text, state, created_at, closed_at, version]
+      required: [id, kind, object_type, object_id, facts, message, subject, model_text, state, created_at, closed_at, version]
       properties:
+        subject:
+          description: What the alert is about, named for a person; null when there is nothing to name or the caller lacks the grant that shows the name elsewhere. Read when the alert is, never stored with it.
+          oneOf:
+            - type: "null"
+            - type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string }
+                commitment_id: { type: string, description: The commitment of a commitment or occurrence alert. }
+                every_months: { type: integer, description: How often a proposed recurring cost repeats. }
+                logo_url: { type: string }
+                icon: { type: string }
+                color: { type: string }
         id:
           $ref: "#/components/schemas/ID"
         kind:
           type: string
-          enum: [consent_expiring, commitment_amount_changed, unmatched_overdue]
+          enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
         object_type:
           type: string
-          enum: [bank_connection, commitment, occurrence]
+          enum: [bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job]
         object_id:
           type: string
         facts:
           type: object
-          description: Exact values as text, with their currencies (a currency change is shown as itself, never converted).
+          description: Exact values as text, with their currencies (a currency change is shown as itself, never converted). Empty without the grant of what the alert is about (see listAlerts).
           additionalProperties:
             type: string
         message:
@@ -13259,7 +16069,7 @@ components:
     TransactionCounts:
       type: object
       description: How many transactions a set of list filters selects (ADR-0099).
-      required: [total, pending, suggested, unmatched, matches_redacted, own_transfer, possible_own_transfer]
+      required: [total, pending, suggested, unmatched, matches_redacted, own_transfer, possible_own_transfer, own_transfer_left_out]
       properties:
         total: {type: integer, minimum: 0}
         pending: {type: integer, minimum: 0, description: Booking status pending.}
@@ -13267,14 +16077,167 @@ components:
         unmatched: {type: [integer, "null"], minimum: 0, description: Match state unmatched; null without commitments:read.}
         matches_redacted: {type: boolean, description: True when the caller lacks commitments:read, so suggested and unmatched are null.}
         own_transfer: {type: integer, minimum: 0, description: Marked own_transfer by the person.}
-        possible_own_transfer: {type: integer, minimum: 0, description: One side of a possible transfer (a suggestion only).}
+        possible_own_transfer: {type: integer, minimum: 0, description: Still counted and may be an own transfer (a suggestion only).}
+        own_transfer_left_out: {type: integer, minimum: 0, description: Left out of the money figures as moves between own accounts.}
+    PaletteColor:
+      type: string
+      description: A color of the design system's palette. The name is stored; what it looks like depends on the theme.
+      enum: [slate, red, orange, amber, lime, green, teal, cyan, blue, indigo, violet, pink]
+    IconName:
+      type: [string, "null"]
+      maxLength: 100
+      pattern: "^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*$"
+      description: An Iconify icon as set:name, such as mdi:basket, or null. Only the name is stored.
+    TransactionKind:
+      type: string
+      enum: [purchase, refund, fee, cash, own_transfer, transfer, income, interest]
+    TransactionReading:
+      type: string
+      description: |
+        Where the assistant stands with a transaction (ADR-0122): waiting to be read, read, asked (it has an open question),
+        unsure, failed, or off while the assistant is off and has not read it.
+      enum: [waiting, read, asked, unsure, failed, "off"]
+    ShownText:
+      type: object
+      required: [value, origin, source, inherited]
+      properties:
+        value: {type: string}
+        origin:
+          type: string
+          enum: [user, rule, model, fallback]
+          description: Who gave it. fallback is a title made from the bank's text on read; nothing is stored.
+        source: {type: string, description: "The rule or session of an automatic origin, else empty."}
+        inherited: {type: boolean, description: True when it was set on the pending transaction this one replaced.}
+    TransactionPresentation:
+      type: object
+      description: |
+        How a transaction is shown (ADR-0121), kept apart from the bank's own members, with where each value came from. title, branch,
+        merchant and question derive from bank text and are null without banking:read and merchants:read (redacted says so); category
+        and labels are null and empty without organisation:read.
+      required: [redacted, title, branch, kind, merchant, category, labels, fee_of, fees, reading, question]
+      properties:
+        redacted: {type: boolean}
+        title:
+          oneOf:
+            - $ref: "#/components/schemas/ShownText"
+            - type: "null"
+        branch:
+          oneOf:
+            - $ref: "#/components/schemas/ShownText"
+            - type: "null"
+        kind:
+          description: What sort of payment it is, a TransactionKind value.
+          oneOf:
+            - $ref: "#/components/schemas/ShownText"
+            - type: "null"
+        merchant:
+          oneOf:
+            - type: object
+              required: [id, name, logo_url, origin, source]
+              properties:
+                id:
+                  description: Null for a name no merchant record has.
+                  oneOf:
+                    - $ref: "#/components/schemas/ID"
+                    - type: "null"
+                name: {type: string}
+                logo_url: {type: [string, "null"], description: Ledger's own address of the stored logo.}
+                origin: {type: string, enum: [user, model, lookup], description: lookup is a merchant source.}
+                source: {type: string}
+            - type: "null"
+        category:
+          oneOf:
+            - type: object
+              required: [id, name, parent_name, color, icon, origin, source, inherited]
+              properties:
+                id: {$ref: "#/components/schemas/ID"}
+                name: {type: string}
+                parent_name: {type: [string, "null"]}
+                color: {$ref: "#/components/schemas/PaletteColor"}
+                icon: {$ref: "#/components/schemas/IconName"}
+                origin: {$ref: "#/components/schemas/AssignmentOrigin"}
+                source: {type: string}
+                inherited: {type: boolean}
+            - type: "null"
+        labels:
+          type: array
+          items:
+            type: object
+            required: [id, name, color, icon, origin, source, inherited]
+            properties:
+              id: {$ref: "#/components/schemas/ID"}
+              name: {type: string}
+              color: {$ref: "#/components/schemas/PaletteColor"}
+              icon: {$ref: "#/components/schemas/IconName"}
+              origin: {$ref: "#/components/schemas/AssignmentOrigin"}
+              source: {type: string}
+              inherited: {type: boolean}
+        fee_of:
+          description: The payment this transaction is a fee of; null when nothing is known, id null when a person said it belongs to none.
+          oneOf:
+            - type: object
+              required: [id, origin, source, inherited]
+              properties:
+                id:
+                  oneOf:
+                    - $ref: "#/components/schemas/ID"
+                    - type: "null"
+                origin: {$ref: "#/components/schemas/AssignmentOrigin"}
+                source: {type: string}
+                inherited: {type: boolean}
+            - type: "null"
+        fees:
+          type: array
+          description: The transactions that are fees of this one.
+          items: {$ref: "#/components/schemas/ID"}
+        reading: {$ref: "#/components/schemas/TransactionReading"}
+        question:
+          description: The assistant's open question to the person, or null.
+          oneOf:
+            - type: object
+              required: [text, options]
+              properties:
+                text: {type: string}
+                options:
+                  type: array
+                  description: The offered answers, each a category, a label, a kind or a text.
+                  items:
+                    type: object
+                    properties:
+                      category_id: {$ref: "#/components/schemas/ID"}
+                      label_id: {$ref: "#/components/schemas/ID"}
+                      name: {type: string, description: The category's or label's name.}
+                      kind: {$ref: "#/components/schemas/TransactionKind"}
+                      text: {type: string}
+            - type: "null"
+    TransactionPresented:
+      type: object
+      required: [transaction_id, presentation]
+      properties:
+        transaction_id: {$ref: "#/components/schemas/ID"}
+        presentation: {$ref: "#/components/schemas/TransactionPresentation"}
+    MerchantLogo:
+      type: object
+      required: [merchant_id, status, domain, source, logo_url, checked_at]
+      properties:
+        merchant_id: {$ref: "#/components/schemas/ID"}
+        status: {type: string, enum: [stored, none, failed, removed], description: "none means logo.dev has no logo for the website."}
+        domain: {type: string}
+        source: {type: string}
+        logo_url: {type: [string, "null"]}
+        checked_at:
+          type: string
+          format: date-time
+          description: |
+            When the logo was last looked up. When the 90-day check of a stored picture fails, it is
+            set back so that the next check is a day later.
     Transaction:
       type: object
       description: |
         A bank transaction as the provider reported it (ADR-0081), apart from
         everything the person decided about it. Raw provider payloads, the dedupe
         key and session references are never returned.
-      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, matches_redacted, transfer_mark, possible_own_transfer, category, category_redacted, links]
+      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, matches_redacted, transfer_mark, possible_own_transfer, own_transfer_left_out, category, category_redacted, presentation, links]
       properties:
         source: {type: string, enum: [bank]}
         id: {$ref: "#/components/schemas/ID"}
@@ -13358,7 +16321,11 @@ components:
                 by: {$ref: "#/components/schemas/MatchActor"}
                 decided_at: {type: string, format: date-time}
             - type: "null"
-        possible_own_transfer: {type: boolean, description: "True when the transaction is one side of a possible transfer as the cash flow pairs them: a suggestion for the person to check, never a mark. Always false once marked."}
+        possible_own_transfer: {type: boolean, description: "True when the transaction still counts and may be an own transfer: a suggestion for the person to check, never a mark. Always false once marked."}
+        own_transfer_left_out:
+          type: [string, "null"]
+          enum: [mark, person, assistant, null]
+          description: Who left the transaction out of money in, money out and spending as a move between own accounts (the person's mark; the person's kind of payment and the other side; the assistant's kind and the other side); null when it counts.
         category:
           description: The effective category (the transaction's own, else what it inherits from the pending transaction it replaced); null when none, or when the caller lacks organisation:read.
           oneOf:
@@ -13369,6 +16336,8 @@ components:
                 name: {type: string}
             - type: "null"
         category_redacted: {type: boolean, description: True when the caller lacks organisation:read, so category is null.}
+        presentation:
+          $ref: "#/components/schemas/TransactionPresentation"
         links:
           type: object
           required: [self, payment_matches, merchant]

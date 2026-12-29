@@ -183,8 +183,19 @@ the server again. Three rules apply to every recipe:
 
 ### Containers
 
-The examples use the image `docker.io/aurimasniekis/ledger:0.1.7` and a named volume `ledger-data` mounted at `/data`,
+The examples use the image `docker.io/aurimasniekis/ledger:0.1.8` and a named volume `ledger-data` mounted at `/data`,
 with the key file from [install](https://aurimasniekis.github.io/go-ledger/guide/install). Use the names from your own `docker run`.
+
+**Limits for the container.** With the assistant on ([ADR-0122](decisions/0122-assistant.md)), Ledger starts Claude Code as a
+second program. It runs as the same user as Ledger and has no file, shell or web tool, but a flaw in it could reach what that
+user can reach, the database file included. The container is the last limit, so give it only what it needs:
+
+```sh
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --memory 2g --pids-limit 512
+```
+
+Add these to `docker run`. The program is stored in `claude/` beside the database (about 340 MB on the data volume). It reaches
+`downloads.claude.ai` once for each version and `api.anthropic.com` when it runs; nothing else is needed for it.
 
 **First administrator, before the first start.** Create the administrator with a one-shot container on the same volume, then
 start the server. Nothing is running yet, so there is no downtime:
@@ -197,7 +208,7 @@ printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.7 \
+  docker.io/aurimasniekis/ledger:0.1.8 \
   auth set-password --create administrator alice
 unset PASSWORD
 docker run -d --name ledger \
@@ -206,7 +217,7 @@ docker run -d --name ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.7
+  docker.io/aurimasniekis/ledger:0.1.8
 ```
 
 **Later host commands** (break-glass, a token, settings): stop the server, run the one-shot against its volumes, then start it.
@@ -217,7 +228,7 @@ docker stop -t 60 ledger
 docker run --rm -i --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.7 \
+  docker.io/aurimasniekis/ledger:0.1.8 \
   auth reset-2fa alice
 docker start ledger
 ```
@@ -229,7 +240,7 @@ docker stop -t 60 ledger
 docker run --rm --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.7 \
+  docker.io/aurimasniekis/ledger:0.1.8 \
   token create --grant commitments:read --expires 2160h alice | your-secret-store put ledger-token
 docker start ledger
 ```
@@ -245,7 +256,7 @@ The same recipes with Docker Compose. The service is named `ledger`; this `compo
 ```yaml
 services:
   ledger:
-    image: docker.io/aurimasniekis/ledger:0.1.7
+    image: docker.io/aurimasniekis/ledger:0.1.8
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

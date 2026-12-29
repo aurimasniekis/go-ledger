@@ -154,9 +154,15 @@ type BankTransaction struct {
 	// the type's comment.
 	TransferMark        *BankTransactionTransferMark `json:"transfer_mark"`
 	PossibleOwnTransfer bool                         `json:"possible_own_transfer"`
-	Category            *BankTransactionCategory     `json:"category"`
-	CategoryRedacted    bool                         `json:"category_redacted"`
-	Links               BankTransactionLinks         `json:"links"`
+	// OwnTransferLeftOut is "mark", "person" or "assistant", nil when the
+	// transaction is not left out as an own transfer.
+	OwnTransferLeftOut *string                  `json:"own_transfer_left_out"`
+	Category           *BankTransactionCategory `json:"category"`
+	CategoryRedacted   bool                     `json:"category_redacted"`
+	// Presentation is how the transaction is shown, apart from the bank's own
+	// members.
+	Presentation TransactionPresentation `json:"presentation"`
+	Links        BankTransactionLinks    `json:"links"`
 }
 
 // BankTransactionCounts counts the transactions a [BankTransactionFilter]
@@ -170,6 +176,7 @@ type BankTransactionCounts struct {
 	MatchesRedacted     bool `json:"matches_redacted"`
 	OwnTransfer         int  `json:"own_transfer"`
 	PossibleOwnTransfer int  `json:"possible_own_transfer"`
+	OwnTransferLeftOut  int  `json:"own_transfer_left_out"`
 }
 
 func addBool(q url.Values, key string, v *bool) {
@@ -406,16 +413,34 @@ type BankTransactionFilter struct {
 	// possible (one side of a possible transfer) transactions.
 	Transfers []string
 	// CategoryIDs keeps transactions whose effective category is one of them
-	// or a child of one (needs organisation:read).
+	// or a child of one; "none" keeps those without (needs organisation:read).
 	CategoryIDs []string
+	// LabelIDs keeps transactions carrying any of these labels (needs
+	// organisation:read).
+	LabelIDs []string
+	// Kinds keeps transactions of these kinds, such as fee or refund.
+	Kinds []string
+	// Readings keeps transactions by where the assistant stands with them:
+	// waiting, read, asked, unsure, failed or off.
+	Readings []string
+	// Origins keeps transactions with a value from user, rule or model (needs
+	// organisation:read).
+	Origins []string
+	// Counted keeps what the cash flow counts (true) or the others (false).
+	Counted *bool
+	// SetApart keeps cash payments (true) or the others (false).
+	SetApart *bool
+	// Currency keeps the amounts in this currency.
+	Currency string
 	// Countable keeps the transactions that count as a payment (booked, still reported and not superseded) when true, the others when false; nil keeps both (ADR-0105).
 	Countable *bool
 	// MerchantIDs keeps transactions whose resolved merchant is one of these
 	// merchant records (needs merchants:read). Newest first, it is a
 	// merchant's recent transactions.
 	MerchantIDs []string
-	// Search keeps transactions whose description or counterparty contains
-	// it, ignoring case (needs banking:read). It is bank text: do not log it.
+	// Search keeps transactions whose description, counterparty, shown title
+	// or branch, or merchant (needs merchants:read) contains it, ignoring case
+	// (needs banking:read). It is bank text: do not log it.
 	Search string
 }
 
@@ -431,6 +456,13 @@ func (f BankTransactionFilter) filters(q url.Values) {
 	addAll(q, "match_state", f.MatchStates)
 	addAll(q, "transfer", f.Transfers)
 	addAll(q, "category_id", f.CategoryIDs)
+	addAll(q, "label_id", f.LabelIDs)
+	addAll(q, "kind", f.Kinds)
+	addAll(q, "reading", f.Readings)
+	addAll(q, "origin", f.Origins)
+	addBool(q, "counted", f.Counted)
+	addBool(q, "set_apart", f.SetApart)
+	setIf(q, "currency", f.Currency)
 	addAll(q, "merchant_id", f.MerchantIDs)
 	setIf(q, "q", f.Search)
 }

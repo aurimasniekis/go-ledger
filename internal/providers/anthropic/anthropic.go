@@ -163,16 +163,22 @@ func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Res
 //     conservatively not retried without the explicit header (unverified);
 //   - 400, 401, 402, 403, 404, 413 and 422 are rejections.
 //
-// The body is only inspected for the spend-cap code and never put in the
-// message.
+// A rejection names its reason only where the documentation gives one: 401
+// is the key (authentication_error), 403 the key's permissions
+// (permission_error), 402 billing_error and the coded 429 a spend limit, a 404
+// not_found_error on this fixed path the model, and 400, 413 and 422 the
+// request. A spend limit the operator set themselves answers 400 like any bad
+// request and cannot be told apart without reading the message.
+//
+// The body is only inspected for those codes and never put in the message.
 func (c *Client) statusError(resp *http.Response, body []byte) error {
-	pe := &decisions.ProviderError{Message: "HTTP " + strconv.Itoa(resp.StatusCode)}
+	pe := &decisions.ProviderError{Message: "HTTP " + strconv.Itoa(resp.StatusCode), Status: resp.StatusCode}
 	should := strings.ToLower(strings.TrimSpace(resp.Header.Get("x-should-retry")))
 	switch resp.StatusCode {
 	case http.StatusRequestTimeout, http.StatusTooManyRequests, 529:
 		pe.Kind = decisions.KindRetryable
 		if resp.StatusCode == http.StatusTooManyRequests && isSpendCap(body) {
-			pe.Kind = decisions.KindRejected
+			pe.Kind, pe.Refusal = decisions.KindRejected, decisions.RefusalSpendLimit
 			break
 		}
 		if should == "false" {
@@ -188,11 +194,32 @@ func (c *Client) statusError(resp *http.Response, body []byte) error {
 		}
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusNotFound,
 		http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
-		pe.Kind = decisions.KindRejected
+		pe.Kind, pe.Refusal = decisions.KindRejected, refusal(resp.StatusCode, body)
 	default:
 		pe.Kind = decisions.KindUnavailable
 	}
 	return pe
+}
+
+func refusal(status int, body []byte) decisions.Refusal {
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return decisions.RefusalKey
+	case http.StatusPaymentRequired:
+		return decisions.RefusalSpendLimit
+	case http.StatusNotFound:
+		var e struct {
+			Error struct {
+				Type string `json:"type"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(body, &e) == nil && e.Error.Type == "not_found_error" {
+			return decisions.RefusalModelNotFound
+		}
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return decisions.RefusalRequest
+	}
+	return decisions.RefusalOther
 }
 
 // isSpendCap reports the documented 429 for the monthly spend cap.

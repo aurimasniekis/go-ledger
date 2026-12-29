@@ -84,6 +84,14 @@ type Principal struct {
 	// Reporting is the reporting context: the effective zone, the reporting
 	// currency (nil when none is set) and today's date in that zone.
 	Reporting Reporting `json:"reporting"`
+	// Appearance is what every page needs to draw itself.
+	Appearance Appearance `json:"appearance"`
+}
+
+// Appearance is what a page needs to draw itself. Icons says whether a browser
+// may fetch icon drawings.
+type Appearance struct {
+	Icons bool `json:"icons"`
 }
 
 // Reporting is the reporting context of GET /me.
@@ -779,15 +787,17 @@ type BankPurgeDeleted struct {
 	MerchantEnrichments int `json:"merchant_enrichments"`
 	DerivedAssignments  int `json:"derived_assignments"`
 	DerivedMatches      int `json:"derived_matches"`
+	DerivedDetails      int `json:"derived_details"`
 }
 
 // BankPurgeRemovedDecisions counts the person's decisions removed with them.
 type BankPurgeRemovedDecisions struct {
-	MerchantDecisions int `json:"merchant_decisions"`
-	Assignments       int `json:"assignments"`
-	BucketMembers     int `json:"bucket_members"`
-	TransferMarks     int `json:"transfer_marks"`
-	AccountPurposes   int `json:"account_purposes"`
+	MerchantDecisions  int `json:"merchant_decisions"`
+	Assignments        int `json:"assignments"`
+	BucketMembers      int `json:"bucket_members"`
+	TransferMarks      int `json:"transfer_marks"`
+	AccountPurposes    int `json:"account_purposes"`
+	TransactionDetails int `json:"transaction_details"`
 }
 
 // BankPurgeKeptMatches counts the payment matches kept with an evidence
@@ -1049,6 +1059,9 @@ type Attention struct {
 		Kind  string `json:"kind"`
 		Count int    `json:"count"`
 	} `json:"alerts_open"`
+	// AssistantQuestions are the assistant's open questions; it needs
+	// sorting:read.
+	AssistantQuestions *int `json:"assistant_questions"`
 	// Connections needs connections:read.
 	Connections *struct {
 		NeedsAction     int `json:"needs_action"`

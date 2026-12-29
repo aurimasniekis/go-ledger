@@ -710,7 +710,7 @@ function Converted({ c, accounts, hasLine, balancesShown, staleAfter, canSeeRate
         {canSeeRates && (
           <p className="text-xs text-muted-foreground" data-testid="outlook-rates-link">
             See all{' '}
-            <Link to="/rates" className="font-medium text-link underline">
+            <Link to="/settings/exchange-rates" className="font-medium text-link underline">
               cached exchange rates
             </Link>{' '}
             and when they were retrieved.
@@ -771,7 +771,7 @@ function Converted({ c, accounts, hasLine, balancesShown, staleAfter, canSeeRate
       {canSeeRates && (
         <p className="text-xs text-muted-foreground" data-testid="outlook-rates-link">
           Every rate used above shows its date and age. See all{' '}
-          <Link to="/rates" className="font-medium text-link underline">
+          <Link to="/settings/exchange-rates" className="font-medium text-link underline">
             cached exchange rates
           </Link>{' '}
           and when they were retrieved.

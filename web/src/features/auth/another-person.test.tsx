@@ -482,7 +482,7 @@ describe('after this person signed out here, the next one may be anybody', () =>
           'GET /api/v1/users': ok({ items: [alice, other], next_cursor: null }),
           ['PATCH /api/v1/users/' + alice.id]: () => ((state.live = false), ok({ ...alice, disabled: true, version: 2 })),
         })
-        render(<App history={createMemoryHistory({ initialEntries: ['/admin/users'] })} client={makeQueryClient()} />)
+        render(<App history={createMemoryHistory({ initialEntries: ['/settings/users'] })} client={makeQueryClient()} />)
         const user = userEvent.setup()
         const trigger = await screen.findByRole('button', { name: 'Actions for alice' })
         await waitClickable(trigger)

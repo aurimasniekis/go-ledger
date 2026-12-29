@@ -91,8 +91,8 @@ var (
 	opResetBankAccountPurposeCounting = operation{ID: "resetBankAccountPurposeCounting", Method: http.MethodDelete, Path: "/bank-account-purposes/{purpose}"}
 	opResetBankAccountPurpose         = operation{ID: "resetBankAccountPurpose", Method: http.MethodDelete, Path: "/bank-accounts/{id}/purpose"}
 	opListBankAccountBalances         = operation{ID: "listBankAccountBalances", Method: http.MethodGet, Path: "/bank-accounts/{id}/balances", Query: []string{"limit", "cursor", "order", "type", "obtained_at[gte]", "obtained_at[lt]"}}
-	opListTransactions                = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "merchant_id", "countable", "q"}}
-	opCountTransactions               = operation{ID: "countTransactions", Method: http.MethodGet, Path: "/transactions/counts", Query: []string{"account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "merchant_id", "countable", "q"}}
+	opListTransactions                = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "label_id", "kind", "reading", "origin", "counted", "set_apart", "currency", "merchant_id", "countable", "q"}}
+	opCountTransactions               = operation{ID: "countTransactions", Method: http.MethodGet, Path: "/transactions/counts", Query: []string{"account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "label_id", "kind", "reading", "origin", "counted", "set_apart", "currency", "merchant_id", "countable", "q"}}
 	opGetTransaction                  = operation{ID: "getTransaction", Method: http.MethodGet, Path: "/transactions/{id}"}
 	opListBankConns                   = operation{ID: "listBankConnections", Method: http.MethodGet, Path: "/bank-connections", Query: []string{"limit", "cursor"}}
 	opStartBankConn                   = operation{ID: "startBankConnection", Method: http.MethodPost, Path: "/bank-connections"}
@@ -143,7 +143,7 @@ var (
 	opGetObjectOrg        = operation{ID: "getObjectOrganisation", Method: http.MethodGet, Path: "/organisation/{object_type}/{object_id}"}
 	opSetObjectCategory   = operation{ID: "setObjectCategory", Method: http.MethodPut, Path: "/organisation/{object_type}/{object_id}/category"}
 	opResetObjectCategory = operation{ID: "resetObjectCategory", Method: http.MethodDelete, Path: "/organisation/{object_type}/{object_id}/category"}
-	opAddObjectLabel      = operation{ID: "addObjectLabel", Method: http.MethodPut, Path: "/organisation/{object_type}/{object_id}/labels/{label_id}"}
+	opAddObjectLabel      = operation{ID: "addObjectLabel", Method: http.MethodPut, Path: "/organisation/{object_type}/{object_id}/labels/{label_id}", Query: []string{"restore"}}
 	opRemoveObjectLabel   = operation{ID: "removeObjectLabel", Method: http.MethodDelete, Path: "/organisation/{object_type}/{object_id}/labels/{label_id}"}
 
 	// Merchants (tasks E1, E2, M1, E3; ADR-0051, ADR-0054, ADR-0058).
@@ -165,11 +165,56 @@ var (
 	// Monthly view (task C4, ADR-0034, ADR-0096).
 	opGetMonthSummary = operation{ID: "getOccurrencesSummary", Method: http.MethodGet, Path: "/occurrences/summary", Query: []string{"category_id", "label_id", "month"}}
 
+	// Sorting and the assistant (ADR-0122, ADR-0123).
+	opListSortingRules         = operation{ID: "listSortingRules", Method: http.MethodGet, Path: "/sorting-rules", Query: []string{"limit", "cursor", "merchant_id", "category_id"}}
+	opCreateSortingRule        = operation{ID: "createSortingRule", Method: http.MethodPost, Path: "/sorting-rules"}
+	opPreviewSortingRules      = operation{ID: "previewSortingRules", Method: http.MethodPost, Path: "/sorting-rules/preview"}
+	opListSortingRuleProposals = operation{ID: "listSortingRuleProposals", Method: http.MethodGet, Path: "/sorting-rules/proposals"}
+	opGetSortingRule           = operation{ID: "getSortingRule", Method: http.MethodGet, Path: "/sorting-rules/{id}"}
+	opUpdateSortingRule        = operation{ID: "updateSortingRule", Method: http.MethodPatch, Path: "/sorting-rules/{id}"}
+	opDeleteSortingRule        = operation{ID: "deleteSortingRule", Method: http.MethodDelete, Path: "/sorting-rules/{id}"}
+	opPreviewSortingRun        = operation{ID: "previewSortingRun", Method: http.MethodPost, Path: "/sorting-runs/preview"}
+	opStartSortingRun          = operation{ID: "startSortingRun", Method: http.MethodPost, Path: "/sorting-runs"}
+	opListSortingRuns          = operation{ID: "listSortingRuns", Method: http.MethodGet, Path: "/sorting-runs", Query: []string{"limit", "cursor", "kind"}}
+	opGetSortingRun            = operation{ID: "getSortingRun", Method: http.MethodGet, Path: "/sorting-runs/{id}"}
+	opListSortingRunChanges    = operation{ID: "listSortingRunChanges", Method: http.MethodGet, Path: "/sorting-runs/{id}/changes", Query: []string{"limit", "cursor"}}
+	opStopSortingRun           = operation{ID: "stopSortingRun", Method: http.MethodPost, Path: "/sorting-runs/{id}/stop"}
+	opUndoSortingRun           = operation{ID: "undoSortingRun", Method: http.MethodPost, Path: "/sorting-runs/{id}/undo"}
+	opListSortingResults       = operation{ID: "listSortingResults", Method: http.MethodGet, Path: "/sorting-results", Query: []string{"limit", "cursor", "month", "by"}}
+	opGetAssistant             = operation{ID: "getAssistant", Method: http.MethodGet, Path: "/assistant"}
+	opGetAssistantConsent      = operation{ID: "getAssistantConsent", Method: http.MethodGet, Path: "/assistant/consent"}
+	opGrantAssistantConsent    = operation{ID: "grantAssistantConsent", Method: http.MethodPost, Path: "/assistant/consent"}
+	opRevokeAssistantConsent   = operation{ID: "revokeAssistantConsent", Method: http.MethodPost, Path: "/assistant/consent/revoke"}
+	opListAssistantQuestions   = operation{ID: "listAssistantQuestions", Method: http.MethodGet, Path: "/assistant/questions", Query: []string{"limit", "cursor", "transaction_id"}}
+	opAnswerAssistantQuestion  = operation{ID: "answerAssistantQuestion", Method: http.MethodPost, Path: "/transactions/{id}/question/answer"}
+
 	// Cash flow and own-transfer marks (task B6a, ADR-0088).
+	opGetSpending       = operation{ID: "getSpending", Method: http.MethodGet, Path: "/spending", Query: []string{"from", "to", "group_by", "account_id", "currency", "category_id", "label_id", "merchant_id"}}
+	opListBudgets       = operation{ID: "listBudgets", Method: http.MethodGet, Path: "/budgets", Query: []string{"limit", "cursor", "month"}}
+	opCreateBudget      = operation{ID: "createBudget", Method: http.MethodPost, Path: "/budgets"}
+	opGetBudget         = operation{ID: "getBudget", Method: http.MethodGet, Path: "/budgets/{id}"}
+	opUpdateBudget      = operation{ID: "updateBudget", Method: http.MethodPatch, Path: "/budgets/{id}"}
+	opDeleteBudget      = operation{ID: "deleteBudget", Method: http.MethodDelete, Path: "/budgets/{id}"}
+	opGetRecurringCosts = operation{ID: "getRecurringCosts", Method: http.MethodGet, Path: "/recurring-costs", Query: []string{"group_by"}}
+	opGetContract       = operation{ID: "getCommitmentContract", Method: http.MethodGet, Path: "/commitments/{id}/contract"}
+	opSetContract       = operation{ID: "setCommitmentContract", Method: http.MethodPut, Path: "/commitments/{id}/contract"}
+	opDeleteContract    = operation{ID: "deleteCommitmentContract", Method: http.MethodDelete, Path: "/commitments/{id}/contract"}
+	opListProposals     = operation{ID: "listCommitmentProposals", Method: http.MethodGet, Path: "/commitment-proposals", Query: []string{"limit", "cursor", "state"}}
+	opAcceptProposal    = operation{ID: "acceptCommitmentProposal", Method: http.MethodPost, Path: "/commitment-proposals/{id}/accept"}
+	opDismissProposal   = operation{ID: "dismissCommitmentProposal", Method: http.MethodPost, Path: "/commitment-proposals/{id}/dismiss"}
 	opGetCashFlow       = operation{ID: "getCashFlow", Method: http.MethodGet, Path: "/cash-flow", Query: []string{"month"}}
 	opGetTransferMark   = operation{ID: "getTransactionTransferMark", Method: http.MethodGet, Path: "/transactions/{id}/transfer-mark"}
 	opSetTransferMark   = operation{ID: "setTransactionTransferMark", Method: http.MethodPut, Path: "/transactions/{id}/transfer-mark", Query: []string{"removed_version"}}
 	opClearTransferMark = operation{ID: "clearTransactionTransferMark", Method: http.MethodDelete, Path: "/transactions/{id}/transfer-mark"}
+
+	// How a transaction is shown and merchant logos (ADR-0121).
+	opSetTransactionDetail   = operation{ID: "setTransactionDetail", Method: http.MethodPut, Path: "/transactions/{id}/details/{field}"}
+	opResetTransactionDetail = operation{ID: "resetTransactionDetail", Method: http.MethodDelete, Path: "/transactions/{id}/details/{field}"}
+	opSetTransactionFeeOf    = operation{ID: "setTransactionFeeOf", Method: http.MethodPut, Path: "/transactions/{id}/fee-of"}
+	opResetTransactionFeeOf  = operation{ID: "resetTransactionFeeOf", Method: http.MethodDelete, Path: "/transactions/{id}/fee-of"}
+	opGetMerchantLogo        = operation{ID: "getMerchantLogo", Method: http.MethodGet, Path: "/merchants/{id}/logo", Query: []string{"v"}}
+	opDeleteMerchantLogo     = operation{ID: "deleteMerchantLogo", Method: http.MethodDelete, Path: "/merchants/{id}/logo"}
+	opRefreshMerchantLogo    = operation{ID: "refreshMerchantLogo", Method: http.MethodPost, Path: "/merchants/{id}/logo/refresh"}
 
 	// Decision tasks (task L6c, ADR-0065).
 	opListSuggestions       = operation{ID: "listSuggestions", Method: http.MethodGet, Path: "/suggestions", Query: []string{"limit", "cursor", "state", "task", "object_type", "object_id"}}
@@ -182,9 +227,17 @@ var (
 	opGetDecisionConsent    = operation{ID: "getDecisionConsent", Method: http.MethodGet, Path: "/decision-consents/{id}"}
 	opGrantDecisionConsent  = operation{ID: "grantDecisionConsent", Method: http.MethodPost, Path: "/decision-consents"}
 	opRevokeDecisionConsent = operation{ID: "revokeDecisionConsent", Method: http.MethodPost, Path: "/decision-consents/{id}/revoke"}
+	opListAlertKinds        = operation{ID: "listAlertKinds", Method: http.MethodGet, Path: "/alert-kinds"}
 	opListAlerts            = operation{ID: "listAlerts", Method: http.MethodGet, Path: "/alerts", Query: []string{"limit", "cursor", "state", "kind", "object_type", "object_id"}}
 	opGetAlert              = operation{ID: "getAlert", Method: http.MethodGet, Path: "/alerts/{id}"}
 	opDismissAlert          = operation{ID: "dismissAlert", Method: http.MethodPost, Path: "/alerts/{id}/dismiss"}
+
+	opListJobs        = operation{ID: "listJobs", Method: http.MethodGet, Path: "/jobs", Query: []string{"limit", "cursor"}}
+	opGetJob          = operation{ID: "getJob", Method: http.MethodGet, Path: "/jobs/{job}"}
+	opListJobRuns     = operation{ID: "listJobRuns", Method: http.MethodGet, Path: "/jobs/{job}/runs", Query: []string{"limit", "cursor", "subject"}}
+	opStartJob        = operation{ID: "startJob", Method: http.MethodPost, Path: "/jobs/{job}/runs"}
+	opGetJobRun       = operation{ID: "getJobRun", Method: http.MethodGet, Path: "/job-runs/{id}"}
+	opListJobRunLines = operation{ID: "listJobRunLines", Method: http.MethodGet, Path: "/job-runs/{id}/lines", Query: []string{"limit", "cursor"}}
 
 	opListSettings         = operation{ID: "listSettings", Method: http.MethodGet, Path: "/settings"}
 	opGetDeploymentSetting = operation{ID: "getDeploymentSettings", Method: http.MethodGet, Path: "/settings/deployment"}
@@ -231,8 +284,13 @@ var operations = []operation{
 	opListCategories, opCreateCategory, opGetCategory, opUpdateCategory, opArchiveCategory, opUnarchiveCategory, opDeleteCategory, opListLabels, opCreateLabel, opGetLabel, opUpdateLabel, opArchiveLabel, opUnarchiveLabel, opDeleteLabel, opListBuckets, opCreateBucket, opGetBucket, opUpdateBucket, opArchiveBucket, opUnarchiveBucket, opDeleteBucket, opListBucketMembers, opAddBucketMember, opRemoveBucketMember, opGetObjectOrg, opSetObjectCategory, opResetObjectCategory, opAddObjectLabel, opRemoveObjectLabel,
 	opListMerchants, opCreateMerchant, opGetMerchant, opUpdateMerchant, opDeleteMerchant, opArchiveMerchant, opUnarchiveMerchant, opAddMerchantAlias, opRemoveMerchantAlias, opMergeMerchants, opListMerchantSources,
 	opGetTransactionMerchant, opReviewTransactionMerchant, opClearTransactionMerchantReview,
+	opSetTransactionDetail, opResetTransactionDetail, opSetTransactionFeeOf, opResetTransactionFeeOf, opGetMerchantLogo, opDeleteMerchantLogo, opRefreshMerchantLogo,
 	opGetMonthSummary,
 	opGetCashFlow, opGetTransferMark, opSetTransferMark, opClearTransferMark,
-	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlerts, opGetAlert, opDismissAlert,
+	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlertKinds, opListAlerts, opGetAlert, opDismissAlert,
 	opListDecisionConsents, opGetDecisionConsent, opGrantDecisionConsent, opRevokeDecisionConsent,
+	opListJobs, opGetJob, opListJobRuns, opStartJob, opGetJobRun, opListJobRunLines,
+	opGetSpending, opListBudgets, opCreateBudget, opGetBudget, opUpdateBudget, opDeleteBudget, opGetRecurringCosts,
+	opGetContract, opSetContract, opDeleteContract, opListProposals, opAcceptProposal, opDismissProposal,
+	opListSortingRules, opCreateSortingRule, opPreviewSortingRules, opListSortingRuleProposals, opGetSortingRule, opUpdateSortingRule, opDeleteSortingRule, opPreviewSortingRun, opStartSortingRun, opListSortingRuns, opGetSortingRun, opListSortingRunChanges, opStopSortingRun, opUndoSortingRun, opListSortingResults, opGetAssistant, opGetAssistantConsent, opGrantAssistantConsent, opRevokeAssistantConsent, opListAssistantQuestions, opAnswerAssistantQuestion,
 }

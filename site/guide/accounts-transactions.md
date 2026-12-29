@@ -10,7 +10,7 @@ Each account has a **purpose**: Day-to-day, Savings, Emergency fund, Credit card
 
 To change it, open the account and choose a purpose in the **Purpose** card (on a phone: **Change** under the account's name). It saves at once; a notice offers **Undo**. Your choice is your correction: it is drawn with a dashed violet outline, the bank's type stays visible beside it ("bank type Savings (SVGS)", "Set by you"), and **Use bank default** removes it again. Every change is in the audit log (**History**, for administrators). If the purpose was changed somewhere else in the meantime, Ledger shows the latest one and tells you; nothing is overwritten silently.
 
-**What counts in Balance** is a setting per purpose, under **Settings › Purposes**. By default only day-to-day accounts count toward Balance on Home and the outlook. Credit cards and loans are money owed: they are shown as **Owed**, with the sign your bank reports, and never added to Balance. Turning a purpose on or off changes Balance once the server has confirmed it.
+**What counts in Balance** is a setting per purpose, under **Settings › Account purposes**. By default only day-to-day accounts count toward Balance on Home and the outlook. Credit cards and loans are money owed: they are shown as **Owed**, with the sign your bank reports, and never added to Balance. Turning a purpose on or off changes Balance once the server has confirmed it.
 
 ## What you see, and why you can trust it
 
@@ -26,13 +26,48 @@ An account's page shows its booked and available balances with their bank dates,
 
 ## Transactions
 
-<Shot name="transactions-hero" alt="The transactions list with date, payee and bank text, account, match state and signed amount, and beside it the selected transaction: what the bank reported, your changes and its payment match" caption="Transactions with the selected one beside the list" />
+<Shot name="transactions-hero" alt="The transactions list under a heading for each day, with title, category, labels and signed amount, and beside it the selected transaction: its category, labels and merchant, then what the bank reported" caption="Transactions with the selected one beside the list" />
 
-Each row shows the date, who the payment was with and the bank's own text, the account, whether it was matched to a commitment and the amount, signed and in its own currency (money in is green; money out is not coloured as a problem). Pending transactions say **Pending** under the amount and are never treated as settled.
+Each payment is shown by **what it was**, under a heading for its day: the shop's logo or the category's icon, a title, where it was, its category and labels in their colours, and the amount, signed and in its own currency (money in is green; money out is not coloured as a problem). The second line says when a transaction is **Pending** at the bank, waits for your **Review** as a payment, or is an **Own transfer**. A pending transaction is never treated as settled.
 
-- **Filters.** The pills at the top show All, Pending, To review (a suggested match), Not matched, Own transfers and Possible transfers, each with how many transactions it holds under the other filters. Under them: the account (grouped by purpose), the dates, the category, the direction (in, out or both), whether the bank still reports the transaction, and **Payee or bank text** to search the bank's own words. **Clear** removes them all. Every filter and the order are kept in the address, so a filtered list can be bookmarked and Back works. Click **Date** to switch between newest and oldest first, or **Amount** to sort by amount: amounts are sorted within each currency, never across currencies.
-- **The panel.** Click a row (or move with ↑ and ↓ and press Enter) to see it beside the list: first **What the bank reported** (booking and value dates, the bank's text, the counterparty, the amount, its status and when it was imported; under **Where it came from**, the provider's identifiers). This part is the bank's record and is never edited. Then **Your changes**: its category and who set it, its merchant, and whether it is a transfer between your own accounts. Then **Payment match**: the commitment a suggested or confirmed match points at, with its due date, the reason in plain words and **Confirm** or **Reject**. A similar description is a hint, never proof. Escape closes the panel. The address names the selected transaction, so it can be shared or reopened.
-- **Own transfers.** Choose **Mark as own transfer** for money moved between two of your accounts: it is then left out of money in and money out on Home, and counted under Own transfers. A dashed **Possible own transfer?** marks a transaction that looks like one side of such a move; it is only a suggestion until you mark it. **Not a transfer** keeps it counted and stops it being offered as a possible transfer. A mark has one way back, **Remove**, which makes the transaction unmarked again. The change shows **Saving…** until the server has confirmed it, then a notice offers **Undo**. Only a booked transaction can be marked, and marking needs a connection to the server; old bank data does not stop you.
-- **On a phone** the list is a feed grouped by day; **Filters** opens the same filters in a sheet, and tapping a transaction opens it as its own page.
+What the bank wrote is kept as it came and never changed. The title is a layer above it. Until a person or a rule has given a payment a title, Ledger shows the name the bank gave, or the bank's text without its card reference and amount.
 
-Importing again is idempotent: the same transaction is never stored twice. Bank text and match decisions are hidden from people who lack the matching grants; the screen says so instead of showing nothing.
+### Change a payment where it stands
+
+- **In the list:** press the category or the labels of a row to choose others, or the pencil to change the title and the merchant. In the category and labels lists you can type a new name to create it on the spot. The change shows at once, and a notice offers **Undo**.
+- **With the keyboard:** ↑ and ↓ choose a row, Tab goes to its title, category and labels, Enter opens a list, the arrows and Enter choose in it, and Escape leaves it.
+- **On a phone** press the category in the list, or tap the payment and change the rest on its page.
+
+What you set yourself stays. No rule or assistant replaces it, and neither does a later bank refresh or the booked entry that takes the place of a pending one. Changing needs a connection to the server; old bank data does not stop you.
+
+### One payment
+
+Click a row to see it beside the list. On a phone it opens as a page. From the top:
+
+- **Its values:** title, category, labels, merchant and, where there is one, the payment it is a fee of or its own fees.
+- **How it was sorted** says which values you, a rule or the assistant set. **Undo** beside an automatic value takes it off.
+- **Commitment:** the commitment a suggested or confirmed match points at, with its due date, the reason in plain words and **Confirm** or **Reject**. A similar description is a hint, never proof.
+- **What the bank reported:** the bank's own text, when it was booked and fetched, and under **Every detail** each field with the provider's identifiers. This is the bank's record.
+- **Lately** at the same shop, as far as Ledger knows the shop.
+- **More about it:** the type of payment, whether it is a transfer between your own accounts, and how the merchant was found.
+
+Escape closes the panel. The address names the payment, so it can be bookmarked or reopened.
+
+### Fees
+
+A bank often books a card or transfer fee as a payment of its own. Open the fee, set its **Type** to a fee (under **More about it**) if it is not one yet, press **Choose the payment** beside **Fee of** and pick it. The fee then names its payment, and the payment lists its fee. Both stay in the list with their own amounts. A fee may belong to a payment at another bank; deleting one of the two banks removes only the link.
+
+### Find payments
+
+The bar above the list filters by dates (this month and the two before it are one press away), category, label, merchant, account and direction, and searches titles, shops and the bank's text. **More** holds the rest: pending, to review, not matched, own and possible transfers, each with its count, then the type of payment, who sorted it, whether the bank still reports it, and the order. **Clear** removes them all. The filters are kept in the address, so a filtered list can be bookmarked and Back works. Press **Amount** to sort by amount: amounts are sorted within each currency, never across currencies.
+
+### Own transfers
+
+Money moved between two of your accounts is left out of money in, money out, spending, budgets, the merchant figures and proposed commitments. That happens in two ways:
+
+- **You mark it:** choose **Mark as own transfer**. Your mark is enough by itself, for that one payment.
+- **Ledger recognises it**, only when both hold: the payment's type is own transfer (set by the [assistant](/guide/assistant) or by you), **and** its other side is found in another of your accounts (same amount and currency, at most three days apart, and no other candidate). Then both sides are left out.
+
+One of the two alone changes nothing: the payment still counts, and **Possible own transfer?** offers it to you to check. Pending payments, different currencies and two possible other sides are never recognised. **Not a transfer** always wins: the payment counts again and is not offered. **Remove** takes your mark off. Home and Spending say how much was left out and by whom, with a link; **More › Own transfers** in the list shows them. A recognition can be wrong, so look at that list when a figure surprises you. The change shows **Saving…** until the server has confirmed it, then a notice offers **Undo**. Only a booked transaction can be marked.
+
+Importing again is idempotent: the same transaction is never stored twice. Titles, merchants, bank text and match decisions are hidden from people who lack the matching grants; the screen says so instead of showing nothing.

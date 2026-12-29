@@ -14,6 +14,7 @@ const WORDS: Record<string, { title: string; text: string }> = {
   rules: { title: 'Rules', text: 'Matching rules, which may hold bank text' },
   decisions: { title: 'Suggestions and alerts', text: 'Accept, correct, reject or revert a suggestion; dismiss an alert' },
   rates: { title: 'Exchange rates', text: 'Cached rates, and asking for fresh ones' },
+  jobs: { title: 'Background jobs', text: 'What ran and its log, and starting a job by hand' },
   settings: { title: 'Settings', text: 'Runtime settings and where each value comes from' },
   integrations: { title: 'Integrations', text: 'Integration settings and secrets, which are write-only' },
   users: { title: 'Users', text: 'Accounts, their roles and whether they are disabled' },

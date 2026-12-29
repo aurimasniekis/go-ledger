@@ -29,17 +29,21 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/domain/users"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
+	"github.com/aurimasniekis/go-ledger/internal/jobs"
 	"github.com/aurimasniekis/go-ledger/internal/logging"
 	"github.com/aurimasniekis/go-ledger/internal/metrics"
 	"github.com/aurimasniekis/go-ledger/internal/redact"
 	"github.com/aurimasniekis/go-ledger/internal/reporting"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
+	"github.com/aurimasniekis/go-ledger/internal/sorter"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	bankappsstore "github.com/aurimasniekis/go-ledger/internal/store/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	commitmentstore "github.com/aurimasniekis/go-ledger/internal/store/commitments"
+	jobstore "github.com/aurimasniekis/go-ledger/internal/store/jobs"
 	matchstore "github.com/aurimasniekis/go-ledger/internal/store/matches"
 	paymentstore "github.com/aurimasniekis/go-ledger/internal/store/payments"
+	sortingstore "github.com/aurimasniekis/go-ledger/internal/store/sorting"
 	userstore "github.com/aurimasniekis/go-ledger/internal/store/users"
 )
 
@@ -90,6 +94,20 @@ var permissionMatrix = map[string]string{
 	"POST /api/v1/auth/oidc/reauthenticate": "session+enroll",
 	"GET /api/v1/auth/recovery-sign-in":     "public",
 	"POST /api/v1/auth/recovery-sign-in":    "public",
+
+	"GET /api/v1/spending":                           "connections:read",
+	"GET /api/v1/budgets":                            "organisation:read",
+	"POST /api/v1/budgets":                           "organisation:write",
+	"GET /api/v1/budgets/{id}":                       "organisation:read",
+	"PATCH /api/v1/budgets/{id}":                     "organisation:write",
+	"DELETE /api/v1/budgets/{id}":                    "organisation:write",
+	"GET /api/v1/recurring-costs":                    "commitments:read",
+	"GET /api/v1/commitments/{id}/contract":          "commitments:read",
+	"PUT /api/v1/commitments/{id}/contract":          "commitments:write",
+	"DELETE /api/v1/commitments/{id}/contract":       "commitments:write",
+	"GET /api/v1/commitment-proposals":               "banking:read",
+	"POST /api/v1/commitment-proposals/{id}/accept":  "commitments:write",
+	"POST /api/v1/commitment-proposals/{id}/dismiss": "commitments:write",
 
 	"GET /api/v1/commitments":         "commitments:read",
 	"POST /api/v1/commitments":        "commitments:write",
@@ -165,9 +183,37 @@ var permissionMatrix = map[string]string{
 	"GET /api/v1/transactions/{id}/transfer-mark":                             "connections:read",
 	"PUT /api/v1/transactions/{id}/transfer-mark":                             "connections:write",
 	"DELETE /api/v1/transactions/{id}/transfer-mark":                          "connections:write",
+	"PUT /api/v1/transactions/{id}/details/{field}":                           "organisation:write",
+	"DELETE /api/v1/transactions/{id}/details/{field}":                        "organisation:write",
+	"PUT /api/v1/transactions/{id}/fee-of":                                    "organisation:write",
+	"DELETE /api/v1/transactions/{id}/fee-of":                                 "organisation:write",
+	"GET /api/v1/merchants/{id}/logo":                                         "merchants:read",
+	"DELETE /api/v1/merchants/{id}/logo":                                      "merchants:write",
+	"POST /api/v1/merchants/{id}/logo/refresh":                                "merchants:write",
 	"GET /api/v1/cash-flow":                                                   "connections:read",
 	"POST /api/v1/payment-matching/runs":                                      "commitments:write",
 	"GET /api/v1/payment-matching/runs/latest":                                "commitments:read",
+	"GET /api/v1/sorting-rules":                                               "sorting:read",
+	"POST /api/v1/sorting-rules":                                              "sorting:write",
+	"POST /api/v1/sorting-rules/preview":                                      "sorting:write",
+	"GET /api/v1/sorting-rules/proposals":                                     "sorting:read",
+	"GET /api/v1/sorting-rules/{id}":                                          "sorting:read",
+	"PATCH /api/v1/sorting-rules/{id}":                                        "sorting:write",
+	"DELETE /api/v1/sorting-rules/{id}":                                       "sorting:write",
+	"POST /api/v1/sorting-runs/preview":                                       "sorting:write",
+	"POST /api/v1/sorting-runs":                                               "sorting:write",
+	"GET /api/v1/sorting-runs":                                                "sorting:read",
+	"GET /api/v1/sorting-runs/{id}":                                           "sorting:read",
+	"GET /api/v1/sorting-runs/{id}/changes":                                   "sorting:read",
+	"POST /api/v1/sorting-runs/{id}/stop":                                     "sorting:write",
+	"POST /api/v1/sorting-runs/{id}/undo":                                     "sorting:write",
+	"GET /api/v1/sorting-results":                                             "sorting:read",
+	"GET /api/v1/assistant":                                                   "integrations:read",
+	"GET /api/v1/assistant/consent":                                           "integrations:read",
+	"POST /api/v1/assistant/consent":                                          "integrations:write+recent+root-token",
+	"POST /api/v1/assistant/consent/revoke":                                   "integrations:write+recent+root-token",
+	"GET /api/v1/assistant/questions":                                         "sorting:read",
+	"POST /api/v1/transactions/{id}/question/answer":                          "organisation:write",
 	"POST /api/v1/suggestion-runs":                                            "decisions:write",
 	"GET /api/v1/suggestion-runs/preview":                                     "decisions:read",
 	"GET /api/v1/suggestion-runs/latest":                                      "decisions:read",
@@ -229,9 +275,16 @@ var permissionMatrix = map[string]string{
 	"POST /api/v1/suggestions/{id}/correct":                                   "decisions:write",
 	"POST /api/v1/suggestions/{id}/reject":                                    "decisions:write",
 	"POST /api/v1/suggestions/{id}/revert":                                    "decisions:write",
+	"GET /api/v1/jobs":                                                        "jobs:read",
+	"GET /api/v1/jobs/{job}":                                                  "jobs:read",
+	"GET /api/v1/jobs/{job}/runs":                                             "jobs:read",
+	"POST /api/v1/jobs/{job}/runs":                                            "jobs:write",
+	"GET /api/v1/job-runs/{id}":                                               "jobs:read",
+	"GET /api/v1/job-runs/{id}/lines":                                         "jobs:read",
 	"GET /api/v1/alerts":                                                      "decisions:read",
 	"GET /api/v1/alerts/{id}":                                                 "decisions:read",
 	"POST /api/v1/alerts/{id}/dismiss":                                        "decisions:write",
+	"GET /api/v1/alert-kinds":                                                 "decisions:read",
 	"GET /api/v1/decision-consents":                                           "integrations:read",
 	"POST /api/v1/decision-consents":                                          "integrations:write+recent+root-token",
 	"GET /api/v1/decision-consents/{id}":                                      "integrations:read",
@@ -278,11 +331,15 @@ func matrixAccess(a httpapi.Access) string {
 // authenticator: X-Test-User names the user, and X-Test-Token-Grants (comma
 // separated) makes the request an API token of that user with those grants.
 type apiFixture struct {
-	srv   *httpapi.Server
-	users *userstore.Store
-	auth  *auth.Service
-	log   *bytes.Buffer
-	ids   map[string]string // subject name -> user ID
+	// sorter runs the rules and the assistant, whose sessions are assistant's.
+	sorter       *sorter.Service
+	assistant    *standInAssistant
+	sortingStore *sortingstore.Store
+	srv          *httpapi.Server
+	users        *userstore.Store
+	auth         *auth.Service
+	log          *bytes.Buffer
+	ids          map[string]string // subject name -> user ID
 	// now is the API's clock (zero: the real time); zone the reporting zone.
 	now  time.Time
 	zone calendar.Zone
@@ -317,6 +374,8 @@ type apiFixture struct {
 	// bankApps is the bank-application service behind /bank-applications
 	// (task S7), listing the two fake applications as configured ones.
 	bankApps *bankapps.Service
+	// runner is the job runner behind /jobs, with no job's work registered.
+	runner *jobs.Runner
 }
 
 // addAdmin creates one more administrator with the fixture password, for the
@@ -396,6 +455,11 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	// double; the outlook's stays unset so its tests never reach it.
 	f.ratesDouble, f.job, f.metrics, f.rateDeps = newRatesRig(t, db, al, clock)
 	parts.rateCache = f.rateDeps
+	runnerCtx, stopRunner := context.WithCancel(ctx)
+	f.runner = jobs.New(runnerCtx, jobstore.New(db), slog.New(slog.DiscardHandler), clock)
+	t.Cleanup(func() { stopRunner(); f.runner.Wait() })
+	parts.jobs = &httpapi.JobsDeps{Runner: f.runner, Audit: recorder{db: db, w: al}}
+	parts.alertKinds = alertKinds{run: newAlertRunner(config.Alerts{}, db, al, nil, parts, bankfacts.New(db, nil), calendar.FixedZone(calendar.MustLoadZone("UTC")), nil, nil), pass: &passTimes{every: func() time.Duration { return time.Hour }}}
 	// The runtime settings routes (S1) run on the real settings service and
 	// store; the logging group is live as ledger serve binds it.
 	// The fixture's zone is the captured one; the reporting group is live
@@ -404,6 +468,19 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	f.redactor = red
 	f.settings, f.logLevel = newSettingsRigOpts(t, db, al, env, settings.Options{Captured: capturedLayer(zoneSvc), Redact: red.Add})
 	parts.settings = f.settings
+	// The rules and the assistant (ADR-0122) run on a stand-in for its session:
+	// no program is fetched or started.
+	f.assistant = &standInAssistant{}
+	// The sorter works in the background, so its runs are stamped by the real clock: the fixture's is the test's to set.
+	sorterRuns := jobs.New(runnerCtx, jobstore.New(db), slog.New(slog.DiscardHandler), time.Now)
+	t.Cleanup(func() { stopRunner(); sorterRuns.Wait() })
+	base, stopSorter := context.WithCancel(ctx)
+	f.sorter = sorter.New(base, sorter.Options{Store: parts.sorting, Program: f.assistant, Jobs: assistantRuns{Runner: sorterRuns, runs: parts.sorting}, Log: log, Now: clock,
+		Settings: func() sorter.Settings { return sorterSettings(f.settings.Snapshot()) }, Read: f.assistant.Read})
+	parts.sorter = f.sorter
+	f.sortingStore = parts.sorting
+	t.Cleanup(func() { stopSorter(); f.sorter.Wait() })
+	t.Cleanup(f.settings.Subscribe(func(ctx context.Context, _ *settings.Snapshot) error { f.sorter.SettingsChanged(ctx); return nil }, "assistant"))
 	f.bankApps = bankapps.New(bankapps.Options{Store: bankappsstore.New(db, al, clock), KEK: f.settings.Snapshot().Config().KEK.Value, Redact: red.Add,
 		Configured: []bankapps.Configured{
 			{Name: f.bank.Capabilities().Application, Mode: banking.ModeApp, Environment: f.bank.Capabilities().Environment, Key: "banking.enable_banking.app", Layer: "environment", PublicKeySHA256: strings.Repeat("a", 64)},

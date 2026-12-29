@@ -1,11 +1,9 @@
 import { useRef, useState } from 'react'
-import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { api, holds, useMe } from '@/lib/auth'
 import { usePagedList } from '@/lib/paged'
 import type { ApiToken, User } from '@/lib/types'
-import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PageHeader } from '@/components/page-header'
@@ -34,10 +32,7 @@ export function AdminTokensPage() {
 
   return (
     <section aria-labelledby="all-tokens-title">
-      <Breadcrumb>
-        <Link to="/admin/settings">Settings</Link>
-      </Breadcrumb>
-      <PageHeader title="All API tokens" titleId="all-tokens-title" titleRef={titleRef} description="Every user’s tokens, including expired and revoked ones. Only a hint is ever shown, never the token." />
+      <PageHeader title="API tokens" titleId="all-tokens-title" titleRef={titleRef} description="Every user’s tokens, including expired and revoked ones. Only a hint is ever shown, never the token." />
       {noRead && <NoReadBand grant="tokens:read" what="the tokens" />}
       {me.data && !noRead && !mayRevoke && <ReadOnlyBand grant="tokens:write" what="the tokens" />}
       {!noRead && (

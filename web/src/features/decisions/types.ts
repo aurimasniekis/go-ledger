@@ -37,7 +37,7 @@ export interface Suggestion {
 }
 
 /** Why a task can or cannot be run now (ADR-0120). A run uses the same words, and more, for why it ended. */
-export type RunTaskState = 'ready' | 'task_off' | 'unavailable' | 'no_consent' | 'no_candidates' | 'too_many_candidates' | 'monthly_limit'
+export type RunTaskState = 'ready' | 'task_off' | 'paused' | 'unavailable' | 'no_consent' | 'no_candidates' | 'too_many_candidates' | 'monthly_limit'
 export type RunStopReason = Exclude<RunTaskState, 'ready'> | 'completed' | 'stopped' | 'settings_changed' | 'provider_failing' | 'interrupted' | 'error'
 /** Transactions nothing is sent for, counted by reason. */
 export type RunSkipped = Partial<Record<string, number>>
@@ -72,6 +72,16 @@ export interface RunTask {
   failed: number
   skipped: RunSkipped
   stopped: RunStopReason | null
+  /** The latest refused question, or null. */
+  refusal: RunRefusal | null
+}
+export interface RunRefusal {
+  reason: 'model_not_found' | 'key_refused' | 'spend_limit' | 'request_refused' | 'refused'
+  http_status: number | null
+  provider: string
+  model: string
+  /** The server's plain words: what was refused and what to do. */
+  message: string
 }
 export interface SuggestionRun {
   id: string
@@ -86,17 +96,20 @@ export interface LatestRun {
   run: SuggestionRun | null
 }
 
-export type AlertKind = 'consent_expiring' | 'commitment_amount_changed' | 'unmatched_overdue'
+/** One of the kinds GET /alert-kinds lists. */
+export type AlertKind = string
 export type AlertState = 'open' | 'dismissed' | 'resolved'
 export interface Alert {
   id: string
   kind: AlertKind
-  object_type: 'bank_connection' | 'commitment' | 'occurrence'
+  object_type: 'bank_connection' | 'bank_account' | 'commitment' | 'occurrence' | 'commitment_proposal' | 'budget' | 'merchant' | 'transaction' | 'job'
   object_id: string
   /** Exact values with their currencies, as text. */
   facts: Record<string, string>
   /** Ledger's own wording of the facts. */
   message: string
+  /** What it is about, named; null when there is nothing to name or it may not be told. */
+  subject?: { name: string; commitment_id?: string; every_months?: number; logo_url?: string; icon?: string; color?: string } | null
   /** Optional extra wording from a model, never a replacement for message. */
   model_text: (ModelRef & { text: string; provenance: string }) | null
   state: AlertState

@@ -59,7 +59,7 @@ type CashFlowPair struct {
 }
 
 // CashFlowPossible are the period's transactions in a possible own-transfer
-// pair; they still count until the person marks them.
+// pair and not left out; they still count.
 type CashFlowPossible struct {
 	Count    int            `json:"count"`
 	MoneyIn  Money          `json:"money_in"`
@@ -86,21 +86,28 @@ type CashFlowCoverage struct {
 	HistoryStartsAfterCompareStart int `json:"history_starts_after_compare_start"`
 }
 
+// CashFlowOwnTransfers is what was left out as own transfers; ByAssistant is
+// the part of it the assistant's kind of payment left out.
+type CashFlowOwnTransfers struct {
+	CashFlowFlow
+	ByAssistant CashFlowFlow `json:"by_assistant"`
+}
+
 // CashFlowCurrency is the cash flow of one currency.
 type CashFlowCurrency struct {
-	Currency                 string           `json:"currency"`
-	MoneyIn                  Money            `json:"money_in"`
-	MoneyOut                 Money            `json:"money_out"`
-	TransactionCount         int              `json:"transaction_count"`
-	PreviousMoneyIn          Money            `json:"previous_money_in"`
-	PreviousMoneyOut         Money            `json:"previous_money_out"`
-	PreviousTransactionCount int              `json:"previous_transaction_count"`
-	Weekly                   []CashFlowWeek   `json:"weekly"`
-	PreviousWeekly           []CashFlowWeek   `json:"previous_weekly"`
-	OwnTransfersExcluded     CashFlowFlow     `json:"own_transfers_excluded"`
-	PossibleOwnTransfers     CashFlowPossible `json:"possible_own_transfers"`
-	Excluded                 CashFlowExcluded `json:"excluded"`
-	Coverage                 CashFlowCoverage `json:"coverage"`
+	Currency                 string               `json:"currency"`
+	MoneyIn                  Money                `json:"money_in"`
+	MoneyOut                 Money                `json:"money_out"`
+	TransactionCount         int                  `json:"transaction_count"`
+	PreviousMoneyIn          Money                `json:"previous_money_in"`
+	PreviousMoneyOut         Money                `json:"previous_money_out"`
+	PreviousTransactionCount int                  `json:"previous_transaction_count"`
+	Weekly                   []CashFlowWeek       `json:"weekly"`
+	PreviousWeekly           []CashFlowWeek       `json:"previous_weekly"`
+	OwnTransfersExcluded     CashFlowOwnTransfers `json:"own_transfers_excluded"`
+	PossibleOwnTransfers     CashFlowPossible     `json:"possible_own_transfers"`
+	Excluded                 CashFlowExcluded     `json:"excluded"`
+	Coverage                 CashFlowCoverage     `json:"coverage"`
 }
 
 // CashFlow is money in and money out of one month per currency (ADR-0088):

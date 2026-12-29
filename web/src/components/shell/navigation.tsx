@@ -15,8 +15,6 @@ const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p)
 /** Whether a page of an area is the one shown: its own path or one under it. At most one page of an area is current. */
 export function pageCurrent(to: string, pathname: string): boolean {
   const p = clean(pathname)
-  // Settings › Purposes is its own page of the area, not a runtime settings group.
-  if (to === '/admin/settings' && p === '/admin/settings/purposes') return false
   return p === to || (to !== '/' && p.startsWith(to + '/'))
 }
 
@@ -39,11 +37,12 @@ export function useNavigation() {
  * each match once) on Payment matches, pending suggestions on Suggestions and open alerts on Alerts. Undefined when the
  * member is absent (no grant) or nothing waits.
  */
-export function reviewPageCount(to: string, a: Attention | undefined, tab?: string): number | undefined {
+export function reviewPageCount(to: string, a: Attention | undefined): number | undefined {
   if (!a) return undefined
   let n: number | undefined
   if (to === '/matches' && a.matches) n = a.matches.to_review
-  if (to === '/suggestions' && tab === 'alerts' && a.alerts_open !== null) n = a.alerts_open.reduce((s, x) => s + x.count, 0)
+  if (to === '/assistant') n = a.assistant_questions ?? undefined
+  if (to === '/alerts' && a.alerts_open !== null) n = a.alerts_open.reduce((s, x) => s + x.count, 0)
   else if (to === '/suggestions' && a.suggestions_pending !== null) n = a.suggestions_pending
   return n && n > 0 ? n : undefined
 }
@@ -278,8 +277,10 @@ export function MoreSheet({ areas, review, current, held = false }: { areas: Vis
     navigating.current = clean(to) !== clean(pathname)
     setOpenAt(null)
   }
-  const single = areas.filter((a) => a.visiblePages.length === 1 || a.key === 'review')
-  const grouped = areas.filter((a) => a.visiblePages.length > 1 && a.key !== 'review')
+  // Settings is one link: its own page is the list of its pages (ADR-0125).
+  const oneLink = (a: VisibleArea) => a.visiblePages.length === 1 || a.key === 'review' || a.key === 'settings'
+  const single = areas.filter(oneLink)
+  const grouped = areas.filter((a) => !oneLink(a))
   return (
     <Dialog.Root open={open} onOpenChange={(o) => setOpenAt(o ? pathname : null)}>
       <div className="relative grid">
@@ -376,12 +377,12 @@ function SheetGroup({ label, icon: Icon, children }: { label: string; icon?: Vis
 export function AreaNav() {
   const { areas, attention } = useNavigation()
   const pathname = usePathname()
-  const tab = useRouterState({ select: (s): string => String((s.location.search as Record<string, unknown>).tab ?? '') })
   const key = activeArea(pathname)
   const area = areas.find((a) => a.key === key)
   const scroller = useRef<HTMLElement>(null)
   const [more, setMore] = useState(false)
-  const pages = area && area.visiblePages.length > 1 ? area.visiblePages : null
+  // Settings has its own list beside the page (ADR-0125).
+  const pages = area && area.key !== 'settings' && area.visiblePages.length > 1 ? area.visiblePages : null
   const pageKey = pages?.map((p) => p.to).join(' ')
   useEffect(() => {
     const el = scroller.current
@@ -396,7 +397,8 @@ export function AreaNav() {
       el.removeEventListener('scroll', update)
       window.removeEventListener('resize', update)
     }
-  }, [pathname, pageKey])
+    // The counts arrive after the row and widen it: the current page is brought into view again.
+  }, [pathname, pageKey, attention])
   if (!area || !pages) return null
   return (
     <nav
@@ -407,15 +409,12 @@ export function AreaNav() {
     >
       <ul className="inline-flex gap-1 rounded-xl border border-border bg-surface p-1 shadow-card">
         {pages.map((p) => {
-          // A page that is a tab of another page's route is current only on its tab, and that route's own page only off it.
-          const tabbed = pages.some((o) => o.search && o.to === p.to && o.search.tab === tab)
-          const on = pageCurrent(p.to, pathname) && (p.search ? p.search.tab === tab : !tabbed)
-          const count = area.key === 'review' ? reviewPageCount(p.to, attention, p.search?.tab) : undefined
+          const on = pageCurrent(p.to, pathname)
+          const count = area.key === 'review' ? reviewPageCount(p.to, attention) : undefined
           return (
-            <li key={p.to + (p.search ? '?tab=' + p.search.tab : '')} className="shrink-0">
+            <li key={p.to} className="shrink-0">
               <Link
                 to={p.to}
-                search={(p.search ?? {}) as never}
                 // The router marks a link current on a path prefix too, so Purposes would have two current pages: ours decides.
                 activeOptions={{ exact: true }}
                 aria-current={on ? 'page' : undefined}

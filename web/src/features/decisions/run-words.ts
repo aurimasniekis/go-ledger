@@ -1,5 +1,5 @@
 // The words of a run over stored transactions (ADR-0120): why a task cannot run, what was left out and what came of it.
-import type { RunSkipped, RunStopReason, RunTask, SuggestionTask } from './types'
+import type { RunRefusal, RunSkipped, RunStopReason, RunTask, SuggestionTask } from './types'
 
 export const TASK_WORD: Record<SuggestionTask, string> = { categorisation: 'Categories', label_suggestion: 'Labels' }
 
@@ -7,12 +7,13 @@ export const count = (n: number, one: string, many = one + 's') => n + ' ' + (n 
 
 /** Where a person fixes what keeps a task from running. */
 export interface Fix {
-  to: '/settings/decisions' | '/organisation'
-  search?: { tab: 'tasks' | 'consents' }
+  to: '/settings/model-providers' | '/organisation'
+  /** The section of the page. */
+  hash?: 'tasks' | 'consents'
   grant: string
   label: string
 }
-const settings = (label: string, tab?: 'tasks' | 'consents'): Fix => ({ to: '/settings/decisions', search: tab && { tab }, grant: 'integrations:read', label })
+const settings = (label: string, tab?: 'tasks' | 'consents'): Fix => ({ to: '/settings/model-providers', hash: tab, grant: 'integrations:read', label })
 const organisation: Fix = { to: '/organisation', grant: 'organisation:read', label: 'Categories & labels' }
 
 export function reason(task: SuggestionTask, why: RunStopReason): { text: string; fix?: Fix } {
@@ -20,6 +21,8 @@ export function reason(task: SuggestionTask, why: RunStopReason): { text: string
   switch (why) {
     case 'task_off':
       return { text: 'Switched off.', fix: settings('Task settings', 'tasks') }
+    case 'paused':
+      return { text: 'Paused: the assistant sorts transactions now.' }
     case 'unavailable':
       return { text: 'The provider cannot be used as it is set up.', fix: settings('Provider settings') }
     case 'no_consent':
@@ -56,6 +59,11 @@ const SKIPPED: [string, string][] = [
   ['no_candidates', 'with nothing to choose from'],
   ['too_many', 'with too many choices'],
 ]
+
+/** Where a refusal is put right; its words come from the server. */
+export function refusalFix(f: RunRefusal): Fix {
+  return f.reason === 'key_refused' || f.reason === 'spend_limit' ? settings('Provider settings') : settings('Task settings', 'tasks')
+}
 
 /** "3 already categorised by you or a rule, 1 waiting for your review"; empty when nothing was left out. */
 export function skippedWords(s: RunSkipped): string {

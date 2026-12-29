@@ -20,6 +20,7 @@ func resolveSecretFiles(c *Config, sources map[string]string, readFile func(stri
 	ps := resolveKEKFile(c, sources, readFile)
 	ps = append(ps, resolveOIDCSecretFile(c, sources, readFile)...)
 	ps = append(ps, resolveMerchantKeyFile(c, sources, readFile)...)
+	ps = append(ps, resolveAssistantFiles(c, sources, readFile)...)
 	ps = append(ps, resolveDecisionKeyFiles(c, sources, readFile)...)
 	ps = append(ps, resolvePulseFiles(c, sources)...)
 	for _, slot := range []struct {
@@ -193,7 +194,12 @@ func (c *Config) validate(sources map[string]string) []Problem {
 	c.Rates.validate(bad)
 	c.Decisions.validate(bad)
 	c.Alerts.validate(c.Events.Pulse.Enabled, bad)
+	c.Alerts.Kinds.validate(c.Events.Pulse.Enabled, bad)
+	if r := c.Jobs.Retention; r < 24*time.Hour || r > 8760*time.Hour {
+		bad("jobs.retention", "must be between 24h and 8760h")
+	}
 	c.Merchants.Enrichment.Remote.validate(bad)
+	c.Assistant.validate(bad)
 	if c.KEK.Value == "" && c.KEK.File == "" {
 		ps = append(ps, Problem{Key: "kek", Msg: "required: set " + EnvName("kek.value") + " or " + EnvName("kek.file")})
 	}

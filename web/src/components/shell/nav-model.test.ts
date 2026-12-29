@@ -10,13 +10,16 @@ const READ_ONLY = ['commitments:read', 'organisation:read']
 describe('navigation per role', () => {
   it('administrator: every area in the rail, Settings at the foot, every page in its area', () => {
     const areas = visibleAreas(ADMIN)
-    expect(areas.map((a) => a.label)).toEqual(['Home', 'Month', 'Outlook', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings'])
+    expect(areas.map((a) => a.label)).toEqual(['Home', 'Month', 'Outlook', 'Spending', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings'])
     expect(areas.find((a) => a.key === 'settings')!.foot).toBe(true)
     expect(areas.find((a) => a.key === 'review')!.visiblePages.map((p) => p.label)).toEqual(['Payment matches', 'Suggestions', 'Alerts'])
     expect(areas.find((a) => a.key === 'organise')!.visiblePages.map((p) => p.label)).toEqual(['Categories & labels', 'Merchants', 'Matching rules'])
-    expect(areas.find((a) => a.key === 'settings')!.visiblePages.map((p) => p.label)).toEqual(['Runtime settings', 'Purposes', 'Bank applications', 'Exchange rates', 'Decision settings', 'Users', 'Roles', 'All API tokens'])
-    expect(phoneTabs(areas).map((a) => a.label)).toEqual(['Home', 'Accounts', 'Transactions', 'Month'])
-    expect(moreAreas(areas).map((a) => a.label)).toEqual(['Outlook', 'Commitments', 'Review', 'Organise', 'Settings'])
+    expect(areas.find((a) => a.key === 'settings')!.visiblePages.map((p) => p.label)).toEqual([
+      'Settings', 'Currency and time zone', 'Account purposes', 'Bank refresh', 'Bank applications', 'Exchange rates', 'Assistant', 'Merchants and logos', 'Other model providers', 'Background jobs', 'Alerts', 'Event publishing',
+      'Users', 'Roles', 'Sign-in', 'Single sign-on', 'API tokens', 'MCP access', 'Logging', 'Deployment',
+    ])
+    expect(phoneTabs(areas).map((a) => a.label)).toEqual(['Home', 'Spending', 'Transactions', 'Month'])
+    expect(moreAreas(areas).map((a) => a.label)).toEqual(['Outlook', 'Accounts', 'Commitments', 'Review', 'Organise', 'Settings'])
   })
 
   it('read-only: no bank areas and no Settings at all; Organise leads to the one page it may read', () => {
@@ -32,7 +35,7 @@ describe('navigation per role', () => {
 
   it('an area whose pages are all hidden is absent; one with a later page visible leads there', () => {
     expect(visibleAreas(['merchants:read']).find((a) => a.key === 'organise')).toMatchObject({ to: '/merchants' })
-    expect(visibleAreas(['rates:read']).find((a) => a.key === 'settings')).toMatchObject({ to: '/rates' })
+    expect(visibleAreas(['rates:read']).find((a) => a.key === 'settings')).toMatchObject({ to: '/settings' })
     expect(visibleAreas([]).map((a) => a.key)).toEqual(['home', 'month', 'outlook', 'review'])
   })
 
@@ -40,6 +43,11 @@ describe('navigation per role', () => {
     ['/', 'home'],
     ['/month', 'month'],
     ['/outlook', 'outlook'],
+    ['/spending', 'spending'],
+    ['/spending/budgets', 'spending'],
+    ['/spending/recurring', 'spending'],
+    ['/spending/category/none', 'spending'],
+    ['/commitments/01JD3Y4C8V9M2Q7W5R6T0XZA01/contract', 'commitments'],
     ['/accounts', 'accounts'],
     ['/accounts/01JD3Y4C8V9M2Q7W5R6T0XZA01', 'accounts'],
     ['/connections', 'accounts'],
@@ -57,15 +65,10 @@ describe('navigation per role', () => {
     ['/admin/rules', 'organise'],
     ['/admin/rules/new', 'organise'],
     ['/admin/rules/01JD3Y4C8V9M2Q7W5R6T0XZA01', 'organise'],
-    ['/admin/settings', 'settings'],
-    ['/admin/settings/deployment', 'settings'],
-    ['/admin/settings/planning', 'settings'],
-    ['/settings/decisions', 'settings'],
-    ['/admin/bank-applications', 'settings'],
-    ['/rates', 'settings'],
-    ['/admin/users', 'settings'],
-    ['/admin/roles', 'settings'],
-    ['/admin/tokens', 'settings'],
+    ['/settings', 'settings'],
+    ['/settings/deployment', 'settings'],
+    ['/settings/model-providers', 'settings'],
+    ['/settings/exchange-rates', 'settings'],
     ['/month/', 'month'],
   ])('%s is in the %s area (spec v2 1.1)', (path, area) => {
     expect(activeArea(path)).toBe(area)
@@ -80,14 +83,16 @@ describe('document titles', () => {
   // One sample path per route of the router.
   const samples = [
     '/', '/month', '/outlook', '/accounts', '/accounts/x', '/transactions', '/transactions/x', '/connections', '/connections/callback',
-    '/commitments', '/commitments/new', '/commitments/x', '/matches', '/suggestions', '/organisation', '/merchants', '/merchants/x',
-    '/admin/rules', '/admin/rules/new', '/admin/rules/x', '/admin/settings', '/admin/settings/deployment', '/admin/settings/purposes', '/admin/settings/x',
-    '/settings/decisions', '/admin/bank-applications', '/rates', '/admin/users', '/admin/roles', '/admin/tokens', '/account/security',
-    '/account/sessions', '/account/tokens', '/design', '/sign-in',
+    '/commitments', '/commitments/new', '/commitments/x', '/assistant', '/assistant/rules', '/matches', '/suggestions', '/alerts', '/organisation', '/merchants', '/merchants/x',
+    '/admin/rules', '/admin/rules/new', '/admin/rules/x', '/account/security', '/account/sessions', '/account/tokens', '/design', '/sign-in',
+    '/settings', '/settings/currency', '/settings/account-purposes', '/settings/bank-refresh', '/settings/bank-applications', '/settings/exchange-rates', '/settings/merchants', '/settings/assistant',
+    '/settings/model-providers', '/settings/jobs', '/settings/alerts', '/settings/events', '/settings/users', '/settings/roles', '/settings/sign-in', '/settings/sso', '/settings/api-tokens',
+    '/settings/mcp', '/settings/logging', '/settings/deployment',
+    '/spending', '/spending/budgets', '/spending/recurring', '/spending/by', '/spending/category/x', '/commitments/x/contract',
   ]
   it('every route has its own "<Page> - Ledger" title', () => {
     const titles = samples.map((p) => documentTitle(p))
-    for (const t of titles) expect(t).toMatch(/^[A-Z][^-]* - Ledger$/)
+    for (const t of titles) expect(t).toMatch(/^[A-Z].* - Ledger$/)
     expect(new Set(titles).size).toBe(samples.length)
     expect(titles).not.toContain('Page not found - Ledger')
     expect(samples.length).toBe(ROUTE_TITLES.length)

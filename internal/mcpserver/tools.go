@@ -198,7 +198,7 @@ func withProps(props, extra map[string]any) map[string]any {
 }
 
 func registry() []Tool {
-	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), bankDataTools(), bankDataWriteTools(), cashFlowTools(), rateTools(), merchantTools(), merchantWriteTools(), organisationTools(), decisionTools(), settingsTools())
+	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), bankDataTools(), bankDataWriteTools(), cashFlowTools(), transactionTools(), rateTools(), merchantTools(), merchantWriteTools(), organisationTools(), decisionTools(), settingsTools(), jobTools(), sortingTools(), spendingTools())
 }
 
 func commitmentProps() map[string]any {
@@ -712,16 +712,19 @@ func decisionTools() []Tool {
 		{Name: "revert_suggestion", Title: "Revert an auto-applied suggestion", Method: "POST", Path: "/suggestions/{id}/revert", Grant: grantDecisionsWrite, Kind: KindDestructive,
 			Description: "Take back a categorisation that was applied automatically: the model-origin category is removed and the reversal recorded, so the suggestion reads reverted and the model is not asked again. Allowed only while the object's category is still exactly the one this suggestion wrote: a later decision by a person or a rule is never undone (not_reversible). A suggestion that was not auto-applied, or was already reverted, is also not_reversible." + gateNote,
 			Schema:      object(map[string]any{"id": idArg("suggestion")}, "id")},
+		{Name: "list_alert_kinds", Title: "List the kinds of alert", Method: "GET", Path: "/alert-kinds", Grant: grantDecisionsRead, Kind: KindRead,
+			Description: "List every kind of alert with when it is raised and when it goes away, its setting (enabled, pulse and its one value), when it was last and is next checked and how many alerts of it are open. A kind with available false watches something that is not there, so it is not checked.",
+			Schema:      object(map[string]any{})},
 		{Name: "list_alerts", Title: "List in-app alerts", Method: "GET", Path: "/alerts", Grant: grantDecisionsRead, Kind: KindRead,
-			Description: "List the alerts Ledger raised itself (a bank consent about to expire, a commitment whose amount changed, an overdue occurrence with no matching payment), oldest first, one page at a time. state says whether an alert is open, dismissed (a person closed it) or resolved (the condition stopped holding). message is Ledger's own text; model_text is optional extra wording from a model, labelled with its provider and model, never a replacement.",
+			Description: "List the alerts Ledger raised itself (list_alert_kinds says what each kind means), oldest first, one page at a time. state says whether an alert is open, dismissed (a person closed it) or resolved (the condition stopped holding). message is Ledger's own text; subject names what it is about (a commitment, shop, budget, bank, account or job), null without the grant for the name; model_text is optional extra wording from a model, labelled with its provider and model, never a replacement. Amounts, balances and names need the grant that shows them elsewhere (organisation:read for a budget, connections:read for an account or transaction, commitments:read for a commitment or occurrence, banking:read for a proposal or merchant); without it facts is empty and message is neutral.",
 			Schema: object(pagingArgs(map[string]any{
 				"state":       map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"open", "dismissed", "resolved"}}, "description": "Only these states."},
-				"kind":        map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"consent_expiring", "commitment_amount_changed", "unmatched_overdue"}}, "description": "Only these kinds."},
-				"object_type": map[string]any{"type": "string", "enum": []string{"bank_connection", "commitment", "occurrence"}, "description": "Only alerts about this kind of object."},
+				"kind":        map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": AlertKinds}, "description": "Only these kinds."},
+				"object_type": map[string]any{"type": "string", "enum": []string{"bank_connection", "bank_account", "commitment", "occurrence", "commitment_proposal", "budget", "merchant", "transaction", "job"}, "description": "Only alerts about this kind of object."},
 				"object_id":   str("Only alerts about this object (its identifier)."),
 			}))},
 		{Name: "get_alert", Title: "Get an alert", Method: "GET", Path: "/alerts/{id}", Grant: grantDecisionsRead, Kind: KindRead,
-			Description: "Get one alert with its exact facts (amounts as decimal text with their currency), message, optional model_text and state.",
+			Description: "Get one alert with its exact facts (amounts as decimal text with their currency), message, optional model_text and state. Amounts, balances and names need the grant that shows them elsewhere (organisation:read for a budget, connections:read for an account or transaction, commitments:read for a commitment or occurrence, banking:read for a proposal or merchant); without it facts is empty and message is neutral.",
 			Schema:      object(map[string]any{"id": idArg("alert")}, "id")},
 		{Name: "dismiss_alert", Title: "Dismiss an alert", Method: "POST", Path: "/alerts/{id}/dismiss", Grant: grantDecisionsWrite, Kind: KindWrite,
 			Description: "Close an open alert as dismissed. A dismissal sticks: the same situation is not raised again. An alert that is already closed is refused (alert_not_open).",
@@ -841,6 +844,12 @@ func organisationTools() []Tool {
 		if isCat {
 			writable["parent_id"] = map[string]any{"type": []string{"string", "null"}, "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$", "description": "The parent category, which must be an active top-level category; null for a top-level category."}
 		}
+		look := ""
+		if d.kind != "bucket" {
+			writable["color"] = enum("The palette color it is shown in. Without one a new "+d.one+" gets the color the fewest others have.", organisation.Colors())
+			writable["icon"] = map[string]any{"type": []string{"string", "null"}, "maxLength": organisation.MaxIcon, "description": "An Iconify icon as set:name, such as mdi:basket; null for none."}
+			look = ", color or icon"
+		}
 		patch := map[string]any{"id": idArg(d.one), "version": versionArg(d.one)}
 		for k, v := range writable {
 			patch[k] = v
@@ -856,8 +865,8 @@ func organisationTools() []Tool {
 			Tool{Name: "create_" + d.one, Title: "Create a " + d.one, Method: "POST", Path: d.path, Grant: grantOrganisationWrite, Kind: KindWrite,
 				Description: "Create a " + d.one + ". " + d.gloss + " The same validation as the HTTP API applies. Not idempotent for a retry after an unclear answer: list " + d.many + " by name first (a duplicate name is refused as duplicate_name).",
 				Schema:      object(writable, "name")},
-			Tool{Name: "update_" + d.one, Title: "Rename a " + d.one, Method: "PATCH", Path: item, Grant: grantOrganisationWrite, Kind: KindWrite, IfMatchArg: "version",
-				Description: "Rename a " + d.one + (map[bool]string{true: " or move it under another top-level category (parent_id)", false: ""})[isCat] + ". Only the members given change. The identifier never changes, so a rename reaches every assignment. A stale version is refused with a conflict that names the current one.",
+			Tool{Name: "update_" + d.one, Title: "Change a " + d.one, Method: "PATCH", Path: item, Grant: grantOrganisationWrite, Kind: KindWrite, IfMatchArg: "version",
+				Description: "Change the name" + look + " of a " + d.one + (map[bool]string{true: " or move it under another top-level category (parent_id)", false: ""})[isCat] + ". Only the members given change. The identifier never changes, so a rename reaches every assignment. A stale version is refused with a conflict that names the current one.",
 				Schema:      object(patch, "id", "version")},
 			Tool{Name: "archive_" + d.one, Title: "Archive a " + d.one, Method: "POST", Path: item + "/archive", Grant: grantOrganisationWrite, Kind: KindWrite, IfMatchArg: "version",
 				Description: "Archive a " + d.one + ": it and every assignment to it are kept and shown as archived, and nothing new may use it. Reversible with unarchive_" + d.one + "." + (map[bool]string{true: " A category is archived after its children.", false: ""})[isCat],
@@ -866,7 +875,7 @@ func organisationTools() []Tool {
 				Description: "Make an archived " + d.one + " usable again by the person, rules and models." + (map[bool]string{true: " A child category is unarchived after its parent.", false: ""})[isCat],
 				Schema:      object(map[string]any{"id": idArg(d.one), "version": versionArg(d.one)}, "id", "version")},
 			Tool{Name: "delete_" + d.one, Title: "Delete a " + d.one, Method: "DELETE", Path: item, Grant: grantOrganisationWrite, Kind: KindDestructive, IfMatchArg: "version",
-				Description: "Delete a " + d.one + " that nothing is assigned to. Prefer archive_" + d.one + ", which keeps history. One that is still assigned is refused (definition_in_use, with the count) unless reassign_to names an active " + d.one + " the assignments move to." + (map[bool]string{true: " A category with children is never deleted.", false: ""})[isCat],
+				Description: "Delete a " + d.one + " that nothing is assigned to. Prefer archive_" + d.one + ", which keeps history. One that is still assigned is refused (definition_in_use, with the count) unless reassign_to names an active " + d.one + " the assignments move to." + (map[bool]string{true: "", false: " Sorting rules that use it count as well and move along; one that then says the same as another is removed."})[d.one == string(organisation.KindBucket)] + (map[bool]string{true: " A category with children is never deleted.", false: ""})[isCat],
 				Schema: object(map[string]any{"id": idArg(d.one), "version": versionArg(d.one),
 					"reassign_to": withDescription(idArg("active "+d.one+" the assignments move to"), "The active "+d.one+" the assignments move to, in the same transaction.")}, "id", "version")},
 		)
@@ -905,3 +914,6 @@ func organisationTools() []Tool {
 	)
 	return out
 }
+
+// AlertKinds are the kinds of alert (ADR-0125).
+var AlertKinds = []string{"consent_expiring", "commitment_amount_changed", "unmatched_overdue", "commitment_due_soon", "bank_refresh_failing", "budget_near", "budget_over", "unusual_payment", "recurring_found", "contract_ending", "assistant_stopped", "low_balance", "charged_twice", "job_failing"}

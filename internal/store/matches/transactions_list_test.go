@@ -1,6 +1,8 @@
 package matches_test
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"testing"
@@ -172,6 +174,61 @@ func TestTransactionListItemsCarryMarksPossibleAndCommitments(t *testing.T) {
 	}
 }
 
+// TestAssistantKindAndPairLeaveBothSidesOut: the kind on one side and the
+// pair leave both out, in the list, its counts and the cash flow alike; the
+// person's mark brings them back and undoing it leaves them out again.
+func TestAssistantKindAndPairLeaveBothSidesOut(t *testing.T) {
+	lf := newListFixture(t)
+	if err := lf.db.WriteTx(lf.ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO transaction_details (transaction_id, field, value, set_by_kind, set_by_via, set_at, origin, source)"+
+			" VALUES (?, 'kind', 'own_transfer', 'system', 'system', '2026-11-01T00:00:00.000000000Z', 'model', 'assistant')", string(lf.xferIn.ID))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cs := cashflowstore.New(lf.db, lf.rec, lf.clock.Now)
+	leftBy := func() (rent, in string) {
+		t.Helper()
+		a, err := lf.facts.TransactionRecord(lf.ctx, lf.rent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := lf.facts.TransactionRecord(lf.ctx, lf.xferIn.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.LeftOutBy, b.LeftOutBy
+	}
+	check := func(what, rentBy, inBy string, left int) {
+		t.Helper()
+		if r, i := leftBy(); r != rentBy || i != inBy {
+			t.Errorf("%s: rent %q, incoming %q", what, r, i)
+		}
+		q := banking.TransactionListQuery{Transfers: []banking.TransferFilter{banking.TransferLeftOut}}
+		counts, err := lf.facts.CountTransactions(lf.ctx, banking.TransactionListQuery{})
+		if err != nil || counts.LeftOut != left || len(lf.walkList(q, 50)) != left {
+			t.Errorf("%s: counts %+v (%v), listed %d, want %d", what, counts, err, len(lf.walkList(q, 50)), left)
+		}
+		facts, err := cs.Facts(lf.ctx, calendar.MustDate(2026, time.September, 1), calendar.MustDate(2026, time.October, 31))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cashflow.FindTransfers(facts.Rows); len(got.LeftOut) != left {
+			t.Errorf("%s: the figures leave %d out, want %d", what, len(got.LeftOut), left)
+		}
+	}
+	// Streaming is marked own_transfer in the fixture.
+	check("recognised", "assistant", "assistant", 3)
+	if _, err := cs.SetMark(lf.ctx, alice, lf.rent.ID, cashflow.MarkNotOwnTransfer, 0); err != nil {
+		t.Fatal(err)
+	}
+	check("not a transfer", "", "", 1)
+	if err := cs.ClearMark(lf.ctx, alice, lf.rent.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	check("undone", "assistant", "assistant", 3)
+}
+
 // Every filter keeps exactly what it says, and the counts of a filter equal
 // what walking the list with it returns.
 func TestTransactionFiltersAndCountsAgree(t *testing.T) {
@@ -198,6 +255,8 @@ func TestTransactionFiltersAndCountsAgree(t *testing.T) {
 			func(r banking.TransactionRecord) bool {
 				return r.ID == lf.rent.ID || r.ID == lf.xferIn.ID || r.ID == lf.streaming.ID
 			}},
+		{"left out", banking.TransactionListQuery{Transfers: []banking.TransferFilter{banking.TransferLeftOut}},
+			func(r banking.TransactionRecord) bool { return r.ID == lf.streaming.ID }},
 		{"possible on day 3 only", banking.TransactionListQuery{From: oct(3), To: oct(3), Transfers: []banking.TransferFilter{banking.TransferPossible}},
 			func(r banking.TransactionRecord) bool { return r.ID == lf.xferIn.ID }},
 		{"search ignores case and spacing", banking.TransactionListQuery{Search: "  coffee   KIOSK "},
@@ -251,6 +310,9 @@ func TestTransactionFiltersAndCountsAgree(t *testing.T) {
 			}
 			if r.PossibleOwnTransfer {
 				exp.PossibleOwnTransfer++
+			}
+			if r.LeftOutBy != "" {
+				exp.LeftOut++
 			}
 		}
 		counts, err := lf.facts.CountTransactions(lf.ctx, c.q)

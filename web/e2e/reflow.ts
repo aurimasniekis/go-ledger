@@ -44,7 +44,9 @@ export async function expectFocusClearOfTabBar(page: Page, label: string, barAt 
         // The bar's own items are not behind it, and neither are the tab bar's, which is under every other bar.
         if (el.closest(barAt + ', [data-shell="tabs"]')) return { wrong: null }
         const r = el.getBoundingClientRect()
-        const bar = document.querySelector(barAt)!.getBoundingClientRect().top
+        // A bar that has scrolled out above the screen (a section's unsaved bar on a page of several) is over nothing.
+        const edges = document.querySelector(barAt)!.getBoundingClientRect()
+        const bar = edges.bottom <= 0 ? window.innerHeight : edges.top
         const seen = Math.min(r.bottom, bar) - Math.max(r.top, 0)
         const whole = seen >= Math.min(r.height, bar) - 1
         // What is painted over the middle of the part above the bar: anything stuck there would hide the focus too.

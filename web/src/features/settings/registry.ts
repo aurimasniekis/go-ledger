@@ -12,6 +12,8 @@ export interface MemberDef {
   /** A sensitive write: it asks for a recent sign-in (ADR-0066 point 19). */
   sensitive?: boolean
   options?: string[]
+  /** What the options are called, in the same order; without it they show as the configuration writes them. */
+  optionLabels?: string[]
   /** The card of the group page the member sits in (ADR-0108). Members of one card follow each other; without one, the card is named after the group. */
   section?: string
   /** A single sign-on client credential: while password sign-in is off the server refuses a change (409 passwords_required_for_credential_change, ADR-0066 point 19a). */
@@ -38,7 +40,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'reporting',
     prefix: 'reporting.',
-    title: 'Reporting',
+    title: 'Currency and time zone',
     grant: 'settings',
     summary: 'The time zone that decides which day and month a due date belongs to, and the currency totals are converted to.',
     caution:
@@ -56,7 +58,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'banking',
     prefix: 'banking.',
-    title: 'Banking',
+    title: 'Bank refresh',
     grant: 'settings',
     summary: 'Consent, refresh and freshness settings shared by every bank connection. Bank applications and their keys are managed elsewhere.',
     members: [
@@ -77,10 +79,10 @@ export const GROUPS: GroupDef[] = [
     grant: 'settings',
     summary: 'The exchange-rate provider and how fresh its cached rates must be. A stale rate is never used in a converted total.',
     members: [
-      { name: 'enabled', label: 'Fetch exchange rates', kind: 'bool', section: 'Provider' },
-      { name: 'base_url', label: 'Provider address', kind: 'url', section: 'Provider', sensitive: true },
-      { name: 'source', label: 'Rate source', kind: 'text', section: 'Provider' },
-      { name: 'timeout', label: 'Request timeout', kind: 'duration', section: 'Provider' },
+      { name: 'enabled', label: 'Fetch exchange rates', kind: 'bool', section: 'Fetching' },
+      { name: 'base_url', label: 'Provider address', kind: 'url', section: 'Fetching', sensitive: true },
+      { name: 'source', label: 'Rate source', kind: 'text', section: 'Fetching' },
+      { name: 'timeout', label: 'Request timeout', kind: 'duration', section: 'Fetching' },
       { name: 'refresh_interval', label: 'Refresh interval', kind: 'duration', section: 'Freshness' },
       { name: 'stale_after', label: 'Treat rates as stale after', kind: 'duration', section: 'Freshness' },
     ],
@@ -104,9 +106,44 @@ export const GROUPS: GroupDef[] = [
     ],
   },
   {
+    name: 'assistant',
+    prefix: 'assistant.',
+    title: 'Assistant',
+    grant: 'integrations',
+    summary: 'Who names and sorts your transactions, and what it may do. It runs Claude Code on your server, with your own API key or token.',
+    members: [
+      { name: 'enabled', label: 'Use the assistant', kind: 'bool', section: 'Connection', sensitive: true, hint: 'Ledger fetches Claude Code when you switch this on. It still sends nothing before you agree above.' },
+      { name: 'credential', label: 'Sign in with', kind: 'enum', options: ['api_key', 'oauth_token'], optionLabels: ['An API key', 'A token of my Claude account'], section: 'Connection', sensitive: true, hint: 'The API key is set below. A long-term token can only be set on the server, in its environment or a file.' },
+      { name: 'api_key', label: 'Anthropic API key', kind: 'secret', section: 'Connection', sensitive: true, hint: 'Stored encrypted and never shown again.' },
+      { name: 'model', label: 'Model', kind: 'text', section: 'Connection', sensitive: true },
+      { name: 'schedule', label: 'When it runs', kind: 'enum', options: ['after_refresh', 'on_request'], optionLabels: ['After every bank refresh', 'Only when I start it'], section: 'Connection', sensitive: true, hint: 'New transactions are sorted together, not one by one.' },
+      { name: 'allow.titles', label: 'Write a readable title', kind: 'bool', section: 'It may', sensitive: true, hint: 'With the branch. The bank’s text stays beside it.' },
+      { name: 'allow.categories', label: 'Choose category and labels', kind: 'bool', section: 'It may', sensitive: true, hint: 'Your own choices and your rules always stay.' },
+      { name: 'allow.new_labels', label: 'Create labels', kind: 'bool', section: 'It may', sensitive: true, hint: 'Undoing a run removes those nobody uses.' },
+      { name: 'allow.merchants', label: 'Add merchants', kind: 'bool', section: 'It may', sensitive: true, hint: 'One brand for all its branches.' },
+      { name: 'allow.commitments', label: 'Suggest commitments', kind: 'bool', section: 'It may', sensitive: true, hint: 'It only suggests: a payment is confirmed by you or by the checks that always applied.' },
+      { name: 'send_counterparty', label: 'Send the other party’s name', kind: 'bool', section: 'What it is sent', sensitive: true, hint: 'Changing this asks for your agreement again.' },
+      { name: 'skip_transfers', label: 'Leave transfers out', kind: 'bool', section: 'What it is sent', sensitive: true, hint: 'Transfers between your accounts, and payments where the bank names a party that Ledger does not know as a merchant, are never sent.' },
+      { name: 'limits.daily', label: 'Transactions a day', kind: 'int', section: 'Limits', sensitive: true, hint: 'At the limit it stops and says so. Later rows then keep a shortened bank text.' },
+      { name: 'limits.monthly_cost', label: 'Cost a month (US dollars)', kind: 'text', section: 'Limits', sensitive: true, hint: 'As Claude Code reports it. Your bill from Anthropic counts.' },
+      { name: 'limits.session_cost', label: 'Cost of one session (US dollars)', kind: 'text', section: 'Limits', sensitive: true },
+      { name: 'limits.batch', label: 'Transactions in one session', kind: 'int', section: 'Limits', sensitive: true },
+      { name: 'limits.turns', label: 'Turns in one session', kind: 'int', section: 'Limits', sensitive: true },
+      { name: 'limits.session_time', label: 'Longest session', kind: 'duration', section: 'Limits', sensitive: true },
+    ],
+  },
+  {
+    name: 'learning',
+    prefix: 'learning.',
+    title: 'Learning from your choices',
+    grant: 'settings',
+    summary: 'What Ledger does when you set a category on a payment of a known merchant.',
+    members: [{ name: 'mode', label: 'After you set a category', kind: 'enum', options: ['automatic', 'ask', 'off'], optionLabels: ['Make a rule and tell me', 'Offer a rule', 'Change only that payment'] }],
+  },
+  {
     name: 'pulse',
     prefix: 'events.pulse.',
-    title: 'Pulse events',
+    title: 'Event publishing',
     grant: 'integrations',
     summary: 'Optional publishing of Ledger events to a Pulse server. Changing a connection setting reconnects at once.',
     members: [
@@ -121,7 +158,7 @@ export const GROUPS: GroupDef[] = [
   {
     name: 'mcp',
     prefix: 'mcp.',
-    title: 'MCP server',
+    title: 'MCP access',
     grant: 'settings',
     summary: 'The MCP server and its request limits.',
     members: [
@@ -147,7 +184,7 @@ GROUPS.push(
   {
     name: 'auth',
     prefix: 'auth.',
-    title: 'Sign-in and sessions',
+    title: 'Sign-in',
     grant: 'settings',
     signIn: true,
     summary: 'Password rules, session lifetimes, sign-in limits and required two-factor authentication.',
@@ -189,19 +226,58 @@ GROUPS.push(
   {
     name: 'alerts',
     prefix: 'alerts.',
-    title: 'Alerts',
+    title: 'Where and how often',
     grant: 'settings',
-    summary: 'When Ledger raises alerts for expiring consents and overdue commitments, and where a new alert is also sent.',
+    summary: 'Where a new alert is also sent, and how often Ledger checks. Each alert above has its own limit and switch.',
     members: [
       {
         name: 'channels',
+        section: 'Delivery and checks',
         label: 'Also send new alerts to',
         kind: 'list',
         sensitive: true,
         hint: 'Empty keeps alerts in the app: nothing leaves this machine. The only channel is pulse, which needs Pulse publishing; it sends the kind and the object, never the message or an amount.',
       },
-      { name: 'consent_horizon_days', label: 'Warn about a consent ending within (days)', kind: 'int', hint: 'A whole number from 1 to 365.' },
-      { name: 'interval', label: 'Check for alerts every', kind: 'duration', hint: 'From 1m to 24h.' },
+      { name: 'consent_horizon_days', label: 'Warn about a consent ending within (days)', kind: 'int', section: 'Delivery and checks', hint: 'A whole number from 1 to 365.' },
+      { name: 'interval', label: 'Check for alerts every', kind: 'duration', section: 'Delivery and checks', hint: 'From 1m to 24h.' },
+    ],
+  },
+  {
+    name: 'jobs',
+    prefix: 'jobs.',
+    title: 'Job history',
+    grant: 'settings',
+    summary: 'How long Ledger keeps the runs of its background jobs. The newest runs of each job are always kept.',
+    members: [{ name: 'retention', label: 'Keep runs for', kind: 'duration', section: 'Retention', hint: 'From 24h to 8760h.' }],
+  },
+)
+
+GROUPS.push(
+  {
+    name: 'appearance',
+    prefix: 'appearance.',
+    title: 'Appearance',
+    grant: 'settings',
+    summary: 'How categories and labels look. Every category and label keeps its colour whatever is chosen here.',
+    members: [
+      {
+        name: 'icons',
+        label: 'Show icons from Iconify',
+        kind: 'bool',
+        hint: 'The browser fetches the drawings from api.iconify.design and sends only their names. Off, a letter stands on the colour. Applies from the next page load.',
+      },
+    ],
+  },
+  {
+    name: 'logos',
+    prefix: 'merchants.logos.',
+    title: 'Company logos',
+    grant: 'integrations',
+    summary: 'Logos of merchants that have a website, from logo.dev. Ledger asks for each once, keeps the picture and serves it itself.',
+    caution: 'Turning this on sends the website of each merchant (such as shop.example) to logo.dev, never a transaction or an amount. The browser never contacts it.',
+    members: [
+      { name: 'enabled', label: 'Get logos from logo.dev', kind: 'bool', sensitive: true },
+      { name: 'api_key', label: 'Secret key', kind: 'secret', sensitive: true, hint: 'From your logo.dev account; it starts with sk_.' },
     ],
   },
 )

@@ -47,6 +47,9 @@ type RefreshJob struct {
 	// ManualGap is the least time between manual refreshes
 	// ([RefreshJob.Request]); defaults to [DefaultManualGap].
 	ManualGap time.Duration
+	// Around, when set, is handed every cycle to run: the server records each
+	// as a job run. It must call cycle once.
+	Around func(ctx context.Context, trigger string, cycle func(context.Context) RunStatus)
 
 	st runState // st.sem: one run at a time, scheduled or manual
 	// deferFirst: Inherit saw a success, so the first cycle waits out the rest of Interval.
@@ -206,7 +209,7 @@ func (j *RefreshJob) Cycle(ctx context.Context, failures int) Outcome {
 	var retryAfter time.Duration
 	transient := false
 	for _, c := range currencies {
-		if c.IsZero() || seen[c] {
+		if c.IsZero() || isNoCurrency(c) || seen[c] {
 			continue
 		}
 		seen[c] = true
@@ -251,6 +254,10 @@ func (j *RefreshJob) Cycle(ctx context.Context, failures int) Outcome {
 	}
 	return out
 }
+
+// isNoCurrency reports the ISO 4217 codes that stand for no currency: XXX (an
+// account that holds several) and XTS (testing). No rate exists for them.
+func isNoCurrency(c money.Currency) bool { return c.Code() == "XXX" || c.Code() == "XTS" }
 
 // backoff is the wait after failure number failures+1: FirstBackoff doubling
 // per consecutive failure, at least retryAfter, at most Interval.

@@ -8,7 +8,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -50,7 +50,36 @@ const dd = deferralDates()
 const deferralTransactions = [
   { ...debit(d, 'deferral-gym', 1, '50.00', 'Example Fitness Ltd', ['GYM MEMBERSHIP']), booking_date: dd.carried, value_date: dd.carried },
 ]
-const transactions = scenario === 'deferral' ? deferralTransactions : mainTransactions(d)
+// The spending scenario (e2e/spending.spec.ts): a year of invented payments ending today, with two monthly series that no
+// commitment records yet (a transit pass and a video service).
+// Amounts with no rhythm, so that only the fixed payments look like commitments.
+const uneven = [40, 95, 61, 128, 52, 110, 44, 139, 73, 57, 118, 66]
+const spendingTransactions = (now) => {
+  const out = []
+  let n = 0
+  for (let back = 11; back >= 0; back--) {
+    const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1))
+    const date = (day) => {
+      const at = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), day))
+      return (at > now ? now : at).toISOString().slice(0, 10)
+    }
+    const pay = (day, amount, who) => out.push(booked('spend-' + ++n, date(day), amount, who, 'CARD PURCHASE ' + n))
+    const reached = (day) => back > 0 || now.getUTCDate() >= day
+    if (reached(1)) pay(1, '780.00', 'Maple Court Housing')
+    if (reached(2)) pay(2, '28.00', 'City Tram')
+    if (reached(5)) pay(5, '312.40', 'Northlease')
+    if (reached(8)) pay(8, '12.99', 'Cinelo')
+    pay(3, uneven[back] + '.35', 'Greenbasket')
+    pay(14, uneven[(back + 5) % 12] + '.90', 'Cornerfield')
+    pay(18, uneven[(back + 3) % 12] + '.60', 'Greenbasket')
+    pay(12, uneven[(back + 7) % 12] + '.50', 'Noodle Yard')
+    pay(21, uneven[(back + 2) % 12] + '.10', 'Voltra')
+  }
+  return out
+}
+// JOURNEY_BANK_FILE names a JSON file with more transactions of the same account; only site/scripts/screenshots.mjs sets it.
+const more = process.env.JOURNEY_BANK_FILE ? JSON.parse(readFileSync(process.env.JOURNEY_BANK_FILE, 'utf8')) : []
+const transactions = scenario === 'deferral' ? deferralTransactions : scenario === 'spending' ? [] : [...mainTransactions(d), ...more]
 
 // The Home scenario (S1b, e2e/home.spec.ts and the design captures): one bank with six invented accounts in two
 // currencies, so Home shows a day-to-day balance, savings, an emergency fund, a card that is owed, an account whose
@@ -187,7 +216,7 @@ const bank = createServer((req, res) => {
         return json(res, 200, { balances: [{ name: 'Closing booked', balance_amount: amount, balance_type: 'CLBD', reference_date: process.env.JOURNEY_BALANCE_DATE || d.day(1) }] })
       }
       // One page, then done: the first request has no continuation key.
-      const list = scenario === 'home' ? (homeAccount(am[1])?.transactions ?? []) : transactions
+      const list = scenario === 'home' ? (homeAccount(am[1])?.transactions ?? []) : scenario === 'spending' ? spendingTransactions(new Date()) : transactions
       return json(res, 200, { transactions: url.searchParams.get('continuation_key') ? [] : list, continuation_key: null })
     }
     return fail(res, 404, 'WRONG_REQUEST_PARAMETERS')

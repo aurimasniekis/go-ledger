@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
+	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	domjobs "github.com/aurimasniekis/go-ledger/internal/domain/jobs"
 	"github.com/aurimasniekis/go-ledger/internal/enrichment"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
 	"github.com/aurimasniekis/go-ledger/internal/redact"
@@ -67,44 +70,73 @@ func buildEnrichment(cfg config.MerchantRemote, st *merchantstore.Store, log *sl
 // so a refresh is never held up by it. Passes do not overlap: a pass requested
 // while one runs is skipped (the running one, or the next refresh, covers the
 // rows). The pass uses base, the application's context, not the refresh's.
-func enrichInBackground(base context.Context, svc *enrichment.Service, log *slog.Logger, running *atomic.Bool, wg *sync.WaitGroup) {
+// after is called when the pass has ended, since what comes next works better
+// with the merchants known; it is called at once when no pass starts.
+func enrichInBackground(base context.Context, runner domjobs.Runner, trigger domjobs.Trigger, svc *enrichment.Service, log *slog.Logger, running *atomic.Bool, wg *sync.WaitGroup, after func()) {
 	// Once base is done (the shutdown began) no pass starts: it would only
 	// race the database closing.
 	if svc == nil || base.Err() != nil || !running.CompareAndSwap(false, true) {
+		after()
 		return
 	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		defer after()
 		defer running.Store(false)
-		enrichAfterRefresh(base, svc, log)
+		_ = enrichAs(base, runner, trigger, audit.System, svc, log)
 	}()
 }
 
-// enrichAfterRefresh runs one bounded enrichment pass. It never returns an
-// error and never panics out: a failing source is logged and the import it
-// follows is unaffected.
-func enrichAfterRefresh(ctx context.Context, svc *enrichment.Service, log *slog.Logger) {
+// enrichAs runs one bounded enrichment pass as a run of the merchant lookup.
+func enrichAs(ctx context.Context, runner domjobs.Runner, trigger domjobs.Trigger, by audit.Actor, svc *enrichment.Service, log *slog.Logger) error {
 	if svc == nil {
-		return
+		return nil
+	}
+	return runner.Run(ctx, domjobs.MerchantLookup, "", trigger, by, func(ctx context.Context, run *domjobs.Run) error {
+		rep, err := enrichAfterRefresh(ctx, svc, log)
+		if err != nil {
+			run.Log().ErrorContext(ctx, "merchant lookup failed")
+			return err
+		}
+		if rep.Looked == 0 && rep.Expired == 0 && trigger != domjobs.TriggerPerson {
+			run.Idle()
+			return nil
+		}
+		run.Count("looked_up", rep.Looked)
+		run.Count("identified", rep.Identified)
+		run.Count("failed", rep.Failed)
+		run.Log().InfoContext(ctx, "merchant lookup finished", "looked_up", rep.Looked, "identified", rep.Identified,
+			"ambiguous", rep.Ambiguous, "none", rep.None, "failed", rep.Failed, "expired", rep.Expired)
+		return nil
+	})
+}
+
+// enrichAfterRefresh runs one bounded enrichment pass. It never panics out: a
+// failing source is logged and the import it follows is unaffected.
+func enrichAfterRefresh(ctx context.Context, svc *enrichment.Service, log *slog.Logger) (rep enrichment.Report, err error) {
+	if svc == nil {
+		return rep, nil
 	}
 	defer func() {
 		if p := recover(); p != nil {
 			log.Warn("merchant enrichment panicked; ignored")
+			err = errors.New("merchant enrichment panicked")
 		}
 	}()
 	ctx, cancel := context.WithTimeout(ctx, enrichmentBudget)
 	defer cancel()
-	rep, err := svc.Run(ctx)
+	rep, err = svc.Run(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Warn("merchant enrichment after a bank refresh failed", "error", err.Error())
 		}
-		return
+		return rep, err
 	}
 	if rep.Looked > 0 || rep.Expired > 0 {
 		log.Info("merchant enrichment", "looked_up", rep.Looked, "identified", rep.Identified, "ambiguous", rep.Ambiguous, "none", rep.None, "failed", rep.Failed, "expired", rep.Expired)
 	}
+	return rep, nil
 }
 
 // enrichmentKey is the settings secret of the remote merchant source.

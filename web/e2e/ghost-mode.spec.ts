@@ -159,7 +159,7 @@ async function addresses(page: Page): Promise<string[]> {
     ...accounts.map((a) => '/accounts/' + a.id), '/transactions', '/transactions/' + transaction.id, '/commitments?show=all', '/commitments/new', '/commitments/' + commitment.id,
     '/matches', '/matches?view=confirmed', '/matches?view=closed', '/suggestions', '/suggestions?tab=alerts', '/organisation', '/organisation?kind=label', '/organisation?kind=bucket', '/merchants',
     '/connections', '/connections/callback', '/rates', '/account/security', '/account/sessions', '/account/tokens', '/admin/users', '/admin/roles', '/admin/tokens', '/admin/settings',
-    '/admin/settings/deployment', '/admin/settings/purposes', '/admin/bank-applications', '/admin/rules', '/admin/rules/new', '/settings/decisions', '/no-such-page',
+    '/admin/settings/deployment', '/admin/settings/purposes', '/admin/bank-applications', '/admin/rules', '/admin/rules/new', '/settings/decisions', '/settings/alerts', '/settings/jobs', '/alerts', '/no-such-page',
   ]
 }
 
@@ -288,7 +288,7 @@ test('nor do the Sheets, dialogs, toasts and the palette', async ({ page }) => {
 
   // The account number is in the account filter's options too, and the balances are in the chart's table.
   await open('/transactions')
-  await page.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1).click()
+  await page.getByRole('table', { name: /Bank transactions/ }).locator('tr[data-transaction-id]').first().click()
   await expect(page.getByTestId('transaction-panel')).toBeVisible()
   await page.waitForLoadState('networkidle')
   await none('transaction panel')

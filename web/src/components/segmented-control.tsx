@@ -56,7 +56,7 @@ export function SegmentedControl<K extends string>({
               onClick={() => onChange(s.key)}
               className={cn(
                 'inline-flex h-9 shrink-0 items-center disabled:cursor-not-allowed disabled:opacity-60 gap-1.5 rounded-lg px-3 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-7',
-                on ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                on ? 'bg-surface text-foreground shadow-sm ring-1 ring-border-control' : 'text-muted-foreground hover:text-foreground',
               )}
             >
               {s.label}

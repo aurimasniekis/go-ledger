@@ -19,6 +19,7 @@ type attentionDoc struct {
 		ToReview    int `json:"to_review"`
 	} `json:"matches"`
 	SuggestionsPending *int `json:"suggestions_pending"`
+	AssistantQuestions *int `json:"assistant_questions"`
 	AlertsOpen         *[]struct {
 		Kind  string `json:"kind"`
 		Count int    `json:"count"`
@@ -108,7 +109,7 @@ func TestAttentionGrants(t *testing.T) {
 		// Every member key is present (null, not absent).
 		var keys map[string]json.RawMessage
 		_ = json.Unmarshal(raw, &keys)
-		for _, k := range []string{"as_of", "matches", "suggestions_pending", "alerts_open", "connections", "unmatched_outgoing", "overdue"} {
+		for _, k := range []string{"as_of", "matches", "suggestions_pending", "assistant_questions", "alerts_open", "connections", "unmatched_outgoing", "overdue"} {
 			if _, ok := keys[k]; !ok {
 				t.Errorf("%v: member %s is missing", grants, k)
 			}
@@ -120,7 +121,7 @@ func TestAttentionGrants(t *testing.T) {
 	}
 	shown := func(d attentionDoc) []string {
 		var s []string
-		for name, ok := range map[string]bool{"matches": d.Matches != nil, "suggestions_pending": d.SuggestionsPending != nil, "alerts_open": d.AlertsOpen != nil,
+		for name, ok := range map[string]bool{"matches": d.Matches != nil, "suggestions_pending": d.SuggestionsPending != nil, "assistant_questions": d.AssistantQuestions != nil, "alerts_open": d.AlertsOpen != nil,
 			"connections": d.Connections != nil, "unmatched_outgoing": d.UnmatchedOutgoing != nil, "overdue": d.Overdue != nil} {
 			if ok {
 				s = append(s, name)
@@ -136,6 +137,7 @@ func TestAttentionGrants(t *testing.T) {
 		{[]string{"commitments:read"}, []string{"matches", "overdue"}},
 		{[]string{"decisions:read"}, []string{"alerts_open", "suggestions_pending"}},
 		{[]string{"connections:read"}, []string{"connections"}},
+		{[]string{"connections:read", "sorting:read"}, []string{"assistant_questions", "connections"}},
 		{[]string{"connections:read", "commitments:read"}, []string{"connections", "matches", "overdue", "unmatched_outgoing"}},
 		{[]string{"commitments:write", "decisions:write", "connections:write"}, []string{"alerts_open", "connections", "matches", "overdue", "suggestions_pending", "unmatched_outgoing"}},
 	} {

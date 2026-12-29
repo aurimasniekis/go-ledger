@@ -105,6 +105,8 @@ describe('attentionChips (W0)', () => {
     const none = homeAttention({ matches: null, suggestions_pending: null, alerts_open: null, connections: null, unmatched_outgoing: null, overdue: null })
     expect(attentionChips(none, [{ id: 'c1', name: 'North Bank' }])).toEqual([])
     expect(attentionChips(homeAttention({ alerts_open: [{ kind: 'duplicate_payment', count: 3 }] })).at(-1)!.text).toBe('3 duplicate payment alerts')
+    expect(attentionChips(homeAttention({ alerts_open: [{ kind: 'budget_near', count: 2 }] })).at(-1)!.text).toBe('Budget nearly used: 2 alerts')
+    expect(attentionChips(homeAttention({ alerts_open: [{ kind: 'budget_near', count: 2 }] })).at(-1)!.to).toBe('/alerts')
   })
 })
 
@@ -212,7 +214,6 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     for (const kind of ['in', 'out'] as const) {
       expect(flowTileProps(cf, kind).notes.map((n) => n.text.replace(/\s/g, ' '))).toEqual([
         'Booked only',
-        'May include transfers between your accounts until you mark them',
         '1 account has no history before 1 Nov: its part may be missing',
         'Includes 1 account whose bank data is not current',
       ])
@@ -254,16 +255,15 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     // is in the period: the 30 Nov outgoing side is not in December's money_out.
     const cf = homeCashFlow({ ...december, currencies: [flowCurrency('EUR', { possible_own_transfers: { count: 4, money_in: e('140.00'), money_out: e('40.00'), pairs: [straddling, inside] } })] })
     const out = flowTileProps(cf, 'out').notes.find((n) => n.key === 'possible')!
-    expect(out.text).toBe('May include transfers between your accounts: 1 possible, 40.00 EUR')
+    expect(out.text).toBe('Still counted, may be own transfers: 40.00 EUR')
     expect(out.links).toEqual([{ id: 'b-out', label: 'Check the 40.00 EUR transfer, 1 Dec' }])
     const inn = flowTileProps(cf, 'in').notes.find((n) => n.key === 'possible')!
-    expect(inn.text).toBe('May include transfers between your accounts: 2 possible, 140.00 EUR')
+    expect(inn.text).toBe('Still counted, may be own transfers: 140.00 EUR')
     expect(inn.links!.map((l) => l.id)).toEqual(['a-in', 'b-in'])
-    // With only the straddling pair, Money out has no possible pair of its own and says transfers may still be included.
+    // With only the straddling pair, Money out has nothing of its own to check.
     const only = homeCashFlow({ ...december, currencies: [flowCurrency('EUR', { possible_own_transfers: { count: 2, money_in: e('100.00'), money_out: e('0.00'), pairs: [straddling] } })] })
     const notes = flowTileProps(only, 'out').notes
     expect(notes.find((n) => n.key === 'possible')).toBeUndefined()
-    expect(notes.find((n) => n.key === 'transfers')!.text).toBe('May include transfers between your accounts until you mark them')
     expect(flowTileProps(only, 'in').notes.find((n) => n.key === 'possible')!.links!.map((l) => l.id)).toEqual(['a-in'])
   })
 
@@ -271,7 +271,7 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     const cf = homeCashFlow({
       currencies: [
         flowCurrency('EUR', {
-          own_transfers_excluded: { count: 1, money_in: { amount: '0.00', currency: 'EUR' }, money_out: { amount: '75.00', currency: 'EUR' } },
+          own_transfers_excluded: { count: 1, money_in: { amount: '0.00', currency: 'EUR' }, money_out: { amount: '75.00', currency: 'EUR' }, by_assistant: { count: 0, money_in: { amount: '0.00', currency: 'EUR' }, money_out: { amount: '0.00', currency: 'EUR' } } },
           possible_own_transfers: {
             count: 2, money_in: { amount: '40.00', currency: 'EUR' }, money_out: { amount: '40.00', currency: 'EUR' },
             pairs: [{ amount: { amount: '40.00', currency: 'EUR' }, out: { transaction_id: 't-out', account_id: 'a1', date: '2026-11-03' }, in: { transaction_id: 't-in', account_id: 'a2', date: '2026-11-04' } }],
@@ -282,15 +282,24 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     const out = flowTileProps(cf, 'out')
     const inn = flowTileProps(cf, 'in')
     // Only the outgoing side was marked: Money out says so; Money in does not claim anything was left out of it.
-    expect(out.notes.find((n) => n.key === 'marked')!.text).toBe('75.00 EUR marked as own transfers left out')
-    expect(inn.notes.find((n) => n.key === 'marked')).toBeUndefined()
+    expect(out.notes.find((n) => n.key === 'left-out')).toMatchObject({ text: 'Own transfers left out: 75.00 EUR by you', see: { search: { transfer: 'left_out', from: '2026-11-01' } } })
+    expect(inn.notes.find((n) => n.key === 'left-out')).toBeUndefined()
     // The possible pair counts in both directions, and each tile links to its own side, with a label saying what opens.
     for (const [p, id, day] of [[out, 't-out', '3 Nov'], [inn, 't-in', '4 Nov']] as const) {
       const possible = p.notes.find((n) => n.key === 'possible')!
-      // ADR-0088 §6: transfers are not recognised automatically, so the tile says it may include them.
-      expect(possible.text).toBe('May include transfers between your accounts: 1 possible, 40.00 EUR')
+      expect(possible.text).toBe('Still counted, may be own transfers: 40.00 EUR')
       expect(possible.links).toEqual([{ id, label: 'Check the 40.00 EUR transfer, ' + day }])
     }
+  })
+
+  it('says whose word left an own transfer out, from the server’s amounts alone', () => {
+    const e = (amount: string) => ({ amount, currency: 'EUR' })
+    const left = (total: string, ai: string) => ({ count: 2, money_in: e('0.00'), money_out: e(total), by_assistant: { count: 1, money_in: e('0.00'), money_out: e(ai) } })
+    const note = (total: string, ai: string) =>
+      flowTileProps(homeCashFlow({ currencies: [flowCurrency('EUR', { own_transfers_excluded: left(total, ai) })] }), 'out').notes.find((n) => n.key === 'left-out')!.text
+    expect(note('500.00', '500.00')).toBe('Own transfers left out: 500.00 EUR by the assistant')
+    expect(note('500.00', '200.00')).toBe('Own transfers left out: 500.00 EUR (200.00 EUR of it by the assistant)')
+    expect(note('500.00', '0.00')).toBe('Own transfers left out: 500.00 EUR by you')
   })
 
   it('carries the incomplete-history count per currency and words it as a caveat on the comparison', () => {

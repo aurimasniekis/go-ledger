@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
-import { HOME_READER } from './e2e/journey-data.mjs'
+import { HOME_READER, SPENDING_LEDGER_PORT } from './e2e/journey-data.mjs'
 
 // E2E scaffold (F7). It drives a real `ledger serve` with the embedded UI, so build
 // the frontend and the binary first (`make build-full`). Tests are offline.
@@ -105,6 +105,14 @@ export default defineConfig({
       command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
       env: { JOURNEY_LEDGER_PORT: String(askPort), JOURNEY_BANK_PORT: String(askPort + 1), JOURNEY_SCENARIO: 'ask' },
       url: `http://127.0.0.1:${askPort}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    // Spending (e2e/spending.spec.ts): a year of invented payments.
+    {
+      command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
+      env: { JOURNEY_LEDGER_PORT: String(SPENDING_LEDGER_PORT), JOURNEY_BANK_PORT: String(SPENDING_LEDGER_PORT + 1), JOURNEY_SCENARIO: 'spending' },
+      url: `http://127.0.0.1:${SPENDING_LEDGER_PORT}/`,
       reuseExistingServer: false,
       timeout: 30_000,
     },

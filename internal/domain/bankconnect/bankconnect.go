@@ -567,6 +567,35 @@ func (s *Service) Wait(ctx context.Context) error {
 	}
 }
 
+// Refreshable says why [Service.Refresh] would refuse the connection now,
+// without refreshing: its status or its cool-down.
+func (s *Service) Refreshable(ctx context.Context, id banking.ConnectionID) error {
+	conn, err := s.Facts.Connection(ctx, id)
+	if err != nil {
+		return err
+	}
+	if conn.Status != banking.ConnectionActive {
+		return ErrNotActive
+	}
+	return s.cooldown(ctx, conn)
+}
+
+// cooldown refuses a connection whose last refresh finished too recently.
+func (s *Service) cooldown(ctx context.Context, conn banking.Connection) error {
+	if s.cur().RefreshCooldown <= 0 {
+		return nil
+	}
+	runs, err := s.Facts.RefreshRuns(ctx, conn.ID, 1)
+	if err != nil || len(runs) == 0 {
+		return err
+	}
+	now := s.now()
+	if end := s.cooldownEnd(&runs[0], conn.ConsentGrantedAt); end.After(now) {
+		return &CooldownError{Until: end, RetryAfter: end.Sub(now)}
+	}
+	return nil
+}
+
 // Refresh refreshes an active connection now, through the shared engine, and
 // returns the connection as it stands afterwards together with the run. A
 // refresh that fails is not an error of this call: the run says how it ended
@@ -596,17 +625,8 @@ func (s *Service) Refresh(ctx context.Context, actor audit.Actor, id banking.Con
 	if err != nil {
 		return View{}, err
 	}
-	if s.cur().RefreshCooldown > 0 {
-		runs, err := s.Facts.RefreshRuns(ctx, id, 1)
-		if err != nil {
-			return View{}, err
-		}
-		if len(runs) > 0 {
-			now := s.now()
-			if end := s.cooldownEnd(&runs[0], conn.ConsentGrantedAt); end.After(now) {
-				return View{}, &CooldownError{Until: end, RetryAfter: end.Sub(now)}
-			}
-		}
+	if err := s.cooldown(ctx, conn); err != nil {
+		return View{}, err
 	}
 	// The run is detached from the request: a client that gives up, or the
 	// deadline below, never cancels a refresh half way (it would be recorded

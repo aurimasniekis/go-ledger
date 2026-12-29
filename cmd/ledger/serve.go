@@ -29,9 +29,11 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/domain/fx"
+	domjobs "github.com/aurimasniekis/go-ledger/internal/domain/jobs"
 	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/health"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
+	"github.com/aurimasniekis/go-ledger/internal/jobs"
 	"github.com/aurimasniekis/go-ledger/internal/logging"
 	"github.com/aurimasniekis/go-ledger/internal/mcpserver"
 	"github.com/aurimasniekis/go-ledger/internal/metrics"
@@ -48,6 +50,7 @@ import (
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
 	deferralstore "github.com/aurimasniekis/go-ledger/internal/store/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/store/fxrates"
+	jobstore "github.com/aurimasniekis/go-ledger/internal/store/jobs"
 	settingsstore "github.com/aurimasniekis/go-ledger/internal/store/settings"
 	"github.com/aurimasniekis/go-ledger/internal/web"
 )
@@ -109,7 +112,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// Everything that is logged or returned in an error from here on passes
 	// through the redactor, which knows the configured secrets.
 	eb := cfg.Banking.EnableBanking
-	redact.Default().Add(cfg.KEK.Value, eb.App.PrivateKey, eb.Developer.PrivateKey, eb.App.AppID, eb.Developer.AppID, cfg.Auth.OIDC.ClientSecret, cfg.Events.Pulse.Creds)
+	redact.Default().Add(cfg.KEK.Value, eb.App.PrivateKey, eb.Developer.PrivateKey, eb.App.AppID, eb.Developer.AppID, cfg.Auth.OIDC.ClientSecret, cfg.Events.Pulse.Creds, cfg.Assistant.APIKey, cfg.Assistant.OAuthToken)
 	for _, p := range decisionProviderNames {
 		redact.Default().Add(cfg.Decisions.APIKey(p))
 	}
@@ -320,7 +323,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	// Bearer API tokens are tried before the session cookie (ADR-0029); every
 	// state-changing token request is audited through the recorder.
-	srv := httpapi.New(cfg.HTTP, log, httpapi.WithMetrics(app), httpapi.WithUI(opsPathsGuard(cfg.HTTP.ManagementListen != "", web.Handler(ui))), httpapi.WithAuditRecorder(auditLog, nil),
+	srv := httpapi.New(cfg.HTTP, log, httpapi.WithMetrics(app), httpapi.WithUI(opsPathsGuard(cfg.HTTP.ManagementListen != "", uiHandler(ui, iconsOn(settingsSvc)))), httpapi.WithAuditRecorder(auditLog, nil),
 		httpapi.WithAuthenticators(httpapi.NewTokenAuth(parts.tokens), httpapi.NewSessionAuth(parts.auth)), httpapi.WithRecentAuth(parts.auth.Recent))
 	// Automatic payment matching (X2, ADR-0039): after every bank refresh that
 	// stored something, and on request through the API.
@@ -345,6 +348,14 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		Log:         log,
 	}
 	parts.matching = newMatcher(db, auditLog, parts.matches, parts.rules, zone.ZoneFunc(), nil, log, matchAssist, enrichCtx)
+	// Every background loop runs through the job runner, which keeps the
+	// history of its runs (ADR-0125). Runs a previous process left open are
+	// closed as interrupted before any new one starts.
+	history := jobstore.New(db)
+	runner := jobs.New(enrichCtx, history, log, nil)
+	runner.Recover(ctx)
+	matching := recordedMatching{engine: parts.matching, runner: runner, mu: &sync.Mutex{}}
+	parts.matchingRunner = matching
 	// The MCP tools run through the API's own routes, so they share its
 	// validation, grants and token-write audit (ADR-0038). The endpoint is
 	// always built: the mcp settings group switches it and changes its limits
@@ -391,12 +402,18 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	enrichLiveState := newEnrichLive(enricher, merchantSources, parts.merchants, log)
 	defer bindEnrichment(settingsSvc, enrichLiveState, log)()
 	parts.enricher, parts.merchantSources = enricher, merchantSources
-	parts.merchantSourcesFunc = enrichLiveState.Sources
+	logosState := newLogosLive(parts.presentation, log, nil)
+	defer bindLogos(settingsSvc, logosState)()
+	parts.logos, parts.icons = logosState, iconsOn(settingsSvc)
+	parts.merchantSourcesFunc = logosState.withLogos(enrichLiveState.Sources)
 	var enrichRunning atomic.Bool
 	var enrichWG sync.WaitGroup
 	// Alert detectors (L6, ADR-0065): after a refresh and on a schedule.
 	alertRun := newAlertRunner(cfg.Alerts, db, auditLog, ob, parts, facts, zone.ZoneFunc(), nil, log)
 	alertRun.done = app.JobDoneFor(alertJobName)
+	alertRun.runner = runner
+	alertRun.det.Jobs = alertJobs{runner}
+	defer bindAlerts(settingsSvc, alertRun)()
 	// The decision triggers (L6d) are set once the decision service exists,
 	// below; a refresh before that, or with no task enabled, asks nothing.
 	var decisionTrigger atomic.Pointer[decisiontasks.Trigger]
@@ -405,6 +422,14 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// The same settings and service for a run over stored transactions
 	// (ADR-0120), which shares the pass's lock and wait.
 	var decisionNow atomic.Pointer[decisiontasks.Setup]
+	// The rules and the assistant sort what is new after each enrichment pass.
+	parts.sorting = parts.sorting.WithZoneFunc(zone.ZoneFunc())
+	sorting, stopAssistant := wireAssistant(enrichCtx, runner, parts.sorting, settingsSvc, cfg.Database.Path, parts.matches.WithZoneFunc(zone.ZoneFunc()), facts,
+		proposeCommitment(proposalService(db, auditLog, parts.commitments, time.Now), zone.ZoneFunc(), time.Now), log)
+	defer stopAssistant()
+	parts.sorter = sorting
+	alertRun.det.Assistant = alertAssistant{state: sorting, runs: parts.sorting}
+	parts.assistantOn = func() bool { return sorting.On(enrichCtx) }
 	engine := bankimport.New(facts, bankimport.Options{Log: log, Meter: app, AfterRefresh: func(refreshCtx context.Context, res bankimport.Result) {
 		// Questions to a model take seconds each and are never part of the
 		// import: they run in the background, one pass at a time. The passes
@@ -430,21 +455,22 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		}
 		// A failed run is retried after the next refresh, or on request.
 		// One run, one reporting zone: the one in force when it starts.
-		if _, err := parts.matching.Run(calendar.WithZone(refreshCtx, zone.Zone())); err != nil && refreshCtx.Err() == nil {
+		if _, err := matching.Run(calendar.WithZone(refreshCtx, zone.Zone())); err != nil && refreshCtx.Err() == nil {
 			log.Warn("automatic payment matching after a bank refresh failed", "error", err.Error())
 		}
 		// Alert detectors judge the data after matching, so a payment the
 		// refresh just brought in is not reported as unmatched (ADR-0065).
-		alertRun.Run(refreshCtx)
+		alertRun.AfterRefresh(refreshCtx)
 		// Merchant identification is presentation only and runs after the
 		// import is stored; its failure never affects the import (E2).
 		// It runs in the background under the application's context, bounded
 		// by enrichmentBudget, and never delays the refresh.
-		enrichInBackground(enrichCtx, enrichLiveState.Service(), log, &enrichRunning, &enrichWG)
+		enrichInBackground(enrichCtx, runner, domjobs.TriggerRefresh, enrichLiveState.Service(), log, &enrichRunning, &enrichWG, sorting.Sort)
 	}})
+	refresher := recordedEngine{Engine: engine, runner: runner}
 	// One pass at startup also purges remote answers past their retention when
 	// the remote source has been turned off since.
-	enrichInBackground(enrichCtx, enrichLiveState.Service(), log, &enrichRunning, &enrichWG)
+	enrichInBackground(enrichCtx, runner, domjobs.TriggerStartup, enrichLiveState.Service(), log, &enrichRunning, &enrichWG, sorting.Sort)
 	// The scheduler always exists: banking.refresh.enabled is a runtime
 	// setting, so a switch through the API starts or stops its passes live.
 	bankLive := newBankingLive(cfg.Banking, providerMap(bankProviders))
@@ -461,13 +487,13 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		log.Warn("the bank applications could not be built at start", "code", "adapter_rebuild_failed")
 	}
 	parts.bankApps = bankApps
-	sched := bankimport.NewScheduler(facts, engine, bankLive.Providers(), bankimport.SchedulerOptions{
+	sched := bankimport.NewScheduler(facts, refresher, bankLive.Providers(), bankimport.SchedulerOptions{
 		Log: log, Meter: app, Interval: cfg.Banking.Refresh.Interval, MaxBackoff: cfg.Banking.Refresh.MaxBackoff, StaleAfter: cfg.Banking.StaleAfter,
 	})
 	sched.SetEnabled(cfg.Banking.Refresh.Enabled)
 	defer bindBanking(settingsSvc, bankLive, sched, log)()
 	bankTimeout, bankGrace := refreshBudget(cfg.HTTP.WriteTimeout)
-	connSvc := &bankconnect.Service{Facts: facts, Providers: providerMap(bankProviders), Engine: engine, Audit: auditLog, RedirectURL: cfg.Banking.RedirectURL,
+	connSvc := &bankconnect.Service{Facts: facts, Providers: providerMap(bankProviders), Engine: refresher, Audit: auditLog, RedirectURL: cfg.Banking.RedirectURL,
 		ConsentTTL: cfg.Banking.ConsentTTL, StaleAfter: cfg.Banking.StaleAfter, Log: log, RefreshTimeout: bankTimeout, RefreshStartGrace: bankGrace, RefreshCooldown: cfg.Banking.Refresh.RequestCooldown,
 		Live: bankLive.Connect, LiveProviders: bankLive.Providers,
 		PurgeBackup: purgeBackup(cfg.Database.Path, cfg.Database.BusyTimeout), PurgeTimeout: refreshTimeout(cfg.HTTP.WriteTimeout)}
@@ -484,6 +510,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		svc, job, err := buildRates(c, parts.reportingCurrency, db, time.Now, log)
 		if job != nil {
 			job.Meter = app
+			job.Around = recordRates(runner)
 		}
 		return svc, job, err
 	}, func(svc *fx.Service) { app.SetRatesProvider(svc.HasProvider()) }, log)
@@ -511,7 +538,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		}
 		decisionSvc.Store(svc)
 		decisionNow.Store(decisionSetup(svc, snap.Config().Decisions))
-		decisionTrigger.Store(buildDecisionTrigger(svc, snap.Config().Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app))
+		tr := buildDecisionTrigger(svc, snap.Config().Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app)
+		if tr != nil {
+			tr.Paused = sorting.On
+		}
+		decisionTrigger.Store(tr)
 		return nil
 	}
 	if err := applyDecisions(settingsSvc.Snapshot()); err != nil {
@@ -553,13 +584,21 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	parts.settings = settingsSvc
 	parts.suggestionRuns = newSuggestionRuns(parts, auditLog, facts, decisiontasks.BackfillDeps{
 		Setup: func() decisiontasks.Setup {
-			if s := decisionNow.Load(); s != nil {
-				return *s
+			var s decisiontasks.Setup
+			if now := decisionNow.Load(); now != nil {
+				s = *now
 			}
-			return decisiontasks.Setup{}
+			s.Paused = sorting.On(enrichCtx)
+			return s
 		},
 		Lock: &decisionMu, Wait: &decisionWG, Context: enrichCtx, Meter: app, Log: log,
 	})
+	alertPass := &passTimes{every: func() time.Duration { return cfg.Alerts.Interval }}
+	cleanPass := &passTimes{every: func() time.Duration { return cleanUpEvery }}
+	jobControls{runner: runner, banks: connSvc, sched: sched, matching: matching, alerts: alertRun, rates: ratesLiveState,
+		enrich: enrichLiveState, sorter: sorting, logos: logosState, log: log, pulseOn: pulse.Publishing, alertPass: alertPass, cleanPass: cleanPass}.register()
+	parts.jobs = &httpapi.JobsDeps{Runner: runner, Audit: recorder{db: db, w: auditLog}}
+	parts.alertKinds = alertKinds{run: alertRun, pass: alertPass}
 	registerAPI(srv, auditLog, parts, zone.ZoneFunc(), nil)
 
 	// Metrics and health are unauthenticated. They go on a separate
@@ -605,14 +644,19 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// Outbox retention (expiry and purge) runs whether or not publishing is on,
 	// so history is bounded and enabling later never replays older rows.
 	retentionDone := make(chan struct{})
+	events := outbox.NewRetention(outbox.RetentionConfig{DB: db, Log: log, Meter: app, PublishingFunc: pulse.Publishing})
 	go func() {
 		defer close(retentionDone)
-		outbox.NewRetention(outbox.RetentionConfig{DB: db, Log: log, Meter: app, PublishingFunc: pulse.Publishing}).Run(rctx)
+		cleanUpLoop(rctx, cleanUpEvery, func(ctx context.Context) {
+			cleanPass.passed()
+			cleanUp(ctx, runner, events, history, func() time.Duration { return settingsSvc.Snapshot().Config().Jobs.Retention }, time.Now)
+		})
 	}()
 	// Alert detectors on a schedule: consent expiry and overdue dates change with
 	// time, not only after a refresh. In-app only unless alerts.channels says
 	// otherwise; stops with rctx and is waited for before the database closes.
 	alertsDone := make(chan struct{})
+	alertRun.onPass = alertPass.passed
 	go func() { defer close(alertsDone); alertRun.Loop(rctx, cfg.Alerts.Interval) }()
 	// Background refresh of bank connections (B6, ADR-0028). One engine is shared
 	// with every other trigger of a refresh (the connection API, B4), so one
@@ -621,6 +665,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// The loop runs even while banking.refresh.enabled is false: it makes no
 	// pass then, and starts passing at its next poll when the setting is
 	// switched on.
+	logosDone := logosState.start(rctx, runner) // company logos (ADR-0121)
 	refreshDone := make(chan struct{})
 	go func() { defer close(refreshDone); sched.Run(rctx) }()
 	if sched.Enabled() {
@@ -660,6 +705,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	<-retentionDone // before the database closes
 	<-alertsDone
+	<-logosDone
 	// A refresh on request that outlived its request is waited for too (bounded,
 	// so a stuck provider cannot hold the shutdown): its audit entry needs the
 	// database.
@@ -681,7 +727,9 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// it ended. enrichStop already ran, so none starts now; a running one needs
 	// the database, so it is waited for before the database closes.
 	enrichWG.Wait()
+	sorting.Wait()
 	decisionWG.Wait()
+	runner.Wait()
 	parts.matching.WaitAssist()
 	ratesLiveState.Wait()
 	pulse.Wait()
@@ -739,9 +787,14 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 	parts.payments = parts.payments.WithZoneFunc(zone)
 	parts.matches = parts.matches.WithZoneFunc(zone)
 	parts.deferrals = parts.deferrals.WithZoneFunc(zone)
-	matching := parts.matching
-	if matching == nil {
-		matching = newMatcher(parts.db, al, parts.matches, parts.rules, zone, now, nil, nil, nil)
+	parts.sorting = parts.sorting.WithZoneFunc(zone)
+	matching := parts.matchingRunner
+	if parts.matchingRunner == nil {
+		engine := parts.matching
+		if engine == nil {
+			engine = newMatcher(parts.db, al, parts.matches, parts.rules, zone, now, nil, nil, nil)
+		}
+		matching = engine
 	}
 	banks := parts.facts
 	if banks == nil {
@@ -760,18 +813,27 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Payments:            parts.payments,
 		Matches:             parts.matches,
 		Merchants:           parts.merchants,
+		Presentation:        parts.presentation,
+		AssistantOn:         parts.assistantOn,
+		Logos:               parts.logos,
+		IconsOn:             parts.icons,
 		MerchantSources:     parts.merchantSources,
 		MerchantSourcesFunc: parts.merchantSourcesFunc,
 		Organisation:        parts.organisation,
+		Sorting:             parts.sorting,
+		Sorter:              parts.sorter,
 		Rules:               parts.rules,
 		Suggestions:         parts.suggestions,
 		SuggestionActions:   parts.suggestionTasks,
 		Alerts:              parts.alerts,
+		Jobs:                parts.jobs,
+		AlertKinds:          parts.alertKinds,
 		Attention:           attentionstore.New(parts.db),
 		Deferrals:           deferralsDep(parts.deferrals),
 		Banking:             parts.banking,
 		BankFacts:           banks,
 		CashFlow:            cashFlowDep(parts.cashFlow),
+		Spending:            spendingDeps(parts.db, al, parts.commitments, now),
 		Matching:            matching,
 		Audit:               al,
 		Auth:                parts.auth,

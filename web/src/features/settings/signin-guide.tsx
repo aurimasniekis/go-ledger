@@ -66,7 +66,7 @@ export function GuardHelp({ error }: { error: unknown }) {
           change the credentials, check them with a single sign-on, then turn password sign-in off again.
         </p>
         <p>
-          <Link to="/admin/settings/$group" params={{ group: 'auth' }} className="text-link underline">Open the sign-in settings</Link>
+          <Link to="/settings/sign-in" className="text-link underline">Open the sign-in settings</Link>
         </p>
       </div>
     )
@@ -105,7 +105,7 @@ export function RotationSteps({ passwordOn, ssoOn }: { passwordOn: boolean | und
       <div className="@container">
       <ol className="list-decimal space-y-1.5 py-2 pl-10 @max-[14rem]:pl-[36px]" aria-label="Changing the client credentials, in four steps">
         <li>
-          Turn password sign-in on in <Link to="/admin/settings/$group" params={{ group: 'auth' }} className="text-link underline">Sign-in and sessions</Link>
+          Turn password sign-in on in <Link to="/settings/sign-in" className="text-link underline">Sign-in</Link>
           {passwordOn === true ? '. It is on now.' : passwordOn === false ? '. It is off now: do this first.' : '.'} While it is off, the credentials cannot be changed.
         </li>
         <li>Change the client ID, client secret, redirect URL or scopes here.</li>

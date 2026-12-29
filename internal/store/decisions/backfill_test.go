@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -55,15 +56,17 @@ func (a auditRecorder) Record(ctx context.Context, e audit.Event) error {
 
 type runEnv struct {
 	*taskEnv
-	b        *decisiontasks.Backfill
-	hook     *hooked
-	setup    decisiontasks.Setup
-	setupMu  sync.Mutex
-	cfg      decisions.Config
-	wait     sync.WaitGroup
-	lock     sync.Mutex
-	ctx      context.Context
-	shutdown context.CancelFunc
+	b *decisiontasks.Backfill
+	// newBackfill builds another over the same stores, logging to log.
+	newBackfill func(log *slog.Logger) *decisiontasks.Backfill
+	hook        *hooked
+	setup       decisiontasks.Setup
+	setupMu     sync.Mutex
+	cfg         decisions.Config
+	wait        sync.WaitGroup
+	lock        sync.Mutex
+	ctx         context.Context
+	shutdown    context.CancelFunc
 	// now is the clock of the run and the decision service.
 	now atomic.Pointer[time.Time]
 	// all is every stored transaction, newest first.
@@ -92,15 +95,19 @@ func newRun(t *testing.T, edit func(*decisions.Config), replies ...decisionstest
 	e.setup = decisiontasks.Setup{Config: e.cfg, Runner: svc}
 	e.ctx, e.shutdown = context.WithCancel(context.Background())
 	t.Cleanup(e.shutdown)
-	e.b = decisiontasks.NewBackfill(decisiontasks.BackfillDeps{
-		Setup: func() decisiontasks.Setup {
-			e.setupMu.Lock()
-			defer e.setupMu.Unlock()
-			return e.setup
-		},
-		Suggestions: f.ds, Organisation: te.os, Transactions: f.facts, Consents: f.ds, Usage: f.ds, Audit: auditRecorder{f},
-		Lock: &e.lock, Wait: &e.wait, Context: e.ctx, Now: clock,
-	})
+	e.newBackfill = func(log *slog.Logger) *decisiontasks.Backfill {
+		return decisiontasks.NewBackfill(decisiontasks.BackfillDeps{
+			Log: log,
+			Setup: func() decisiontasks.Setup {
+				e.setupMu.Lock()
+				defer e.setupMu.Unlock()
+				return e.setup
+			},
+			Suggestions: f.ds, Organisation: te.os, Transactions: f.facts, Consents: f.ds, Usage: f.ds, Audit: auditRecorder{f},
+			Lock: &e.lock, Wait: &e.wait, Context: e.ctx, Now: clock,
+		})
+	}
+	e.b = e.newBackfill(nil)
 	if e.all, err = f.facts.TransactionsFrom(f.ctx, calendar.Date{}); err != nil {
 		t.Fatal(err)
 	}
@@ -533,6 +540,23 @@ func TestRunStopsWhenTheProviderKeepsFailing(t *testing.T) {
 	}
 }
 
+func TestRunSaysWhyTheProviderRefused(t *testing.T) {
+	refusal := decisionstest.Reply{Err: &decisions.ProviderError{Kind: decisions.KindRejected, Refusal: decisions.RefusalModelNotFound, Status: 404, Message: "HTTP 404"}}
+	e := newRun(t, nil, refusal, refusal, refusal)
+	var log bytes.Buffer
+	e.b = e.newBackfill(slog.New(slog.NewTextHandler(&log, nil)))
+	got := e.finish(only(cat)).Tasks[0]
+	want := decisiontasks.Refusal{Provider: "openai", Refused: decisions.Refused{Reason: decisions.RefusalModelNotFound, Status: 404, Model: e.cfg.Tasks[cat].Model}}
+	if got.Stopped != decisiontasks.TaskProviderFailing || got.Refused == nil || *got.Refused != want {
+		t.Fatalf("%+v %+v", got, got.Refused)
+	}
+	for _, part := range []string{"reason=provider_rejected", "refusal=model_not_found", "http_status=404"} {
+		if !strings.Contains(log.String(), part) {
+			t.Errorf("log misses %s: %s", part, log.String())
+		}
+	}
+}
+
 func TestRunOneAtATimeAndStop(t *testing.T) {
 	e := newRun(t, nil, replies(100, pickFirst)...)
 	asking, release := make(chan struct{}), make(chan struct{})
@@ -597,5 +621,25 @@ func TestRunEndsWithTheServer(t *testing.T) {
 	}
 	if _, err := e.b.Start(e.taskEnv.ctx, alice, only(cat)); !errors.Is(err, decisiontasks.ErrShuttingDown) {
 		t.Fatalf("start while stopping: %v", err)
+	}
+}
+
+func TestRunPausesForTheAssistant(t *testing.T) {
+	e := newRun(t, nil, replies(100, pickFirst)...)
+	e.setup.Paused = true
+	if p := e.preview(only(cat)); p.Tasks[0].State != decisiontasks.TaskPaused || p.Tasks[0].WillAsk != 0 {
+		t.Fatalf("preview %+v", p)
+	}
+	e.setup.Paused = false
+	e.hook.before = func(n int) {
+		if n == 2 {
+			e.setupMu.Lock()
+			e.setup.Paused = true
+			e.setupMu.Unlock()
+		}
+	}
+	r := e.finish(only(cat))
+	if got := r.Tasks[0]; got.Stopped != decisiontasks.TaskPaused || got.Asked >= len(e.all) {
+		t.Fatalf("run %+v", got)
 	}
 }

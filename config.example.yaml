@@ -531,6 +531,33 @@ merchants:
       # the Management API unless a configuration layer sets it.
       retention: "720h"
 
+  logos:
+
+    # Get the logos of merchants that have a website from logo.dev. Off by
+    # default. Ledger's server asks for each website once (again after 90 days
+    # or on request), stores the picture and serves it itself, so the browser
+    # never contacts logo.dev. Only the website's name (shop.example) and your
+    # key are sent: never a transaction, an amount or a merchant's name. Needs
+    # api_key; without one nothing is asked.
+    # Environment: LEDGER_MERCHANTS_LOGOS_ENABLED  Flag: --merchants.logos.enabled
+    # Runtime setting (group logos): also changeable through the Management
+    # API unless a configuration layer sets it.
+    enabled: false
+
+    # Secret merchants.logos.api_key: Secret key of your logo.dev account (it
+    # starts with sk_; a publishable pk_ key does not work). Secret: environment
+    # only, never in the YAML file and never a flag; it can also be written
+    # (never read) through the settings API, where it is sealed with the
+    # key-encryption key. Set this or api_key_file. Sent only to api.logo.dev
+    # and never logged.
+
+    # Path of a file with the logo.dev secret key (trailing newlines ignored).
+    # Alternative to the api_key variable. The file is read at startup and the
+    # key is never logged.
+    # Environment: LEDGER_MERCHANTS_LOGOS_API_KEY_FILE  Flag: --merchants.logos.api_key_file
+    # Deployment setting: configuration only; the API shows it read-only.
+    api_key_file: ""
+
 auth:
 
   password:
@@ -1417,6 +1444,309 @@ decisions:
 
 alerts:
 
+  kinds:
+
+    consent_expiring:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_CONSENT_EXPIRING_ENABLED  Flag: --alerts.kinds.consent_expiring.enabled
+      # Runtime setting (group alert_kinds.consent_expiring): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_CONSENT_EXPIRING_PULSE  Flag: --alerts.kinds.consent_expiring.pulse
+      # Runtime setting (group alert_kinds.consent_expiring): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many days before a consent ends (1 to 365); 0 uses
+      # alerts.consent_horizon_days.
+      # Environment: LEDGER_ALERTS_KINDS_CONSENT_EXPIRING_DAYS  Flag: --alerts.kinds.consent_expiring.days
+      # Runtime setting (group alert_kinds.consent_expiring): also changeable
+      # through the Management API unless a configuration layer sets it.
+      days: 0
+
+    commitment_amount_changed:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_COMMITMENT_AMOUNT_CHANGED_ENABLED  Flag: --alerts.kinds.commitment_amount_changed.enabled
+      # Runtime setting (group alert_kinds.commitment_amount_changed): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_COMMITMENT_AMOUNT_CHANGED_PULSE  Flag: --alerts.kinds.commitment_amount_changed.pulse
+      # Runtime setting (group alert_kinds.commitment_amount_changed): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      pulse: "default"
+
+    unmatched_overdue:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_UNMATCHED_OVERDUE_ENABLED  Flag: --alerts.kinds.unmatched_overdue.enabled
+      # Runtime setting (group alert_kinds.unmatched_overdue): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_UNMATCHED_OVERDUE_PULSE  Flag: --alerts.kinds.unmatched_overdue.pulse
+      # Runtime setting (group alert_kinds.unmatched_overdue): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many days overdue before it is raised (1 to 90).
+      # Environment: LEDGER_ALERTS_KINDS_UNMATCHED_OVERDUE_DAYS  Flag: --alerts.kinds.unmatched_overdue.days
+      # Runtime setting (group alert_kinds.unmatched_overdue): also changeable
+      # through the Management API unless a configuration layer sets it.
+      days: 3
+
+    commitment_due_soon:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_COMMITMENT_DUE_SOON_ENABLED  Flag: --alerts.kinds.commitment_due_soon.enabled
+      # Runtime setting (group alert_kinds.commitment_due_soon): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      enabled: false
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_COMMITMENT_DUE_SOON_PULSE  Flag: --alerts.kinds.commitment_due_soon.pulse
+      # Runtime setting (group alert_kinds.commitment_due_soon): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      pulse: "default"
+
+      # How many days before the due date (1 to 60).
+      # Environment: LEDGER_ALERTS_KINDS_COMMITMENT_DUE_SOON_DAYS  Flag: --alerts.kinds.commitment_due_soon.days
+      # Runtime setting (group alert_kinds.commitment_due_soon): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      days: 3
+
+    bank_refresh_failing:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_BANK_REFRESH_FAILING_ENABLED  Flag: --alerts.kinds.bank_refresh_failing.enabled
+      # Runtime setting (group alert_kinds.bank_refresh_failing): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_BANK_REFRESH_FAILING_PULSE  Flag: --alerts.kinds.bank_refresh_failing.pulse
+      # Runtime setting (group alert_kinds.bank_refresh_failing): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      pulse: "default"
+
+      # How many hours without new data (1 to 720).
+      # Environment: LEDGER_ALERTS_KINDS_BANK_REFRESH_FAILING_HOURS  Flag: --alerts.kinds.bank_refresh_failing.hours
+      # Runtime setting (group alert_kinds.bank_refresh_failing): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      hours: 48
+
+    budget_near:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_BUDGET_NEAR_ENABLED  Flag: --alerts.kinds.budget_near.enabled
+      # Runtime setting (group alert_kinds.budget_near): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_BUDGET_NEAR_PULSE  Flag: --alerts.kinds.budget_near.pulse
+      # Runtime setting (group alert_kinds.budget_near): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # The share of a budget used, in percent (1 to 99).
+      # Environment: LEDGER_ALERTS_KINDS_BUDGET_NEAR_PERCENT  Flag: --alerts.kinds.budget_near.percent
+      # Runtime setting (group alert_kinds.budget_near): also changeable
+      # through the Management API unless a configuration layer sets it.
+      percent: 80
+
+    budget_over:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_BUDGET_OVER_ENABLED  Flag: --alerts.kinds.budget_over.enabled
+      # Runtime setting (group alert_kinds.budget_over): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_BUDGET_OVER_PULSE  Flag: --alerts.kinds.budget_over.pulse
+      # Runtime setting (group alert_kinds.budget_over): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+    unusual_payment:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_UNUSUAL_PAYMENT_ENABLED  Flag: --alerts.kinds.unusual_payment.enabled
+      # Runtime setting (group alert_kinds.unusual_payment): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: false
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_UNUSUAL_PAYMENT_PULSE  Flag: --alerts.kinds.unusual_payment.pulse
+      # Runtime setting (group alert_kinds.unusual_payment): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many times the usual amount at a shop (2 to 100).
+      # Environment: LEDGER_ALERTS_KINDS_UNUSUAL_PAYMENT_TIMES  Flag: --alerts.kinds.unusual_payment.times
+      # Runtime setting (group alert_kinds.unusual_payment): also changeable
+      # through the Management API unless a configuration layer sets it.
+      times: 3
+
+    recurring_found:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_RECURRING_FOUND_ENABLED  Flag: --alerts.kinds.recurring_found.enabled
+      # Runtime setting (group alert_kinds.recurring_found): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_RECURRING_FOUND_PULSE  Flag: --alerts.kinds.recurring_found.pulse
+      # Runtime setting (group alert_kinds.recurring_found): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+    contract_ending:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_CONTRACT_ENDING_ENABLED  Flag: --alerts.kinds.contract_ending.enabled
+      # Runtime setting (group alert_kinds.contract_ending): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_CONTRACT_ENDING_PULSE  Flag: --alerts.kinds.contract_ending.pulse
+      # Runtime setting (group alert_kinds.contract_ending): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many days before a contract ends (1 to 365).
+      # Environment: LEDGER_ALERTS_KINDS_CONTRACT_ENDING_DAYS  Flag: --alerts.kinds.contract_ending.days
+      # Runtime setting (group alert_kinds.contract_ending): also changeable
+      # through the Management API unless a configuration layer sets it.
+      days: 60
+
+    assistant_stopped:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_ASSISTANT_STOPPED_ENABLED  Flag: --alerts.kinds.assistant_stopped.enabled
+      # Runtime setting (group alert_kinds.assistant_stopped): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_ASSISTANT_STOPPED_PULSE  Flag: --alerts.kinds.assistant_stopped.pulse
+      # Runtime setting (group alert_kinds.assistant_stopped): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+    low_balance:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_LOW_BALANCE_ENABLED  Flag: --alerts.kinds.low_balance.enabled
+      # Runtime setting (group alert_kinds.low_balance): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: false
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_LOW_BALANCE_PULSE  Flag: --alerts.kinds.low_balance.pulse
+      # Runtime setting (group alert_kinds.low_balance): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # The balance below which an everyday account is reported, a decimal
+      # amount.
+      # Environment: LEDGER_ALERTS_KINDS_LOW_BALANCE_AMOUNT  Flag: --alerts.kinds.low_balance.amount
+      # Runtime setting (group alert_kinds.low_balance): also changeable
+      # through the Management API unless a configuration layer sets it.
+      amount: "200"
+
+      # The currency of amount (ISO 4217); accounts in another currency are
+      # not checked.
+      # Environment: LEDGER_ALERTS_KINDS_LOW_BALANCE_CURRENCY  Flag: --alerts.kinds.low_balance.currency
+      # Runtime setting (group alert_kinds.low_balance): also changeable
+      # through the Management API unless a configuration layer sets it.
+      currency: "EUR"
+
+    charged_twice:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_CHARGED_TWICE_ENABLED  Flag: --alerts.kinds.charged_twice.enabled
+      # Runtime setting (group alert_kinds.charged_twice): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: false
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_CHARGED_TWICE_PULSE  Flag: --alerts.kinds.charged_twice.pulse
+      # Runtime setting (group alert_kinds.charged_twice): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many days apart the two payments may be (1 to 14).
+      # Environment: LEDGER_ALERTS_KINDS_CHARGED_TWICE_DAYS  Flag: --alerts.kinds.charged_twice.days
+      # Runtime setting (group alert_kinds.charged_twice): also changeable
+      # through the Management API unless a configuration layer sets it.
+      days: 2
+
+    job_failing:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_JOB_FAILING_ENABLED  Flag: --alerts.kinds.job_failing.enabled
+      # Runtime setting (group alert_kinds.job_failing): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_JOB_FAILING_PULSE  Flag: --alerts.kinds.job_failing.pulse
+      # Runtime setting (group alert_kinds.job_failing): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many failed runs in a row (1 to 20).
+      # Environment: LEDGER_ALERTS_KINDS_JOB_FAILING_TIMES  Flag: --alerts.kinds.job_failing.times
+      # Runtime setting (group alert_kinds.job_failing): also changeable
+      # through the Management API unless a configuration layer sets it.
+      times: 3
+
   # Channels that also receive a newly raised alert (a list in YAML, comma
   # separated in the variable). Empty (the default) keeps alerts in the app
   # only: nothing leaves this machine. The only channel is pulse, which
@@ -1443,3 +1773,199 @@ alerts:
   # Runtime setting (group alerts): also changeable through the Management API
   # unless a configuration layer sets it.
   interval: "1h"
+
+jobs:
+
+  # How long the history of background job runs is kept (24h to 8760h). The
+  # newest 20 runs of each job, and of each bank for the bank refresh, are
+  # kept whatever their age.
+  # Environment: LEDGER_JOBS_RETENTION  Flag: --jobs.retention
+  # Runtime setting (group jobs): also changeable through the Management API
+  # unless a configuration layer sets it.
+  retention: "720h"
+
+assistant:
+
+  # Let the assistant name and sort transactions. Off by default. It runs
+  # Claude Code, which Ledger downloads (about 340 MB) into claude/ beside the
+  # database when the assistant is switched on, and sends the bank's text,
+  # amount and date of transactions with the names of your categories, labels
+  # and merchants to Anthropic. It starts only with a credential and after you
+  # agreed to exactly what is sent; balances and account numbers are never
+  # sent.
+  # Environment: LEDGER_ASSISTANT_ENABLED  Flag: --assistant.enabled
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  enabled: false
+
+  # Which credential the assistant uses: api_key (assistant.api_key) or
+  # oauth_token (the long-lived token of a Claude account,
+  # assistant.oauth_token). Only the chosen one is passed on.
+  # Environment: LEDGER_ASSISTANT_CREDENTIAL  Flag: --assistant.credential  Allowed: api_key, oauth_token
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  credential: "api_key"
+
+  # Secret assistant.api_key: Anthropic API key for the assistant. Secret:
+  # environment only, never in the YAML file and never a flag; it can also be
+  # written (never read) through the settings API, where it is sealed with the
+  # key-encryption key. Set this or api_key_file. Passed only to the
+  # assistant's program and never logged.
+
+  # Path of a file with the assistant's API key (trailing newlines ignored).
+  # Alternative to the api_key variable. Read at startup; never logged.
+  # Environment: LEDGER_ASSISTANT_API_KEY_FILE  Flag: --assistant.api_key_file
+  # Deployment setting: configuration only; the API shows it read-only.
+  api_key_file: ""
+
+  # Secret assistant.oauth_token: Long-lived token of your own Claude account,
+  # made with claude setup-token, for assistant.credential oauth_token.
+  # Secret: environment only, never in the YAML file and never a flag, and
+  # never written through the settings API: Ledger neither asks for it nor
+  # stores it. Set this or oauth_token_file. Passed only to the assistant's
+  # program and never logged.
+
+  # Path of a file with the long-lived token of your Claude account (trailing
+  # newlines ignored). Alternative to the oauth_token variable. Read at
+  # startup; never logged.
+  # Environment: LEDGER_ASSISTANT_OAUTH_TOKEN_FILE  Flag: --assistant.oauth_token_file
+  # Deployment setting: configuration only; the API shows it read-only.
+  oauth_token_file: ""
+
+  # Claude model the assistant uses, as Anthropic names it. A smaller model
+  # costs less and makes more mistakes; the limits hold for every model.
+  # Environment: LEDGER_ASSISTANT_MODEL  Flag: --assistant.model
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  model: "claude-opus-5-6"
+
+  # When the assistant runs: after_refresh, after each bank refresh that
+  # brought transactions, or on_request, only when you start it.
+  # Environment: LEDGER_ASSISTANT_SCHEDULE  Flag: --assistant.schedule  Allowed: after_refresh, on_request
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  schedule: "after_refresh"
+
+  # Also send the bank's separate field with the name of the other party,
+  # which can be a person. The bank's text is sent either way and can hold a
+  # name too, mostly in transfers: see skip_transfers.
+  # Environment: LEDGER_ASSISTANT_SEND_COUNTERPARTY  Flag: --assistant.send_counterparty
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  send_counterparty: false
+
+  # Leave transfers out: marked or recognised transfers between your accounts,
+  # and every payment where the bank names another party that Ledger does not
+  # know as a merchant. They are not sent and keep the shortened bank text
+  # until you or a rule sort them.
+  # Environment: LEDGER_ASSISTANT_SKIP_TRANSFERS  Flag: --assistant.skip_transfers
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  skip_transfers: false
+
+  # Path of a Claude Code program that is already on this machine, instead of
+  # downloading it. It must be the version Ledger is built for. Empty means
+  # Ledger downloads it and checks it against a checksum built into Ledger.
+  # Environment: LEDGER_ASSISTANT_PROGRAM_PATH  Flag: --assistant.program_path
+  # Deployment setting: configuration only; the API shows it read-only.
+  program_path: ""
+
+  allow:
+
+    # Let the assistant write readable titles and branches. The bank's text
+    # always stays beside them.
+    # Environment: LEDGER_ASSISTANT_ALLOW_TITLES  Flag: --assistant.allow.titles
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    titles: true
+
+    # Let the assistant choose a category and labels from yours. What you or a
+    # rule set always stays.
+    # Environment: LEDGER_ASSISTANT_ALLOW_CATEGORIES  Flag: --assistant.allow.categories
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    categories: true
+
+    # Let the assistant create labels, at most three in a run. Needs
+    # assistant.allow.categories.
+    # Environment: LEDGER_ASSISTANT_ALLOW_NEW_LABELS  Flag: --assistant.allow.new_labels
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    new_labels: true
+
+    # Let the assistant name the merchant and add merchants that are new.
+    # Environment: LEDGER_ASSISTANT_ALLOW_MERCHANTS  Flag: --assistant.allow.merchants
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    merchants: true
+
+    # Let the assistant suggest which commitment a payment belongs to and
+    # propose new ones. It never marks anything paid.
+    # Environment: LEDGER_ASSISTANT_ALLOW_COMMITMENTS  Flag: --assistant.allow.commitments
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    commitments: true
+
+  limits:
+
+    # Most transactions the assistant reads in one session (1 to 20).
+    # Environment: LEDGER_ASSISTANT_LIMITS_BATCH  Flag: --assistant.limits.batch
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    batch: 20
+
+    # Most turns of one session (2 to 50).
+    # Environment: LEDGER_ASSISTANT_LIMITS_TURNS  Flag: --assistant.limits.turns
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    turns: 12
+
+    # Longest time of one session (30s to 30m).
+    # Environment: LEDGER_ASSISTANT_LIMITS_SESSION_TIME  Flag: --assistant.limits.session_time
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    session_time: "5m"
+
+    # Most one session may cost, in US dollars as reported by Claude Code: a
+    # decimal such as 0.50 (0.01 to 100).
+    # Environment: LEDGER_ASSISTANT_LIMITS_SESSION_COST  Flag: --assistant.limits.session_cost
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    session_cost: "0.50"
+
+    # Most transactions the assistant reads in one day, in the reporting time
+    # zone (1 to 100000). A run over old transactions counts too.
+    # Environment: LEDGER_ASSISTANT_LIMITS_DAILY  Flag: --assistant.limits.daily
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    daily: 400
+
+    # Most the assistant may cost in one calendar month, in US dollars as
+    # reported by Claude Code: a decimal such as 10.00 (0.01 to 10000).
+    # Environment: LEDGER_ASSISTANT_LIMITS_MONTHLY_COST  Flag: --assistant.limits.monthly_cost
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    monthly_cost: "10.00"
+
+learning:
+
+  # What happens when you set the category of a transaction whose merchant is
+  # known: automatic makes a sorting rule for later payments and tells you,
+  # with an undo; ask only offers it; off does neither.
+  # Environment: LEDGER_LEARNING_MODE  Flag: --learning.mode  Allowed: automatic, ask, off
+  # Runtime setting (group learning): also changeable through the Management
+  # API unless a configuration layer sets it.
+  mode: "automatic"
+
+appearance:
+
+  # Show icons for categories and labels. Their drawings come from the public
+  # Iconify service, asked by your browser: it learns the names of the icons
+  # shown and your address, nothing about your money. false keeps the browser
+  # from contacting it (the page's content policy forbids it too) and tiles
+  # show a letter. A runtime setting (the appearance group of the settings
+  # API): it applies to the next page load.
+  # Environment: LEDGER_APPEARANCE_ICONS  Flag: --appearance.icons
+  # Runtime setting (group appearance): also changeable through the Management
+  # API unless a configuration layer sets it.
+  icons: true

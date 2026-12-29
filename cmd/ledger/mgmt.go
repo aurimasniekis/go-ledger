@@ -108,6 +108,12 @@ var mgmtVerbs = map[string]map[string]verb{
 		"override":       {"override <id> --status paid|unpaid --reason T [--version N]", occurrencesOverride},
 		"undo-override":  {"undo-override <id> [--version N]", occurrencesUndoOverride},
 	},
+	"jobs": {
+		"list": {"list [--limit N] [--cursor C] [--all]   (the background jobs; needs jobs:read)", jobsList},
+		"runs": {"runs <job> [--subject ID] [--limit N] [--cursor C] [--all]   (a job's runs, newest first)", jobsRuns},
+		"log":  {"log <run-id> [--limit N] [--cursor C] [--all]   (the log lines of a run)", jobsLog},
+		"run":  {"run <job> [--subject ID] [--count N]   (start a job now; needs jobs:write)", jobsRun},
+	},
 	"matching": {
 		"run": {"run   (run the automatic payment matching once; needs commitments:write)", matchingRun},
 	},
@@ -129,8 +135,11 @@ var mgmtVerbs = map[string]map[string]verb{
 		"disconnect":         {"disconnect <id> [--version N]   (ends the provider session while the bank application works, and says so when it could not; stored data stays as history)", bankDisconnect},
 	},
 	"transactions": {
-		"list": {"list [--account-id A] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--status booked|pending|cancelled|other] [--reported true|false] [--match-state confirmed|suggested|unmatched] [--oldest] [--limit N] [--cursor C] [--all]   (imported bank transactions, newest first; needs connections:read, the bank's text also banking:read)", transactionsList},
-		"get":  {"get <id>   (one imported transaction with provenance, freshness and its payment matches)", transactionsGet},
+		"list":   {"list [--account-id A] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--status booked|pending|cancelled|other] [--reported true|false] [--match-state confirmed|suggested|unmatched] [--category-id none|ID] [--label-id ID] [--kind K] [--reading R] [--origin user|rule|model] [--counted true|false] [--set-apart true|false] [--currency EUR] [--oldest] [--limit N] [--cursor C] [--all]   (imported bank transactions, newest first; needs connections:read, the bank's text also banking:read)", transactionsList},
+		"get":    {"get <id>   (one imported transaction with provenance, freshness, its payment matches and how it is shown)", transactionsGet},
+		"set":    {"set <id> --field title|branch|kind --value V   (your own word for how it is shown; the bank's facts never change; needs organisation:write and banking:read)", transactionsSet},
+		"reset":  {"reset <id> --field title|branch|kind   (takes the value away; the last automatic one comes back)", transactionsReset},
+		"fee-of": {"fee-of <id> --payment ID | --none | --reset   (which payment a fee belongs to; no amount changes)", transactionsFeeOf},
 	},
 	"rates": {
 		"list":    {"list [--provider P] [--source S] [--base CUR] [--quote CUR] [--from YYYY-MM-DD] [--until YYYY-MM-DD] [--limit N] [--cursor C] [--all]   (cached exchange rates with date, retrieval time and staleness; administrator, needs rates:read)", ratesList},

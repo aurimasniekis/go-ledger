@@ -1,10 +1,12 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { apiFetch, isGone } from '@/lib/api'
 import { usePagedList } from '@/lib/paged'
+import type { Page } from '@/lib/types'
 import { isULID } from '@/lib/ulid'
 import { useLoadAll } from '@/features/organisation/api'
+import { NO_CATEGORY } from './address-ids'
 import { merchantFilter } from './merchant-filter'
-import type { BalanceSnapshot, BankAccountEntry, BankTransaction, TransferMark, TransferMarkValue, TxSearch } from './types'
+import type { BalanceSnapshot, BankAccountEntry, BankTransaction, Presentation, TransferMark, TransferMarkValue, TxSearch } from './types'
 
 /** Every cached query of these screens starts with this key. */
 export const bankDataKey = ['bank-data'] as const
@@ -28,8 +30,8 @@ export function useBalanceHistory(id: string) {
 }
 
 /**
- * What this session may filter by: the match state needs commitments:read, the text search banking:read and the category
- * filter organisation:read. The server refuses a filter sent without its grant (403), and a filter from the address
+ * What this session may filter by: the match state needs commitments:read, the text search banking:read and the filters by
+ * category, label and origin organisation:read. The server refuses a filter sent without its grant (403), and a filter from the address
  * (a shared link, an older bookmark) must not turn the whole list into that refusal, so it is left out instead.
  */
 export interface TxGrants {
@@ -52,7 +54,10 @@ export function txParams(s: TxSearch, can: TxGrants): Record<string, string | st
     direction: s.direction,
     // The transfer, category and text filters (ADR-0099).
     transfer: s.transfer,
-    category_id: can.category && isULID(s.category) ? s.category : undefined,
+    category_id: can.category && (isULID(s.category) || s.category === NO_CATEGORY) ? s.category : undefined,
+    label_id: can.category && isULID(s.label) ? s.label : undefined,
+    origin: can.category ? s.origin : undefined,
+    kind: s.type,
     merchant_id: merchantFilter(s, can),
     q: can.search ? s.q : undefined,
     order: s.order,
@@ -68,8 +73,53 @@ export function useTransactions(s: TxSearch, can: TxGrants, ready = true) {
 export function useTransaction(id: string, placeholder?: BankTransaction) {
   return useQuery({
     queryKey: [...bankDataKey, 'transaction', id],
-    queryFn: ({ signal }) => apiFetch<BankTransaction>(`/api/v1/transactions/${encodeURIComponent(id)}`, { signal }),
+    queryFn: ({ signal }) => getTransaction(id, signal),
     placeholderData: placeholder,
+  })
+}
+
+const one = (id: string) => `/api/v1/transactions/${encodeURIComponent(id)}`
+export const transactionKey = (id: string) => [...bankDataKey, 'transaction', id] as const
+export const getTransaction = (id: string, signal?: AbortSignal) => apiFetch<BankTransaction>(one(id), { signal })
+
+// ---- what a person set on a transaction (ADR-0121) ----
+export type DetailField = 'title' | 'branch' | 'kind'
+interface Presented {
+  transaction_id: string
+  presentation: Presentation
+}
+export const putDetail = (id: string, field: DetailField, value: string) => apiFetch<Presented>(`${one(id)}/details/${field}`, { method: 'PUT', json: { value } })
+/** Takes the value away: an automatic one is not set again, a person's gives way to the automatic one. */
+export const deleteDetail = (id: string, field: DetailField) => apiFetch<Presented>(`${one(id)}/details/${field}`, { method: 'DELETE' })
+/** The payment this is a fee of; null: none. */
+export const putFeeOf = (id: string, payment: string | null) => apiFetch<Presented>(`${one(id)}/fee-of`, { method: 'PUT', json: { payment_id: payment } })
+export const deleteFeeOf = (id: string) => apiFetch<Presented>(`${one(id)}/fee-of`, { method: 'DELETE' })
+
+/** Changes one transaction in every cached list and on its own. */
+export function patchTransaction(qc: QueryClient, id: string, change: (t: BankTransaction) => BankTransaction) {
+  const each = (items: BankTransaction[]) => (items.some((t) => t.id === id) ? items.map((t) => (t.id === id ? change(t) : t)) : items)
+  qc.setQueriesData<unknown>({ queryKey: [...bankDataKey, 'transactions'] }, (data: unknown) => {
+    if (Array.isArray(data)) return each(data as BankTransaction[])
+    const paged = data as InfiniteData<Page<BankTransaction>> | undefined
+    return Array.isArray(paged?.pages) ? { ...paged, pages: paged.pages.map((p) => ({ ...p, items: each(p.items) })) } : data
+  })
+  qc.setQueryData<BankTransaction>(transactionKey(id), (t) => t && change(t))
+}
+
+/** How many of a merchant's newest transactions "Likely here" and "lately" look at: one page. */
+export const HISTORY = 100
+
+/** A merchant's newest transactions, and whether there are more: what was chosen there before, and what it cost lately. */
+export function useMerchantHistory(merchantId: string | null | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: [...bankDataKey, 'history', merchantId ?? ''],
+    enabled: enabled && !!merchantId,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      const q = new URLSearchParams({ merchant_id: merchantId!, countable: 'true', limit: String(HISTORY) })
+      const page = await apiFetch<Page<BankTransaction>>('/api/v1/transactions?' + q.toString(), { signal })
+      return { items: page.items, more: !!page.next_cursor }
+    },
   })
 }
 

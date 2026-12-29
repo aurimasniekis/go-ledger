@@ -225,7 +225,7 @@ describe('bank connections page', () => {
     expect(off.getByText('Application off').querySelector('svg')).toHaveClass('lucide-power-off')
     expect(off.getByText(/is turned off/)).toHaveTextContent('nothing new is fetched until it is turned on again.')
     expect(off.getByText(/Its last balances still count/)).toBeInTheDocument()
-    expect(off.getByRole('link', { name: 'Bank applications' })).toHaveAttribute('href', '/admin/bank-applications')
+    expect(off.getByRole('link', { name: 'Bank applications' })).toHaveAttribute('href', '/settings/bank-applications')
     expect(off.queryByRole('button', { name: /Reconnect/ })).toBeNull()
   })
 

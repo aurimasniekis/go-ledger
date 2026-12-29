@@ -61,7 +61,7 @@ describe('bank applications', () => {
   it('lists every application with its layer, and shows the rest of one in a sheet', async () => {
     const user = userEvent.setup()
     installApi(withApps([configured(), stored(), stored({ id: '01JD3Y4C8V9M2Q7W5R6T0XZAP2', name: 'old', enabled: false })], {}, conns('personal', 'personal', 'developer')))
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     const cfg = await row('developer')
     expect(cfg).toHaveTextContent('Developer modeSandbox')
     await waitFor(() => expect(cfg).toHaveTextContent('Pinned · YAML file'))
@@ -95,7 +95,7 @@ describe('bank applications', () => {
   it('offers no delete while connections use an application, and says why', async () => {
     const user = userEvent.setup()
     installApi(withApps([stored()], {}, conns('personal')))
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await screen.findByText('1 connection')
     const del = within(await openMenu(user, 'personal')).getByRole('menuitem', { name: /Delete/ })
     expect(del).toHaveAttribute('aria-disabled', 'true')
@@ -111,14 +111,14 @@ describe('bank applications', () => {
             : ok({ next_cursor: 'p2', items: [connection({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC01', application: 'other' })] }),
       }),
     })
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     expect(await screen.findByText('1 connection')).toBeInTheDocument()
   })
 
   it('neither counts nor deletes while the connection list cannot be read', async () => {
     const user = userEvent.setup()
     installApi(withApps([stored()], { 'GET /api/v1/bank-connections': fail(500, 'internal', 'no') }))
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     expect(await screen.findByText('Could not be counted', undefined, { timeout: 5000 })).toBeInTheDocument()
     expect(within(await openMenu(user, 'personal')).getByRole('menuitem', { name: /Delete/ })).toHaveAttribute('aria-disabled', 'true')
   })
@@ -126,7 +126,7 @@ describe('bank applications', () => {
   it('gives a reader the list and the details, and nothing to change', async () => {
     const user = userEvent.setup()
     installApi({ ...withApps([configured(), stored()]), ...signedIn(undefined, ['connections:read', 'settings:read']) })
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await user.click(await screen.findByRole('button', { name: 'personal' }))
     const sheet = await screen.findByRole('dialog', { name: 'personal' })
     expect(within(sheet).queryByRole('button', { name: /Change|Disable/ })).not.toBeInTheDocument()
@@ -138,7 +138,7 @@ describe('bank applications', () => {
 
   it('shows an unreadable key and a failed application as problems, not as working', async () => {
     installApi(withApps([stored({ private_key_state: 'unreadable', apply_state: { state: 'failed', code: 'secret_unreadable', at: '2026-11-20T10:00:00Z' } })]))
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     const r = await row('personal')
     expect(r).toHaveTextContent('Cannot be used')
     expect(r).toHaveTextContent('Unreadable')
@@ -150,7 +150,7 @@ describe('bank applications', () => {
 
   it('says when there is none', async () => {
     installApi(withApps([]))
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     expect(await screen.findByText(/No bank application is set up/)).toBeInTheDocument()
   })
 
@@ -166,7 +166,7 @@ describe('bank applications', () => {
         },
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await user.click(await screen.findByRole('button', { name: 'Add application' }))
     const dlg = await screen.findByRole('dialog', { name: 'Add a bank application' })
     await user.click(within(dlg).getByRole('button', { name: 'Add application' }))
@@ -194,7 +194,7 @@ describe('bank applications', () => {
         'POST /api/v1/bank-applications': fail(409, 'bank_application_name_in_use', 'bank connections record that name with another mode or environment'),
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await user.click(await screen.findByRole('button', { name: 'Add application' }))
     const dlg = await screen.findByRole('dialog', { name: 'Add a bank application' })
     await user.type(within(dlg).getByLabelText('Name'), 'bank-a')
@@ -213,7 +213,7 @@ describe('bank applications', () => {
   it('reports an adopted name: existing connections now served by the new application', async () => {
     const user = userEvent.setup()
     installApi(withApps([], { 'POST /api/v1/bank-applications': ok(stored(), 201) }, conns('personal', 'personal')))
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await screen.findByText(/No bank application is set up/)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add application' })).toBeEnabled())
     await user.click(screen.getByRole('button', { name: 'Add application' }))
@@ -231,7 +231,7 @@ describe('bank applications', () => {
     const calls = installApi(
       withApps([stored({ base_url: 'https://api.example/' })], { 'PATCH /api/v1/bank-applications/personal': ok(stored({ version: 3 })) }, conns('personal')),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await screen.findByText('1 connection')
     await choose(user, 'personal', 'Change')
     const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
@@ -257,7 +257,7 @@ describe('bank applications', () => {
   it('reports connections adopted by a rename', async () => {
     const user = userEvent.setup()
     installApi(withApps([stored()], { 'PATCH /api/v1/bank-applications/personal': ok(stored({ name: 'renamed', version: 3 })) }, conns('renamed', 'renamed')))
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await choose(user, 'personal', 'Change')
     const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
     await user.clear(within(dlg).getByLabelText('Name'))
@@ -282,7 +282,7 @@ describe('bank applications', () => {
         },
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await choose(user, 'personal', 'Change')
     const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
     await user.selectOptions(within(dlg).getByLabelText('Environment'), 'sandbox')
@@ -311,7 +311,7 @@ describe('bank applications', () => {
         },
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await choose(user, 'personal', 'Change')
     const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
     await user.selectOptions(dlg.getByLabelText('Environment'), 'sandbox')
@@ -344,7 +344,7 @@ describe('bank applications', () => {
         },
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await choose(user, 'personal', 'Change')
     const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
     const environment = () => dlg.getByLabelText('Environment')
@@ -371,7 +371,7 @@ describe('bank applications', () => {
         },
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await choose(user, 'personal', 'Change')
     const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
     const environment = () => dlg.getByLabelText('Environment')
@@ -402,7 +402,7 @@ describe('bank applications', () => {
         },
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await choose(user, 'personal', 'Replace key')
     const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
     await user.click(dlg.getByLabelText('New private key (optional)'))
@@ -427,7 +427,7 @@ describe('bank applications', () => {
           req.query.get('cursor') === 'p2' ? new Promise((r) => (release = r)) : ok({ next_cursor: 'p2', items: [connection({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC01', application: 'personal' })] }),
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await choose(user, 'personal', 'Change')
     const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
     expect(dlg.queryByText(/this application, so its name/)).not.toBeInTheDocument()
@@ -452,7 +452,7 @@ describe('bank applications', () => {
         'PATCH /api/v1/bank-applications/old': fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 9 } }),
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await choose(user, 'personal', 'Disable')
     const dlg = await screen.findByRole('alertdialog', { name: 'Disable personal?' })
     expect(dlg).toHaveTextContent('show as Application off until it is turned on again. Their last balances still count.')
@@ -470,7 +470,7 @@ describe('bank applications', () => {
   it('leads from the details to the change sheet, and back to the row', async () => {
     const user = userEvent.setup()
     installApi(withApps([stored()]))
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await user.click(await screen.findByRole('button', { name: 'personal' }))
     await user.click(within(await screen.findByRole('dialog', { name: 'personal' })).getByRole('button', { name: 'Change' }))
     const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
@@ -482,7 +482,7 @@ describe('bank applications', () => {
   it('opens the change sheet at the key to replace it, and focuses the first refused field', async () => {
     const user = userEvent.setup()
     installApi(withApps([stored()], { 'PATCH /api/v1/bank-applications/personal': fail(422, 'validation_failed', 'invalid', { errors: [{ field: 'private_key', message: 'not a PEM key' }] }) }))
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await choose(user, 'personal', 'Replace key')
     const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
     const key = within(dlg).getByLabelText('New private key (optional)')
@@ -505,7 +505,7 @@ describe('bank applications', () => {
         },
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await screen.findByText('None')
     await choose(user, 'personal', 'Delete')
     const dlg = await screen.findByRole('alertdialog', { name: 'Delete personal?' })
@@ -527,7 +527,7 @@ describe('bank applications', () => {
         'DELETE /api/v1/bank-applications/personal': () => ((items = []), fail(404, 'not_found', 'no such resource')),
       }),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     await choose(user, 'personal', 'Delete')
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete application' }))
     expect((await screen.findAllByText('There is no bank application called personal any more.'))[0]).toBeInTheDocument()
@@ -558,7 +558,7 @@ describe('bank applications', () => {
         conns('developer'),
       ),
     )
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     const r = await shadowRow()
     expect(r).toHaveTextContent('Not in use')
     expect(r).toHaveTextContent('Served by the configured one')
@@ -580,7 +580,7 @@ describe('bank applications', () => {
 
   it('explains an application refused its name by the adoption check', async () => {
     installApi(withApps([stored({ apply_state: { state: 'failed', code: 'adoption_refused' } })]))
-    renderApp('/admin/bank-applications')
+    renderApp('/settings/bank-applications')
     expect(await screen.findByRole('alert')).toHaveTextContent('does not take them over')
   })
 

@@ -1,6 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useParams } from '@tanstack/react-router'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { CircleCheck, Clock } from 'lucide-react'
 import { ApiError, splitErrors } from '@/lib/api'
@@ -13,7 +12,6 @@ import { sentFrom } from '@/lib/session-end'
 import { ChangedElsewhere, takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { cn } from '@/lib/utils'
 import { useAnnounce } from '@/components/announcer'
-import { Breadcrumb } from '@/components/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
@@ -35,6 +33,7 @@ import { groupKey, patchGroup, readGroup, resetGroup, settingsKey, useSettingsGr
 import { noteOwnWrite, ownSteps, useOwnWrites } from './own-writes'
 import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
+import { sortingKey } from '@/features/sorting/api'
 import { Band, ReadOnlyBand } from '@/components/band'
 import { Facts } from '@/components/facts'
 import { Flag, isLayer, SettingRow, SOURCE_LABEL, SourceChip, UnsavedBar, ValueWell, wholeSignOn, type RowIds } from './shared'
@@ -173,28 +172,9 @@ const onlySecrets = (def: GroupDef, was: SettingsGroup, now: SettingsGroup, secr
   was.pinned.join() === now.pinned.join() &&
   def.members.every((m) => (isSecret(m) ? secrets.includes(m.name) || written(was, m) === written(now, m) : asText(was[m.name]) === asText(now[m.name]) && was.sources[m.name] === now.sources[m.name]))
 
-/** The route's component: one page per group, so moving to another group never carries an edit along. */
-export function SettingsGroupRoutePage() {
-  const { group = '' } = useParams({ strict: false }) as { group?: string }
-  return <SettingsGroupPage key={group} name={group} />
-}
-
-const Trail = () => (
-  <Breadcrumb>
-    <Link to="/admin/settings">Settings</Link>
-  </Breadcrumb>
-)
-
+/** A settings page that is one group's form. */
 export function SettingsGroupPage({ name }: { name: string }) {
-  const def = groupDef(name)
-  if (!def) {
-    return (
-      <div>
-        <Trail />
-        <PageHeader title="Settings group not found" description={<>Ledger has no settings group called <Mono>{name}</Mono> in this screen.</>} />
-      </div>
-    )
-  }
+  const def = groupDef(name)!
   return <GroupPage def={def} />
 }
 
@@ -203,9 +183,22 @@ function GroupPage({ def }: { def: GroupDef }) {
   const title = useRef<HTMLHeadingElement>(null)
   return (
     <div>
-      <Trail />
       <PageHeader title={wholeSignOn(def.title)} titleId="settings-title" titleRef={title} description={def.summary} />
       <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} latest={g} />}</QueryState>
+    </div>
+  )
+}
+
+/** A group's form on a page that holds more than it, under a heading of its own. */
+export function SettingsGroupSection({ name, title, legend }: { name: string; title?: string; legend?: boolean }) {
+  const def = groupDef(name)!
+  const q = useSettingsGroup(def.name)
+  return (
+    // Not a region: the card inside is one already, under the group's own title.
+    <div className="mt-6 first:mt-0">
+      <h2 className="text-heading font-semibold">{title ?? def.title}</h2>
+      <p className="mb-3 text-small text-muted-foreground">{def.summary}</p>
+      <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} latest={g} part={title ?? def.title} legend={legend} />}</QueryState>
     </div>
   )
 }
@@ -213,7 +206,8 @@ function GroupPage({ def }: { def: GroupDef }) {
 /** A new zone or currency changes what other screens show. */
 const refreshOthers = (qc: QueryClient) => void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'settings' && q.queryKey[0] !== 'session' && q.queryKey[0] !== 'me' })
 
-function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
+/** `part` names the group on a page that holds several: its side cards then carry the name, and one of them, `legend`, explains the sources. */
+function GroupForm({ def, latest, part, legend }: { def: GroupDef; latest: SettingsGroup; part?: string; legend?: boolean }) {
   const qc = useQueryClient()
   const me = useMe()
   const unread = useUnread(me, 'your permissions')
@@ -285,6 +279,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         toast({ title: `${def.title} settings saved`, description: cleared.length > 0 ? cleared.join(' ') : undefined })
       }
       void qc.invalidateQueries({ queryKey: [...settingsKey, 'list'] })
+      // Its state and the list to agree to follow from these settings.
+      if (def.name === 'assistant') void qc.invalidateQueries({ queryKey: sortingKey })
       if (def.name === 'reporting') refreshOthers(qc)
     },
     messages: {
@@ -650,8 +646,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
             </Section>
           ))}
         </form>
-        <aside aria-label="About these values" className="space-y-4">
-          <Section title="Status">
+        <aside aria-label={part ? `About the values: ${part}` : 'About these values'} className="space-y-4">
+          <Section title={part ? `Status: ${part}` : 'Status'}>
             <p className="flex items-center gap-2 text-sm font-medium">
               {failedApply ? (
                 <Flag tone="error">Not applied</Flag>
@@ -683,14 +679,14 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
               </div>
             )}
           </Section>
-          <Section title="Where values come from">
+          {(!part || legend) && <Section title="Where values come from">
             <dl className="space-y-3 text-xs text-muted-foreground">
               <Origin source="api">Saved on this page. Clear it to go back to the default.</Origin>
               <Origin source={layer}>Your configuration sets it, so it wins and is read-only here.</Origin>
               {def.members.some((m) => sourceOf(m) === 'captured') && <Origin source="captured">Kept from the first start. A value saved here replaces it.</Origin>}
               <Origin source="default">Built into Ledger.</Origin>
             </dl>
-          </Section>
+          </Section>}
         </aside>
       </div>
       {canWrite && count > 0 && (
@@ -857,7 +853,7 @@ const Origin = ({ source, children }: { source: SettingsSource; children: ReactN
 /** A label inside a sentence: "Client secret" is "client secret", an abbreviation ("API key") keeps its capitals. */
 const lower = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0]!.toLowerCase() + label.slice(1) : label)
 /** Numbers, durations and choices are short: their control does not span the column. */
-const short = (m: MemberDef) => m.kind === 'int' || m.kind === 'duration' || m.kind === 'enum' || m.kind === 'bool'
+const short = (m: MemberDef) => m.kind === 'int' || m.kind === 'duration' || (m.kind === 'enum' && !m.optionLabels) || m.kind === 'bool'
 
 const area =
   'min-h-24 w-full rounded-xl border border-border-control bg-surface px-3 py-2 font-mono text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[invalid=true]:border-status-error'
@@ -877,8 +873,8 @@ function MemberControl({ m, ids, value, invalid, onChange }: { m: MemberDef; ids
   if (m.kind === 'enum')
     return (
       <Select {...p} className={width} value={text} onChange={(e) => onChange(e.target.value)}>
-        {m.options!.map((o) => (
-          <option key={o} value={o}>{o}</option>
+        {m.options!.map((o, i) => (
+          <option key={o} value={o}>{m.optionLabels?.[i] ?? o}</option>
         ))}
       </Select>
     )

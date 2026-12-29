@@ -47,12 +47,19 @@ var (
 	// Categories and labels on a purged transaction or account.
 	onPurgedObject = "(transaction_id IN (" + purgeTransactions + ") OR account_id IN (" + purgeAccounts + "))"
 
+	// Fee links with a purged transaction on either side.
+	purgedFeeLink = "(fee_id IN (" + purgeTransactions + ") OR payment_id IN (" + purgeTransactions + "))"
+
 	// Pending decision suggestions about a purged transaction or account.
 	pendingSuggestion = "state = 'pending' AND ((object_type = 'transaction' AND object_id IN (" + purgeTransactions + "))" +
 		" OR (object_type = 'account' AND object_id IN (" + purgeAccounts + ")))"
 
-	// Open alerts about the connection itself.
-	openConnectionAlert = "state = 'open' AND object_type = 'bank_connection' AND object_id = ?1"
+	// Open alerts about the connection, its accounts, their transactions, and
+	// the job that refreshes it (ADR-0125).
+	openPurgedAlert = "state = 'open' AND ((object_type = 'bank_connection' AND object_id = ?1)" +
+		" OR (object_type = 'bank_account' AND object_id IN (" + purgeAccounts + "))" +
+		" OR (object_type = 'transaction' AND object_id IN (" + purgeTransactions + "))" +
+		" OR (object_type = 'job' AND object_id = 'bank_refresh:' || ?1))"
 )
 
 // purgeReferences is every table with a foreign key to a bank table and what
@@ -60,19 +67,24 @@ var (
 // reference that is not listed here, so a new kind of user data cannot be
 // silently deleted or silently block every purge.
 var purgeReferences = map[string]string{
-	"bank_accounts":              "bank fact: deleted",
-	"bank_balance_snapshots":     "bank fact: deleted",
-	"bank_transactions":          "bank fact: deleted (superseded_by links cleared first)",
-	"bank_refresh_runs":          "refresh bookkeeping: deleted",
-	"bank_account_sync":          "refresh bookkeeping: deleted",
-	"merchant_enrichments":       "derived (ADR-0051): deleted",
-	"category_assignments":       "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082)",
-	"label_assignments":          "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082)",
-	"payment_matches":            "derived suggestions deleted; every other match detached and kept with an evidence snapshot (ADR-0082)",
-	"merchant_reviews":           "user decision: removed and counted in the audit entry (ADR-0082)",
-	"bucket_members":             "user decision: removed and counted in the audit entry (ADR-0082)",
-	"bank_account_purposes":      "user choice of an account's purpose (B8a): removed and counted in the audit entry (ADR-0082)",
-	"transaction_transfer_marks": "user decision: removed and counted in the audit entry (ADR-0082, ADR-0088)",
+	"bank_accounts":                    "bank fact: deleted",
+	"bank_balance_snapshots":           "bank fact: deleted",
+	"bank_transactions":                "bank fact: deleted (superseded_by links cleared first)",
+	"bank_refresh_runs":                "refresh bookkeeping: deleted",
+	"bank_account_sync":                "refresh bookkeeping: deleted",
+	"merchant_enrichments":             "derived (ADR-0051): deleted",
+	"category_assignments":             "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082)",
+	"label_assignments":                "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082)",
+	"payment_matches":                  "derived suggestions deleted; every other match detached and kept with an evidence snapshot (ADR-0082)",
+	"merchant_reviews":                 "user decision: removed and counted in the audit entry (ADR-0082)",
+	"bucket_members":                   "user decision: removed and counted in the audit entry (ADR-0082)",
+	"bank_account_purposes":            "user choice of an account's purpose (B8a): removed and counted in the audit entry (ADR-0082)",
+	"transaction_transfer_marks":       "user decision: removed and counted in the audit entry (ADR-0082, ADR-0088)",
+	"transaction_details":              "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082, ADR-0121)",
+	"transaction_fee_links":            "as transaction_details, for a fee or a payment that goes",
+	"sorting_changes":                  "derived (ADR-0122): deleted, so a run can no longer be undone for these transactions",
+	"assistant_answers":                "derived (ADR-0122): deleted",
+	"commitment_proposal_transactions": "derived (ADR-0124): deleted, with every open proposal left without a payment",
 }
 
 // purgeCounts are the plan's counting queries; the only argument is the
@@ -87,9 +99,14 @@ var purgeCounts = []struct {
 	{func(p *banking.PurgePlan) *int { return &p.RefreshRuns }, "SELECT count(*) FROM bank_refresh_runs WHERE connection_id = ?1"},
 	{func(p *banking.PurgePlan) *int { return &p.Enrichments }, "SELECT count(*) FROM merchant_enrichments WHERE transaction_id IN (" + purgeTransactions + ")"},
 	{func(p *banking.PurgePlan) *int { return &p.DerivedAssignments }, "SELECT (SELECT count(*) FROM category_assignments WHERE origin <> 'user' AND " + onPurgedObject + ") + (SELECT count(*) FROM label_assignments WHERE origin <> 'user' AND " + onPurgedObject + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.DerivedDetails }, "SELECT (SELECT count(*) FROM transaction_details WHERE origin <> 'user' AND transaction_id IN (" + purgeTransactions + "))" +
+		" + (SELECT count(*) FROM transaction_fee_links WHERE origin <> 'user' AND " + purgedFeeLink + ")" +
+		" + (SELECT count(*) FROM sorting_changes WHERE transaction_id IN (" + purgeTransactions + "))" +
+		" + (SELECT count(*) FROM assistant_answers WHERE transaction_id IN (" + purgeTransactions + "))" +
+		" + (SELECT count(*) FROM commitment_proposal_transactions WHERE transaction_id IN (" + purgeTransactions + "))"},
 	{func(p *banking.PurgePlan) *int { return &p.DerivedMatches }, "SELECT count(*) FROM payment_matches m WHERE " + derivedMatch},
 	{func(p *banking.PurgePlan) *int { return &p.SupersededSuggestions }, "SELECT count(*) FROM decision_suggestions WHERE " + pendingSuggestion},
-	{func(p *banking.PurgePlan) *int { return &p.ResolvedAlerts }, "SELECT count(*) FROM alerts WHERE " + openConnectionAlert},
+	{func(p *banking.PurgePlan) *int { return &p.ResolvedAlerts }, "SELECT count(*) FROM alerts WHERE " + openPurgedAlert},
 	{func(p *banking.PurgePlan) *int { return &p.Snapshots.PaidEvidence }, "SELECT count(*) FROM payment_matches m WHERE " + paidEvidenceMatch},
 	{func(p *banking.PurgePlan) *int { return &p.Snapshots.Tolerance }, "SELECT count(*) FROM payment_matches m WHERE " + paidEvidenceMatch + " AND m.tolerance_amount IS NOT NULL"},
 	{func(p *banking.PurgePlan) *int { return &p.Snapshots.Replacing }, "SELECT count(*) FROM payment_matches m WHERE " + paidEvidenceMatch +
@@ -101,6 +118,8 @@ var purgeCounts = []struct {
 	{func(p *banking.PurgePlan) *int { return &p.Removed.Assignments }, "SELECT (SELECT count(*) FROM category_assignments WHERE origin = 'user' AND " + onPurgedObject + ") + (SELECT count(*) FROM label_assignments WHERE origin = 'user' AND " + onPurgedObject + ")"},
 	{func(p *banking.PurgePlan) *int { return &p.Removed.BucketMembers }, "SELECT count(*) FROM bucket_members WHERE account_id IN (" + purgeAccounts + ")"},
 	{func(p *banking.PurgePlan) *int { return &p.Removed.TransferMarks }, "SELECT count(*) FROM transaction_transfer_marks WHERE transaction_id IN (" + purgeTransactions + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.Removed.TransactionDetails }, "SELECT (SELECT count(*) FROM transaction_details WHERE origin = 'user' AND transaction_id IN (" + purgeTransactions + "))" +
+		" + (SELECT count(*) FROM transaction_fee_links WHERE origin = 'user' AND " + purgedFeeLink + ")"},
 	{func(p *banking.PurgePlan) *int { return &p.Removed.AccountPurposes }, "SELECT count(*) FROM bank_account_purposes WHERE account_id IN (" + purgeAccounts + ")"},
 }
 
@@ -215,7 +234,8 @@ type purgeStep struct {
 //     resolves open alerts about the connection;
 //   - deletes the refresh bookkeeping, merchant enrichments, the person's
 //     merchant decisions, every category and label assignment on the purged
-//     transactions and accounts and their bucket memberships;
+//     transactions and accounts, their bucket memberships, the transactions'
+//     details and fee links, and what sorting and proposals kept about them;
 //   - deletes the transactions, balance snapshots, accounts and the
 //     connection (through [store.DeleteVersioned]) and writes r.Audit's entry.
 //
@@ -287,7 +307,7 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 				" FROM bank_transactions t WHERE t.id = m.transaction_id AND t.account_id IN (" + purgeAccounts + ")", []any{id, at}, p.Snapshots.Total(), false},
 			{"superseded links", "UPDATE bank_transactions SET superseded_by = NULL WHERE superseded_by IS NOT NULL AND account_id IN (" + purgeAccounts + ")", []any{id}, -1, false},
 			{"pending decision suggestions", "UPDATE decision_suggestions SET state = 'superseded', decided_at = ?2, version = version + 1 WHERE " + pendingSuggestion, []any{id, at}, p.SupersededSuggestions, false},
-			{"open alerts", "UPDATE alerts SET state = 'resolved', closed_at = ?2, version = version + 1 WHERE " + openConnectionAlert, []any{id, at}, p.ResolvedAlerts, false},
+			{"open alerts", "UPDATE alerts SET state = 'resolved', closed_at = ?2, version = version + 1 WHERE " + openPurgedAlert, []any{id, at}, p.ResolvedAlerts, false},
 			{"account refresh state", "DELETE FROM bank_account_sync WHERE account_id IN (" + purgeAccounts + ")", []any{id}, -1, true},
 			{"refresh runs", "DELETE FROM bank_refresh_runs WHERE connection_id = ?1", []any{id}, p.RefreshRuns, true},
 			// Merchant enrichment is derived, re-fetchable data (ADR-0051).
@@ -301,6 +321,13 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 			{"person's labels", "DELETE FROM label_assignments WHERE origin = 'user' AND " + onPurgedObject, []any{id}, -1, true},
 			{"bucket memberships", "DELETE FROM bucket_members WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Removed.BucketMembers, true},
 			{"transfer marks", "DELETE FROM transaction_transfer_marks WHERE transaction_id IN (" + purgeTransactions + ")", []any{id}, p.Removed.TransferMarks, true},
+			{"derived details", "DELETE FROM transaction_details WHERE origin <> 'user' AND transaction_id IN (" + purgeTransactions + ")", []any{id}, -1, true},
+			{"derived fee links", "DELETE FROM transaction_fee_links WHERE origin <> 'user' AND " + purgedFeeLink, []any{id}, -1, true},
+			{"sorting history", "DELETE FROM sorting_changes WHERE transaction_id IN (" + purgeTransactions + ")", []any{id}, -1, true},
+			{"assistant answers", "DELETE FROM assistant_answers WHERE transaction_id IN (" + purgeTransactions + ")", []any{id}, -1, true},
+			{"payments of proposals", "DELETE FROM commitment_proposal_transactions WHERE transaction_id IN (" + purgeTransactions + ")", []any{id}, -1, true},
+			{"person's details", "DELETE FROM transaction_details WHERE origin = 'user' AND transaction_id IN (" + purgeTransactions + ")", []any{id}, -1, true},
+			{"person's fee links", "DELETE FROM transaction_fee_links WHERE origin = 'user' AND " + purgedFeeLink, []any{id}, -1, true},
 			{"account purpose choices", "DELETE FROM bank_account_purposes WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Removed.AccountPurposes, true},
 			{"transactions", "DELETE FROM bank_transactions WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Transactions, true},
 			{"balance snapshots", "DELETE FROM bank_balance_snapshots WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Balances, true},
@@ -314,6 +341,19 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 		}
 		if got := touched["person's categories"] + touched["person's labels"]; got != p.Removed.Assignments {
 			return fmt.Errorf("bankfacts: purge connection %s: assignments: %d rows, the plan counted %d", id, got, p.Removed.Assignments)
+		}
+		if got := touched["derived details"] + touched["derived fee links"] + touched["sorting history"] + touched["assistant answers"] + touched["payments of proposals"]; got != p.DerivedDetails {
+			return fmt.Errorf("bankfacts: purge connection %s: derived details: %d rows, the plan counted %d", id, got, p.DerivedDetails)
+		}
+		if got := touched["person's details"] + touched["person's fee links"]; got != p.Removed.TransactionDetails {
+			return fmt.Errorf("bankfacts: purge connection %s: details: %d rows, the plan counted %d", id, got, p.Removed.TransactionDetails)
+		}
+		// A series seen only in the purged payments can be found again; one a
+		// person accepted or dismissed is their decision and stays.
+		if touched["payments of proposals"] > 0 {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM commitment_proposals WHERE state = 'open' AND NOT EXISTS (SELECT 1 FROM commitment_proposal_transactions t WHERE t.proposal_id = commitment_proposals.id)"); err != nil {
+				return purgeError(id, err)
+			}
 		}
 		if err := store.DeleteVersioned(ctx, tx, "bank_connections", string(id), r.Expected); err != nil {
 			return purgeError(id, err)

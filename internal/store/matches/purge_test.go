@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -382,6 +383,13 @@ func TestPurgeRemovesDerivedRowsAndKeepsPaidOccurrences(t *testing.T) {
 	suggest("01JZ00000000000000000000S3", "merchant", "01JZ00000000000000000000M1")
 	f.mustExec("INSERT INTO alerts (id, kind, object_type, object_id, dedupe_key, facts, message, created_at) VALUES ('01JZ00000000000000000000A1', 'consent_expiring', 'bank_connection', ?, 'consent:x', '{}', 'Consent expires soon', ?)",
 		string(f.conn.ID), created)
+	// Alerts about its transactions, accounts and refresh job go too; one
+	// about something else stays.
+	for i, about := range [][2]string{{"transaction", string(f.tx("COFFEE KIOSK").ID)}, {"bank_account", string(accs[0].ID)},
+		{"job", "bank_refresh:" + string(f.conn.ID)}, {"job", "exchange_rates"}} {
+		f.mustExec("INSERT INTO alerts (id, kind, object_type, object_id, dedupe_key, facts, message, created_at) VALUES (?, 'job_failing', ?, ?, ?, '{}', 'x', ?)",
+			fmt.Sprintf("01JZ00000000000000000000B%d", i), about[0], about[1], fmt.Sprintf("k%d", i), created)
+	}
 	rentBefore, streamingBefore, coffeeBefore := f.state(rent), f.state(streaming), f.state(coffee)
 	if rentBefore.Status != payments.StatusPaid || streamingBefore.Status == payments.StatusPaid {
 		t.Fatalf("before: rent %+v streaming %+v", rentBefore, streamingBefore)
@@ -392,7 +400,7 @@ func TestPurgeRemovesDerivedRowsAndKeepsPaidOccurrences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Transactions != txs || plan.DerivedMatches != 2 || plan.SupersededSuggestions != 2 || plan.ResolvedAlerts != 1 || plan.Snapshots.Total() != 0 || plan.RefreshRuns != 1 {
+	if plan.Transactions != txs || plan.DerivedMatches != 2 || plan.SupersededSuggestions != 2 || plan.ResolvedAlerts != 4 || plan.Snapshots.Total() != 0 || plan.RefreshRuns != 1 {
 		t.Errorf("plan %+v", plan)
 	}
 	for table, want := range map[string]int{
@@ -409,8 +417,8 @@ func TestPurgeRemovesDerivedRowsAndKeepsPaidOccurrences(t *testing.T) {
 	if n := f.count("SELECT count(*) FROM decision_suggestions WHERE id = '01JZ00000000000000000000S3' AND state = 'pending'"); n != 1 {
 		t.Error("a suggestion about something else changed")
 	}
-	if n := f.count("SELECT count(*) FROM alerts WHERE state = 'resolved' AND closed_at IS NOT NULL"); n != 1 {
-		t.Error("the connection's alert is not resolved")
+	if n := f.count("SELECT count(*) FROM alerts WHERE state = 'resolved' AND closed_at IS NOT NULL"); n != 4 {
+		t.Errorf("%d alerts about the purged bank resolved, want 4", n)
 	}
 	// Paid history and statuses: the manual payment still pays rent; the
 	// occurrences that only had suggestions are as they were.
@@ -431,7 +439,7 @@ func TestPurgeRemovesDerivedRowsAndKeepsPaidOccurrences(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("audit entry: %v", err)
 	}
-	for _, want := range []string{`"by":"host"`, `"derived_matches":"2"`, `"suggestions_superseded":"2"`, `"alerts_resolved":"1"`} {
+	for _, want := range []string{`"by":"host"`, `"derived_matches":"2"`, `"suggestions_superseded":"2"`, `"alerts_resolved":"4"`} {
 		if !strings.Contains(details, want) {
 			t.Errorf("audit details %s lack %s", details, want)
 		}

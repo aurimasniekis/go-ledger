@@ -279,7 +279,7 @@ test('without the write grant there is nothing that writes', async ({ page }) =>
   await at('/admin/users', { grants: ['users:read', 'tokens:read'] })(page)
   await expect(page.getByText('You can read the users but not change them.')).toBeVisible()
   await expect(page.getByRole('button', { name: /Add user|Actions for/ })).toHaveCount(0)
-  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'All API tokens' }).click()
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'API tokens' }).click()
   await expect(page.getByText('You can read the tokens but not change them.')).toBeVisible()
   await expect(page.getByRole('button', { name: /Revoke/ })).toHaveCount(0)
 })

@@ -34,6 +34,13 @@ type cashFlowFlowJSON struct {
 	MoneyOut money.Money `json:"money_out"`
 }
 
+// cashFlowOwnJSON is what was left out as own transfers, with the part of it
+// no mark or choice of the person left out.
+type cashFlowOwnJSON struct {
+	cashFlowFlowJSON
+	ByAssistant cashFlowFlowJSON `json:"by_assistant"`
+}
+
 type cashFlowPairSideJSON struct {
 	TransactionID banking.TransactionID `json:"transaction_id"`
 	AccountID     banking.AccountID     `json:"account_id"`
@@ -84,15 +91,15 @@ type cashFlowLineJSON struct {
 	PreviousTransactionCount int                  `json:"previous_transaction_count"`
 	Weekly                   []cashFlowWeekJSON   `json:"weekly"`
 	PreviousWeekly           []cashFlowWeekJSON   `json:"previous_weekly"`
-	OwnTransfersExcluded     cashFlowFlowJSON     `json:"own_transfers_excluded"`
+	OwnTransfersExcluded     cashFlowOwnJSON      `json:"own_transfers_excluded"`
 	PossibleOwnTransfers     cashFlowPossibleJSON `json:"possible_own_transfers"`
 	Excluded                 cashFlowExcludedJSON `json:"excluded"`
 	Coverage                 cashFlowCoverageJSON `json:"coverage"`
 }
 
 type cashFlowDetectionJSON struct {
-	// Automatic is whether own transfers are recognised without a mark:
-	// false, the counterparty account numbers are not imported.
+	// Automatic is whether own transfers can be left out without a mark:
+	// true, when the kind of payment and the pairing agree (ADR-0088).
 	Automatic bool   `json:"automatic"`
 	Note      string `json:"note"`
 }
@@ -123,13 +130,13 @@ func toWeeksJSON(ws []cashflow.Week) []cashFlowWeekJSON {
 func toCashFlowJSON(r cashflow.Result) cashFlowJSON {
 	out := cashFlowJSON{Month: r.Month, AsOf: r.AsOf, PartialMonth: r.Partial,
 		Period: cashFlowSpanJSON{From: r.Period.From, To: r.Period.To}, CompareTo: cashFlowSpanJSON{From: r.Compare.From, To: r.Compare.To},
-		TransferDetection: cashFlowDetectionJSON{Automatic: false, Note: cashflow.DetectionNote},
+		TransferDetection: cashFlowDetectionJSON{Automatic: true, Note: cashflow.DetectionNote},
 		Currencies:        make([]cashFlowLineJSON, len(r.Lines)), Notice: cashflow.Notice}
 	for i, l := range r.Lines {
 		lj := cashFlowLineJSON{Currency: l.Currency, MoneyIn: l.Counted.In, MoneyOut: l.Counted.Out, TransactionCount: l.Counted.Count,
 			Weekly: toWeeksJSON(l.Weeks), PreviousWeekly: toWeeksJSON(l.PreviousWeeks),
 			PreviousMoneyIn: l.Previous.In, PreviousMoneyOut: l.Previous.Out, PreviousTransactionCount: l.Previous.Count,
-			OwnTransfersExcluded: toFlowJSON(l.OwnTransfers),
+			OwnTransfersExcluded: cashFlowOwnJSON{cashFlowFlowJSON: toFlowJSON(l.OwnTransfers), ByAssistant: toFlowJSON(l.ByAssistant)},
 			PossibleOwnTransfers: cashFlowPossibleJSON{cashFlowFlowJSON: toFlowJSON(l.Possible), Pairs: make([]cashFlowPairJSON, len(l.Pairs))},
 			Excluded: cashFlowExcludedJSON{Pending: l.Excluded.Pending, Cancelled: l.Excluded.Cancelled, Other: l.Excluded.Other,
 				Superseded: l.Excluded.Superseded, NoLongerReported: l.Excluded.NoLongerReported},

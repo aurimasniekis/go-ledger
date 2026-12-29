@@ -2,6 +2,7 @@ package banking
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,7 +69,7 @@ const (
 func (o TransactionOrder) ByAmount() bool { return o == AmountAscending || o == AmountDescending }
 
 // TransferFilter selects transactions by the person's transfer mark (ADR-0088)
-// or by the possible-transfer suggestion.
+// or by what the own-transfer rule says of them.
 type TransferFilter string
 
 // Transfer filters.
@@ -76,11 +77,14 @@ const (
 	TransferOwn      TransferFilter = "own_transfer"
 	TransferNotOwn   TransferFilter = "not_own_transfer"
 	TransferPossible TransferFilter = "possible"
+	// TransferLeftOut: left out of money in, money out and spending as a
+	// move between own accounts, by a mark or by the two proofs.
+	TransferLeftOut TransferFilter = "left_out"
 )
 
 // Valid reports whether f is a known transfer filter.
 func (f TransferFilter) Valid() bool {
-	return f == TransferOwn || f == TransferNotOwn || f == TransferPossible
+	return f == TransferOwn || f == TransferNotOwn || f == TransferPossible || f == TransferLeftOut
 }
 
 // MaxSearchLength bounds the search text of a transaction list, in bytes.
@@ -119,13 +123,56 @@ type TransactionListQuery struct {
 	// Search keeps the transactions whose description or counterparty
 	// contains it, compared as [SearchKey]. It is bank text: never log it.
 	Search string
-	Order  TransactionOrder
+	// SearchIDs are transactions the search finds by something else than their
+	// own text (their merchant's name): they are kept too.
+	SearchIDs []TransactionID
+	// NotIDs leaves transactions out (those with a category, for the filter
+	// "without one").
+	NotIDs []TransactionID
+	// Kinds keeps the transactions of these kinds, Origins those where the
+	// title, branch, kind, category or a label comes from one of these origins,
+	// and Readings those the assistant has read with one of these results
+	// (ADR-0121); empty keeps all.
+	Kinds, Origins []string
+	Readings       []TransactionReading
+	// Counted keeps what the cash flow counts when true: countable and not
+	// left out as a move between own accounts; the others when false.
+	Counted *bool
+	// SetApart keeps cash payments when true, the others when false: what a
+	// spending line by category or merchant leaves out (ADR-0124).
+	SetApart *bool
+	// Currency keeps the amounts in this currency; empty keeps all.
+	Currency string
+	Order    TransactionOrder
 	// AfterDate (date orders) or AfterAmount (amount orders), with AfterID,
 	// is the last item of the previous page.
 	AfterDate   calendar.Date
 	AfterAmount money.Money
 	AfterID     TransactionID
 	Limit       int
+}
+
+// TransactionReading is where the assistant stands with a transaction
+// (ADR-0122).
+type TransactionReading string
+
+// Readings. ReadingWaiting and ReadingOff both mean that no answer is stored:
+// which of the two depends on whether the assistant is on.
+const (
+	ReadingWaiting TransactionReading = "waiting"
+	ReadingRead    TransactionReading = "read"
+	ReadingAsked   TransactionReading = "asked"
+	ReadingUnsure  TransactionReading = "unsure"
+	ReadingFailed  TransactionReading = "failed"
+	ReadingOff     TransactionReading = "off"
+)
+
+// Valid reports whether r is a reading.
+func (r TransactionReading) Valid() bool { return slices.Contains(TransactionReadings(), r) }
+
+// TransactionReadings returns every reading.
+func TransactionReadings() []TransactionReading {
+	return []TransactionReading{ReadingWaiting, ReadingRead, ReadingAsked, ReadingUnsure, ReadingFailed, ReadingOff}
 }
 
 // TransactionMatchLink is a payment match that refers to a transaction: just
@@ -162,15 +209,18 @@ type TransactionRecord struct {
 	Matches      []TransactionMatchLink
 	// TransferMark is nil when the person has not marked the transaction.
 	TransferMark *TransactionTransferMark
-	// PossibleOwnTransfer is true when the transaction is one side of a
-	// possible transfer: a suggestion only, never a mark.
+	// PossibleOwnTransfer is true when the transaction still counts and may
+	// be an own transfer: a suggestion only, never a mark.
 	PossibleOwnTransfer bool
+	// LeftOutBy says who left it out as an own transfer: "mark", "person" or
+	// "assistant"; "" when it is not left out.
+	LeftOutBy string
 }
 
 // TransactionCounts counts the transactions a [TransactionListQuery] selects,
 // whatever its order, cursor and limit: all of them, the pending ones, the
 // suggested and unmatched ones (match state), the ones marked own_transfer
-// and the ones in a possible transfer.
+// the ones that may be an own transfer and the ones left out as one.
 type TransactionCounts struct {
 	Total               int
 	Pending             int
@@ -178,6 +228,7 @@ type TransactionCounts struct {
 	Unmatched           int
 	OwnTransfer         int
 	PossibleOwnTransfer int
+	LeftOut             int
 }
 
 // BalanceQuery selects the balance snapshots of one account, newest first

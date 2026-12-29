@@ -6,24 +6,19 @@ import { Money } from '@/components/money'
 import { Chip, SuggestionChip } from '@/components/chips'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
+import { payee } from '@/features/bank-data/transactions-model'
+import { useGhost } from '@/lib/ghost'
+import { TxMark } from '@/features/bank-data/tx-mark'
 import type { BankTransaction } from '@/features/bank-data/types'
 import type { Outlook } from '@/features/outlook/types'
 import { shortDay } from './home-model'
 
-const payee = (t: BankTransaction) => t.counterparty || t.description || (t.bank_text_redacted ? 'Bank text hidden' : 'Bank transaction')
-const initials = (s: string) =>
-  s
-    .split(/\s+/)
-    .filter((w) => /[\p{L}\p{N}]/u.test(w))
-    .slice(0, 2)
-    .map((w) => w.match(/[\p{L}\p{N}]/u)![0]!.toUpperCase())
-    .join('') || '?'
-
 /**
- * W8 "Latest bank transactions" (spec v2 5.3): the five newest, as the bank reported them, with the match state as a
+ * W8 "Latest bank transactions" (spec v2 5.3): the five newest by their titles, with the match state as a
  * chip (a suggestion is a question, never a payment). Account names come from the outlook's accounts.
  */
 export function LatestTransactions({ query, outlook, className }: { query: UseQueryResult<BankTransaction[]>; outlook?: Outlook; className?: string }) {
+  useGhost() // the payee hides its amounts in Ghost mode
   const action = (
     <Link to="/transactions" className={cardLinkClass}>
       View all
@@ -47,7 +42,7 @@ export function LatestTransactions({ query, outlook, className }: { query: UseQu
       ) : (
         // @container (these rules beat sm:): below 24rem of card width (only with large text; at 100 % a card from sm up
         // is wider) the chip goes under the payee as on phones, so the payee keeps its room beside the amount. Below 16rem
-        // the amount moves under the payee, which would otherwise be squeezed to nothing beside it. Below 10rem (never at 100 % text; a phone at 200 %) the initials go, so the payee, the date
+        // the amount moves under the payee, which would otherwise be squeezed to nothing beside it. Below 10rem (never at 100 % text; a phone at 200 %) the tile goes, so the payee, the date
         // line and the chip have the card's width and wrap instead of being cut, and the amount's code may move under it.
         <ul className="@container -my-1 divide-y divide-border" data-testid="latest-transactions">
           {query.data.map((t) => {
@@ -57,9 +52,7 @@ export function LatestTransactions({ query, outlook, className }: { query: UseQu
               // One chip in the DOM: on phones it sits on its own line under the payee and the date (spec v2 2.4 feed), from
               // sm up beside the amount. The match state is never hidden.
               <li key={t.id} className="grid min-h-13 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] @max-[24rem]:grid-cols-[auto_minmax(0,1fr)_auto] @max-[16rem]:grid-cols-[auto_minmax(0,1fr)] @max-[10rem]:grid-cols-[minmax(0,1fr)]">
-                <span aria-hidden className="row-span-2 grid size-9 sm:row-span-1 @max-[24rem]:row-span-2 @max-[24rem]:self-start @max-[16rem]:row-span-3 @max-[10rem]:hidden shrink-0 place-items-center self-start rounded-full bg-secondary text-label font-semibold text-secondary-foreground sm:self-center">
-                  {initials(name)}
-                </span>
+                <TxMark t={t} className="row-span-2 self-start sm:row-span-1 sm:self-center @max-[24rem]:row-span-2 @max-[24rem]:self-start @max-[16rem]:row-span-3 @max-[10rem]:hidden" />
                 <div className="col-start-2 row-start-1 min-w-0 @max-[10rem]:col-start-1">
                   <Link
                     to="/transactions/$id"

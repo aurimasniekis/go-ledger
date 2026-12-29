@@ -77,6 +77,9 @@ type APIError struct {
 	Reconciliation *Reconciliation `json:"reconciliation,omitempty"`
 	// Reclassification is set on a reclassification_required only.
 	Reclassification *Reclassification `json:"reclassification,omitempty"`
+	// SortingRules is set on a sorting_rule_conflict, a sorting_rule_in_use and
+	// a definition_in_use: the rules that stand in the way.
+	SortingRules []SortingRuleRef `json:"sorting_rules,omitempty"`
 }
 
 // Reclassification names what a refused reporting-zone change would do: the

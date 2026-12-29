@@ -2,6 +2,7 @@ package decisiontasks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
@@ -65,6 +66,9 @@ type Trigger struct {
 	// Enabled says whether a task is on; a task that is off costs nothing
 	// (no lookup, no request).
 	Enabled func(decisions.TaskName) bool
+	// Paused says that the assistant sorts the transactions, so nothing is
+	// asked here (ADR-0122); it may be nil.
+	Paused func(context.Context) bool
 	// Meter counts every question; it may be nil.
 	Meter Meter
 	// OnError is called once per failed question with its error, so the
@@ -83,7 +87,7 @@ type RefreshStats struct {
 func (t *Trigger) AfterRefresh(ctx context.Context, accounts map[banking.AccountID][]banking.TransactionID) RefreshStats {
 	var st RefreshStats
 	cat, lab := t.on(decisions.TaskCategorisation), t.on(decisions.TaskLabelSuggestion)
-	if !cat && !lab {
+	if !cat && !lab || t.Paused != nil && t.Paused(ctx) {
 		return st
 	}
 	for acct, ids := range accounts {
@@ -153,11 +157,34 @@ func (t *Trigger) run(ctx context.Context, task decisions.TaskName, ask func(con
 	case out.Result.Reason != "":
 		// A provider or policy failure (outage, no consent, budget): the
 		// decision layer reports it as a reason, not an error. Say so.
-		t.fail(ctx, task, fmt.Errorf("no suggestion: %s", out.Result.Reason), st)
+		t.fail(ctx, task, noSuggestion(out.Result), st)
 	default:
 		st.Asked++
 		t.count(task, QuestionAsked)
 	}
+}
+
+// reasonAttrs is what a log line says of a run without a suggestion: the
+// reason, and for a refusal why, with the HTTP status.
+func reasonAttrs(r decisions.Result) []any {
+	out := []any{"reason", string(r.Reason)}
+	if f := r.Refused; f != nil {
+		out = append(out, "provider", r.Provider, "model", f.Model, "refusal", string(f.Reason))
+		if f.Status != 0 {
+			out = append(out, "http_status", f.Status)
+		}
+	}
+	return out
+}
+
+// noSuggestion is the same as an error.
+func noSuggestion(r decisions.Result) error {
+	msg := "no suggestion:"
+	a := reasonAttrs(r)
+	for i := 0; i < len(a); i += 2 {
+		msg += fmt.Sprintf(" %s=%v", a[i], a[i+1])
+	}
+	return errors.New(msg)
 }
 
 // fail counts a question that was not answered. The error it reports may carry

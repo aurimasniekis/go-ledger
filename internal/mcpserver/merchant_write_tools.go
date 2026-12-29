@@ -26,10 +26,11 @@ func merchantWriteTools() []Tool {
 			}, "display_name"),
 		},
 		{
-			Name: "update_merchant", Title: "Rename a merchant record", Method: "PATCH", Path: "/merchants/{id}",
+			Name: "update_merchant", Title: "Change a merchant record", Method: "PATCH", Path: "/merchants/{id}",
 			Grant: grantMerchantsWrite, IfMatchArg: "version", Kind: KindWrite,
-			Description: "Change the display name of a merchant record (the only writable member; a JSON Merge Patch). The new name is also added as an alias, so transactions match it; a name another merchant has is refused with merchant_alias_taken. A stale version is refused with version_conflict naming the current one." + person,
-			Schema:      object(withProps(rec(true), map[string]any{"display_name": str("The new display name, 1 to 200 characters. It cannot be cleared.")}), "id", "version"),
+			Description: "Change the display name or the website (domain) of a merchant record (a JSON Merge Patch). The website only serves to find the merchant's logo while logos are on. The new name is also added as an alias, so transactions match it; a name another merchant has is refused with merchant_alias_taken. A stale version is refused with version_conflict naming the current one." + person,
+			Schema: object(withProps(rec(true), map[string]any{"display_name": str("The new display name, 1 to 200 characters. It cannot be cleared."),
+				"domain": map[string]any{"type": []string{"string", "null"}, "description": "The merchant's website, such as shop.example; a pasted address is cut down to its host name. null takes it away."}}), "id", "version"),
 		},
 		{
 			Name: "archive_merchant", Title: "Archive a merchant record", Method: "POST", Path: "/merchants/{id}/archive",

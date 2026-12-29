@@ -10,9 +10,6 @@ export interface Back {
   label: string
 }
 
-/** The trail of every page under Settings. */
-export const SETTINGS_BACK: Back = { to: '/admin/settings', label: 'Settings' }
-
 /**
  * What a page shows in place of itself while it is loading, was not found or could not be loaded: the back link and the
  * heading where the loaded page has them, then the panel (one of state-panels, which starts below the shell's top bar).
