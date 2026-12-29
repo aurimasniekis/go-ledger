@@ -39,8 +39,8 @@ export const STATE_WORDS: Record<RunState, string> = {
 
 /** Why a bank was not asked, by the run's error code; any other code is shown as its words. */
 const NOT_RUN: Record<string, string> = {
-  refresh_in_progress: 'the bank was not asked: an earlier refresh still counts as running, so try again later',
-  not_refreshable: 'the bank was not asked: it is not connected now',
+  refresh_in_progress: 'The bank was not asked: an earlier refresh still counts as running, so try again later',
+  not_refreshable: 'The bank was not asked: it is not connected now',
 }
 
 /** What a run came to, from its counts and its error code. It never names a shop or an amount. */

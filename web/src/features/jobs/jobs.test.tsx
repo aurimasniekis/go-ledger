@@ -83,7 +83,7 @@ describe('What a job says of itself', () => {
   })
   it('words the trigger the server sends and why a bank was not asked', () => {
     expect(startedBy(run('r', { trigger: 'startup' }) as JobRun)).toBe('Ledger starting')
-    expect(outcome(run('r', { state: 'failed', counts: {}, error_code: 'refresh_in_progress' }) as JobRun)).toContain('the bank was not asked')
+    expect(outcome(run('r', { state: 'failed', counts: {}, error_code: 'refresh_in_progress' }) as JobRun)).toContain('The bank was not asked')
     expect(outcome(run('r', { state: 'failed', counts: {}, error_code: 'not_refreshable' }) as JobRun)).toContain('not connected')
   })
 })
