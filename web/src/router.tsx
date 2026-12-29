@@ -265,7 +265,11 @@ const breakdownRoute = createRoute({
 const spendingGroupRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/spending/$group/$id',
-  validateSearch: (s: Record<string, unknown>): GroupSearch => ({ ...monthParam(s.month), ...(isMonth(s.from) ? { from: s.from } : {}) }),
+  validateSearch: (s: Record<string, unknown>): GroupSearch => ({
+    ...monthParam(s.month),
+    ...(isMonth(s.from) ? { from: s.from } : {}),
+    ...(typeof s.currency === 'string' && /^[A-Z]{3}$/.test(s.currency) ? { currency: s.currency } : {}),
+  }),
   component: function SpendingGroupRoute() {
     const { group, id } = spendingGroupRoute.useParams()
     const search = spendingGroupRoute.useSearch()

@@ -8,7 +8,7 @@ import { SegmentedControl } from '@/components/segmented-control'
 import { ColumnChart, ShareBar } from '@/components/charts'
 import { Amount, DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
-import { CategoryMark } from '@/components/marks'
+import { CategoryMark, NamedIcon } from '@/components/marks'
 import { formatAmount } from '@/lib/format'
 import { useGhost } from '@/lib/ghost'
 import { holds, useMe } from '@/lib/auth'
@@ -49,11 +49,7 @@ const percent = (permille: number) => (permille > 0 && permille < 10 ? 'under 1 
 
 function Summary({ cur, by }: { cur: Currency; by: RecurringGroupBy }) {
   useGhost()
-  const next = cur.groups
-    .flatMap((g) => g.costs)
-    .filter((c, i, all) => c.next_date && all.findIndex((x) => x.commitment_id === c.commitment_id) === i)
-    .sort((a, b) => a.next_date!.localeCompare(b.next_date!))
-    .slice(0, 3)
+  const next = cur.upcoming
   const shares = cur.groups.map((g, i) => ({ g, look: lookOfGroup(g, by, i) })).filter((x) => x.g.share_permille !== null)
   return (
     <Card className="p-4 sm:p-5">
@@ -74,6 +70,7 @@ function Summary({ cur, by }: { cur: Currency; by: RecurringGroupBy }) {
             {shares.map((x) => (
               <li key={x.g.key ?? ''} className="inline-flex items-center gap-1.5">
                 <span aria-hidden className="size-2.5 rounded-full" style={{ backgroundColor: fillOf({ id: '', ...x.look }) }} />
+                <NamedIcon name={x.look.icon} className="size-3.5" />
                 {x.look.name} <span className="font-semibold">{percent(x.g.share_permille!)}</span>
               </li>
             ))}
@@ -82,14 +79,16 @@ function Summary({ cur, by }: { cur: Currency; by: RecurringGroupBy }) {
       ) : (
         <p className="mt-3 text-small text-muted-foreground">A commitment can carry several, so these groups overlap and do not add up to the total.</p>
       )}
-      {next.length > 0 && (
+      {next && (
         <div className="mt-4 border-t border-border pt-3">
-          <h3 className="text-label font-semibold tracking-wide text-muted-foreground uppercase">Next to be paid</h3>
+          <h3 className="text-label font-semibold tracking-wide text-muted-foreground uppercase">
+            {next.items.length === 1 ? 'Next to be paid' : `Next ${next.items.length} payments`}, {formatAmount(next.total.amount)} {next.total.currency}
+          </h3>
           <ul className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
-            {next.map((c) => (
+            {next.items.map((c) => (
               <li key={c.commitment_id} className="text-sm">
                 <span className="block font-medium">{c.name}</span>
-                <DateText value={c.next_date!} className="text-xs text-muted-foreground" />
+                <DateText value={c.date} className="text-xs text-muted-foreground" />
               </li>
             ))}
           </ul>

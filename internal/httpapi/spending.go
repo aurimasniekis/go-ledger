@@ -15,6 +15,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
+	"github.com/aurimasniekis/go-ledger/internal/domain/presentation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/proposals"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/domain/spending"
@@ -46,7 +47,7 @@ func registerSpending(s *Server, d Deps, todayFn today) {
 	if d.Spending != nil {
 		sd = *d.Spending
 	}
-	registerSpendingQuery(s, sd, d.Banking, d.Merchants, todayFn)
+	registerSpendingQuery(s, sd, d.Banking, d.Merchants, d.Presentation, todayFn)
 	registerBudgets(s, sd, todayFn)
 	registerRecurringCosts(s, d, todayFn)
 	registerContracts(s, sd, d, todayFn)
@@ -73,6 +74,8 @@ type look struct {
 	Name  string             `json:"name"`
 	Color organisation.Color `json:"color,omitempty"`
 	Icon  *string            `json:"icon,omitempty"`
+	// LogoURL is Ledger's own address of a merchant's stored logo.
+	LogoURL *string `json:"logo_url,omitempty"`
 }
 
 // definitionLooks reads every definition of a kind by ID.
@@ -287,7 +290,7 @@ func parseSpendingQuery(r *http.Request, today calendar.Date) (spending.Query, e
 	return q, nil
 }
 
-func registerSpendingQuery(s *Server, d SpendingDeps, banks *bankconnect.Service, ms merchants.Store, todayFn today) {
+func registerSpendingQuery(s *Server, d SpendingDeps, banks *bankconnect.Service, ms merchants.Store, pres presentation.Store, todayFn today) {
 	s.HandleAPI("GET "+SpendingPath, Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !requireAlso(w, r, grantOrganisationRead) {
 			return
@@ -310,9 +313,36 @@ func registerSpendingQuery(s *Server, d SpendingDeps, banks *bankconnect.Service
 			WriteError(w, r, err)
 			return
 		}
+		if q.GroupBy == spending.ByMerchant && pres != nil {
+			if err := merchantLogos(r.Context(), pres, out); err != nil {
+				WriteError(w, r, err)
+				return
+			}
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, out)
 	}))
+}
+
+// merchantLogos puts the stored logos on the merchant lines, in one read.
+func merchantLogos(ctx context.Context, pres presentation.Store, out spendingJSON) error {
+	var lines []*look
+	var ids []string
+	for _, c := range out.Currencies {
+		for _, l := range c.Lines {
+			if l.Merchant != nil {
+				lines, ids = append(lines, l.Merchant), append(ids, l.Merchant.ID)
+			}
+		}
+	}
+	versions, err := pres.LogoVersions(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, l := range lines {
+		l.LogoURL = logoURL(l.ID, versions[l.ID])
+	}
+	return nil
 }
 
 func spendingBody(ctx context.Context, query spending.Service, banks *bankconnect.Service, ms merchants.Store, q spending.Query, t calendar.Date) (spendingJSON, error) {

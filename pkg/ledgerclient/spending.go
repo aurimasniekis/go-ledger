@@ -12,6 +12,8 @@ type SpendingLook struct {
 	Name  string `json:"name"`
 	Color string `json:"color,omitempty"`
 	Icon  string `json:"icon,omitempty"`
+	// LogoURL is Ledger's own address of a merchant's stored logo.
+	LogoURL string `json:"logo_url,omitempty"`
 }
 
 // SpendingAmounts are money out and money back, both positive, and how many
@@ -272,6 +274,20 @@ type RecurringCurrency struct {
 	AverageMonth Money            `json:"average_month"`
 	Months       []RecurringMonth `json:"months"`
 	Groups       []RecurringGroup `json:"groups"`
+	// Upcoming is nil when nothing falls due any more.
+	Upcoming *RecurringUpcoming `json:"upcoming"`
+}
+
+// RecurringUpcoming is the next payments to fall due, at most one of a
+// commitment, and what those listed come to.
+type RecurringUpcoming struct {
+	Total Money `json:"total"`
+	Items []struct {
+		CommitmentID string `json:"commitment_id"`
+		Name         string `json:"name"`
+		Date         string `json:"date"`
+		Amount       Money  `json:"amount"`
+	} `json:"items"`
 }
 
 // RecurringCosts is what the commitments' schedules come to in twelve months.

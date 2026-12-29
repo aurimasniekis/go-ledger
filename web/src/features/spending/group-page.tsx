@@ -11,6 +11,9 @@ import { formatAmount } from '@/lib/format'
 import { useGhost } from '@/lib/ghost'
 import { holds, useMe } from '@/lib/auth'
 import { usePagedList } from '@/lib/paged'
+import { LabelChip } from '@/components/marks'
+import { TxMark } from '@/features/bank-data/tx-mark'
+import { payee } from '@/features/bank-data/transactions-model'
 import { monthLabel, shiftMonth } from '@/features/month/month'
 import { bankDataKey } from '@/features/bank-data/api'
 import type { BankTransaction } from '@/features/bank-data/types'
@@ -25,6 +28,8 @@ import type { GroupBy, Look } from './types'
 export interface GroupSearch {
   month?: string
   from?: string
+  /** The currency of the line that led here; currencies are never added together. */
+  currency?: string
 }
 
 export function GroupPage(props: { group: GroupBy; id: string } & GroupSearch) {
@@ -34,14 +39,16 @@ export function GroupPage(props: { group: GroupBy; id: string } & GroupSearch) {
 }
 
 /** The payments behind a line: the transaction list narrowed to the group and the months, only what counts. */
-function Payments({ group, id, from, to, count }: { group: GroupBy; id: string; from: string; to: string; count: number }) {
+function Payments({ group, id, from, to, currency, count }: { group: GroupBy; id: string; from: string; to: string; currency?: string; count: number }) {
   const list = usePagedList<BankTransaction>([...bankDataKey, 'transactions', 'spending'], '/api/v1/transactions', {
     [`${group}_id`]: id,
     'date[gte]': from + '-01',
     'date[lte]': `${to}-${String(daysIn(to)).padStart(2, '0')}`,
-    // Booked, still reported and not superseded. Payments marked as own transfers are still listed until the list can ask
-    // for what the cash flow counts.
-    countable: 'true',
+    // What the line counted: what the cash flow counts, in one currency, and by category or merchant without the
+    // payments set apart (cash and own transfers).
+    counted: 'true',
+    set_apart: group === 'label' ? undefined : 'false',
+    currency,
   })
   return (
     <Section title={count === 1 ? 'The 1 payment' : `The ${count} payments`} flush>
@@ -50,15 +57,23 @@ function Payments({ group, id, from, to, count }: { group: GroupBy; id: string; 
           <>
             <ul data-testid="group-payments" className="divide-y divide-border border-t border-border">
               {rows.map((t) => {
-                const name = t.counterparty || t.description || (t.bank_text_redacted ? 'Bank text hidden' : 'Bank transaction')
+                const name = payee(t)
                 return (
-                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-5">
-                    <div className="min-w-0">
+                  <li key={t.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 sm:px-5">
+                    <TxMark t={t} />
+                    <div className="min-w-0 flex-1">
                       <Link to="/transactions/$id" params={{ id: t.id }} className="block text-sm font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                         {name}
                       </Link>
                       <DateText value={t.date ?? ''} className="text-xs text-muted-foreground" />
                     </div>
+                    {t.presentation.labels.length > 0 && (
+                      <span className="flex flex-wrap gap-1.5">
+                        {t.presentation.labels.map((l) => (
+                          <LabelChip key={l.id} label={l} />
+                        ))}
+                      </span>
+                    )}
                     <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="text-small" />
                   </li>
                 )
@@ -78,7 +93,7 @@ function Payments({ group, id, from, to, count }: { group: GroupBy; id: string; 
   )
 }
 
-function Group({ group, id, month: asked, from: askedFrom, today, grants }: { group: GroupBy; id: string; today: string; grants: string[] } & GroupSearch) {
+function Group({ group, id, month: asked, from: askedFrom, currency: askedCurrency, today, grants }: { group: GroupBy; id: string; today: string; grants: string[] } & GroupSearch) {
   useGhost()
   const navigate = useNavigate()
   const { month, max, current } = useMonth(asked, today)
@@ -102,7 +117,7 @@ function Group({ group, id, month: asked, from: askedFrom, today, grants }: { gr
       </Link>
       <QueryState query={year} label="spending" stamp="none">
         {(data) => {
-          const cur = data.currencies[0]
+          const cur = data.currencies.find((c) => c.currency === askedCurrency) ?? data.currencies[0]
           const own = data.currencies.flatMap((c) => c.lines).find((l) => lookOfLine(l)?.id === id)
           const def = definitions.items.find((d) => d.id === id)
           const look: Look | undefined = (own && lookOfLine(own)) ?? def
@@ -113,10 +128,14 @@ function Group({ group, id, month: asked, from: askedFrom, today, grants }: { gr
           return (
             <>
               <PageHeader
-                title={name}
+                title={
+                  <span className="flex items-center gap-3">
+                    <Mark look={look} by={group} />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+                  </span>
+                }
                 actions={
                   <>
-                    <Mark look={look} by={group} />
                     <MonthNav month={month} max={max} onChange={go} />
                     {group !== 'merchant' && id !== 'none' && (
                       <Button variant="outline" asChild>
@@ -159,6 +178,7 @@ function Group({ group, id, month: asked, from: askedFrom, today, grants }: { gr
                               label: shortMonth(m.month),
                               short: shortMonth(m.month).slice(0, 1),
                               strong: chosen,
+                              under: formatAmount(m.money_out.amount),
                               segments: [{ key: 'spent', value: size(m.money_out), color: fillOf(look), pale: !chosen }],
                               readout: `${monthLabel(m.month)}: ${formatAmount(m.money_out.amount)} ${cur.currency}`,
                             }
@@ -169,7 +189,7 @@ function Group({ group, id, month: asked, from: askedFrom, today, grants }: { gr
                       <p className="mt-1 text-small text-muted-foreground">Nothing spent here in the twelve months to {monthLabel(month)}.</p>
                     )}
                   </Card>
-                  <Payments group={group} id={id} from={from} to={month} count={inSpan?.count ?? 0} />
+                  <Payments group={group} id={id} from={from} to={month} currency={cur?.currency} count={inSpan?.count ?? 0} />
                 </div>
                 <div className="space-y-4 lg:col-span-4">
                   {group !== 'merchant' && id !== 'none' && budgets.data && (
@@ -206,9 +226,11 @@ function Group({ group, id, month: asked, from: askedFrom, today, grants }: { gr
                   {data.currencies.length > 1 && (
                     <Section title="In other currencies">
                       <ul className="space-y-1 text-small">
-                        {(span.data?.currencies ?? []).slice(1).map((c) => (
+                        {(span.data?.currencies ?? []).filter((c) => c.currency !== cur?.currency).map((c) => (
                           <li key={c.currency}>
-                            <Amount amount={c.money_out.amount} currency={c.currency} />
+                            <Link to="/spending/$group/$id" params={{ group, id }} search={{ month, currency: c.currency }} className="hover:underline">
+                              <Amount amount={c.money_out.amount} currency={c.currency} />
+                            </Link>
                           </li>
                         ))}
                       </ul>

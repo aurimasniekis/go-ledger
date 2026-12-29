@@ -135,7 +135,7 @@ var mgmtVerbs = map[string]map[string]verb{
 		"disconnect":         {"disconnect <id> [--version N]   (ends the provider session while the bank application works, and says so when it could not; stored data stays as history)", bankDisconnect},
 	},
 	"transactions": {
-		"list":   {"list [--account-id A] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--status booked|pending|cancelled|other] [--reported true|false] [--match-state confirmed|suggested|unmatched] [--category-id none|ID] [--label-id ID] [--kind K] [--reading R] [--origin user|rule|model] [--counted true|false] [--oldest] [--limit N] [--cursor C] [--all]   (imported bank transactions, newest first; needs connections:read, the bank's text also banking:read)", transactionsList},
+		"list":   {"list [--account-id A] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--status booked|pending|cancelled|other] [--reported true|false] [--match-state confirmed|suggested|unmatched] [--category-id none|ID] [--label-id ID] [--kind K] [--reading R] [--origin user|rule|model] [--counted true|false] [--set-apart true|false] [--currency EUR] [--oldest] [--limit N] [--cursor C] [--all]   (imported bank transactions, newest first; needs connections:read, the bank's text also banking:read)", transactionsList},
 		"get":    {"get <id>   (one imported transaction with provenance, freshness, its payment matches and how it is shown)", transactionsGet},
 		"set":    {"set <id> --field title|branch|kind --value V   (your own word for how it is shown; the bank's facts never change; needs organisation:write and banking:read)", transactionsSet},
 		"reset":  {"reset <id> --field title|branch|kind   (takes the value away; the last automatic one comes back)", transactionsReset},

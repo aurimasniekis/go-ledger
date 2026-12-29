@@ -135,7 +135,13 @@ type TransactionListQuery struct {
 	// Counted keeps what the cash flow counts when true: countable and not
 	// marked own_transfer; the others when false.
 	Counted *bool
-	Order   TransactionOrder
+	// SetApart keeps cash and payments read as own transfers when true, the
+	// others when false: what a spending line by category or merchant leaves out
+	// (ADR-0124).
+	SetApart *bool
+	// Currency keeps the amounts in this currency; empty keeps all.
+	Currency string
+	Order    TransactionOrder
 	// AfterDate (date orders) or AfterAmount (amount orders), with AfterID,
 	// is the last item of the previous page.
 	AfterDate   calendar.Date

@@ -4423,6 +4423,8 @@ paths:
         - $ref: "#/components/parameters/TransactionReading"
         - $ref: "#/components/parameters/TransactionOrigin"
         - $ref: "#/components/parameters/TransactionCounted"
+        - $ref: "#/components/parameters/TransactionSetApart"
+        - $ref: "#/components/parameters/TransactionCurrency"
         - $ref: "#/components/parameters/TransactionMerchant"
         - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
@@ -4472,6 +4474,8 @@ paths:
         - $ref: "#/components/parameters/TransactionReading"
         - $ref: "#/components/parameters/TransactionOrigin"
         - $ref: "#/components/parameters/TransactionCounted"
+        - $ref: "#/components/parameters/TransactionSetApart"
+        - $ref: "#/components/parameters/TransactionCurrency"
         - $ref: "#/components/parameters/TransactionMerchant"
         - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
@@ -9937,6 +9941,20 @@ components:
       description: Only transactions with a title, branch, kind, category or label that came from here (repeat for any of several). Needs the organisation:read grant as well.
       schema:
         $ref: "#/components/schemas/AssignmentOrigin"
+    TransactionSetApart:
+      name: set_apart
+      in: query
+      required: false
+      description: true lists cash and payments read as own transfers, which spending by category or merchant sets apart; false lists the others.
+      schema:
+        type: boolean
+    TransactionCurrency:
+      name: currency
+      in: query
+      required: false
+      description: Only amounts in this currency (ISO 4217).
+      schema:
+        type: string
     TransactionCounted:
       name: counted
       in: query
@@ -10021,6 +10039,7 @@ components:
         name: { type: string }
         color: { type: string }
         icon: { type: string }
+        logo_url: { type: string, description: A merchant's stored logo, served by Ledger; absent without one. }
     SpendingMonth:
       type: object
       additionalProperties: false
@@ -10223,13 +10242,32 @@ components:
     RecurringCurrency:
       type: object
       additionalProperties: false
-      required: [currency, year, average_month, months, groups]
+      required: [currency, year, average_month, months, groups, upcoming]
       properties:
         currency: { $ref: "#/components/schemas/Currency" }
         year: { $ref: "#/components/schemas/Money" }
         average_month: { $ref: "#/components/schemas/Money" }
         months: { type: array, items: { $ref: "#/components/schemas/RecurringMonth" } }
         groups: { type: array, items: { $ref: "#/components/schemas/RecurringGroup" } }
+        upcoming: { description: The next payments to fall due, at most one of a commitment, and their total; null when nothing falls due any more., oneOf: [{ $ref: "#/components/schemas/RecurringUpcoming" }, { type: "null" }] }
+    RecurringUpcoming:
+      type: object
+      additionalProperties: false
+      required: [total, items]
+      properties:
+        total: { $ref: "#/components/schemas/Money" }
+        items:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [commitment_id, name, date, amount]
+            properties:
+              commitment_id: { $ref: "#/components/schemas/ID" }
+              name: { type: string }
+              date: { $ref: "#/components/schemas/Date" }
+              amount: { $ref: "#/components/schemas/Money" }
     RecurringCosts:
       type: object
       additionalProperties: false

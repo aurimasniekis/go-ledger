@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
@@ -49,6 +51,56 @@ type recurringCurrencyJSON struct {
 	Month    money.Money          `json:"average_month"`
 	Months   []recurringMonthJSON `json:"months"`
 	Groups   []recurringGroupJSON `json:"groups"`
+	// Upcoming is null when nothing falls due any more.
+	Upcoming *recurringUpcomingJSON `json:"upcoming"`
+}
+
+// upcomingPayments is how many next payments Upcoming lists.
+const upcomingPayments = 3
+
+// recurringUpcomingJSON is the next payments to fall due, at most one of a
+// commitment, and what those listed come to.
+type recurringUpcomingJSON struct {
+	Total money.Money             `json:"total"`
+	Items []recurringUpcomingItem `json:"items"`
+}
+
+type recurringUpcomingItem struct {
+	CommitmentID string        `json:"commitment_id"`
+	Name         string        `json:"name"`
+	Date         calendar.Date `json:"date"`
+	Amount       money.Money   `json:"amount"`
+}
+
+// upcomingOf picks them from a currency's groups, which may list a commitment
+// more than once.
+func upcomingOf(groups []recurringGroupJSON) (*recurringUpcomingJSON, error) {
+	var items []recurringUpcomingItem
+	seen := map[string]bool{}
+	for _, g := range groups {
+		for _, c := range g.Costs {
+			if c.NextDate != nil && !seen[c.CommitmentID] {
+				seen[c.CommitmentID] = true
+				items = append(items, recurringUpcomingItem{CommitmentID: c.CommitmentID, Name: c.Name, Date: *c.NextDate, Amount: c.Amount})
+			}
+		}
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+	slices.SortFunc(items, func(a, b recurringUpcomingItem) int {
+		return cmp.Or(a.Date.Compare(b.Date), strings.Compare(a.Name, b.Name), strings.Compare(a.CommitmentID, b.CommitmentID))
+	})
+	items = items[:min(len(items), upcomingPayments)]
+	total := items[0].Amount
+	for _, x := range items[1:] {
+		sum, err := total.Add(x.Amount)
+		if err != nil {
+			return nil, err
+		}
+		total = sum
+	}
+	return &recurringUpcomingJSON{Total: total, Items: items}, nil
 }
 
 type recurringJSON struct {
@@ -182,6 +234,10 @@ func registerRecurringCosts(s *Server, d Deps, todayFn today) {
 					gj.Costs = append(gj.Costs, x)
 				}
 				cj.Groups = append(cj.Groups, gj)
+			}
+			if cj.Upcoming, err = upcomingOf(cj.Groups); err != nil {
+				WriteError(w, r, err)
+				return
 			}
 			out.Currencies = append(out.Currencies, cj)
 		}

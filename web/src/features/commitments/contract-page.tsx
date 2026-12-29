@@ -21,12 +21,14 @@ import { formatAmount, MONTH_NAMES } from '@/lib/format'
 import { useGhost } from '@/lib/ghost'
 import { useSave } from '@/lib/saves'
 import { cn } from '@/lib/utils'
+import { CONTRACT_KINDS } from '@/features/spending/contract-note'
+import { AlertSettingLink } from '@/features/spending/alert-link'
 import { contractKey, deleteContract, recurringPrefix, setContract, useContract, useInvalidate } from '@/features/spending/api'
 import type { Contract, ContractFigures, ContractKind, ContractPayment, Money as MoneyValue } from '@/features/spending/types'
 import { useCommitment } from './api'
+import { ContractHeading, daysUntil, PaidOn } from './contract-extras'
 import type { Commitment } from './types'
 
-const CONTRACT_KINDS: Record<ContractKind, string> = { lease: 'Lease', loan: 'Loan', installments: 'Instalments', fixed_term: 'Fixed term' }
 
 /** "2 years 10 months". */
 export function timeLeft(months: number, days: number): string {
@@ -47,7 +49,7 @@ export function ContractPage({ id }: { id: string }) {
           {commitment.data?.name ?? 'Commitment'}
         </Link>
       </Breadcrumb>
-      <PageHeader title={commitment.data?.name ?? 'Contract'} />
+      <PageHeader title={commitment.data?.name ?? 'Contract'} actions={commitment.data && contract.data && <ContractHeading id={id} figures={contract.data.figures} />} />
       <QueryState query={commitment} label="the commitment" stamp="none">
         {(c) => (
           <QueryState query={contract} label="the contract" stamp="none">
@@ -61,6 +63,7 @@ export function ContractPage({ id }: { id: string }) {
 
 function Loaded({ commitment, contract, canWrite }: { commitment: Commitment; contract: Contract | null; canWrite: boolean }) {
   const [editing, setEditing] = useState(false)
+  const today = useMe().data?.reporting.today
   if (!commitment.end_date)
     return (
       <Card className="p-4 text-small sm:p-5">
@@ -78,13 +81,13 @@ function Loaded({ commitment, contract, canWrite }: { commitment: Commitment; co
   return (
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
       <div className="min-w-0 space-y-4 lg:col-span-8">
-        {figures && <Standing figures={figures} contract={contract} />}
+        {figures && <Standing figures={figures} contract={contract} start={commitment.start_date} end={commitment.end_date} />}
         {figures && <Calendar payments={figures.payments} next={figures.next} />}
         {figures && <Recorded figures={figures} />}
       </div>
       <div className="space-y-4 lg:col-span-4">
         {figures?.next && (
-          <Section title="Next payment">
+          <Section title="Next payment" action={today && <span className="rounded-chip bg-muted px-2.5 py-1 text-xs font-semibold">{daysUntil(figures.next.date, today)}</span>}>
             <Money amount={figures.next.amount.amount} currency={figures.next.amount.currency} size="stat" />
             <p className="text-small text-muted-foreground">
               <DateText value={figures.next.date} />
@@ -101,6 +104,7 @@ function Loaded({ commitment, contract, canWrite }: { commitment: Commitment; co
               </>
             )}
           </p>
+          <AlertSettingLink kind="contract_ending">Reminder before a contract ends</AlertSettingLink>
         </Section>
         <Facts commitment={commitment} contract={contract} onEdit={canWrite ? () => setEditing(true) : undefined} />
       </div>
@@ -123,7 +127,7 @@ function Recorded({ figures: f }: { figures: ContractFigures }) {
                   Payment {p.number} of {f.count}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  Due <DateText value={p.date} />
+                  <PaidOn occurrence={p.occurrence_id!} due={p.date} />
                 </span>
               </span>
               <Amount amount={p.amount.amount} currency={p.amount.currency} className="text-sm font-semibold" />
@@ -135,7 +139,7 @@ function Recorded({ figures: f }: { figures: ContractFigures }) {
   )
 }
 
-function Standing({ figures: f, contract }: { figures: ContractFigures; contract: Contract }) {
+function Standing({ figures: f, contract, start, end }: { figures: ContractFigures; contract: Contract; start: string; end: string | null }) {
   useGhost()
   const percent = Math.round(f.progress_permille / 10)
   const currency = f.paid.currency
@@ -157,10 +161,21 @@ function Standing({ figures: f, contract }: { figures: ContractFigures; contract
         <div>
           <p className="text-xs text-muted-foreground">Time left</p>
           <p className="text-heading font-semibold">{timeLeft(f.months_left, f.days_left)}</p>
+          {end && (
+            <p className="text-xs text-muted-foreground">
+              last payment <DateText value={end} />
+            </p>
+          )}
         </div>
       </div>
       <Meter className="mt-4" value={f.progress_permille} max={1000} color="var(--chart-1)" />
-      <p className="mt-1.5 text-xs font-semibold">{percent} % paid</p>
+      <p className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-xs">
+        <span className="text-muted-foreground">
+          <DateText value={start} />
+        </span>
+        <span className="font-semibold">{percent} % paid</span>
+        <span className="text-muted-foreground">{end && <DateText value={end} />}</span>
+      </p>
       <ul className="mt-2 space-y-1 text-xs text-muted-foreground empty:hidden">
         {f.difference && !/^-?0+(\.0+)?$/.test(f.difference.amount) && (
           <li data-testid="total-differs">

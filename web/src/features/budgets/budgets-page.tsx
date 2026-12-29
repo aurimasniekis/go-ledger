@@ -25,6 +25,7 @@ import { monthName, size } from '@/features/spending/model'
 import { MonthNav, SpendingTabs } from '@/features/spending/parts'
 import { useMonth } from '@/features/spending/spending-page'
 import type { Budget, BudgetPage } from '@/features/spending/types'
+import { AlertSettingLink } from '@/features/spending/alert-link'
 import { BudgetMeter, budgetName, StateChip, todayMarker } from './budget-row'
 import { CategoryMark } from '@/components/marks'
 
@@ -229,9 +230,12 @@ function Panel({ budget, preset, month, reporting, taken, onClose }: { budget?: 
     >
       <form onSubmit={submit} className="space-y-3">
         {budget?.standing && (
-          <p className="text-small text-muted-foreground">
-            <Money amount={budget.standing.used.amount} currency={budget.currency} size="stat" /> spent in {monthName(month)}
-          </p>
+          <div className="flex items-center gap-3">
+            <CategoryMark category={budget.category ?? budget.label ?? { name: '?' }} size="lg" />
+            <p className="min-w-0 text-small text-muted-foreground">
+              <Money amount={budget.standing.used.amount} currency={budget.currency} size="stat" /> spent in {monthName(month)}
+            </p>
+          </div>
         )}
         {!budget && (
           <Field label="For" name="target" error={errors.fields.category_id ?? errors.fields.label_id}>
@@ -274,6 +278,7 @@ function Panel({ budget, preset, month, reporting, taken, onClose }: { budget?: 
             </Button>
           </div>
         )}
+        <AlertSettingLink kind="budget_near">Tell me when a budget is nearly used</AlertSettingLink>
         <FormError message={errors.form} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={save.isPending}>
