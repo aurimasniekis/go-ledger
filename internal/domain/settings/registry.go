@@ -165,6 +165,18 @@ var registry = func() []Group {
 		// written; by its point 1 they are runtime settings. channels is
 		// sensitive because it lets alert events leave the machine (point 19).
 		group("alerts", Singleton, GrantSettings, "alerts", sensitive("channels"), plain("consent_horizon_days", "interval")),
+		// The assistant (ADR-0122) sends data out and costs money, so every
+		// member is sensitive. The token of a Claude account and the path of a
+		// program are deployment settings.
+		group("assistant", Singleton, GrantIntegrations, "assistant",
+			sensitive("enabled", "credential"), []memberSpec{secret("api_key")},
+			sensitive("model", "schedule", "send_counterparty", "skip_transfers",
+				"allow.titles", "allow.categories", "allow.new_labels", "allow.merchants", "allow.commitments",
+				"limits.batch", "limits.turns", "limits.session_time", "limits.session_cost", "limits.daily", "limits.monthly_cost")),
+		group("learning", Singleton, GrantSettings, "learning", plain("mode")),
+		// Readable transactions (ADR-0121).
+		group("appearance", Singleton, GrantSettings, "appearance", plain("icons")),
+		group("logos", Singleton, GrantIntegrations, "merchants.logos", sensitive("enabled"), []memberSpec{secret("api_key")}),
 	}
 	// The single sign-on client credentials: a change stamps the group, so the
 	// usable-OIDC check can ask for a sign-in after it (point 19a).
@@ -235,6 +247,7 @@ var deploymentKeys = []string{
 	"http.trusted_proxies",
 	"log.format",
 	"kek.value", "kek.file",
+	"assistant.oauth_token", "assistant.program_path",
 }
 
 // DeploymentKey reports whether key is a deployment setting (ADR-0066 point

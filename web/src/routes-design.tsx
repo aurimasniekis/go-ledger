@@ -14,6 +14,8 @@ import { Skeleton } from '@/components/skeleton'
 import { useToast } from '@/components/toast'
 import { Chip, CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChip } from '@/components/chips'
 import { Caveat } from '@/components/caveat'
+import { CategoryChip, CategoryMark, LabelChip, MerchantMark } from '@/components/marks'
+import { TONES as COLOURS } from '@/lib/tones'
 import { Kbd } from '@/components/kbd'
 import { AreaChart, Bars, CompareBars, SameScaleBars, Spark } from '@/components/charts'
 import { DateText } from '@/components/formatted'
@@ -101,7 +103,7 @@ function OrganiseSample() {
           id="design-actions"
           name="Groceries"
           actions={[
-            { key: 'rename', label: 'Rename or move' },
+            { key: 'rename', label: 'Rename' },
             { key: 'archive', label: 'Archive' },
             { key: 'delete', label: 'Delete', destructive: true },
           ]}
@@ -394,6 +396,26 @@ export function DesignPage() {
             <CorrectionChip bankValue="Software">Health</CorrectionChip>
             <CorrectionChip kind="recorded">Recorded by you</CorrectionChip>
             <SuggestionChip>Server hosting</SuggestionChip>
+          </div>
+        </Card>
+      </Entry>
+
+      <Entry id="marks" title="Categories, labels and merchants" note="A category is filled and a label is outlined, in one of twelve colours. The tile keeps its size while an icon or a logo loads, and shows a letter when there is none.">
+        <Card className="grid gap-4 p-4">
+          <div className="flex flex-wrap gap-2">
+            {COLOURS.map((color) => (
+              <CategoryChip key={color} category={{ name: color, color }} />
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <LabelChip label={{ name: 'Weekly', color: 'blue' }} />
+            <LabelChip label={{ name: 'Shared', color: 'pink' }} onRemove={() => {}} />
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {(['sm', 'md', 'lg'] as const).map((size) => (
+              <CategoryMark key={size} size={size} category={{ name: 'Groceries', color: 'green', icon: 'mdi:basket' }} />
+            ))}
+            <MerchantMark merchant={{ name: 'Fresh Market' }} category={{ name: 'Groceries', color: 'green' }} />
           </div>
         </Card>
       </Entry>

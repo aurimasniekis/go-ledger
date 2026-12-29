@@ -845,12 +845,30 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_bank_account_balances": func() (string, string, string) {
 			return "GET", "/bank-accounts/" + fakeID + "/balances", ""
 		},
-		"list_bank_transactions":  func() (string, string, string) { return "GET", "/transactions", "" },
-		"count_bank_transactions": func() (string, string, string) { return "GET", "/transactions/counts", "" },
-		"get_bank_transaction":    func() (string, string, string) { return "GET", "/transactions/" + fakeID, "" },
-		"get_cash_flow":           func() (string, string, string) { return "GET", "/cash-flow", "" },
+		"list_bank_transactions":   func() (string, string, string) { return "GET", "/transactions", "" },
+		"count_bank_transactions":  func() (string, string, string) { return "GET", "/transactions/counts", "" },
+		"get_bank_transaction":     func() (string, string, string) { return "GET", "/transactions/" + fakeID, "" },
+		"get_cash_flow":            func() (string, string, string) { return "GET", "/cash-flow", "" },
+		"list_sorting_rules":       func() (string, string, string) { return "GET", "/sorting-rules", "" },
+		"get_sorting_rule":         func() (string, string, string) { return "GET", "/sorting-rules/" + fakeID, "" },
+		"preview_sorting_rules":    func() (string, string, string) { return "POST", "/sorting-rules/preview", `{"rules":[]}` },
+		"create_sorting_rule":      func() (string, string, string) { return "POST", "/sorting-rules", `{"match":{},"set":{}}` },
+		"update_sorting_rule":      func() (string, string, string) { return "PATCH", "/sorting-rules/" + fakeID, `{"enabled":false}` },
+		"delete_sorting_rule":      func() (string, string, string) { return "DELETE", "/sorting-rules/" + fakeID, "" },
+		"list_sorting_runs":        func() (string, string, string) { return "GET", "/sorting-runs", "" },
+		"get_sorting_run":          func() (string, string, string) { return "GET", "/sorting-runs/" + fakeID, "" },
+		"list_sorting_run_changes": func() (string, string, string) { return "GET", "/sorting-runs/" + fakeID + "/changes", "" },
 		"get_transaction_transfer_mark": func() (string, string, string) {
 			return "GET", "/transactions/" + fakeID + "/transfer-mark", ""
+		},
+		"set_transaction_detail": func() (string, string, string) {
+			return "PUT", "/transactions/" + fakeID + "/details/title", `{"value":"Parity"}`
+		},
+		"reset_transaction_detail": func() (string, string, string) {
+			return "DELETE", "/transactions/" + fakeID + "/details/title", ""
+		},
+		"set_transaction_fee_of": func() (string, string, string) {
+			return "PUT", "/transactions/" + fakeID + "/fee-of", `{"payment_id":null}`
 		},
 		"set_transaction_transfer_mark": func() (string, string, string) {
 			return "PUT", "/transactions/" + fakeID + "/transfer-mark", `{"mark":"own_transfer"}`
@@ -1047,8 +1065,20 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"count_bank_transactions":             nil,
 		"get_bank_transaction":                {"id": fakeID},
 		"get_cash_flow":                       nil,
+		"list_sorting_rules":                  nil,
+		"get_sorting_rule":                    {"id": fakeID},
+		"preview_sorting_rules":               {"rules": []any{map[string]any{"match": map[string]any{"words": "kiosk"}, "set": map[string]any{"title": "Kiosk"}}}},
+		"create_sorting_rule":                 {"match": map[string]any{"words": "kiosk"}, "set": map[string]any{"title": "Kiosk"}},
+		"update_sorting_rule":                 {"id": fakeID, "version": 1, "enabled": false},
+		"delete_sorting_rule":                 {"id": fakeID, "version": 1},
+		"list_sorting_runs":                   nil,
+		"get_sorting_run":                     {"id": fakeID},
+		"list_sorting_run_changes":            {"id": fakeID},
 		"get_transaction_transfer_mark":       {"id": fakeID},
 		"set_transaction_transfer_mark":       {"id": fakeID, "mark": "own_transfer"},
+		"set_transaction_detail":              {"id": fakeID, "field": "title", "value": "Parity"},
+		"reset_transaction_detail":            {"id": fakeID, "field": "title"},
+		"set_transaction_fee_of":              {"id": fakeID, "payment_id": nil},
 		"clear_transaction_transfer_mark":     {"id": fakeID, "version": 1},
 		"refresh_bank_connection":             {"id": fakeID},
 

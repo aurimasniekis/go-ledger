@@ -35,8 +35,14 @@ async function choose(user: User, name: string, item: string) {
   await user.click(await screen.findByRole('button', { name: 'Actions for ' + name }))
   await user.click(await screen.findByRole('menuitem', { name: item }))
 }
-/** The names in the table's rows, in order. */
-const rowNames = (table: HTMLElement) => within(table).getAllByRole('row').slice(1).map((r) => r.querySelector('td span span')?.textContent)
+/** Opens the form of a category or label with the pen on its row. */
+async function change(user: User, name: string) {
+  await user.click(await screen.findByRole('button', { name: 'Edit ' + name }))
+  return screen.findByRole('dialog', { name })
+}
+const categories = () => screen.findByTestId('org-category-list')
+/** The names in a list's rows, in order. */
+const rowNames = (list: HTMLElement) => [...list.querySelectorAll('[data-definition] .text-sm')].map((e) => e.textContent)
 
 function routes(extra: Record<string, Parameters<typeof installApi>[0][string]> = {}, grants = ALL_GRANTS) {
   return {
@@ -65,10 +71,10 @@ describe('organisation page', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Organisation not loaded')
     expect(screen.queryByText(/Loading/)).toBeNull()
-    expect(screen.queryByRole('table', { name: /^Categories/ })).toBeNull()
+    expect(screen.queryByTestId('org-category-list')).toBeNull()
     meFails = false
     await user.click(within(alert).getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('table', { name: /^Categories/ })).toBeInTheDocument()
+    expect(await categories()).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -87,25 +93,25 @@ describe('organisation page', () => {
     const user = userEvent.setup()
     const calls = installApi(routes())
     renderApp('/organisation')
-    const cats = await screen.findByRole('table', { name: /^Categories/ })
+    const cats = await categories()
     expect(rowNames(cats)).toEqual(['Food', 'Groceries', 'Home'])
-    // The child follows its parent and says where it sits.
-    const groc = within(cats).getAllByRole('row')[2]!
-    expect(groc).toHaveTextContent('Under Food')
-    expect(within(cats).getAllByRole('row')[1]).toHaveTextContent('Top level')
+    // A group is a card with its categories under its name; the ones without a group share the last card.
+    expect(within(cats).getByRole('heading', { level: 3, name: 'Food' })).toBeInTheDocument()
+    expect(within(within(cats).getByRole('list', { name: 'In Food' })).getByText('Groceries')).toBeInTheDocument()
+    expect(within(within(cats).getByRole('list', { name: 'Without a group' })).getByText('Home')).toBeInTheDocument()
     expect(calls.find((c) => c.path === '/api/v1/categories')!.query.get('archived')).toBe('false')
     expect(screen.getAllByText(/holds no money and allocates none/)[0]).toBeInTheDocument()
     // The segmented control counts the active ones of each kind and switches the card; the address keeps the choice.
     const show = screen.getByRole('group', { name: 'Show' })
     expect(await within(show).findByRole('button', { name: 'Categories 3' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(within(show).getByRole('button', { name: 'Labels 1' }))
-    expect(within(await screen.findByRole('table', { name: /^Labels/ })).getByText('Tax')).toBeInTheDocument()
+    expect(within(await screen.findByTestId('org-label-list')).getByText('Tax')).toBeInTheDocument()
     // The control lives in the card's header, so it is a new one for the new card.
     const show2 = () => screen.getByRole('group', { name: 'Show' })
     expect(within(show2()).getByRole('button', { name: 'Labels 1' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Add label' })).toBeInTheDocument()
     await user.click(within(show2()).getByRole('button', { name: 'Buckets 1' }))
-    expect(within(await screen.findByRole('table', { name: /^Buckets/ })).getByText('Household')).toBeInTheDocument()
+    expect(within(await screen.findByTestId('org-bucket-list')).getByText('Household')).toBeInTheDocument()
   })
 
   it('opens the kind named in the address, and lists it as a feed on a phone', async () => {
@@ -120,8 +126,8 @@ describe('organisation page', () => {
   it('offers no change to a role that can only read', async () => {
     installApi(routes({}, ['organisation:read']))
     renderApp('/organisation')
-    await screen.findByRole('table', { name: /^Categories/ })
-    expect(screen.queryByRole('button', { name: /^Add / })).toBeNull()
+    await categories()
+    expect(screen.queryByRole('button', { name: /^(Add|Edit) / })).toBeNull()
     // Categories have no read-only action, so no ⋯ at all.
     expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull()
     expect(screen.getByText(/does not hold organisation:write/)).toBeInTheDocument()
@@ -155,10 +161,10 @@ describe('organisation page', () => {
     renderApp('/organisation?kind=label')
     const card = await screen.findByRole('region', { name: 'Labels' })
     expect(within(card).getByRole('group', { name: 'Show' })).toBeInTheDocument()
-    const table = await within(card).findByRole('table', { name: /^Labels/ })
-    // Active is read out but not shown; Archived is a chip.
-    expect(within(table).getByText('Active')).toHaveClass('sr-only')
-    expect(within(table).getByText('Archived')).not.toHaveClass('sr-only')
+    const list = await within(card).findByTestId('org-label-list')
+    // Only the archived one says its state.
+    expect(within(list).queryByText('Active')).toBeNull()
+    expect(within(list).getAllByText('Archived')).toHaveLength(1)
   })
 
   it('reads nothing and says why without organisation:read (N3)', async () => {
@@ -200,7 +206,32 @@ describe('organisation page', () => {
     await user.selectOptions(within(dlg).getByLabelText('Parent category'), FOOD.id)
     await user.click(within(dlg).getByRole('button', { name: 'Add category' }))
     expect(await screen.findByText('Dining was added.')).toBeInTheDocument()
-    expect(calls.filter((c) => c.method === 'POST').at(-1)!.body).toEqual({ name: 'Dining', parent_id: FOOD.id })
+    expect(calls.filter((c) => c.method === 'POST').at(-1)!.body).toMatchObject({ name: 'Dining', parent_id: FOOD.id })
+  })
+
+  it('gives a new category a colour of its own, and sends only the look that a person changed', async () => {
+    const user = userEvent.setup()
+    const looked = { ...HOME, color: 'blue', icon: 'lucide:house' }
+    const calls = installApi(
+      routes({
+        'GET /api/v1/categories': page([FOOD, GROC, looked]),
+        'POST /api/v1/categories': ok(def('category', 'N00', 'Dining'), 201),
+        ['PATCH /api/v1/categories/' + HOME.id]: ok({ ...looked, color: 'red', version: 2 }),
+      }),
+    )
+    renderApp('/organisation')
+    await user.click(await screen.findByRole('button', { name: 'Add category' }))
+    const add = await screen.findByRole('dialog', { name: 'Add a category' })
+    expect(within(add).getAllByRole('radio', { name: /^(Red|Orange|Amber|Lime|Green|Teal|Cyan|Blue|Indigo|Violet|Pink|Slate)$/ })).toHaveLength(12)
+    await user.type(within(add).getByLabelText('Name'), 'Dining{Enter}')
+    await screen.findByText('Dining was added.')
+    expect((calls.find((c) => c.method === 'POST')!.body as { color: string }).color).toMatch(/^[a-z]+$/)
+    const dlg = await change(user, 'Home')
+    expect(within(dlg).getByRole('radio', { name: 'Blue' })).toBeChecked()
+    await user.click(within(dlg).getByRole('radio', { name: 'Red' }))
+    await user.click(within(dlg).getByRole('button', { name: 'Save changes' }))
+    await screen.findByText('Home was saved.')
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ color: 'red' })
   })
 
   it('adds a category while the list cannot be read, and the failed panel claims nothing about it', async () => {
@@ -231,8 +262,7 @@ describe('organisation page', () => {
       }),
     )
     renderApp('/organisation?kind=label')
-    await choose(user, 'Tax', 'Rename')
-    const dlg = await screen.findByRole('dialog', { name: 'Rename Tax' })
+    const dlg = await change(user, 'Tax')
     await user.clear(within(dlg).getByLabelText('Name'))
     await user.type(within(dlg).getByLabelText('Name'), 'Taxes{Enter}')
     expect(await within(dlg).findByText(/changed elsewhere.*Nothing was changed/)).toBeInTheDocument()
@@ -261,8 +291,7 @@ describe('organisation page', () => {
     )
     renderApp('/organisation?kind=label')
     const rename = async (to: string) => {
-      await choose(user, 'Tax', 'Rename')
-      const dlg = await screen.findByRole('dialog', { name: 'Rename Tax' })
+      const dlg = await change(user, 'Tax')
       const press = () => user.click(within(dlg).getByRole('button', { name: 'Save changes' }))
       const type = async (name: string) => {
         await user.clear(within(dlg).getByLabelText('Name'))
@@ -311,8 +340,7 @@ describe('organisation page', () => {
       }),
     )
     renderApp('/organisation?kind=' + kind)
-    await choose(user, name, kind === 'category' ? 'Rename or move' : 'Rename')
-    const dlg = within(await screen.findByRole('dialog', { name: 'Rename ' + name }))
+    const dlg = within(await change(user, name))
     const type = async (to: string) => {
       await user.clear(dlg.getByLabelText('Name'))
       await user.type(dlg.getByLabelText('Name'), to)
@@ -490,10 +518,9 @@ describe('organisation page', () => {
     )
     renderApp('/organisation')
     await user.type(await screen.findByLabelText('Find a category by name'), 'Food')
-    const list = await screen.findByRole('table', { name: /^Categories/ })
+    const list = await categories()
     await waitFor(() => expect(within(list).queryByText('Home')).toBeNull())
-    await choose(user, 'Food', 'Rename or move')
-    const dlg = await screen.findByRole('dialog', { name: 'Rename Food' })
+    const dlg = await change(user, 'Food')
     expect(within(dlg).getByLabelText('Parent category')).toBeDisabled()
   })
 
@@ -522,6 +549,31 @@ describe('organisation page', () => {
     expect(del[1]!.query.get('reassign_to')).toBe(FOOD.id)
   })
 
+  it('says how many sorting rules use a category before it moves them, and names one that is in the way', async () => {
+    const user = userEvent.setup()
+    let clash = true
+    installApi(
+      routes({
+        ['DELETE /api/v1/categories/' + HOME.id]: (r) => {
+          if (!r.query.get('reassign_to')) return fail(409, 'definition_in_use', 'the definition is used by 2 sorting rules.', { sorting_rules: [{ id: 'r1' }, { id: 'r2' }] })
+          if (clash) return fail(409, 'sorting_rule_conflict', 'another rule', { sorting_rules: [{ id: 'r3', merchant_name: 'Voltra', match: {}, set: {} }] })
+          return ok({ reassigned: 0, sorting_rules: 2 })
+        },
+      }),
+    )
+    renderApp('/organisation')
+    await choose(user, 'Home', 'Delete')
+    const dlg = await screen.findByRole('dialog', { name: 'Delete Home' })
+    await user.click(within(dlg).getByRole('button', { name: 'Delete Home' }))
+    expect(await within(dlg).findByRole('alert')).toHaveTextContent(/used by 2 sorting rules.*Its sorting rules move along/)
+    await user.selectOptions(within(dlg).getByLabelText('Move the assignments to'), FOOD.id)
+    await user.click(within(dlg).getByRole('button', { name: 'Move assignments and delete' }))
+    expect(await within(dlg).findByText(/sort the same payments differently \(Voltra\)/)).toBeInTheDocument()
+    clash = false
+    await user.click(within(dlg).getByRole('button', { name: 'Delete Home' }))
+    expect(await screen.findByText(/Home was deleted; 2 sorting rules moved to the replacement/)).toBeInTheDocument()
+  })
+
   it('shows the members of a bucket and removes one', async () => {
     const user = userEvent.setup()
     let members = [{ object_type: 'commitment', object_id: 'c-a', added_by: {}, added_at: '2026-11-21T10:00:00Z' }]
@@ -546,21 +598,18 @@ describe('organisation page', () => {
 })
 
 describe('used by (ADR-0105)', () => {
-  it('shows each definition\'s used_by count in its own column, 0 included', async () => {
+  it('shows each definition\'s used_by count on its row, 0 included', async () => {
     installApi(routes({ 'GET /api/v1/categories': page([{ ...FOOD, used_by: 12 }, { ...GROC, used_by: 1 }, HOME]) }))
     renderApp('/organisation')
-    const table = await screen.findByRole('table', { name: /^Categories/ })
-    expect(within(table).getByRole('columnheader', { name: 'Used by' })).toBeInTheDocument()
-    const cells = within(table).getAllByTestId('used-by').map((c) => c.textContent)
-    expect(cells).toEqual(['12', '1', '0'])
-    expect(within(table).getByRole('row', { name: /^Food/ })).toHaveTextContent(/Food\s*Top level\s*12/)
+    const cells = within(await categories()).getAllByTestId('used-by').map((c) => c.textContent)
+    expect(cells).toEqual(['Used by 12', 'Used by 1', 'Not used'])
   })
 
   it('says "Used by N" or "Not used" on each row of the phone feed, labels and buckets too', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
     installApi(routes({ 'GET /api/v1/labels': page([{ ...TAX, used_by: 3 }]), 'GET /api/v1/buckets': page([HOUSEHOLD]) }))
     renderApp('/organisation?kind=label')
-    const feed = await screen.findByTestId('org-label-feed')
+    const feed = await screen.findByTestId('org-label-list')
     expect(within(feed).getByTestId('used-by')).toHaveTextContent('Used by 3')
   })
 
@@ -568,7 +617,7 @@ describe('used by (ADR-0105)', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
     installApi(routes())
     renderApp('/organisation?kind=bucket')
-    const feed = await screen.findByTestId('org-bucket-feed')
+    const feed = await screen.findByTestId('org-bucket-list')
     expect(within(feed).getByTestId('used-by')).toHaveTextContent('Not used')
   })
 

@@ -188,6 +188,53 @@ func labelNames(a org.Assignments) []string {
 	return out
 }
 
+// TestDefinitionLook: a new category or label gets the least used color, a
+// chosen look is kept by a rename, and only a real change is a change.
+func TestDefinitionLook(t *testing.T) {
+	f := newFixture(t)
+	if a, b := f.def(org.KindCategory, "Food", nil), f.def(org.KindCategory, "Rent", nil); a.Color != org.ColorRed || b.Color != org.ColorOrange || a.Icon != nil {
+		t.Fatalf("colors in turn = %q, %q", a.Color, b.Color)
+	}
+	if b := f.def(org.KindBucket, "Holiday", nil); b.Color != "" || b.Icon != nil {
+		t.Fatalf("a bucket has a look: %+v", b)
+	}
+	l, err := f.os.CreateDefinition(f.ctx, alice, org.KindLabel, org.Fields{Name: "Weekly", Color: org.ColorTeal, Icon: ptr("mdi:calendar-week")})
+	if err != nil || l.Color != org.ColorTeal || l.Icon == nil || *l.Icon != "mdi:calendar-week" {
+		t.Fatalf("created = %+v %v", l, err)
+	}
+	l, err = f.os.UpdateDefinition(f.ctx, alice, org.KindLabel, l.ID, 1, org.Fields{Name: "Every week", Icon: l.Icon})
+	if err != nil || l.Version != 2 || l.Color != org.ColorTeal || l.Icon == nil {
+		t.Fatalf("rename = %+v %v", l, err)
+	}
+	l, err = f.os.UpdateDefinition(f.ctx, alice, org.KindLabel, l.ID, 2, org.Fields{Name: "Every week", Color: org.ColorPink})
+	if err != nil || l.Version != 3 {
+		t.Fatalf("new look = %+v %v", l, err)
+	}
+	if got, err := f.os.GetDefinition(f.ctx, org.KindLabel, l.ID); err != nil || got.Color != org.ColorPink || got.Icon != nil {
+		t.Fatalf("stored = %+v %v", got, err)
+	}
+	if got := f.rec.events[len(f.rec.events)-1].Details["fields"]; got != "color,icon" {
+		t.Errorf("audited fields = %q", got)
+	}
+	if same, err := f.os.UpdateDefinition(f.ctx, alice, org.KindLabel, l.ID, 3, org.Fields{Name: "Every week"}); err != nil || same.Version != 3 {
+		t.Fatalf("no-op = %+v %v", same, err)
+	}
+	var ve *commitments.ValidationError
+	for _, bad := range []struct {
+		k org.Kind
+		f org.Fields
+	}{
+		{org.KindLabel, org.Fields{Name: "x", Color: "#ff0000"}},
+		{org.KindLabel, org.Fields{Name: "x", Icon: ptr("https://example.com/x.svg")}},
+		{org.KindBucket, org.Fields{Name: "x", Color: org.ColorRed}},
+		{org.KindBucket, org.Fields{Name: "x", Icon: ptr("mdi:home")}},
+	} {
+		if _, err := f.os.CreateDefinition(f.ctx, alice, bad.k, bad.f); !errors.As(err, &ve) {
+			t.Errorf("%s %+v accepted: %v", bad.k, bad.f, err)
+		}
+	}
+}
+
 func TestDefinitionsCreateListUpdate(t *testing.T) {
 	f := newFixture(t)
 	home := f.def(org.KindCategory, "  Home   costs ", nil)

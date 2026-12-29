@@ -22,6 +22,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	"github.com/aurimasniekis/go-ledger/internal/store/sortingrules"
 )
 
 var _ organisation.Store = (*Store)(nil)
@@ -100,23 +101,29 @@ func viaOf(actor audit.Actor) string {
 // --- definitions ---------------------------------------------------------
 
 func defSelect(k organisation.Kind) string {
-	parent := "NULL"
+	parent, look := "NULL", "'', NULL"
 	if k == organisation.KindCategory {
 		parent = "parent_id"
 	}
-	return "SELECT id, name, " + parent + ", archived_at, version, created_at, updated_at FROM " + table(k)
+	if k.HasLook() {
+		look = "color, icon"
+	}
+	return "SELECT id, name, " + parent + ", " + look + ", archived_at, version, created_at, updated_at FROM " + table(k)
 }
 
 func scanDef(k organisation.Kind, row interface{ Scan(...any) error }) (organisation.Definition, error) {
 	d := organisation.Definition{Kind: k}
-	var parent sql.Null[string]
+	var parent, icon sql.Null[string]
 	var archived sql.Null[store.Timestamp]
 	var created, updated store.Timestamp
-	if err := row.Scan(&d.ID, &d.Name, &parent, &archived, &d.Version, &created, &updated); err != nil {
+	if err := row.Scan(&d.ID, &d.Name, &parent, &d.Color, &icon, &archived, &d.Version, &created, &updated); err != nil {
 		return organisation.Definition{}, err
 	}
 	if parent.Valid {
 		d.ParentID = &parent.V
+	}
+	if icon.Valid {
+		d.Icon = &icon.V
 	}
 	if archived.Valid {
 		t := archived.V.Time
@@ -179,6 +186,26 @@ func (s *Store) definitionEvent(ctx context.Context, tx *sql.Tx, a audit.Action,
 	return s.audit.WriteAudit(ctx, tx, audit.Event{Action: a, Actor: actor, TargetType: string(d.Kind), TargetID: d.ID, At: at, Details: details})
 }
 
+// leastUsedColor is the color a new definition of kind k gets when none is
+// chosen.
+func leastUsedColor(ctx context.Context, tx *sql.Tx, k organisation.Kind) (organisation.Color, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT color, count(*) FROM "+table(k)+" GROUP BY color")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	used := map[organisation.Color]int{}
+	for rows.Next() {
+		var c organisation.Color
+		var n int
+		if err := rows.Scan(&c, &n); err != nil {
+			return "", err
+		}
+		used[c] = n
+	}
+	return organisation.LeastUsed(used), rows.Err()
+}
+
 // CreateDefinition creates a category, label or bucket at version 1.
 func (s *Store) CreateDefinition(ctx context.Context, actor audit.Actor, k organisation.Kind, f organisation.Fields) (organisation.Definition, error) {
 	if err := checkKind(k); err != nil {
@@ -189,19 +216,28 @@ func (s *Store) CreateDefinition(ctx context.Context, actor audit.Actor, k organ
 		return organisation.Definition{}, err
 	}
 	now := s.now().UTC()
-	d := organisation.Definition{ID: s.newID(), Kind: k, Name: f.Name, ParentID: f.ParentID, Version: 1, CreatedAt: now, UpdatedAt: now}
+	d := organisation.Definition{ID: s.newID(), Kind: k, Name: f.Name, ParentID: f.ParentID, Color: f.Color, Icon: f.Icon, Version: 1, CreatedAt: now, UpdatedAt: now}
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		ts := store.Timestamp{Time: now}
 		var err error
-		if k == organisation.KindCategory {
+		if k.HasLook() && d.Color == "" {
+			if d.Color, err = leastUsedColor(ctx, tx, k); err != nil {
+				return err
+			}
+		}
+		switch k {
+		case organisation.KindCategory:
 			if f.ParentID != nil {
 				if err := checkParent(ctx, tx, "", *f.ParentID); err != nil {
 					return err
 				}
 			}
-			_, err = tx.ExecContext(ctx, "INSERT INTO categories (id, name, name_key, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-				d.ID, d.Name, organisation.NameKey(d.Name), f.ParentID, ts, ts)
-		} else {
+			_, err = tx.ExecContext(ctx, "INSERT INTO categories (id, name, name_key, parent_id, color, icon, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+				d.ID, d.Name, organisation.NameKey(d.Name), f.ParentID, string(d.Color), d.Icon, ts, ts)
+		case organisation.KindLabel:
+			_, err = tx.ExecContext(ctx, "INSERT INTO labels (id, name, name_key, color, icon, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				d.ID, d.Name, organisation.NameKey(d.Name), string(d.Color), d.Icon, ts, ts)
+		default:
 			_, err = tx.ExecContext(ctx, "INSERT INTO "+table(k)+" (id, name, name_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
 				d.ID, d.Name, organisation.NameKey(d.Name), ts, ts)
 		}
@@ -286,11 +322,12 @@ func (s *Store) ListDefinitions(ctx context.Context, k organisation.Kind, f orga
 	return out, err
 }
 
-func sameParent(a, b *string) bool {
+func sameText(a, b *string) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
-// UpdateDefinition renames a definition or moves a category. An archived
+// UpdateDefinition renames a definition, moves a category or changes how a
+// category or label looks. An archived
 // definition may be renamed (that frees its name); a change that alters
 // nothing is not a change and leaves the version alone.
 func (s *Store) UpdateDefinition(ctx context.Context, actor audit.Actor, k organisation.Kind, id string, expected int64, f organisation.Fields) (organisation.Definition, error) {
@@ -317,13 +354,22 @@ func (s *Store) UpdateDefinition(ctx context.Context, actor audit.Actor, k organ
 		if f.Name != before.Name {
 			changed = append(changed, "name")
 		}
-		if k == organisation.KindCategory && !sameParent(f.ParentID, before.ParentID) {
+		if k == organisation.KindCategory && !sameText(f.ParentID, before.ParentID) {
 			changed = append(changed, "parent_id")
 			if f.ParentID != nil {
 				if err := checkParent(ctx, tx, id, *f.ParentID); err != nil {
 					return err
 				}
 			}
+		}
+		if f.Color == "" {
+			f.Color = before.Color
+		}
+		if f.Color != before.Color {
+			changed = append(changed, "color")
+		}
+		if !sameText(f.Icon, before.Icon) {
+			changed = append(changed, "icon")
 		}
 		if len(changed) == 0 {
 			out = before
@@ -332,6 +378,10 @@ func (s *Store) UpdateDefinition(ctx context.Context, actor audit.Actor, k organ
 		if k == organisation.KindCategory {
 			set = append(set, "parent_id = ?")
 			args = append(args, f.ParentID)
+		}
+		if k.HasLook() {
+			set = append(set, "color = ?", "icon = ?")
+			args = append(args, string(f.Color), f.Icon)
 		}
 		set = append(set, "updated_at = ?")
 		args = append(args, store.Timestamp{Time: now})
@@ -404,10 +454,11 @@ func (s *Store) SetArchived(ctx context.Context, actor audit.Actor, k organisati
 	return out, err
 }
 
-// DeleteDefinition deletes a definition that nothing is assigned to. One that
-// is assigned is deleted only when reassignTo names an active replacement of
-// the same kind: its assignments then move to it as the person's (origin
-// user), and the audit event records how many moved. A category with children
+// DeleteDefinition deletes a definition that nothing is assigned to and no
+// sorting rule uses. One in use is deleted only when reassignTo names an active
+// replacement of the same kind: its assignments then move to it as the
+// person's (origin user) and its rules move along, and the audit event records
+// how many moved. A category with children
 // is never deleted. Labels the person removed from objects (remembered so
 // automatic runs do not add them back) go with the label.
 func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organisation.Kind, id string, expected int64, reassignTo string) (organisation.DeleteResult, error) {
@@ -449,8 +500,12 @@ func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organ
 		if err != nil {
 			return err
 		}
-		if used > 0 && reassignTo == "" {
-			return &organisation.InUseError{Assignments: used}
+		rules, err := sortingrules.Using(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if (used > 0 || len(rules) > 0) && reassignTo == "" {
+			return &organisation.InUseError{Assignments: used, RuleIDs: rules}
 		}
 		if reassignTo != "" {
 			if reassignTo == id {
@@ -469,6 +524,9 @@ func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organ
 			if res.Reassigned, err = s.reassign(ctx, tx, actor, k, id, reassignTo, now); err != nil {
 				return err
 			}
+			if res.Rules, err = sortingrules.Replace(ctx, tx, id, reassignTo, now); err != nil {
+				return err
+			}
 		}
 		if k == organisation.KindLabel {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM label_assignments WHERE label_id = ?", id); err != nil {
@@ -478,7 +536,7 @@ func (s *Store) DeleteDefinition(ctx context.Context, actor audit.Actor, k organ
 		if err := store.DeleteVersioned(ctx, tx, table(k), id, expected); err != nil {
 			return err
 		}
-		return s.definitionEvent(ctx, tx, audit.OrganisationDefinitionDeleted, actor, before, now, map[string]string{"reassigned": strconv.Itoa(res.Reassigned)})
+		return s.definitionEvent(ctx, tx, audit.OrganisationDefinitionDeleted, actor, before, now, map[string]string{"reassigned": strconv.Itoa(res.Reassigned), "sorting_rules": strconv.Itoa(res.Rules)})
 	})
 	return res, err
 }
@@ -587,40 +645,39 @@ func objectColumns(obj organisation.ObjectRef) (cols string, vals []any) {
 	return "object_type, object_id, transaction_id, commitment_id, account_id, merchant_id", []any{string(obj.Type), obj.ID, tx, cm, ac, mc}
 }
 
-// lineage returns the object and, for a transaction, the pending transactions
-// it superseded, nearest first (bounded): a booking can arrive under a new
-// key, and what the person assigned to the pending row must not be lost.
-func lineage(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef) ([]string, error) {
-	ids := []string{obj.ID}
-	if obj.Type != organisation.ObjectTransaction {
-		return ids, nil
+// lineages returns, for each id of an object of type t, the object and, for a
+// transaction, the pending transactions it superseded, nearest first (bounded):
+// a booking can arrive under a new key, and what the person assigned to the
+// pending row must not be lost. One query for all of them.
+func lineages(ctx context.Context, tx *sql.Tx, t organisation.ObjectType, ids []string) (map[string][]string, error) {
+	out := make(map[string][]string, len(ids))
+	for _, id := range ids {
+		out[id] = []string{id}
 	}
-	frontier := []string{obj.ID}
-	for depth := 0; depth < 8 && len(frontier) > 0; depth++ {
-		var next []string
-		for _, cur := range frontier {
-			rows, err := tx.QueryContext(ctx, "SELECT id FROM bank_transactions WHERE superseded_by = ? ORDER BY id", cur)
-			if err != nil {
-				return nil, err
-			}
-			for rows.Next() {
-				var p string
-				if err := rows.Scan(&p); err != nil {
-					_ = rows.Close()
-					return nil, err
-				}
-				if !slices.Contains(ids, p) {
-					ids = append(ids, p)
-					next = append(next, p)
-				}
-			}
-			if err := rows.Close(); err != nil {
-				return nil, err
-			}
+	if t != organisation.ObjectTransaction || len(ids) == 0 {
+		return out, nil
+	}
+	list, err := jsonIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, "WITH RECURSIVE line(root, id, depth) AS (SELECT DISTINCT value, value, 0 FROM json_each(?)"+
+		" UNION ALL SELECT line.root, b.id, line.depth + 1 FROM line JOIN bank_transactions b ON b.superseded_by = line.id WHERE line.depth < 8)"+
+		" SELECT root, id FROM line WHERE depth > 0 ORDER BY depth, id", list)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var root, id string
+		if err := rows.Scan(&root, &id); err != nil {
+			return nil, err
 		}
-		frontier = next
+		if !slices.Contains(out[root], id) {
+			out[root] = append(out[root], id)
+		}
 	}
-	return ids, nil
+	return out, rows.Err()
 }
 
 type catRow struct {
@@ -633,20 +690,35 @@ type catRow struct {
 }
 
 func readCategoryRow(ctx context.Context, tx *sql.Tx, typ organisation.ObjectType, id string) (*catRow, error) {
-	var r catRow
-	var kind, via string
-	var user sql.Null[string]
-	var at store.Timestamp
-	err := tx.QueryRowContext(ctx, "SELECT category_id, origin, source, set_by_kind, set_by_user, set_by_via, set_at FROM category_assignments WHERE object_type = ? AND object_id = ?", string(typ), id).
-		Scan(&r.categoryID, &r.origin, &r.source, &kind, &user, &via, &at)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
+	m, err := readCategoryRows(ctx, tx, typ, []string{id})
+	return m[id], err
+}
+
+// readCategoryRows returns the category rows of the objects that have one.
+func readCategoryRows(ctx context.Context, tx *sql.Tx, typ organisation.ObjectType, ids []string) (map[string]*catRow, error) {
+	list, err := jsonIDs(ids)
 	if err != nil {
 		return nil, err
 	}
-	r.by, r.at = actorFrom(kind, user, via), at.Time
-	return &r, nil
+	rows, err := tx.QueryContext(ctx, "SELECT object_id, category_id, origin, source, set_by_kind, set_by_user, set_by_via, set_at FROM category_assignments"+
+		" WHERE object_type = ? AND object_id IN (SELECT value FROM json_each(?))", string(typ), list)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]*catRow{}
+	for rows.Next() {
+		var r catRow
+		var id, kind, via string
+		var user sql.Null[string]
+		var at store.Timestamp
+		if err := rows.Scan(&id, &r.categoryID, &r.origin, &r.source, &kind, &user, &via, &at); err != nil {
+			return nil, err
+		}
+		r.by, r.at = actorFrom(kind, user, via), at.Time
+		out[id] = &r
+	}
+	return out, rows.Err()
 }
 
 type labelRow struct {
@@ -659,23 +731,29 @@ type labelRow struct {
 	inherited bool
 }
 
-func readLabelRows(ctx context.Context, tx *sql.Tx, typ organisation.ObjectType, id string) ([]labelRow, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT label_id, removed, origin, source, set_by_kind, set_by_user, set_by_via, set_at FROM label_assignments WHERE object_type = ? AND object_id = ? ORDER BY label_id", string(typ), id)
+// readLabelRows returns the label rows of the objects, each in label order.
+func readLabelRows(ctx context.Context, tx *sql.Tx, typ organisation.ObjectType, ids []string) (map[string][]labelRow, error) {
+	list, err := jsonIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT object_id, label_id, removed, origin, source, set_by_kind, set_by_user, set_by_via, set_at FROM label_assignments"+
+		" WHERE object_type = ? AND object_id IN (SELECT value FROM json_each(?)) ORDER BY label_id", string(typ), list)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []labelRow
+	out := map[string][]labelRow{}
 	for rows.Next() {
 		var r labelRow
-		var kind, via string
+		var id, kind, via string
 		var user sql.Null[string]
 		var at store.Timestamp
-		if err := rows.Scan(&r.labelID, &r.removed, &r.origin, &r.source, &kind, &user, &via, &at); err != nil {
+		if err := rows.Scan(&id, &r.labelID, &r.removed, &r.origin, &r.source, &kind, &user, &via, &at); err != nil {
 			return nil, err
 		}
 		r.by, r.at = actorFrom(kind, user, via), at.Time
-		out = append(out, r)
+		out[id] = append(out[id], r)
 	}
 	return out, rows.Err()
 }
@@ -690,76 +768,66 @@ type effective struct {
 }
 
 func loadEffective(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef) (effective, error) {
-	e := effective{labels: map[string]labelRow{}}
-	ids, err := lineage(ctx, tx, obj)
+	m, err := loadEffectives(ctx, tx, obj.Type, []string{obj.ID})
 	if err != nil {
-		return e, err
+		return effective{labels: map[string]labelRow{}}, err
 	}
-	for i, id := range ids {
-		r, err := readCategoryRow(ctx, tx, obj.Type, id)
-		if err != nil {
-			return e, err
-		}
-		// The nearest row wins, unless it could not replace this farther one:
-		// an inherited user row outranks the object's own rule or model row.
-		if r != nil && (e.category == nil || !organisation.CanReplace(r.origin, e.category.origin)) {
-			r.inherited = i > 0
-			e.category = r
-		}
-		rows, err := readLabelRows(ctx, tx, obj.Type, id)
-		if err != nil {
-			return e, err
-		}
-		for _, r := range rows {
-			cur, seen := e.labels[r.labelID]
-			if seen && organisation.CanReplace(r.origin, cur.origin) {
-				continue
-			}
-			r.inherited = i > 0
-			e.labels[r.labelID] = r
-			if !seen {
-				e.order = append(e.order, r.labelID)
-			}
-		}
+	return m[obj.ID], nil
+}
+
+// loadEffectives is what holds for each object of type t in ids, read in three
+// queries however many there are.
+func loadEffectives(ctx context.Context, tx *sql.Tx, t organisation.ObjectType, ids []string) (map[string]effective, error) {
+	lines, err := lineages(ctx, tx, t, ids)
+	if err != nil {
+		return nil, err
 	}
-	return e, nil
+	var all []string
+	for _, line := range lines {
+		all = append(all, line...)
+	}
+	cats, err := readCategoryRows(ctx, tx, t, all)
+	if err != nil {
+		return nil, err
+	}
+	labels, err := readLabelRows(ctx, tx, t, all)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]effective, len(lines))
+	for root, line := range lines {
+		e := effective{labels: map[string]labelRow{}}
+		for i, id := range line {
+			// The nearest row wins, unless it could not replace this farther one:
+			// an inherited user row outranks the object's own rule or model row.
+			if r := cats[id]; r != nil && (e.category == nil || !organisation.CanReplace(r.origin, e.category.origin)) {
+				c := *r
+				c.inherited = i > 0
+				e.category = &c
+			}
+			for _, r := range labels[id] {
+				cur, seen := e.labels[r.labelID]
+				if seen && organisation.CanReplace(r.origin, cur.origin) {
+					continue
+				}
+				r.inherited = i > 0
+				e.labels[r.labelID] = r
+				if !seen {
+					e.order = append(e.order, r.labelID)
+				}
+			}
+		}
+		out[root] = e
+	}
+	return out, nil
 }
 
 func readAssignments(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef) (organisation.Assignments, error) {
-	out := organisation.Assignments{Object: obj}
-	e, err := loadEffective(ctx, tx, obj)
+	m, err := readAssigned(ctx, tx, obj.Type, []string{obj.ID})
 	if err != nil {
-		return out, err
+		return organisation.Assignments{Object: obj}, err
 	}
-	if c := e.category; c != nil {
-		ca := &organisation.CategoryAssignment{Origin: c.origin, Source: c.source, By: c.by, At: c.at, Inherited: c.inherited}
-		if c.categoryID.Valid {
-			d, err := getDef(ctx, tx, organisation.KindCategory, c.categoryID.V)
-			if err != nil {
-				return out, err
-			}
-			ca.Category = &d
-		}
-		out.Category = ca
-	}
-	for _, id := range e.order {
-		r := e.labels[id]
-		d, err := getDef(ctx, tx, organisation.KindLabel, id)
-		if err != nil {
-			return out, err
-		}
-		la := organisation.LabelAssignment{Label: d, Origin: r.origin, Source: r.source, By: r.by, At: r.at, Removed: r.removed, Inherited: r.inherited}
-		if r.removed {
-			out.Removed = append(out.Removed, la)
-		} else {
-			out.Labels = append(out.Labels, la)
-		}
-	}
-	byName := func(a, b organisation.LabelAssignment) int {
-		return strings.Compare(organisation.NameKey(a.Label.Name), organisation.NameKey(b.Label.Name))
-	}
-	slices.SortFunc(out.Labels, byName)
-	slices.SortFunc(out.Removed, byName)
+	out := m[obj.ID]
 	if obj.Type.BucketMember() {
 		rows, err := tx.QueryContext(ctx, "SELECT bucket_id FROM bucket_members WHERE object_type = ? AND object_id = ?", string(obj.Type), obj.ID)
 		if err != nil {
@@ -1265,29 +1333,41 @@ func queryIDs(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]string,
 
 // Categories implements [organisation.Store].
 func (s *Store) Categories(ctx context.Context, t organisation.ObjectType, ids []string) (map[string]organisation.Definition, error) {
+	all, err := s.Assigned(ctx, t, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]organisation.Definition{}
+	for id, a := range all {
+		if a.Category != nil && a.Category.Category != nil {
+			out[id] = *a.Category.Category
+		}
+	}
+	return out, nil
+}
+
+// WithCategory implements [organisation.Store].
+func (s *Store) WithCategory(ctx context.Context, t organisation.ObjectType) ([]string, error) {
 	if !t.Valid() {
 		return nil, fieldErr("object_type", "unknown object type")
 	}
-	out := map[string]organisation.Definition{}
+	var out []string
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		defs := map[string]organisation.Definition{}
-		for _, id := range ids {
-			e, err := loadEffective(ctx, tx, organisation.ObjectRef{Type: t, ID: id})
-			if err != nil {
-				return err
+		// Every object with a row of its own, and the bookings that inherit one.
+		cand, err := queryIDs(ctx, tx, "WITH RECURSIVE up(id, depth) AS (SELECT object_id, 0 FROM category_assignments WHERE object_type = ?1"+
+			" UNION SELECT b.superseded_by, up.depth + 1 FROM up JOIN bank_transactions b ON b.id = up.id WHERE ?1 = 'transaction' AND b.superseded_by IS NOT NULL AND up.depth < 8)"+
+			" SELECT DISTINCT id FROM up ORDER BY id", string(t))
+		if err != nil {
+			return err
+		}
+		all, err := loadEffectives(ctx, tx, t, cand)
+		if err != nil {
+			return err
+		}
+		for _, id := range cand {
+			if c := all[id].category; c != nil && c.categoryID.Valid {
+				out = append(out, id)
 			}
-			if e.category == nil || !e.category.categoryID.Valid {
-				continue
-			}
-			cid := e.category.categoryID.V
-			d, ok := defs[cid]
-			if !ok {
-				if d, err = getDef(ctx, tx, organisation.KindCategory, cid); err != nil {
-					return err
-				}
-				defs[cid] = d
-			}
-			out[id] = d
 		}
 		return nil
 	})

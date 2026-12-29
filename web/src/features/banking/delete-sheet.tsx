@@ -41,12 +41,14 @@ const WORKED_OUT: Row[] = [
   ['merchant_enrichments', 'Merchants recognised'],
   ['derived_assignments', 'Categories and labels set automatically'],
   ['derived_matches', 'Payment suggestions you did not act on'],
+  ['derived_details', 'Names and details read from the transactions'],
 ]
 const YOURS: Row[] = [
   ['merchant_decisions', 'Merchants you set or corrected'],
   ['assignments', 'Categories and labels you set or removed'],
   ['transfer_marks', 'Transfers between your accounts you marked'],
   ['bucket_members', 'Accounts in your buckets'],
+  ['transaction_details', 'Names and details you set'],
   ['account_purposes', 'Account purposes you chose'],
 ]
 const FOLDED = [...FROM_BANK, ...WORKED_OUT].map(([k]) => k)

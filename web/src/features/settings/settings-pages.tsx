@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
-  ArrowLeftRight, Bell, CalendarClock, ChevronRight, Clock, Coins, Fingerprint, KeyRound, Landmark, ListTree, Lock, LogIn, Plug, Radio, ScrollText, Search, Server, ShieldCheck, Sparkles, Store, Target, Ticket, Users,
+  ArrowLeftRight, Bell, CalendarClock, ChevronRight, Clock, Coins, Fingerprint, GraduationCap, Image as ImageIcon, KeyRound, Landmark, ListTree, Lock, LogIn, Palette, Plug, Radio, ScrollText, Search, Server, ShieldCheck, Sparkles, Store, Target, Ticket, Users, WandSparkles,
 } from 'lucide-react'
 import { holds, useMe } from '@/lib/auth'
 import { cn } from '@/lib/utils'
@@ -43,6 +43,7 @@ export const INDEX_CARDS: [string, IndexRow[]][] = [
     { to: '/admin/bank-applications', title: 'Bank applications', text: 'Enable Banking applications and keys', icon: KeyRound, grant: 'connections:read' },
     { to: '/rates', title: 'Exchange rates', text: 'Cached rates and their age', icon: Coins, grant: 'rates:read' },
     group('rates', 'Where rates come from, when they go stale', ArrowLeftRight),
+    group('appearance', 'Icons of categories and labels', Palette),
   ]],
   ['People and access', [
     { to: '/admin/users', title: 'Users', text: 'Who can sign in, and as what', icon: Users, grant: 'users:read' },
@@ -52,8 +53,11 @@ export const INDEX_CARDS: [string, IndexRow[]][] = [
     { to: '/admin/tokens', title: 'All API tokens', text: 'Every user’s tokens', icon: Ticket, grant: 'tokens:read' },
   ]],
   ['Automation and integrations', [
+    group('assistant', 'Names and sorts your transactions', WandSparkles),
+    group('learning', 'What a corrected category teaches Ledger', GraduationCap),
     { to: '/settings/decisions', title: 'Decision settings', text: 'Optional model suggestions and consent', icon: Sparkles, grant: 'integrations:read' },
     group('merchant_enrichment', 'An optional remote merchant service', Store),
+    group('logos', 'Pictures of the shops you pay', ImageIcon),
     group('alerts', 'When Ledger warns you, and where', Bell),
     group('pulse', 'Publishing events to a Pulse server', Radio),
     group('mcp', 'Access for assistants, and its limits', Plug),

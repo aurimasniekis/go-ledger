@@ -67,15 +67,19 @@ func buildEnrichment(cfg config.MerchantRemote, st *merchantstore.Store, log *sl
 // so a refresh is never held up by it. Passes do not overlap: a pass requested
 // while one runs is skipped (the running one, or the next refresh, covers the
 // rows). The pass uses base, the application's context, not the refresh's.
-func enrichInBackground(base context.Context, svc *enrichment.Service, log *slog.Logger, running *atomic.Bool, wg *sync.WaitGroup) {
+// after is called when the pass has ended, since what comes next works better
+// with the merchants known; it is called at once when no pass starts.
+func enrichInBackground(base context.Context, svc *enrichment.Service, log *slog.Logger, running *atomic.Bool, wg *sync.WaitGroup, after func()) {
 	// Once base is done (the shutdown began) no pass starts: it would only
 	// race the database closing.
 	if svc == nil || base.Err() != nil || !running.CompareAndSwap(false, true) {
+		after()
 		return
 	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		defer after()
 		defer running.Store(false)
 		enrichAfterRefresh(base, svc, log)
 	}()

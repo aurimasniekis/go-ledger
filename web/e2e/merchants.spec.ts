@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { presented } from './presented'
 import { expectFocusRing, expectRingAboveTabBar } from './focus-ring'
 import { expectChipOutlines, expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // The group separator of counts and amounts (U+202F narrow no-break space).
@@ -62,7 +63,7 @@ async function stub(page: Page) {
   await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8', (r) => r.fulfill(body(LIDL)))
   await page.route(/\/api\/v1\/transactions(\?|$)/, (r) => {
     const q = new URL(r.request().url()).searchParams
-    return r.fulfill(body({ items: q.get('merchant_id') === '01HZX3K8M2N4P6Q8R0S2T4V6W8' ? LIDL_TX.map(fullTx) : [], next_cursor: null }))
+    return r.fulfill(body({ items: q.get('merchant_id') === '01HZX3K8M2N4P6Q8R0S2T4V6W8' ? LIDL_TX.map((t) => presented(fullTx(t))) : [], next_cursor: null }))
   })
 }
 
@@ -581,7 +582,7 @@ for (const theme of ['light', 'dark'] as const) {
         if (vp.width === 390) {
           await page.goto('/transactions?merchant_id=' + LIDL_ID + '&direction=out')
           await page.route('**/api/v1/merchants/' + LIDL_ID, (r) => r.fulfill(reply(LIDL)))
-          await page.route(/\/api\/v1\/transactions(\?|$)/, (r) => r.fulfill(reply({ items: LIDL_TX.map(fullTx), next_cursor: null })))
+          await page.route(/\/api\/v1\/transactions(\?|$)/, (r) => r.fulfill(reply({ items: LIDL_TX.map((t) => presented(fullTx(t))), next_cursor: null })))
           await page.goto('/transactions?merchant_id=' + LIDL_ID + '&direction=out')
           await page.getByRole('button', { name: /^Filters/ }).click()
           await expect(page.getByRole('dialog').getByTestId('sheet-merchant')).toContainText('Merchant: Lidl')

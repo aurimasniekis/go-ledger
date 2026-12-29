@@ -20,7 +20,7 @@ const KEK = 'throwaway-test-key-not-a-secret-0123456789'
 const PASSWORD = 'throwaway-password-1'
 const PROVIDER_KEY = 'throwaway-provider-key'
 const KEPT = [
-  'account_purpose_settings', 'api_tokens', 'bank_applications', 'decision_consents', 'decision_usage', 'integration_secrets',
+  'account_purpose_settings', 'api_tokens', 'assistant_consents', 'bank_applications', 'decision_consents', 'decision_usage', 'integration_secrets',
   'oidc_links', 'setting_groups', 'settings', 'user_passwords', 'user_recovery_codes', 'user_totp', 'users',
 ]
 const NOW = '2026-01-01T00:00:00.000000000Z'
@@ -159,6 +159,7 @@ describe('demo database', () => {
     const id = (n) => '01ARZ3NDEKTSV4RRFFQ69G5F' + n
     sql(OLD, "INSERT OR REPLACE INTO account_purpose_settings (purpose, counts_toward_balance, set_by_kind, set_by_via, set_at) VALUES ('savings', 1, 'system', 'system', ?)", NOW)
     sql(OLD, "INSERT INTO decision_consents (id, provider, purpose, terms, fields, granted_by_kind, granted_at) VALUES (?, 'openai', 'alerts', 'v1', '[\"amount\"]', 'system', ?)", id('B1'), NOW)
+    sql(OLD, "INSERT INTO assistant_consents (id, fields, text_version, granted_by_kind, granted_by_via, granted_at) VALUES (?, '[\"amount\"]', 1, 'system', 'system', ?)", id('B2'), NOW)
     sql(OLD, "INSERT INTO decision_usage (task, period, attempts, updated_at) VALUES ('alerts', '2026-01', 3, ?)", NOW)
     sql(OLD, "INSERT OR IGNORE INTO setting_groups (id, name, created_at, updated_at) VALUES (?, 'mcp', ?, ?)", id('B2'), NOW, NOW)
     sql(OLD, "INSERT INTO settings (key, value, updated_at) VALUES ('throwaway.kept', 'throwaway-setting', ?)", NOW)

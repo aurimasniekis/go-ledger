@@ -29,11 +29,15 @@ func init() {
 			"list": {"list [--archived true|false] [--name-prefix P]" + map[bool]string{true: " [--parent-id none|ID]", false: ""}[k.kind == ledgerclient.KindCategory] + " [--limit N] [--cursor C] [--all]", definitionsList(k.cmd, k.kind)},
 			"get":  {"get <id>", definitionsGet(k.cmd, k.kind)},
 			"create": {"create --name N" + map[bool]string{true: " [--parent-id ID]", false: ""}[k.kind == ledgerclient.KindCategory] +
+				map[bool]string{true: " [--color C] [--icon SET:NAME]", false: ""}[k.kind != ledgerclient.KindBucket] +
 				"   (needs organisation:write)", definitionsCreate(k.cmd, k.kind)},
 			"rename":    {"rename <id> --name N [--version N]", definitionsRename(k.cmd, k.kind)},
 			"archive":   {"archive <id> [--version N]   (keeps every assignment and stops new use)", definitionsArchive(k.cmd, k.kind, true)},
 			"unarchive": {"unarchive <id> [--version N]", definitionsArchive(k.cmd, k.kind, false)},
 			"delete":    {"delete <id> [--version N] [--reassign-to ID]   (deleting what is still assigned needs --reassign-to an active " + k.noun + ")", definitionsDelete(k.cmd, k.kind)},
+		}
+		if k.kind != ledgerclient.KindBucket {
+			vs["look"] = verb{"look <id> [--color C] [--icon SET:NAME | --no-icon] [--version N]   (the color, such as green, and the icon, such as mdi:basket)", definitionsLook(k.cmd, k.kind)}
 		}
 		switch k.kind {
 		case ledgerclient.KindCategory:
@@ -55,7 +59,7 @@ func init() {
 }
 
 func definitionText(w io.Writer, d *ledgerclient.Definition) {
-	kv(w, "id", d.ID, "kind", d.Kind, "name", d.Name, "parent", deref(d.ParentID), "archived", fmt.Sprint(d.Archived),
+	kv(w, "id", d.ID, "kind", d.Kind, "name", d.Name, "parent", deref(d.ParentID), "color", deref(d.Color), "icon", deref(d.Icon), "archived", fmt.Sprint(d.Archived),
 		"version", fmt.Sprint(d.Version), "created", d.CreatedAt, "updated", d.UpdatedAt)
 }
 
@@ -110,6 +114,10 @@ func definitionsCreate(cmd, kind string) func(*mgmt, context.Context, []string) 
 		fs.StringVar(&in.Name, "name", "", "")
 		if kind == ledgerclient.KindCategory {
 			fs.StringVar(&parent, "parent-id", "", "")
+		}
+		if kind != ledgerclient.KindBucket {
+			fs.StringVar(&in.Color, "color", "", "")
+			fs.StringVar(&in.Icon, "icon", "", "")
 		}
 		if _, rc := m.parse(fs, args, false); rc != 0 {
 			return max(rc, 0)
@@ -171,6 +179,38 @@ func definitionsRename(cmd, kind string) func(*mgmt, context.Context, []string) 
 			return 2
 		}
 		return m.updateDefinition(kind, id, version, ledgerclient.MergePatch{"name": name})
+	}
+}
+
+func definitionsLook(cmd, kind string) func(*mgmt, context.Context, []string) int {
+	return func(m *mgmt, _ context.Context, args []string) int {
+		fs := m.flags(cmd + " look")
+		var color, icon string
+		var noIcon bool
+		var version int64
+		fs.StringVar(&color, "color", "", "")
+		fs.StringVar(&icon, "icon", "", "")
+		fs.BoolVar(&noIcon, "no-icon", false, "")
+		fs.Int64Var(&version, "version", 0, "")
+		id, rc := m.parse(fs, args, true)
+		if rc != 0 {
+			return max(rc, 0)
+		}
+		if icon != "" && noIcon || color == "" && icon == "" && !noIcon {
+			say(m.stderr, cmd+" look: give --color, and at most one of --icon and --no-icon")
+			return 2
+		}
+		patch := ledgerclient.MergePatch{}
+		if color != "" {
+			patch["color"] = color
+		}
+		if icon != "" {
+			patch["icon"] = icon
+		}
+		if noIcon {
+			patch["icon"] = nil
+		}
+		return m.updateDefinition(kind, id, version, patch)
 	}
 }
 
@@ -246,8 +286,8 @@ func definitionsDelete(cmd, kind string) func(*mgmt, context.Context, []string) 
 			if err != nil {
 				return err
 			}
-			return m.emit(map[string]any{"deleted": id, "reassigned": out.Reassigned}, func(w io.Writer) {
-				_, _ = fmt.Fprintf(w, "deleted %s (%d assignment(s) moved)\n", printable(id), out.Reassigned)
+			return m.emit(map[string]any{"deleted": id, "reassigned": out.Reassigned, "sorting_rules": out.SortingRules}, func(w io.Writer) {
+				_, _ = fmt.Fprintf(w, "deleted %s (%d assignment(s) and %d sorting rule(s) moved)\n", printable(id), out.Reassigned, out.SortingRules)
 			})
 		})
 	}

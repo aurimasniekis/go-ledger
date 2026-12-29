@@ -531,6 +531,33 @@ merchants:
       # the Management API unless a configuration layer sets it.
       retention: "720h"
 
+  logos:
+
+    # Get the logos of merchants that have a website from logo.dev. Off by
+    # default. Ledger's server asks for each website once (again after 90 days
+    # or on request), stores the picture and serves it itself, so the browser
+    # never contacts logo.dev. Only the website's name (shop.example) and your
+    # key are sent: never a transaction, an amount or a merchant's name. Needs
+    # api_key; without one nothing is asked.
+    # Environment: LEDGER_MERCHANTS_LOGOS_ENABLED  Flag: --merchants.logos.enabled
+    # Runtime setting (group logos): also changeable through the Management
+    # API unless a configuration layer sets it.
+    enabled: false
+
+    # Secret merchants.logos.api_key: Secret key of your logo.dev account (it
+    # starts with sk_; a publishable pk_ key does not work). Secret: environment
+    # only, never in the YAML file and never a flag; it can also be written
+    # (never read) through the settings API, where it is sealed with the
+    # key-encryption key. Set this or api_key_file. Sent only to api.logo.dev
+    # and never logged.
+
+    # Path of a file with the logo.dev secret key (trailing newlines ignored).
+    # Alternative to the api_key variable. The file is read at startup and the
+    # key is never logged.
+    # Environment: LEDGER_MERCHANTS_LOGOS_API_KEY_FILE  Flag: --merchants.logos.api_key_file
+    # Deployment setting: configuration only; the API shows it read-only.
+    api_key_file: ""
+
 auth:
 
   password:
@@ -1443,3 +1470,189 @@ alerts:
   # Runtime setting (group alerts): also changeable through the Management API
   # unless a configuration layer sets it.
   interval: "1h"
+
+assistant:
+
+  # Let the assistant name and sort transactions. Off by default. It runs
+  # Claude Code, which Ledger downloads (about 340 MB) into claude/ beside the
+  # database when the assistant is switched on, and sends the bank's text,
+  # amount and date of transactions with the names of your categories, labels
+  # and merchants to Anthropic. It starts only with a credential and after you
+  # agreed to exactly what is sent; balances and account numbers are never
+  # sent.
+  # Environment: LEDGER_ASSISTANT_ENABLED  Flag: --assistant.enabled
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  enabled: false
+
+  # Which credential the assistant uses: api_key (assistant.api_key) or
+  # oauth_token (the long-lived token of a Claude account,
+  # assistant.oauth_token). Only the chosen one is passed on.
+  # Environment: LEDGER_ASSISTANT_CREDENTIAL  Flag: --assistant.credential  Allowed: api_key, oauth_token
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  credential: "api_key"
+
+  # Secret assistant.api_key: Anthropic API key for the assistant. Secret:
+  # environment only, never in the YAML file and never a flag; it can also be
+  # written (never read) through the settings API, where it is sealed with the
+  # key-encryption key. Set this or api_key_file. Passed only to the
+  # assistant's program and never logged.
+
+  # Path of a file with the assistant's API key (trailing newlines ignored).
+  # Alternative to the api_key variable. Read at startup; never logged.
+  # Environment: LEDGER_ASSISTANT_API_KEY_FILE  Flag: --assistant.api_key_file
+  # Deployment setting: configuration only; the API shows it read-only.
+  api_key_file: ""
+
+  # Secret assistant.oauth_token: Long-lived token of your own Claude account,
+  # made with claude setup-token, for assistant.credential oauth_token.
+  # Secret: environment only, never in the YAML file and never a flag, and
+  # never written through the settings API: Ledger neither asks for it nor
+  # stores it. Set this or oauth_token_file. Passed only to the assistant's
+  # program and never logged.
+
+  # Path of a file with the long-lived token of your Claude account (trailing
+  # newlines ignored). Alternative to the oauth_token variable. Read at
+  # startup; never logged.
+  # Environment: LEDGER_ASSISTANT_OAUTH_TOKEN_FILE  Flag: --assistant.oauth_token_file
+  # Deployment setting: configuration only; the API shows it read-only.
+  oauth_token_file: ""
+
+  # Claude model the assistant uses, as Anthropic names it. A smaller model
+  # costs less and makes more mistakes; the limits hold for every model.
+  # Environment: LEDGER_ASSISTANT_MODEL  Flag: --assistant.model
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  model: "claude-opus-5-6"
+
+  # When the assistant runs: after_refresh, after each bank refresh that
+  # brought transactions, or on_request, only when you start it.
+  # Environment: LEDGER_ASSISTANT_SCHEDULE  Flag: --assistant.schedule  Allowed: after_refresh, on_request
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  schedule: "after_refresh"
+
+  # Also send the bank's separate field with the name of the other party,
+  # which can be a person. The bank's text is sent either way and can hold a
+  # name too, mostly in transfers: see skip_transfers.
+  # Environment: LEDGER_ASSISTANT_SEND_COUNTERPARTY  Flag: --assistant.send_counterparty
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  send_counterparty: false
+
+  # Leave transfers out: marked or recognised transfers between your accounts,
+  # and every payment where the bank names another party that Ledger does not
+  # know as a merchant. They are not sent and keep the shortened bank text
+  # until you or a rule sort them.
+  # Environment: LEDGER_ASSISTANT_SKIP_TRANSFERS  Flag: --assistant.skip_transfers
+  # Runtime setting (group assistant): also changeable through the Management
+  # API unless a configuration layer sets it.
+  skip_transfers: false
+
+  # Path of a Claude Code program that is already on this machine, instead of
+  # downloading it. It must be the version Ledger is built for. Empty means
+  # Ledger downloads it and checks it against a checksum built into Ledger.
+  # Environment: LEDGER_ASSISTANT_PROGRAM_PATH  Flag: --assistant.program_path
+  # Deployment setting: configuration only; the API shows it read-only.
+  program_path: ""
+
+  allow:
+
+    # Let the assistant write readable titles and branches. The bank's text
+    # always stays beside them.
+    # Environment: LEDGER_ASSISTANT_ALLOW_TITLES  Flag: --assistant.allow.titles
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    titles: true
+
+    # Let the assistant choose a category and labels from yours. What you or a
+    # rule set always stays.
+    # Environment: LEDGER_ASSISTANT_ALLOW_CATEGORIES  Flag: --assistant.allow.categories
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    categories: true
+
+    # Let the assistant create labels, at most three in a run. Needs
+    # assistant.allow.categories.
+    # Environment: LEDGER_ASSISTANT_ALLOW_NEW_LABELS  Flag: --assistant.allow.new_labels
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    new_labels: true
+
+    # Let the assistant name the merchant and add merchants that are new.
+    # Environment: LEDGER_ASSISTANT_ALLOW_MERCHANTS  Flag: --assistant.allow.merchants
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    merchants: true
+
+    # Let the assistant suggest which commitment a payment belongs to and
+    # propose new ones. It never marks anything paid.
+    # Environment: LEDGER_ASSISTANT_ALLOW_COMMITMENTS  Flag: --assistant.allow.commitments
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    commitments: true
+
+  limits:
+
+    # Most transactions the assistant reads in one session (1 to 20).
+    # Environment: LEDGER_ASSISTANT_LIMITS_BATCH  Flag: --assistant.limits.batch
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    batch: 20
+
+    # Most turns of one session (2 to 50).
+    # Environment: LEDGER_ASSISTANT_LIMITS_TURNS  Flag: --assistant.limits.turns
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    turns: 12
+
+    # Longest time of one session (30s to 30m).
+    # Environment: LEDGER_ASSISTANT_LIMITS_SESSION_TIME  Flag: --assistant.limits.session_time
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    session_time: "5m"
+
+    # Most one session may cost, in US dollars as reported by Claude Code: a
+    # decimal such as 0.50 (0.01 to 100).
+    # Environment: LEDGER_ASSISTANT_LIMITS_SESSION_COST  Flag: --assistant.limits.session_cost
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    session_cost: "0.50"
+
+    # Most transactions the assistant reads in one day, in the reporting time
+    # zone (1 to 100000). A run over old transactions counts too.
+    # Environment: LEDGER_ASSISTANT_LIMITS_DAILY  Flag: --assistant.limits.daily
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    daily: 400
+
+    # Most the assistant may cost in one calendar month, in US dollars as
+    # reported by Claude Code: a decimal such as 10.00 (0.01 to 10000).
+    # Environment: LEDGER_ASSISTANT_LIMITS_MONTHLY_COST  Flag: --assistant.limits.monthly_cost
+    # Runtime setting (group assistant): also changeable through the
+    # Management API unless a configuration layer sets it.
+    monthly_cost: "10.00"
+
+learning:
+
+  # What happens when you set the category of a transaction whose merchant is
+  # known: automatic makes a sorting rule for later payments and tells you,
+  # with an undo; ask only offers it; off does neither.
+  # Environment: LEDGER_LEARNING_MODE  Flag: --learning.mode  Allowed: automatic, ask, off
+  # Runtime setting (group learning): also changeable through the Management
+  # API unless a configuration layer sets it.
+  mode: "automatic"
+
+appearance:
+
+  # Show icons for categories and labels. Their drawings come from the public
+  # Iconify service, asked by your browser: it learns the names of the icons
+  # shown and your address, nothing about your money. false keeps the browser
+  # from contacting it (the page's content policy forbids it too) and tiles
+  # show a letter. A runtime setting (the appearance group of the settings
+  # API): it applies to the next page load.
+  # Environment: LEDGER_APPEARANCE_ICONS  Flag: --appearance.icons
+  # Runtime setting (group appearance): also changeable through the Management
+  # API unless a configuration layer sets it.
+  icons: true

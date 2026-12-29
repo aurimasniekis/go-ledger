@@ -76,6 +76,7 @@ func TestOpenAPIDocumentListsEveryErrorCode(t *testing.T) {
 		CodeManualPaymentOtherOccurrence, CodeManualPaymentNotReplaceable, CodeNothingToConfirm, CodeReviewInherited, CodeTransactionNotBooked,
 		CodeBankReconnectRequired, CodeBankUnavailable, CodeBankRateLimited, CodeBankRejected, CodeConnectionNotActive, CodeRefreshInProgress, CodeRefreshCooldown, CodeConsentUnknown, CodeConnectUnavailable, CodePurgeConnected, CodePurgeChanged, CodePurgeBackup, CodeRatesRefreshUnavailable,
 		CodeNothingOutstanding, CodeDeferralPlanExists, CodeDeferralPlanUndone, CodeAdjustmentRemoved, CodeAdjustmentPaid, CodeAdjustmentNotPaid, CodeUnpaidAdjustments, CodeDeferralCurrency, CodeBankApplicationNameInUse, CodeDefinitionArchived, CodeDefinitionInUse, CodeDuplicateName,
+		CodeSortingRuleConflict, CodeSortingRuleInUse, CodeSortingRunActive, CodeSortingRunEnded, CodeNothingToSort, CodeAlreadyUndone, CodeChangedSince, CodeAssistantNotReady, CodeAssistantConsentChanged, CodeQuestionAnswered,
 		CodeMerchantAliasTaken, CodeMerchantArchived, CodeMerchantInUse,
 		CodeSettingPinned, CodeSecretUnreadable, CodeReclassificationRequired, CodePasswordsRequiredForCredentialChange,
 		CodeSuggestionNotPending, CodeNotReversible, CodeAssignmentChanged, CodeNothingToApply, CodeWrongTask, CodeAlertNotOpen, CodeSuggestionRunActive, CodeConsentExists, CodeConsentRevoked}

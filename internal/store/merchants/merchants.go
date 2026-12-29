@@ -247,7 +247,7 @@ func (s *Store) Get(ctx context.Context, id banking.TransactionID) (merchants.Me
 // earlier one. An unavailable answer (the lookup failed, for instance the
 // source was down) never replaces an earlier answer: it only records when the
 // lookup last failed, so an outage cannot erase what is known. It never
-// touches a decision.
+// touches a decision, nor an answer of the assistant or a rule.
 func (s *Store) RecordAnswer(ctx context.Context, id banking.TransactionID, a merchants.Answer) (merchants.Merchant, error) {
 	if err := commitments.Validation(a.Validate()); err != nil {
 		return merchants.Merchant{}, err
@@ -259,7 +259,7 @@ func (s *Store) RecordAnswer(ctx context.Context, id banking.TransactionID, a me
 			return err
 		}
 		if a.Status == merchants.StatusUnavailable {
-			res, err := tx.ExecContext(ctx, "UPDATE merchant_enrichments SET last_failed_at = ?, recheck = 0 WHERE transaction_id = ?", store.Timestamp{Time: at}, string(id))
+			res, err := tx.ExecContext(ctx, "UPDATE merchant_enrichments SET last_failed_at = CASE WHEN source IN ('assistant', 'rule') THEN last_failed_at ELSE ? END, recheck = 0 WHERE transaction_id = ?", store.Timestamp{Time: at}, string(id))
 			if err != nil {
 				return err
 			}
@@ -291,7 +291,7 @@ func (s *Store) RecordAnswer(ctx context.Context, id banking.TransactionID, a me
 				" VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 0)"+
 				" ON CONFLICT (transaction_id) DO UPDATE SET status = excluded.status, name = excluded.name, logo_ref = excluded.logo_ref, source = excluded.source,"+
 				" confidence = excluded.confidence, candidates = excluded.candidates, retrieved_at = excluded.retrieved_at, last_failed_at = NULL,"+
-				" merchant_id = excluded.merchant_id, recheck = 0",
+				" merchant_id = excluded.merchant_id, recheck = 0 WHERE merchant_enrichments.source NOT IN ('assistant', 'rule')",
 				string(id), string(a.Status), a.Name, a.LogoRef, a.Source, conf, string(candidates), store.Timestamp{Time: at}, merchant); err != nil {
 				return err
 			}

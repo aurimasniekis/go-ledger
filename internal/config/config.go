@@ -25,19 +25,66 @@ const Prefix = "LEDGER_"
 // marks a value that may only come from the environment (or a *_file key),
 // enum lists the allowed values.
 type Config struct {
-	HTTP      HTTP      `cfg:"http"`
-	Database  Database  `cfg:"database"`
-	Log       Log       `cfg:"log"`
-	Reporting Reporting `cfg:"reporting"`
-	KEK       KEK       `cfg:"kek"`
-	Events    Events    `cfg:"events"`
-	Banking   Banking   `cfg:"banking"`
-	Rates     Rates     `cfg:"rates"`
-	Merchants Merchants `cfg:"merchants"`
-	Auth      Auth      `cfg:"auth"`
-	MCP       MCP       `cfg:"mcp"`
-	Decisions Decisions `cfg:"decisions"`
-	Alerts    Alerts    `cfg:"alerts"`
+	HTTP       HTTP       `cfg:"http"`
+	Database   Database   `cfg:"database"`
+	Log        Log        `cfg:"log"`
+	Reporting  Reporting  `cfg:"reporting"`
+	KEK        KEK        `cfg:"kek"`
+	Events     Events     `cfg:"events"`
+	Banking    Banking    `cfg:"banking"`
+	Rates      Rates      `cfg:"rates"`
+	Merchants  Merchants  `cfg:"merchants"`
+	Auth       Auth       `cfg:"auth"`
+	MCP        MCP        `cfg:"mcp"`
+	Decisions  Decisions  `cfg:"decisions"`
+	Alerts     Alerts     `cfg:"alerts"`
+	Assistant  Assistant  `cfg:"assistant"`
+	Learning   Learning   `cfg:"learning"`
+	Appearance Appearance `cfg:"appearance"`
+}
+
+// Assistant configures the assistant that names and sorts transactions
+// (ADR-0122). Nothing is sent while it is off, or without a stored consent.
+type Assistant struct {
+	Enabled          bool            `cfg:"enabled" default:"false" desc:"Let the assistant name and sort transactions. Off by default. It runs Claude Code, which Ledger downloads (about 340 MB) into claude/ beside the database when the assistant is switched on, and sends the bank's text, amount and date of transactions with the names of your categories, labels and merchants to Anthropic. It starts only with a credential and after you agreed to exactly what is sent; balances and account numbers are never sent."`
+	Credential       string          `cfg:"credential" default:"api_key" enum:"api_key,oauth_token" desc:"Which credential the assistant uses: api_key (assistant.api_key) or oauth_token (the long-lived token of a Claude account, assistant.oauth_token). Only the chosen one is passed on."`
+	APIKey           string          `cfg:"api_key" secret:"true" desc:"Anthropic API key for the assistant. Secret: environment only, never in the YAML file and never a flag; it can also be written (never read) through the settings API, where it is sealed with the key-encryption key. Set this or api_key_file. Passed only to the assistant's program and never logged."`
+	APIKeyFile       string          `cfg:"api_key_file" desc:"Path of a file with the assistant's API key (trailing newlines ignored). Alternative to the api_key variable. Read at startup; never logged."`
+	OAuthToken       string          `cfg:"oauth_token" secret:"true" desc:"Long-lived token of your own Claude account, made with claude setup-token, for assistant.credential oauth_token. Secret: environment only, never in the YAML file and never a flag, and never written through the settings API: Ledger neither asks for it nor stores it. Set this or oauth_token_file. Passed only to the assistant's program and never logged."`
+	OAuthTokenFile   string          `cfg:"oauth_token_file" desc:"Path of a file with the long-lived token of your Claude account (trailing newlines ignored). Alternative to the oauth_token variable. Read at startup; never logged."`
+	Model            string          `cfg:"model" default:"claude-opus-5-6" desc:"Claude model the assistant uses, as Anthropic names it. A smaller model costs less and makes more mistakes; the limits hold for every model."`
+	Schedule         string          `cfg:"schedule" default:"after_refresh" enum:"after_refresh,on_request" desc:"When the assistant runs: after_refresh, after each bank refresh that brought transactions, or on_request, only when you start it."`
+	SendCounterparty bool            `cfg:"send_counterparty" default:"false" desc:"Also send the bank's separate field with the name of the other party, which can be a person. The bank's text is sent either way and can hold a name too, mostly in transfers: see skip_transfers."`
+	SkipTransfers    bool            `cfg:"skip_transfers" default:"false" desc:"Leave transfers out: marked or recognised transfers between your accounts, and every payment where the bank names another party that Ledger does not know as a merchant. They are not sent and keep the shortened bank text until you or a rule sort them."`
+	ProgramPath      string          `cfg:"program_path" desc:"Path of a Claude Code program that is already on this machine, instead of downloading it. It must be the version Ledger is built for. Empty means Ledger downloads it and checks it against a checksum built into Ledger."`
+	Allow            AssistantAllow  `cfg:"allow"`
+	Limits           AssistantLimits `cfg:"limits"`
+}
+
+// AssistantAllow says what the assistant may do. What is off is not asked for
+// and refused when answered.
+type AssistantAllow struct {
+	Titles      bool `cfg:"titles" default:"true" desc:"Let the assistant write readable titles and branches. The bank's text always stays beside them."`
+	Categories  bool `cfg:"categories" default:"true" desc:"Let the assistant choose a category and labels from yours. What you or a rule set always stays."`
+	NewLabels   bool `cfg:"new_labels" default:"true" desc:"Let the assistant create labels, at most three in a run. Needs assistant.allow.categories."`
+	Merchants   bool `cfg:"merchants" default:"true" desc:"Let the assistant name the merchant and add merchants that are new."`
+	Commitments bool `cfg:"commitments" default:"true" desc:"Let the assistant suggest which commitment a payment belongs to and propose new ones. It never marks anything paid."`
+}
+
+// AssistantLimits stop a run. Amounts are US dollars, as Claude Code reports
+// them; with a Claude account's token they are an estimate, not a bill.
+type AssistantLimits struct {
+	Batch       int           `cfg:"batch" default:"20" desc:"Most transactions the assistant reads in one session (1 to 20)."`
+	Turns       int           `cfg:"turns" default:"12" desc:"Most turns of one session (2 to 50)."`
+	SessionTime time.Duration `cfg:"session_time" default:"5m" desc:"Longest time of one session (30s to 30m)."`
+	SessionCost string        `cfg:"session_cost" default:"0.50" desc:"Most one session may cost, in US dollars as reported by Claude Code: a decimal such as 0.50 (0.01 to 100)."`
+	Daily       int           `cfg:"daily" default:"400" desc:"Most transactions the assistant reads in one day, in the reporting time zone (1 to 100000). A run over old transactions counts too."`
+	MonthlyCost string        `cfg:"monthly_cost" default:"10.00" desc:"Most the assistant may cost in one calendar month, in US dollars as reported by Claude Code: a decimal such as 10.00 (0.01 to 10000)."`
+}
+
+// Learning configures what a person's corrections teach (ADR-0123).
+type Learning struct {
+	Mode string `cfg:"mode" default:"automatic" enum:"automatic,ask,off" desc:"What happens when you set the category of a transaction whose merchant is known: automatic makes a sorting rule for later payments and tells you, with an undo; ask only offers it; off does neither."`
 }
 
 // Alerts configures the alert detectors and the channels that carry a newly
@@ -181,6 +228,19 @@ type Rates struct {
 // offline; the remote source is off and none is approved.
 type Merchants struct {
 	Enrichment MerchantEnrichment `cfg:"enrichment"`
+	Logos      MerchantLogos      `cfg:"logos"`
+}
+
+// MerchantLogos configures company logos from logo.dev (ADR-0121).
+type MerchantLogos struct {
+	Enabled    bool   `cfg:"enabled" default:"false" desc:"Get the logos of merchants that have a website from logo.dev. Off by default. Ledger's server asks for each website once (again after 90 days or on request), stores the picture and serves it itself, so the browser never contacts logo.dev. Only the website's name (shop.example) and your key are sent: never a transaction, an amount or a merchant's name. Needs api_key; without one nothing is asked."`
+	APIKey     string `cfg:"api_key" secret:"true" desc:"Secret key of your logo.dev account (it starts with sk_; a publishable pk_ key does not work). Secret: environment only, never in the YAML file and never a flag; it can also be written (never read) through the settings API, where it is sealed with the key-encryption key. Set this or api_key_file. Sent only to api.logo.dev and never logged."`
+	APIKeyFile string `cfg:"api_key_file" desc:"Path of a file with the logo.dev secret key (trailing newlines ignored). Alternative to the api_key variable. The file is read at startup and the key is never logged."`
+}
+
+// Appearance configures how the UI looks.
+type Appearance struct {
+	Icons bool `cfg:"icons" default:"true" desc:"Show icons for categories and labels. Their drawings come from the public Iconify service, asked by your browser: it learns the names of the icons shown and your address, nothing about your money. false keeps the browser from contacting it (the page's content policy forbids it too) and tiles show a letter. A runtime setting (the appearance group of the settings API): it applies to the next page load."`
 }
 
 // MerchantEnrichment configures the lookups that identify a merchant from bank text.

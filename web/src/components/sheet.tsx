@@ -31,6 +31,7 @@ export function SheetContent({
   footerClassName,
   form,
   locked,
+  actions,
   onEscapeKeyDown,
   ...props
 }: {
@@ -41,6 +42,8 @@ export function SheetContent({
   footerClassName?: string
   /** No close button, while something runs that closing cannot stop. The owner ignores onOpenChange meanwhile. */
   locked?: boolean
+  /** Beside the title, before the close button. */
+  actions?: ReactNode
   form?: Omit<ComponentProps<'form'>, 'children' | 'className'>
 } & Omit<ComponentProps<typeof DialogPrimitive.Content>, 'title' | 'form'>) {
   const content = (
@@ -99,6 +102,7 @@ export function SheetContent({
               <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
             )}
           </div>
+          {actions}
           {!locked && (
             <DialogPrimitive.Close
               aria-label="Close"

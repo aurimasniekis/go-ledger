@@ -37,13 +37,13 @@ export function useAllDefinitions(kind: Kind, archived?: 'true' | 'false', enabl
 }
 
 export const getDefinition = (k: Kind, id: string) => apiFetch<Definition>(`${base(k)}/${enc(id)}`)
-export const createDefinition = (k: Kind, body: { name: string; parent_id?: string | null }) => apiFetch<Definition>(base(k), { method: 'POST', json: body })
-export const patchDefinition = (k: Kind, d: Definition, patch: { name?: string; parent_id?: string | null }) =>
+export const createDefinition = (k: Kind, body: { name: string; parent_id?: string | null; color?: string; icon?: string | null }) => apiFetch<Definition>(base(k), { method: 'POST', json: body })
+export const patchDefinition = (k: Kind, d: Definition, patch: { name?: string; parent_id?: string | null; color?: string; icon?: string | null }) =>
   apiFetch<Definition>(`${base(k)}/${enc(d.id)}`, { method: 'PATCH', headers: ifMatch(d), json: patch })
 export const archiveDefinition = (k: Kind, d: Definition, archive: boolean) =>
   apiFetch<Definition>(`${base(k)}/${enc(d.id)}/${archive ? 'archive' : 'unarchive'}`, { method: 'POST', headers: ifMatch(d), json: {} })
 export const deleteDefinition = (k: Kind, d: Definition, reassignTo?: string) =>
-  apiFetch<{ reassigned: number }>(`${base(k)}/${enc(d.id)}${reassignTo ? `?reassign_to=${enc(reassignTo)}` : ''}`, { method: 'DELETE', headers: ifMatch(d) })
+  apiFetch<{ reassigned: number; sorting_rules?: number }>(`${base(k)}/${enc(d.id)}${reassignTo ? `?reassign_to=${enc(reassignTo)}` : ''}`, { method: 'DELETE', headers: ifMatch(d) })
 
 /** The commitments and accounts in a bucket. An archived bucket keeps its members. */
 export function useBucketMembers(bucketId: string | undefined, enabled = true) {

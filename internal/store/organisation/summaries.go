@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -74,13 +75,12 @@ func (s *Store) AssignmentIDs(ctx context.Context, t organisation.ObjectType, id
 	}
 	out := make(map[string]organisation.Assignments, len(ids))
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		for _, id := range ids {
-			obj := organisation.ObjectRef{Type: t, ID: id}
-			e, err := loadEffective(ctx, tx, obj)
-			if err != nil {
-				return err
-			}
-			a := organisation.Assignments{Object: obj}
+		all, err := loadEffectives(ctx, tx, t, ids)
+		if err != nil {
+			return err
+		}
+		for id, e := range all {
+			a := organisation.Assignments{Object: organisation.ObjectRef{Type: t, ID: id}}
 			if c := e.category; c != nil {
 				a.Category = &organisation.CategoryAssignment{Origin: c.origin}
 				if c.categoryID.Valid {
@@ -102,34 +102,136 @@ func (s *Store) AssignmentIDs(ctx context.Context, t organisation.ObjectType, id
 	return out, err
 }
 
-// Summaries implements [organisation.Store]. A transaction's effective
-// organisation follows the pending rows it superseded, so transactions are
-// read one by one (as [Store.Categories] does); every other object type is
-// read in three queries for the whole batch.
-func (s *Store) Summaries(ctx context.Context, t organisation.ObjectType, ids []string) (map[string]organisation.Summary, error) {
+// Assigned implements [organisation.Store].
+func (s *Store) Assigned(ctx context.Context, t organisation.ObjectType, ids []string) (map[string]organisation.Assignments, error) {
 	if !t.Valid() {
 		return nil, fieldErr("object_type", "unknown object type")
 	}
-	out := map[string]organisation.Summary{}
+	if len(ids) == 0 {
+		return map[string]organisation.Assignments{}, nil
+	}
+	var out map[string]organisation.Assignments
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
+		out, err = readAssigned(ctx, tx, t, ids)
+		return err
+	})
+	return out, err
+}
+
+// readAssigned is the category and labels that hold for each object of type t
+// in ids (without its buckets), in six queries however many there are.
+func readAssigned(ctx context.Context, tx *sql.Tx, t organisation.ObjectType, ids []string) (map[string]organisation.Assignments, error) {
+	all, err := loadEffectives(ctx, tx, t, ids)
+	if err != nil {
+		return nil, err
+	}
+	var catIDs, labelIDs []string
+	for _, e := range all {
+		if e.category != nil && e.category.categoryID.Valid {
+			catIDs = append(catIDs, e.category.categoryID.V)
+		}
+		labelIDs = append(labelIDs, e.order...)
+	}
+	cats, err := definitions(ctx, tx, organisation.KindCategory, catIDs)
+	if err != nil {
+		return nil, err
+	}
+	var parentIDs []string
+	for _, d := range cats {
+		if d.ParentID != nil {
+			parentIDs = append(parentIDs, *d.ParentID)
+		}
+	}
+	parents, err := definitions(ctx, tx, organisation.KindCategory, parentIDs)
+	if err != nil {
+		return nil, err
+	}
+	for id, d := range cats {
+		if d.ParentID != nil {
+			d.ParentName = parents[*d.ParentID].Name
+			cats[id] = d
+		}
+	}
+	labels, err := definitions(ctx, tx, organisation.KindLabel, labelIDs)
+	if err != nil {
+		return nil, err
+	}
+	byName := func(a, b organisation.LabelAssignment) int {
+		return strings.Compare(organisation.NameKey(a.Label.Name), organisation.NameKey(b.Label.Name))
+	}
+	out := make(map[string]organisation.Assignments, len(all))
+	for id, e := range all {
+		a := organisation.Assignments{Object: organisation.ObjectRef{Type: t, ID: id}}
+		if c := e.category; c != nil {
+			a.Category = &organisation.CategoryAssignment{Origin: c.origin, Source: c.source, By: c.by, At: c.at, Inherited: c.inherited}
+			if c.categoryID.Valid {
+				d, ok := cats[c.categoryID.V]
+				if !ok {
+					return nil, fmt.Errorf("organisation: category %s is assigned but missing", c.categoryID.V)
+				}
+				a.Category.Category = &d
+			}
+		}
+		for _, lid := range e.order {
+			r := e.labels[lid]
+			d, ok := labels[lid]
+			if !ok {
+				return nil, fmt.Errorf("organisation: label %s is assigned but missing", lid)
+			}
+			la := organisation.LabelAssignment{Label: d, Origin: r.origin, Source: r.source, By: r.by, At: r.at, Removed: r.removed, Inherited: r.inherited}
+			if r.removed {
+				a.Removed = append(a.Removed, la)
+			} else {
+				a.Labels = append(a.Labels, la)
+			}
+		}
+		slices.SortFunc(a.Labels, byName)
+		slices.SortFunc(a.Removed, byName)
+		out[id] = a
+	}
+	return out, nil
+}
+
+// definitions returns the definitions of kind k in ids, by ID, in one query.
+func definitions(ctx context.Context, tx *sql.Tx, k organisation.Kind, ids []string) (map[string]organisation.Definition, error) {
+	out := map[string]organisation.Definition{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if t == organisation.ObjectTransaction {
-			for _, id := range ids {
-				a, err := readAssignments(ctx, tx, organisation.ObjectRef{Type: t, ID: id})
-				if err != nil {
-					return err
-				}
-				if sum := summaryOf(a); sum.Category != nil || len(sum.Labels) > 0 {
-					out[id] = sum
-				}
-			}
-			return nil
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	list, err := jsonIDs(slices.Compact(ids))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, defSelect(k)+" WHERE id IN (SELECT value FROM json_each(?))", list)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		d, err := scanDef(k, rows)
+		if err != nil {
+			return nil, err
 		}
-		return s.summariesBatch(ctx, tx, t, ids, out)
-	})
-	return out, err
+		out[d.ID] = d
+	}
+	return out, rows.Err()
+}
+
+// Summaries implements [organisation.Store].
+func (s *Store) Summaries(ctx context.Context, t organisation.ObjectType, ids []string) (map[string]organisation.Summary, error) {
+	all, err := s.Assigned(ctx, t, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]organisation.Summary{}
+	for id, a := range all {
+		if sum := summaryOf(a); sum.Category != nil || len(sum.Labels) > 0 {
+			out[id] = sum
+		}
+	}
+	return out, nil
 }
 
 func summaryOf(a organisation.Assignments) organisation.Summary {
@@ -142,92 +244,4 @@ func summaryOf(a organisation.Assignments) organisation.Summary {
 		sum.Labels = append(sum.Labels, l.Label)
 	}
 	return sum
-}
-
-func (s *Store) summariesBatch(ctx context.Context, tx *sql.Tx, t organisation.ObjectType, ids []string, out map[string]organisation.Summary) error {
-	list, err := jsonIDs(ids)
-	if err != nil {
-		return err
-	}
-	pairs := func(q string) (map[string][]string, error) {
-		rows, err := tx.QueryContext(ctx, q, string(t), list)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = rows.Close() }()
-		m := map[string][]string{}
-		for rows.Next() {
-			var obj, def string
-			if err := rows.Scan(&obj, &def); err != nil {
-				return nil, err
-			}
-			m[obj] = append(m[obj], def)
-		}
-		return m, rows.Err()
-	}
-	cats, err := pairs("SELECT object_id, category_id FROM category_assignments WHERE object_type = ? AND category_id IS NOT NULL AND object_id IN (SELECT value FROM json_each(?))")
-	if err != nil {
-		return err
-	}
-	labels, err := pairs("SELECT object_id, label_id FROM label_assignments WHERE object_type = ? AND removed = 0 AND object_id IN (SELECT value FROM json_each(?)) ORDER BY label_id")
-	if err != nil {
-		return err
-	}
-	defs := func(k organisation.Kind, byObj map[string][]string) (map[string]organisation.Definition, error) {
-		var want []string
-		for _, ds := range byObj {
-			want = append(want, ds...)
-		}
-		slices.Sort(want)
-		want = slices.Compact(want)
-		m := map[string]organisation.Definition{}
-		if len(want) == 0 {
-			return m, nil
-		}
-		dl, err := jsonIDs(want)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := tx.QueryContext(ctx, defSelect(k)+" WHERE id IN (SELECT value FROM json_each(?))", dl)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			d, err := scanDef(k, rows)
-			if err != nil {
-				return nil, err
-			}
-			m[d.ID] = d
-		}
-		return m, rows.Err()
-	}
-	catDefs, err := defs(organisation.KindCategory, cats)
-	if err != nil {
-		return err
-	}
-	labelDefs, err := defs(organisation.KindLabel, labels)
-	if err != nil {
-		return err
-	}
-	for obj, cs := range cats {
-		if d, ok := catDefs[cs[0]]; ok {
-			sum := out[obj]
-			sum.Category = &d
-			out[obj] = sum
-		}
-	}
-	for obj, ls := range labels {
-		sum := out[obj]
-		for _, id := range ls {
-			if d, ok := labelDefs[id]; ok {
-				sum.Labels = append(sum.Labels, d)
-			}
-		}
-		slices.SortFunc(sum.Labels, func(a, b organisation.Definition) int {
-			return strings.Compare(organisation.NameKey(a.Name), organisation.NameKey(b.Name))
-		})
-		out[obj] = sum
-	}
-	return nil
 }

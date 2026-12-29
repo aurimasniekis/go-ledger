@@ -1,6 +1,7 @@
 package ledgerclient
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -328,6 +329,35 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"BankTransactionCounts", reflect.TypeFor[BankTransactionCounts](), ref("TransactionCounts"), false},
 		{"BankConsentStart", reflect.TypeFor[BankConsentStart](), ref("BankConsentStart"), false},
 		{"BankConnectionPurgePreview", reflect.TypeFor[BankConnectionPurgePreview](), ref("BankConnectionPurgePreview"), false},
+		{"SortingMatch", reflect.TypeFor[SortingMatch](), ref("SortingMatch"), true},
+		{"SortingSet", reflect.TypeFor[SortingSet](), ref("SortingSet"), true},
+		{"SortingRuleFields", reflect.TypeFor[SortingRuleFields](), ref("SortingRuleFields"), false},
+		{"SortingRule", reflect.TypeFor[SortingRule](), ref("SortingRule"), false},
+		{"SortingRuleRef", reflect.TypeFor[SortingRuleRef](), ref("SortingRuleRef"), false},
+		{"SortingRuleProposal", reflect.TypeFor[SortingRuleProposal](), ref("SortingRuleProposal"), false},
+		{"SortingLimit", reflect.TypeFor[SortingLimit](), ref("SortingLimit"), false},
+		{"SortingRounderLimit", reflect.TypeFor[SortingRounderLimit](), ref("SortingRounderLimit"), false},
+		{"SortedTransaction", reflect.TypeFor[SortedTransaction](), ref("SortedTransaction"), false},
+		{"SortingTried", reflect.TypeFor[SortingTried](), ref("SortingTried"), false},
+		{"SortingPreview", reflect.TypeFor[SortingPreview](), ref("SortingPreview"), false},
+		{"SortingRun", reflect.TypeFor[SortingRun](), ref("SortingRun"), false},
+		{"SortingChangeValue", reflect.TypeFor[SortingChangeValue](), ref("SortingChangeValue"), false},
+		{"SortingChange", reflect.TypeFor[SortingChange](), ref("SortingChange"), false},
+		{"SortingUndo", reflect.TypeFor[SortingUndo](), ref("SortingUndo"), false},
+		{"SortingResult", reflect.TypeFor[SortingResult](), ref("SortingResult"), false},
+		{"SortingResults", reflect.TypeFor[SortingResults](), ref("SortingResults"), false},
+		{"Assistant", reflect.TypeFor[Assistant](), ref("Assistant"), false},
+		{"AssistantTerms", reflect.TypeFor[AssistantTerms](), ref("AssistantTerms"), false},
+		{"AssistantOption", reflect.TypeFor[AssistantOption](), ref("AssistantOption"), false},
+		{"OpenQuestion", reflect.TypeFor[OpenQuestion](), ref("AssistantQuestion"), false},
+		{"Remembered", reflect.TypeFor[Remembered](), ref("Remembered"), false},
+		{"SortingRuleChange", reflect.TypeFor[SortingRuleChange](), func() node {
+			// version is sent as If-Match.
+			s := maps.Clone(ref("SortingRulePatch"))
+			s["properties"] = maps.Clone(s["properties"].(node))
+			delete(s["properties"].(node), "version")
+			return s
+		}(), true},
 		{"BankConnectionPurge", reflect.TypeFor[BankConnectionPurge](), ref("BankConnectionPurge"), false},
 		{"BankPurgeInstitution", reflect.TypeFor[BankPurgeInstitution](), get(ref("BankConnectionPurge"), "properties", "institution").(node), false},
 		{"BankPurgeDeleted", reflect.TypeFor[BankPurgeDeleted](), ref("BankPurgeDeleted"), false},
@@ -380,6 +410,16 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"CashFlowExcluded", reflect.TypeFor[CashFlowExcluded](), get(ref("CashFlowCurrency"), "properties", "excluded").(node), false},
 		{"CashFlowCoverage", reflect.TypeFor[CashFlowCoverage](), get(ref("CashFlowCurrency"), "properties", "coverage").(node), false},
 		{"TransferMark", reflect.TypeFor[TransferMark](), ref("TransferMark"), false},
+		{"TransactionPresentation", reflect.TypeFor[TransactionPresentation](), ref("TransactionPresentation"), false},
+		{"TransactionPresented", reflect.TypeFor[TransactionPresented](), ref("TransactionPresented"), false},
+		{"ShownText", reflect.TypeFor[ShownText](), ref("ShownText"), false},
+		{"ShownMerchant", reflect.TypeFor[ShownMerchant](), get(ref("TransactionPresentation"), "properties", "merchant", "oneOf").([]any)[0].(node), false},
+		{"ShownCategory", reflect.TypeFor[ShownCategory](), get(ref("TransactionPresentation"), "properties", "category", "oneOf").([]any)[0].(node), false},
+		{"ShownLabel", reflect.TypeFor[ShownLabel](), get(ref("TransactionPresentation"), "properties", "labels", "items").(node), false},
+		{"FeeLink", reflect.TypeFor[FeeLink](), get(ref("TransactionPresentation"), "properties", "fee_of", "oneOf").([]any)[0].(node), false},
+		{"AssistantQuestion", reflect.TypeFor[AssistantQuestion](), get(ref("TransactionPresentation"), "properties", "question", "oneOf").([]any)[0].(node), false},
+		{"MerchantLogo", reflect.TypeFor[MerchantLogo](), ref("MerchantLogo"), false},
+		{"Appearance", reflect.TypeFor[Appearance](), get(ref("Principal"), "properties", "appearance").(node), false},
 	}
 	// Match action bodies also allow "version"; the client sends it as If-Match.
 	for path, typ := range map[string]reflect.Type{
@@ -457,6 +497,7 @@ func TestEnumsMatchSchemas(t *testing.T) {
 	check("PaymentStatus", PaymentPaid, PaymentPartiallyPaid, PaymentUpcoming, PaymentDue, PaymentOverdue, PaymentNotRecorded, PaymentCancelled)
 	check("OverrideStatus", OverridePaid, OverrideUnpaid)
 	check("TransferMarkValue", TransferMarkOwn, TransferMarkNotOwn)
+	check("TransactionKind", TransactionPurchase, TransactionRefund, TransactionFee, TransactionCash, TransactionOwnTransfer, TransactionTransfer, TransactionIncome, TransactionInterest)
 	check("MatchState", MatchSuggested, MatchConfirmed, MatchRejected, MatchReversed)
 	check("MatchOrigin", OriginAutoRule, OriginModel, OriginUser)
 	check("MatchingRuleRunOutcome", RuleRunComplete, RuleRunIncomplete, RuleRunFailed)

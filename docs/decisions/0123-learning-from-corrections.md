@@ -54,7 +54,10 @@ depend on the amount: at a filling station a small payment is a snack and a larg
 ## Consequences
 
 - Merging two merchants moves their rules; if that makes a conflict, the merge says so and changes nothing.
-- Deleting a category, label or merchant that a rule uses is refused with the rule named.
+- Deleting a category or label that a rule uses is refused with the rules named, unless a replacement is given
+  (`reassign_to`). Its rules then move to the replacement in the same transaction with a new version, and one that then
+  says the same as another is removed. If that makes a conflict, the other rule is named and nothing changes.
+- Deleting a merchant that a rule uses is refused with the rules named: merging moves them.
 - Two text rules with different words can still match one payment. That is not refused; the order above decides, and the
   preview shows it.
 - Matching rules (ADR-0072) stay as they are, for payment matching only.

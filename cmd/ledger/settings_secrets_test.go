@@ -157,7 +157,7 @@ func TestSettingsIntegrationsGroupsNeedTheirOwnGrantOnly(t *testing.T) {
 	for _, it := range list["items"].([]any) {
 		groups = append(groups, it.(map[string]any)["group"].(string))
 	}
-	if strings.Join(groups, ",") != "merchant_enrichment,pulse" {
+	if strings.Join(groups, ",") != "merchant_enrichment,pulse,assistant,logos" {
 		t.Errorf("integrations:read list: %v", groups)
 	}
 	// The write path: an empty patch passes the grant check; a sensitive
@@ -185,7 +185,7 @@ func TestSettingsIntegrationsGroupsNeedTheirOwnGrantOnly(t *testing.T) {
 	}
 	_, list, _ = f.settingsCall("GET", "/api/v1/settings", "", "", sr)
 	for _, it := range list["items"].([]any) {
-		if g := it.(map[string]any)["group"]; g == "pulse" || g == "merchant_enrichment" {
+		if g := it.(map[string]any)["group"]; g == "pulse" || g == "merchant_enrichment" || g == "assistant" {
 			t.Errorf("settings:read list shows %v", g)
 		}
 	}

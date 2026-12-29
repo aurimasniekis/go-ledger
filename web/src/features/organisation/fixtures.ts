@@ -5,7 +5,7 @@ export const id = (n: string) => '01JD3Y4C8V9M2Q7W5R6T0XZ' + n.padEnd(3, '0').sl
 
 /** A definition as the list and the read give it (ADR-0105): unused unless over says so. */
 export function def(kind: Kind, n: string, name: string, over: Partial<ListedDefinition> = {}): ListedDefinition {
-  return { id: id(n), kind, name, parent_id: null, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now, used_by: 0, ...over }
+  return { id: id(n), kind, name, parent_id: null, color: 'slate', icon: null, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now, used_by: 0, ...over }
 }
 
 const by = { kind: 'user', user_id: id('USR'), via: 'session' } as const

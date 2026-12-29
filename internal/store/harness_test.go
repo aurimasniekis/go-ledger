@@ -131,6 +131,29 @@ func upgradeFixture(t *testing.T, fx fixture, known []Migration) *DB {
 // fixtureChecks holds data assertions for fixtures of the real schema, by
 // fixture file name. Add one whenever a migration moves or reshapes data.
 var fixtureChecks = map[string]func(t *testing.T, db *DB){
+	// Migration 0048 gives existing categories and labels a color in turn and
+	// rebuilds the merchant aliases: each is still there, and nothing is said
+	// about any transaction yet. Migration 0051 rebuilds the alerts.
+	"0047_purge_reference_indexes.sql": func(t *testing.T, db *DB) {
+		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			for q, want := range map[string]int{
+				"SELECT count(*) FROM categories WHERE icon IS NULL AND color <> 'slate'": 2,
+				"SELECT count(DISTINCT color) FROM categories":                            2,
+				"SELECT count(*) FROM labels WHERE color = 'red'":                         1,
+				"SELECT count(*) FROM merchant_aliases WHERE origin = 'upgrade'":          3,
+				"SELECT count(*) FROM transaction_details":                                0,
+				"SELECT count(*) FROM alerts WHERE state = 'open' AND version = 1":        1,
+			} {
+				if n := queryInt(t, tx, q); n != want {
+					t.Errorf("%s = %d after the migrations, want %d", q, n, want)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 	// Migration 0047 indexes the references to a bank transaction: the filed
 	// transaction keeps its category.
 	"0046_removed_versions.sql": func(t *testing.T, db *DB) {

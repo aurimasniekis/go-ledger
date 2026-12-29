@@ -98,6 +98,7 @@ export const admin = (grants = ALL_GRANTS): Principal => ({
   display_name: null,
   password_changed_at: now,
   reporting: { timezone: 'UTC', currency: null, today: '2026-11-30' },
+  appearance: { icons: false },
 })
 export const vocab: GrantVocabulary = {
   resources: [

@@ -129,6 +129,12 @@ type Definition struct {
 	// ParentID is a category's parent; nil for a top-level category, a label
 	// or a bucket.
 	ParentID *string
+	// ParentName is the parent's name where [Store.Assigned] filled it in.
+	ParentName string
+	// Color and Icon are how a category or label looks (ADR-0121); a bucket
+	// has neither. Icon is an Iconify name or nil.
+	Color Color
+	Icon  *string
 	// ArchivedAt is when the definition was archived; nil while active.
 	ArchivedAt *time.Time
 	Version    int64
@@ -144,6 +150,11 @@ type Fields struct {
 	Name string
 	// ParentID makes a category a child of another (categories only).
 	ParentID *string
+	// Color of a category or label. Empty: a new one gets the least used
+	// color, an existing one keeps its own.
+	Color Color
+	// Icon of a category or label, an Iconify name; nil is none.
+	Icon *string
 }
 
 // NormalizeName collapses runs of white space and trims the ends.
@@ -183,6 +194,20 @@ func (f Fields) Validate(k Kind) []commitments.FieldError {
 		errs = append(errs, commitments.FieldError{Field: "parent_id", Message: "only a category has a parent"})
 	} else if f.ParentID != nil && !resource.ValidID(*f.ParentID) {
 		errs = append(errs, commitments.FieldError{Field: "parent_id", Message: "parent_id must be an identifier"})
+	}
+	switch {
+	case f.Color == "":
+	case !k.HasLook():
+		errs = append(errs, commitments.FieldError{Field: "color", Message: "only a category or a label has a color"})
+	case !f.Color.Valid():
+		errs = append(errs, commitments.FieldError{Field: "color", Message: "color must be one of the palette's names"})
+	}
+	switch {
+	case f.Icon == nil:
+	case !k.HasLook():
+		errs = append(errs, commitments.FieldError{Field: "icon", Message: "only a category or a label has an icon"})
+	case !ValidIcon(*f.Icon):
+		errs = append(errs, commitments.FieldError{Field: "icon", Message: "icon must be an Iconify name such as mdi:basket"})
 	}
 	return errs
 }
@@ -354,6 +379,9 @@ func (r AutomaticResult) Changed() bool { return r.CategoryApplied || len(r.Labe
 type DeleteResult struct {
 	// Reassigned is how many assignments moved to the replacement.
 	Reassigned int
+	// Rules is how many sorting rules moved to it, with those that were then
+	// removed because another one says the same.
+	Rules int
 }
 
 // Errors of the organisation store (beyond resource.ErrNotFound and
@@ -388,12 +416,26 @@ var (
 	ErrObjectArchived = errors.New("the merchant is archived or merged: nothing new is assigned to it")
 )
 
-// InUseError means a definition is still assigned and no replacement was
-// named.
-type InUseError struct{ Assignments int }
+// InUseError means a definition is still assigned or used by sorting rules and
+// no replacement was named.
+type InUseError struct {
+	Assignments int
+	RuleIDs     []string
+}
 
 func (e *InUseError) Error() string {
-	return fmt.Sprintf("the definition is assigned %d times: archive it instead, or name a replacement (reassign_to)", e.Assignments)
+	var uses []string
+	if e.Assignments > 0 {
+		uses = append(uses, fmt.Sprintf("assigned %d times", e.Assignments))
+	}
+	switch n := len(e.RuleIDs); n {
+	case 0:
+	case 1:
+		uses = append(uses, "used by 1 sorting rule")
+	default:
+		uses = append(uses, fmt.Sprintf("used by %d sorting rules", n))
+	}
+	return "the definition is " + strings.Join(uses, " and ") + ": archive it instead, or name a replacement (reassign_to)"
 }
 
 // Store is the persistence of definitions and assignments.
@@ -439,11 +481,18 @@ type Store interface {
 	// superseded). An object with none, or whose person chose none, is
 	// absent; so is an ID of no object. It backs the category of list items.
 	Categories(ctx context.Context, t ObjectType, ids []string) (map[string]Definition, error)
+	// WithCategory returns the IDs of the objects of type t that have an
+	// effective category, sorted: the complement backs the filter for
+	// transactions without one.
+	WithCategory(ctx context.Context, t ObjectType) ([]string, error)
+	// Assigned returns what is assigned to each object of type t in ids, by ID,
+	// as [Store.Get] reports it but without buckets, in a fixed number of
+	// queries. An ID of no object has nothing.
+	Assigned(ctx context.Context, t ObjectType, ids []string) (map[string]Assignments, error)
 	// Summaries returns the effective category and labels of each object of
 	// type t in ids, by ID, as [Store.Get] reports them (removed labels left
-	// out). An object with neither is absent. For a merchant, an account or a
-	// commitment it reads the whole batch in a fixed number of queries
-	// (ADR-0105).
+	// out). An object with neither is absent. It reads the whole batch in a
+	// fixed number of queries (ADR-0105).
 	Summaries(ctx context.Context, t ObjectType, ids []string) (map[string]Summary, error)
 	// UsedBy counts the assignments of each definition of kind k in ids, as
 	// [Store.DeleteDefinition] counts them before refusing a delete: category

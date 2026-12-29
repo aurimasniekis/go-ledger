@@ -183,17 +183,20 @@ type transactionJSON struct {
 	PossibleOwnTransfer bool                         `json:"possible_own_transfer"`
 	// Category is the effective category (organisation), null when none or
 	// when the caller lacks organisation:read (CategoryRedacted says so).
-	Category         *categoryRefJSON     `json:"category"`
-	CategoryRedacted bool                 `json:"category_redacted"`
-	Links            transactionLinksJSON `json:"links"`
+	Category         *categoryRefJSON `json:"category"`
+	CategoryRedacted bool             `json:"category_redacted"`
+	// Presentation is how the transaction is shown (ADR-0121), kept apart
+	// from the bank's members above.
+	Presentation presentationJSON     `json:"presentation"`
+	Links        transactionLinksJSON `json:"links"`
 }
 
 // transactionView is what a caller may see of a transaction besides the
 // bank fact: the grants that reveal bank text, matches and categories, and
-// the categories read for the page.
+// how each transaction of the page is shown.
 type transactionView struct {
 	bankText, matches, categories bool
-	categoryOf                    map[string]organisation.Definition
+	shown                         map[banking.TransactionID]presentationJSON
 }
 
 func toTransactionJSON(rec banking.TransactionRecord, accounts map[banking.AccountID]bankconnect.AccountView, v transactionView) transactionJSON {
@@ -240,8 +243,9 @@ func toTransactionJSON(rec banking.TransactionRecord, accounts map[banking.Accou
 	}
 	out.PossibleOwnTransfer = rec.PossibleOwnTransfer
 	out.CategoryRedacted = !v.categories
-	if d, ok := v.categoryOf[string(t.ID)]; ok && v.categories {
-		out.Category = &categoryRefJSON{ID: d.ID, Name: d.Name}
+	out.Presentation = v.shown[t.ID]
+	if c := out.Presentation.Category; c != nil {
+		out.Category = &categoryRefJSON{ID: c.ID, Name: c.Name}
 	}
 	return out
 }
@@ -353,7 +357,17 @@ var (
 			}
 			return nil
 		}},
-		"category_id": orgFilterSpecs["category_id"],
+		"category_id": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+			if v != "none" && !resource.ValidID(v) {
+				return errors.New("category_id must be a category identifier, or none for transactions without one")
+			}
+			return nil
+		}},
+		"label_id":    orgFilterSpecs["label_id"],
+		"kind":        presentationFilterSpecs["kind"],
+		"reading":     presentationFilterSpecs["reading"],
+		"origin":      presentationFilterSpecs["origin"],
+		"counted":     presentationFilterSpecs["counted"],
 		"merchant_id": {Ops: []FilterOp{OpEq}, Check: checkID("merchant_id must be a merchant identifier")},
 		// The search text is bank text: messages never repeat it.
 		"q": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
@@ -448,7 +462,7 @@ func versionPtr(v int64) *int64 {
 	return &v
 }
 
-func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader, org organisation.Store, mer merchants.EntityStore, now func() time.Time) {
+func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader, org organisation.Store, mer merchants.EntityStore, show presenter, now func() time.Time) {
 	purposes, _ := facts.(banking.AccountPurposeStore)
 	if now == nil {
 		now = time.Now
@@ -969,7 +983,23 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 				return tq, false, Internal(errors.New("httpapi: the merchant_id filter has no merchant store"))
 			}
 		}
-		ids, active, err := selectOrganised(r, org, organisation.ObjectTransaction, q.Filter("category_id", OpEq), nil)
+		if none, err := show.filters(r, q, &tq); err != nil || none {
+			return tq, none, err
+		}
+		if err := show.search(r, &tq); err != nil {
+			return tq, false, err
+		}
+		categories, without := splitCategoryNone(q.Filter("category_id", OpEq))
+		labels := q.Filter("label_id", OpEq)
+		if without {
+			// "none" is what has a category taken away from everything; with
+			// categories beside it, theirs stay in.
+			if tq.NotIDs, err = categorised(r, org, categories); err != nil {
+				return tq, false, err
+			}
+			categories = nil
+		}
+		ids, active, err := selectOrganised(r, org, organisation.ObjectTransaction, categories, labels)
 		if err != nil {
 			return tq, false, err
 		}
@@ -1007,15 +1037,12 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		v := transactionView{bankText: bankText(r), matches: matchesVisible(r)}
 		p, _ := authz.FromContext(r.Context())
 		v.categories = p.Allows(grantOrganisationRead)
-		if !v.categories || org == nil || len(recs) == 0 {
-			return v, nil
-		}
-		ids := make([]string, len(recs))
+		ts, ids := make([]banking.Transaction, len(recs)), make([]banking.TransactionID, len(recs))
 		for i, rec := range recs {
-			ids[i] = string(rec.ID)
+			ts[i], ids[i] = rec.Transaction, rec.ID
 		}
 		var err error
-		v.categoryOf, err = org.Categories(r.Context(), organisation.ObjectTransaction, ids)
+		v.shown, err = show.present(r.Context(), p, ts, ids)
 		return v, err
 	}
 
