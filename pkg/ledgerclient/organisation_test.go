@@ -60,6 +60,8 @@ func TestOrganisationRequestShape(t *testing.T) {
 	must(err)
 	_, err = c.RemoveObjectLabel(ctx, "account", "a-1", "l-7")
 	must(err)
+	_, err = c.RestoreObjectLabel(ctx, "transaction", "t-1", "l-7")
+	must(err)
 
 	want := []string{
 		"GET /api/v1/labels ?archived=false&name%5Bprefix%5D=ta if-match= null",
@@ -77,6 +79,7 @@ func TestOrganisationRequestShape(t *testing.T) {
 		"DELETE /api/v1/organisation/commitment/c-1/category ? if-match= null",
 		"PUT /api/v1/organisation/account/a-1/labels/l-7 ? if-match= null",
 		"DELETE /api/v1/organisation/account/a-1/labels/l-7 ? if-match= null",
+		"PUT /api/v1/organisation/transaction/t-1/labels/l-7 ?restore=true if-match= null",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("%d requests, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))

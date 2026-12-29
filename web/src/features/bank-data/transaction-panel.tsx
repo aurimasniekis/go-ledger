@@ -403,6 +403,7 @@ export function TransactionPanel({
   editing: Editing | null
   onEdit: (e: Editing) => void
 }) {
+  useGhost() // the payee hides its amounts in Ghost mode
   const q = useTransaction(id, placeholder)
   const bank = useApplicationOff()
   const me = useMe()
@@ -751,6 +752,7 @@ function KindLine({ t, canWrite, edits }: { t: BankTransaction; canWrite: boolea
 
 /** One transaction by its title, read when the list has not given it. */
 function OtherTransaction({ id }: { id: string }) {
+  useGhost() // the payee's title hides its amounts in Ghost mode
   const q = useTransaction(id)
   return (
     <Link to="/transactions/$id" params={{ id }} search={(s) => s} replace resetScroll={false} className="inline-flex min-w-0 flex-wrap items-baseline gap-x-2 font-medium text-link underline-offset-4 hover:underline">
@@ -853,19 +855,19 @@ function HowSorted({ t, canWrite, edits }: { t: BankTransaction; canWrite: boole
   )
 }
 
-/** The bank's own words, as they came. In Ghost mode the amounts in them are dots too. */
+/** The bank's own words, as they came. In Ghost mode every number but a date is dots: a bank writes amounts in many ways. */
 function BankText({ t }: { t: BankTransaction }) {
   if (!t.counterparty && !t.description) return <p className="text-small text-muted-foreground">The bank gave no text.</p>
   return (
     <div className="space-y-1 font-mono text-xs leading-5 [overflow-wrap:anywhere]" data-testid="bank-text">
       {t.counterparty && (
         <p>
-          <TextWithAmounts text={t.counterparty} />
+          <TextWithAmounts text={t.counterparty} every />
         </p>
       )}
       {t.description && (
         <p>
-          <TextWithAmounts text={t.description} />
+          <TextWithAmounts text={t.description} every />
         </p>
       )}
     </div>

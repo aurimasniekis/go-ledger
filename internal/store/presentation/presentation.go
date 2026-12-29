@@ -403,25 +403,30 @@ func (s *Store) Set(ctx context.Context, actor audit.Actor, id string, f present
 
 // automaticBefore returns the last value a rule or the assistant gave a field
 // that was not undone, from the history of the sorting runs (ADR-0122), or
-// none. Resetting a person's value brings it back.
+// none. Resetting a person's value brings it back. A run that was undone as a
+// whole gives nothing, also where its undo left a person's value alone.
 func automaticBefore(ctx context.Context, tx *sql.Tx, id, field string) (value, source string, o organisation.Origin, ok bool, err error) {
-	var raw, kind string
-	err = tx.QueryRowContext(ctx, "SELECT c.after_value, c.source, r.kind FROM sorting_changes c JOIN sorting_runs r ON r.id = c.run_id"+
-		" WHERE c.transaction_id = ? AND c.field = ? AND c.undone = 0 ORDER BY r.started_at DESC, r.id DESC LIMIT 1", id, field).Scan(&raw, &source, &kind)
+	var raw string
+	err = tx.QueryRowContext(ctx, "SELECT c.after_value FROM sorting_changes c JOIN sorting_runs r ON r.id = c.run_id"+
+		" WHERE c.transaction_id = ? AND c.field = ? AND c.undone = 0 AND r.undone_at IS NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1", id, field).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", "", false, nil
 	}
 	if err != nil {
 		return "", "", "", false, err
 	}
-	o = organisation.OriginRule
-	if kind == "assistant" {
-		o = organisation.OriginModel
+	var after []struct {
+		Value  string
+		Origin organisation.Origin
+		Source string
 	}
-	if json.Unmarshal([]byte(raw), &value) != nil || value == "" {
+	if err := json.Unmarshal([]byte(raw), &after); err != nil {
+		return "", "", "", false, fmt.Errorf("presentation: reading the sorting history: %w", err)
+	}
+	if len(after) == 0 || after[0].Value == "" {
 		return "", "", "", false, nil
 	}
-	return value, source, o, true, nil
+	return after[0].Value, after[0].Source, after[0].Origin, true, nil
 }
 
 // undoChanges marks an automatic value as taken back, so that no later run

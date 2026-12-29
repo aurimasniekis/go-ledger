@@ -9,7 +9,8 @@
 //
 // Output: <name>-hero-light.webp and -dark for the landscape crops (1440x900 at 2x, not clipped; from the top of the page, or from the frame element where a screen has one), <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { createRequire } from 'node:module'
@@ -34,6 +35,8 @@ const AxeBuilder = axeModule.default?.default ?? axeModule.default ?? axeModule.
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
 const violations = []
 const { JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } = await import(pathToFileURL(join(root, 'web/e2e/journey-data.mjs')).href)
+// The invented shops, categories, icons and logos of the browser tests.
+const { CATEGORIES, GROUPS, LABELS, LOGOS, ROWS, SHOPS, iconify } = await import(pathToFileURL(join(root, 'web/e2e/readable-shops.mjs')).href)
 
 // Its own ports, clear of every port playwright.config.ts uses (18080-18111). The management listener is the ledger port + 10.
 const LEDGER_PORT = 18121
@@ -47,8 +50,23 @@ const balanceDate = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10)
 // The journey server makes its throwaway database in the temporary directory; pointing that at a directory of this script's own tells
 // seed() where the database is (it backdates two commitments, see there).
 const scratch = mkdtempSync(join(tmpdir(), 'ledger-shots-'))
+// The payments of the browser tests, moved so that the newest is today's, as the bank reports them. A title names no month: it would
+// be the wrong one on another day.
+const shift = Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(ROWS[0][1])
+const payments = ROWS.map(([key, date, shop, title, category, labels, amount, , , kind, branch, bank]) => ({
+  key, shop, category, labels, kind, branch, bank, amount, title: title.replace(/, (November|December)$/, ''), date: new Date(Date.parse(date) + shift).toISOString().slice(0, 10),
+}))
+const bankFile = join(scratch, 'bank.json')
+writeFileSync(bankFile, JSON.stringify(payments.map((p) => {
+  const party = { name: p.shop ? SHOPS[p.shop] : p.title }
+  const credit = !p.amount.startsWith('-')
+  return {
+    entry_reference: 'shots-' + p.key, transaction_amount: { currency: 'EUR', amount: p.amount.replace('-', '') }, credit_debit_indicator: credit ? 'CRDT' : 'DBIT', status: 'BOOK',
+    booking_date: p.date, value_date: p.date, ...(credit ? { debtor: party } : { creditor: party }), remittance_information: [p.bank],
+  }
+})))
 const server = spawn('node', [join(root, 'web/e2e/journey-server.mjs'), bin], {
-  env: { ...process.env, TMPDIR: scratch, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT), JOURNEY_BALANCE_DATE: balanceDate },
+  env: { ...process.env, TMPDIR: scratch, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT), JOURNEY_BALANCE_DATE: balanceDate, JOURNEY_BANK_FILE: bankFile },
   stdio: 'inherit',
 })
 let stopping = false
@@ -95,8 +113,8 @@ const screens = [
   { name: 'commitments', path: '/commitments?show=all', ready: (p) => p.getByRole('main').getByRole('link', { name: 'Rent', exact: true }) },
   { name: 'commitment-new', path: '/commitments/new', ready: (p) => p.getByLabel('Name', { exact: true }) },
   { name: 'accounts', path: '/accounts', ready: (p) => p.getByRole('main').getByTestId('account-row').first() },
-  // open: the transactions crop selects the newest row, so the DetailPanel beside the list is in the picture (ADR-0098).
-  { name: 'transactions', path: '/transactions', ready: (p) => p.locator('tr[data-transaction-id]').first(), open: async (p) => { await p.locator('tr[data-transaction-id]').first().click(); await expect(p.getByTestId('transaction-panel')).toBeVisible(); await p.waitForLoadState('networkidle') } },
+  // open: the transactions crop selects a payment with a logo, a category and a label, so the DetailPanel beside the list is in the picture (ADR-0098).
+  { name: 'transactions', path: '/transactions', ready: (p) => p.locator('tr[data-transaction-id]').first(), open: async (p) => { await p.locator('tr[data-transaction-id]').getByRole('link', { name: 'Fuel at Voltra' }).click(); await expect(p.getByTestId('transaction-panel')).toBeVisible(); await p.waitForLoadState('networkidle'); await p.evaluate(() => window.scrollTo(0, 0)) } },
   { name: 'connections', path: '/connections', ready: (p) => p.getByRole('article', { name: 'Example Bank' }) },
   { name: 'merchants', path: '/merchants', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'organisation', path: '/organisation', ready: (p) => p.getByRole('main').getByRole('heading').first() },
@@ -174,20 +192,84 @@ async function seed(page) {
   if (paid.status() !== 201) throw new Error('manual payment not recorded: ' + paid.status() + ' ' + (await paid.text()))
   const run = await page.request.post(base + '/api/v1/payment-matching/runs', { headers })
   if (run.status() !== 200) throw new Error('matching run failed: ' + run.status())
+  await sort(page, headers)
+}
+
+// Names and sorts the payments as a person would, through the API. Only the logos go straight into the throwaway database: Ledger
+// would ask logo.dev for them, and nothing here leaves the machine.
+async function sort(page, headers) {
+  const call = async (method, path, data) => {
+    const res = await page.request.fetch(base + '/api/v1' + path, { method, headers, data })
+    if (!res.ok()) throw new Error(method + ' ' + path + ': ' + res.status() + ' ' + (await res.text()))
+    return res.status() === 204 ? undefined : res.json()
+  }
+  const ids = {}
+  for (const [key, [name, icon, color, parent]] of Object.entries({ ...GROUPS, ...CATEGORIES })) ids[key] = (await call('POST', '/categories', { name, icon, color, ...(parent ? { parent_id: ids[parent] } : {}) })).id
+  const labels = {}
+  for (const [key, [name, icon, color]] of Object.entries(LABELS)) labels[key] = (await call('POST', '/labels', { name, icon, color })).id
+  const shops = {}
+  for (const [key, display_name] of Object.entries(SHOPS)) {
+    const made = await call('POST', '/merchants', { display_name })
+    const m = await page.request.patch(base + '/api/v1/merchants/' + made.id, { headers: { ...headers, 'If-Match': '"' + made.version + '"', 'Content-Type': 'application/merge-patch+json' }, data: JSON.stringify({ domain: key + '.example' }) })
+    if (!m.ok()) throw new Error('website not set: ' + m.status() + ' ' + (await m.text()))
+    shops[key] = made.id
+    // What is mostly bought there.
+    await call('PUT', '/organisation/merchant/' + made.id + '/category', { category_id: ids[payments.find((p) => p.shop === key).category] })
+  }
+  await storeLogos(shops)
+  const { items } = await call('GET', '/transactions?limit=200')
+  const at = (key) => {
+    const p = payments.find((x) => x.key === key)
+    const t = items.find((x) => x.description === p.bank)
+    if (!t) throw new Error('payment ' + key + ' was not imported')
+    return t.id
+  }
+  for (const p of payments) {
+    const id = at(p.key)
+    if (p.shop) await call('PUT', '/transactions/' + id + '/merchant/review', { decision: 'corrected', merchant_id: shops[p.shop] })
+    if (!p.category) continue
+    await call('PUT', '/transactions/' + id + '/details/title', { value: p.title })
+    if (p.branch) await call('PUT', '/transactions/' + id + '/details/branch', { value: p.branch })
+    await call('PUT', '/organisation/transaction/' + id + '/category', { category_id: ids[p.category] })
+    for (const l of p.labels) await call('PUT', '/organisation/transaction/' + id + '/labels/' + labels[l])
+  }
+  await call('PUT', '/transactions/' + at('t08') + '/fee-of', { payment_id: at('t07') })
+  for (const t of items) {
+    const category = { 'Example Landlord': 'home', 'Hosting Provider Ltd': 'servers', 'Example Shop Ltd': 'groceries' }[t.counterparty]
+    if (category) await call('PUT', '/organisation/transaction/' + t.id + '/category', { category_id: ids[category] })
+  }
+}
+
+async function storeLogos(shops) {
+  const db = openThrowaway()
+  try {
+    const put = db.prepare("INSERT INTO merchant_logos (merchant_id, status, domain, source, image, sha256, checked_at) VALUES (?, 'stored', ?, 'logo.dev', ?, ?, ?)")
+    for (const [key, id] of Object.entries(shops)) {
+      const image = await sharp(Buffer.from(LOGOS[key]), { density: 256 }).resize(128, 128).png().toBuffer()
+      put.run(id, key + '.example', image, createHash('sha256').update(image).digest('hex'), new Date().toISOString().replace('Z', '000000Z'))
+    }
+  } finally {
+    db.close()
+  }
 }
 
 // Sets the creation time of the given commitments in the journey server's database (the only database under scratch).
 function backdate(ids, createdAt) {
-  const dbs = readdirSync(scratch).filter((n) => n.startsWith('ledger-journey-'))
-  if (dbs.length !== 1) throw new Error('expected one journey database under the scratch directory, found ' + dbs.length)
-  const db = new DatabaseSync(join(scratch, dbs[0], 'ledger.db'))
+  const db = openThrowaway()
   try {
-    db.exec('PRAGMA busy_timeout = 5000')
     const update = db.prepare('UPDATE commitments SET created_at = ? WHERE id = ?')
     for (const id of ids) if (update.run(createdAt, id).changes !== 1) throw new Error('commitment ' + id + ' not found')
   } finally {
     db.close()
   }
+}
+
+function openThrowaway() {
+  const dbs = readdirSync(scratch).filter((n) => n.startsWith('ledger-journey-'))
+  if (dbs.length !== 1) throw new Error('expected one journey database under the scratch directory, found ' + dbs.length)
+  const db = new DatabaseSync(join(scratch, dbs[0], 'ledger.db'))
+  db.exec('PRAGMA busy_timeout = 5000')
+  return db
 }
 
 async function optimise(png, file) {
@@ -209,6 +291,8 @@ async function capture(theme, viewport, suffix, list, viewportOnly = false) {
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 2 })
   await context.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
   const page = await context.newPage()
+  // Icons are answered here: nothing is asked of Iconify.
+  await page.route('https://api.iconify.design/**', (r) => r.fulfill({ json: iconify(r.request().url()), headers: { 'Access-Control-Allow-Origin': '*' } }))
   let signedIn = false
   for (const s of list) {
     if (!s.signedOut && !signedIn) {

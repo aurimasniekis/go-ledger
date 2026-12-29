@@ -1,5 +1,6 @@
 // The Transactions screen's model (spec v2 6.3, ADR-0098): which filter pill is on, the words a row shows, and the day
 // groups of the phone feed. Nothing here touches an amount: every figure is the server's (ADR-0005).
+import { hideFigures } from '@/lib/format'
 import { isULID } from '@/lib/ulid'
 import { initials } from './accounts-model'
 import { NO_CATEGORY } from './address-ids'
@@ -67,9 +68,10 @@ type Named = Pick<BankTransaction, 'counterparty' | 'description' | 'bank_text_r
 
 /** What the row is about: its title, else the counterparty or the bank text, else honest words when the text is hidden or missing. */
 export function payee(t: Named): string {
-  if (t.presentation?.title) return t.presentation.title.value
+  const title = t.presentation?.title
+  if (title) return title.origin === 'fallback' ? hideFigures(title.value) : title.value
   if (t.bank_text_redacted) return 'Bank text hidden'
-  return t.counterparty || t.description || 'No bank text'
+  return hideFigures(t.counterparty || t.description || '') || 'No bank text'
 }
 
 /** The tile's letters: from the title, or "?" when there is no text to take them from. */
