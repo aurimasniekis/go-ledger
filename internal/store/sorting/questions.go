@@ -84,7 +84,7 @@ func nameOption(ctx context.Context, tx *sql.Tx, o *sorting.Option) error {
 // option with this place in the list, counted from 0. A category, a label or a
 // kind becomes the person's own value; a text changes nothing.
 func (s *Store) Answer(ctx context.Context, actor audit.Actor, transactionID string, option int) (sorting.Option, error) {
-	var asked string
+	var asked, name string
 	var opt sorting.Option
 	list, err := jsonIDs([]string{transactionID})
 	if err != nil {
@@ -113,7 +113,12 @@ func (s *Store) Answer(ctx context.Context, actor audit.Actor, transactionID str
 		return options[option], nil
 	}
 	if err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
-		opt, err = read(ctx, tx)
+		if opt, err = read(ctx, tx); err != nil {
+			return err
+		}
+		named := opt
+		err = nameOption(ctx, tx, &named)
+		name = named.Name
 		return err
 	}); err != nil {
 		return opt, err
@@ -160,6 +165,7 @@ func (s *Store) Answer(ctx context.Context, actor audit.Actor, transactionID str
 	default:
 		err = s.db.WriteTx(ctx, closeIt("text"))
 	}
+	opt.Name = name
 	return opt, err
 }
 

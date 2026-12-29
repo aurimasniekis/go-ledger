@@ -78,8 +78,8 @@ type ErrorBody struct {
 	// Reclassification is present on a reclassification_required (409) only.
 	Reclassification *Reclassification `json:"reclassification,omitempty"`
 	// SortingRules are the rules that stand in the way: the one that a
-	// sorting_rule_conflict (409) names, or those of a sorting_rule_in_use
-	// (409). Absent otherwise.
+	// sorting_rule_conflict (409) names, or those of a sorting_rule_in_use or a
+	// definition_in_use (409). Absent otherwise.
 	SortingRules []sortingRuleRef `json:"sorting_rules,omitempty"`
 }
 
@@ -127,7 +127,8 @@ type Error struct {
 	etagVersion int64
 	// Reclassification is sent with reclassification_required.
 	Reclassification *Reclassification
-	// sortingRules are sent with sorting_rule_conflict and sorting_rule_in_use.
+	// sortingRules are sent with sorting_rule_conflict, sorting_rule_in_use and
+	// definition_in_use.
 	sortingRules []sortingRuleRef
 	// Cause is logged, never sent.
 	Cause error

@@ -352,6 +352,16 @@ func Conflict(id string, f Fields, rules []Rule) (Rule, bool) {
 	return Rule{}, false
 }
 
+// Same reports whether two rules say the same: when, what and whether they are
+// on.
+func Same(a, b Fields) bool {
+	amount := func(x, y *money.Money) bool { return x == nil && y == nil || x != nil && y != nil && x.Equal(*y) }
+	x, y := a.Match, b.Match
+	return a.Enabled == b.Enabled && x.MerchantID == y.MerchantID && x.Words == y.Words && x.Direction == y.Direction &&
+		amount(x.AmountFrom, y.AmountFrom) && amount(x.AmountBelow, y.AmountBelow) &&
+		a.Set.CategoryID == b.Set.CategoryID && a.Set.Title == b.Set.Title && a.Set.MerchantID == b.Set.MerchantID && slices.Equal(a.Set.LabelIDs, b.Set.LabelIDs)
+}
+
 func contradict(a, b Fields) bool {
 	differ := func(x, y string) bool { return x != "" && y != "" && x != y }
 	if !differ(a.Set.CategoryID, b.Set.CategoryID) && !differ(a.Set.Title, b.Set.Title) && !differ(a.Set.MerchantID, b.Set.MerchantID) {

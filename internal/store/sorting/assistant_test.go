@@ -307,7 +307,7 @@ func TestQuestions(t *testing.T) {
 	if _, err := f.s.Answer(f.ctx, alice, booked, 2); err == nil {
 		t.Error("answered with an option that is not there")
 	}
-	if o, err := f.s.Answer(f.ctx, alice, booked, 1); err != nil || o.CategoryID != snacks {
+	if o, err := f.s.Answer(f.ctx, alice, booked, 1); err != nil || o.CategoryID != snacks || o.Name != "Snacks" {
 		t.Errorf("%+v %v", o, err)
 	}
 	if c := f.held(booked).Category; c.Value != snacks || c.Origin != organisation.OriginUser {

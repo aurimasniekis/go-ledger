@@ -265,8 +265,9 @@ function Side({ title, name, value, onPick, looks, items }: { title: React.React
 }
 
 /** Whether the limit fits what the person chose before, and what a rounder one would get wrong. */
-function LimitHint({ items, limit, currency, suggestion, onUse }: { items: TriedTransaction[]; limit: string; currency: string; suggestion: RuleStart['limit']; onUse: (v: string) => void }) {
-  if (items.length === 0) return null
+export function LimitHint({ items, limit, currency, suggestion, onUse }: { items: TriedTransaction[]; limit: string; currency: string; suggestion: RuleStart['limit']; onUse: (v: string) => void }) {
+  // Without a choice of the person's own there is nothing the limit could fit.
+  if (!items.some((i) => i.transaction.category_origin === 'user')) return null
   const wrong = items.filter((i) => i.differs).length
   const best = suggestion?.at.currency === currency ? suggestion : null
   const other = best && withCents(best.at.amount) !== withCents(limit)

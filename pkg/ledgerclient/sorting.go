@@ -203,6 +203,7 @@ type SortingResult struct {
 	RuleID         *string  `json:"rule_id"`
 	RunID          *string  `json:"run_id"`
 	SaidCategoryID *string  `json:"said_category_id"`
+	SaidBy         *string  `json:"said_by"`
 	NewMerchant    bool     `json:"new_merchant"`
 	NewLabelIDs    []string `json:"new_label_ids"`
 }

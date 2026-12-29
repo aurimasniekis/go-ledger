@@ -601,7 +601,13 @@ func sorted(st sorting.Stored, changes []changeRow, made map[string]bool) sortin
 	}
 	for _, c := range changes {
 		if c.field == sorting.FieldCategory && len(c.after) > 0 && st.Category.Origin == organisation.OriginUser && c.after[0].Value != st.Category.Value {
-			r.Said = c.after[0].Value
+			r.Said, r.SaidBy = c.after[0].Value, ""
+			switch {
+			case c.after[0].Origin == organisation.OriginModel:
+				r.SaidBy = sorting.ByAssistant
+			case strings.HasPrefix(c.source, "rule:"):
+				r.SaidBy = sorting.ByRule
+			}
 		}
 		if c.undone {
 			continue

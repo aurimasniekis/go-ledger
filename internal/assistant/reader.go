@@ -81,7 +81,6 @@ func Read(ctx context.Context, book Book, o Options, l Limits, most int, now fun
 		return res, errors.New("assistant: a run needs its limits")
 	}
 	given := map[string]bool{}
-	failures := 0
 	for res.Asked < most {
 		if ctx.Err() != nil {
 			res.Stop = CodeCanceled
@@ -125,11 +124,7 @@ func Read(ctx context.Context, book Book, o Options, l Limits, most int, now fun
 				res.Unsure++
 			}
 		}
-		if out.Code == CodeOK {
-			failures = 0
-			continue
-		}
-		if failures++; out.Code.stops() || failures > 1 {
+		if out.Code != CodeOK {
 			res.Stop = out.Code
 			if out.Code == CodeRateLimited || out.Code == CodeUnavailable {
 				res.Until = now().Add(pause)
@@ -141,15 +136,6 @@ func Read(ctx context.Context, book Book, o Options, l Limits, most int, now fun
 		}
 	}
 	return res, nil
-}
-
-// stops reports whether the next session would end the same way.
-func (c Code) stops() bool {
-	switch c {
-	case CodeLimitTurns, CodeLimitTime, CodeLimitCost, CodeProgramFailed:
-		return false
-	}
-	return true
 }
 
 func readBatch(ctx context.Context, book Book, o Options, b Batch, left int64) (Outcome, error) {

@@ -14,7 +14,7 @@ export interface Assistant {
   program: { version: string | null; state: string }
   /** Transactions nobody read: new ones came since the consent, old ones wait for a run. */
   waiting: { new: number; old: number }
-  /** Costs are US dollars, as Claude Code reports them. */
+  /** Transactions sent, repeats counted. Costs are US dollars, as Claude Code reports them; a session without a report counts as its maximum. */
   usage: { today: number; daily_limit: number; month: number; monthly_cost: string; monthly_cost_limit: string }
   run: SortingRun | null
 }
@@ -48,8 +48,9 @@ export interface SortingResult extends SortedTransaction {
   by: SortedBy
   rule_id: string | null
   run_id: string | null
-  /** What the assistant had said before the person chose. */
+  /** What a rule or the assistant had said before the person chose, and which of the two; null for a payment's commitment. */
   said_category_id: string | null
+  said_by: 'rule' | 'assistant' | null
   new_merchant: boolean
   new_label_ids: string[]
 }

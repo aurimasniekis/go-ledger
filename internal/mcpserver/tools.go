@@ -872,7 +872,7 @@ func organisationTools() []Tool {
 				Description: "Make an archived " + d.one + " usable again by the person, rules and models." + (map[bool]string{true: " A child category is unarchived after its parent.", false: ""})[isCat],
 				Schema:      object(map[string]any{"id": idArg(d.one), "version": versionArg(d.one)}, "id", "version")},
 			Tool{Name: "delete_" + d.one, Title: "Delete a " + d.one, Method: "DELETE", Path: item, Grant: grantOrganisationWrite, Kind: KindDestructive, IfMatchArg: "version",
-				Description: "Delete a " + d.one + " that nothing is assigned to. Prefer archive_" + d.one + ", which keeps history. One that is still assigned is refused (definition_in_use, with the count) unless reassign_to names an active " + d.one + " the assignments move to." + (map[bool]string{true: " A category with children is never deleted.", false: ""})[isCat],
+				Description: "Delete a " + d.one + " that nothing is assigned to. Prefer archive_" + d.one + ", which keeps history. One that is still assigned is refused (definition_in_use, with the count) unless reassign_to names an active " + d.one + " the assignments move to." + (map[bool]string{true: "", false: " Sorting rules that use it count as well and move along; one that then says the same as another is removed."})[d.one == string(organisation.KindBucket)] + (map[bool]string{true: " A category with children is never deleted.", false: ""})[isCat],
 				Schema: object(map[string]any{"id": idArg(d.one), "version": versionArg(d.one),
 					"reassign_to": withDescription(idArg("active "+d.one+" the assignments move to"), "The active "+d.one+" the assignments move to, in the same transaction.")}, "id", "version")},
 		)

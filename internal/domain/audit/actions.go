@@ -454,7 +454,7 @@ var Definitions = map[Action][]Field{
 	OrganisationDefinitionUpdated:    definitionFields(f("fields")),
 	OrganisationDefinitionArchived:   definitionFields(),
 	OrganisationDefinitionUnarchived: definitionFields(),
-	OrganisationDefinitionDeleted:    definitionFields(f("reassigned")),
+	OrganisationDefinitionDeleted:    definitionFields(f("reassigned"), f("sorting_rules")),
 	OrganisationAssignmentChanged: {f("kind", "category", "label", "bucket"), f("change", "set", "none", "reset", "added", "removed"),
 		f("origin", "user", "rule", "model"), f("from", "none", "user", "rule", "model"), f("via", matchVias...)},
 	OrganisationAutomaticApplied: {f("origin", "rule", "model"), f("category", "true", "false"), f("labels"), f("via", matchVias...)},

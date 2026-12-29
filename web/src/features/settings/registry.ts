@@ -122,7 +122,7 @@ export const GROUPS: GroupDef[] = [
       { name: 'allow.new_labels', label: 'Create labels', kind: 'bool', section: 'It may', sensitive: true, hint: 'Undoing a run removes those nobody uses.' },
       { name: 'allow.merchants', label: 'Add merchants', kind: 'bool', section: 'It may', sensitive: true, hint: 'One brand for all its branches.' },
       { name: 'allow.commitments', label: 'Suggest commitments', kind: 'bool', section: 'It may', sensitive: true, hint: 'It only suggests: a payment is confirmed by you or by the checks that always applied.' },
-      { name: 'send_counterparty', label: 'Send the other party’s name', kind: 'bool', section: 'What it is sent', sensitive: true, hint: 'With the end of the account number. Changing this asks for your agreement again.' },
+      { name: 'send_counterparty', label: 'Send the other party’s name', kind: 'bool', section: 'What it is sent', sensitive: true, hint: 'Changing this asks for your agreement again.' },
       { name: 'skip_transfers', label: 'Leave transfers out', kind: 'bool', section: 'What it is sent', sensitive: true, hint: 'Transfers between your accounts, and payments where the bank names a party that Ledger does not know as a merchant, are never sent.' },
       { name: 'limits.daily', label: 'Transactions a day', kind: 'int', section: 'Limits', sensitive: true, hint: 'At the limit it stops and says so. Later rows then keep a shortened bank text.' },
       { name: 'limits.monthly_cost', label: 'Cost a month (US dollars)', kind: 'text', section: 'Limits', sensitive: true, hint: 'As Claude Code reports it. Your bill from Anthropic counts.' },
