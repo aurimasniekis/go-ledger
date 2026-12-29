@@ -33,6 +33,7 @@ const PAGE_WORDS: Record<string, string[]> = {
   '/month': ['paid', 'overdue', 'upcoming', 'bills'],
   '/outlook': ['forecast', 'still due'],
   '/accounts': ['balances', 'savings', 'cards'],
+  '/spending': ['categories', 'budgets', 'charts', 'recurring costs'],
   '/transactions': ['payments', 'bank text', 'payee'],
   '/commitments': ['bills', 'subscriptions', 'recurring', 'rent'],
   '/matches': ['review', 'confirm', 'reject'],

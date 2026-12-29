@@ -4423,6 +4423,8 @@ paths:
         - $ref: "#/components/parameters/TransactionReading"
         - $ref: "#/components/parameters/TransactionOrigin"
         - $ref: "#/components/parameters/TransactionCounted"
+        - $ref: "#/components/parameters/TransactionSetApart"
+        - $ref: "#/components/parameters/TransactionCurrency"
         - $ref: "#/components/parameters/TransactionMerchant"
         - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
@@ -4472,6 +4474,8 @@ paths:
         - $ref: "#/components/parameters/TransactionReading"
         - $ref: "#/components/parameters/TransactionOrigin"
         - $ref: "#/components/parameters/TransactionCounted"
+        - $ref: "#/components/parameters/TransactionSetApart"
+        - $ref: "#/components/parameters/TransactionCurrency"
         - $ref: "#/components/parameters/TransactionMerchant"
         - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
@@ -9152,7 +9156,394 @@ paths:
                 $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/Error"
+  /spending:
+    get:
+      operationId: getSpending
+      x-ledger-access: connections:read
+      summary: Get what was spent, by category, label or merchant
+      description: |
+        Booked bank transactions of whole months, per currency, exact and never
+        converted or added across currencies (ADR-0124). It counts what GET
+        /cash-flow counts, on the same date, so for a month and currency the
+        top-level category lines, uncategorised and set_apart add up to its
+        money_out. A parent category's line includes its children's, which are
+        also listed. By category and merchant, cash withdrawals and payments
+        read as own transfers are set_apart instead of spent in a shop. By
+        label overlapping is true: a transaction can be in several lines, which
+        never add up to a total. A span of one month also carries days and
+        previous. Needs organisation:read as well; by merchant also
+        merchants:read.
+      tags: [spending]
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: "The first month, YYYY-MM; to when absent."
+          schema:
+            $ref: "#/components/schemas/YearMonth"
+        - name: to
+          in: query
+          required: false
+          description: "The last month, not after the current one; the current month when absent. At most 24 months from from."
+          schema:
+            $ref: "#/components/schemas/YearMonth"
+        - name: group_by
+          in: query
+          required: false
+          description: "category (default), label or merchant."
+          schema:
+            type: string
+            enum: [category, label, merchant]
+        - name: account_id
+          in: query
+          required: false
+          description: Only these accounts; repeatable.
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/ID"
+        - name: currency
+          in: query
+          required: false
+          description: "Only this currency."
+          schema:
+            $ref: "#/components/schemas/Currency"
+        - name: category_id
+          in: query
+          required: false
+          description: "Only what is in this category, its children included, or none for what has none. Payments set apart are then left out."
+          schema:
+            type: string
+        - name: label_id
+          in: query
+          required: false
+          description: "Only what carries this label, or none for what has none. Payments set apart are then left out."
+          schema:
+            type: string
+        - name: merchant_id
+          in: query
+          required: false
+          description: "Only what is of this merchant (needs merchants:read), or none for what has none. Payments set apart are then left out."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The spending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Spending"
+        default:
+          $ref: "#/components/responses/Error"
+  /budgets:
+    get:
+      operationId: listBudgets
+      x-ledger-access: organisation:read
+      summary: List budgets and how a month stands against them
+      description: |
+        A budget is a limit for a month, never money set aside or safe to
+        spend; nothing is carried over. standing and average_used need
+        connections:read as well and are null without it, and for a month
+        after the current one. totals add up the category budgets that are
+        inside no other budgeted category; label budgets overlap and are left
+        out.
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: month
+          in: query
+          required: false
+          description: "The month to judge, YYYY-MM; the current one when absent."
+          schema:
+            $ref: "#/components/schemas/YearMonth"
+      responses:
+        "200":
+          description: A page of budgets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetPage"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createBudget
+      x-ledger-access: organisation:write
+      summary: Make a budget for a category or a label
+      description: |
+        Name exactly one of category_id and label_id. One budget per category
+        or label and currency (409 conflict). A category or label with a budget
+        cannot be deleted until the budget is. Audited (budget.created).
+      tags: [spending]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewBudget"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+        default:
+          $ref: "#/components/responses/Error"
+  /budgets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getBudget
+      x-ledger-access: organisation:read
+      summary: Get a budget, judged for the current month
+      tags: [spending]
+      responses:
+        "200":
+          description: The budget.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateBudget
+      x-ledger-access: organisation:write
+      summary: Change or end a budget from a month on
+      description: |
+        The amount applies from from_month (default the current month) and
+        replaces later changes; earlier months keep theirs. null ends the
+        budget. The currency cannot change. Audited (budget.updated).
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/BudgetChange"
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BudgetChange"
+      responses:
+        "200":
+          description: The budget.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteBudget
+      x-ledger-access: organisation:write
+      summary: Remove a budget and its history
+      description: Audited (budget.deleted).
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /recurring-costs:
+    get:
+      operationId: getRecurringCosts
+      x-ledger-access: commitments:read
+      summary: Get what the commitments come to in twelve months
+      description: |
+        What the schedules of the recorded commitments come to in the current
+        month and the eleven after it, per currency, with a twelfth of it as
+        the average month. A forecast from the schedules, not a record of
+        payments. Grouping by category, label or bucket needs
+        organisation:read as well.
+      tags: [spending]
+      parameters:
+        - name: group_by
+          in: query
+          required: false
+          description: "kind (default), category, label or bucket."
+          schema:
+            type: string
+            enum: [kind, category, label, bucket]
+      responses:
+        "200":
+          description: The recurring costs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecurringCosts"
+        default:
+          $ref: "#/components/responses/Error"
+  /commitments/{id}/contract:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getCommitmentContract
+      x-ledger-access: commitments:read
+      summary: Get a commitment's contract and its figures
+      description: |
+        404 when the commitment has none. figures are worked out from the
+        commitment's occurrences and payments: paid, left, progress and the
+        calendar of payments. They are null when the commitment no longer has
+        an end date.
+      tags: [spending]
+      responses:
+        "200":
+          description: The contract.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentContract"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setCommitmentContract
+      x-ledger-access: commitments:write
+      summary: Set a commitment's contract
+      description: |
+        Replaces the whole contract. The commitment needs an end date; every
+        amount is in its currency. Without a contract yet, send no version;
+        otherwise If-Match or version (428 without). A contract never changes
+        an occurrence or a payment. Audited (contract.set).
+      tags: [spending]
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: The contract's version, when it exists.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommitmentContractInput"
+      responses:
+        "200":
+          description: The contract.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentContract"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteCommitmentContract
+      x-ledger-access: commitments:write
+      summary: Remove a commitment's contract
+      description: The commitment and its payments stay. Audited (contract.removed).
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /commitment-proposals:
+    get:
+      operationId: listCommitmentProposals
+      x-ledger-access: banking:read
+      summary: List series of payments that look like commitments
+      description: |
+        At least three payments to one payee in one currency (two when the
+        assistant proposed it), amounts within 10 %, a whole number of months
+        apart. Weekly series are not proposed. The first page looks for series
+        again, which records derived data and decides nothing. Needs
+        commitments:read as well.
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: state
+          in: query
+          required: false
+          description: "open (default), accepted or dismissed; repeatable."
+          schema:
+            type: string
+            enum: [open, accepted, dismissed]
+      responses:
+        "200":
+          description: A page of proposals, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentProposalPage"
+        default:
+          $ref: "#/components/responses/Error"
+  /commitment-proposals/{id}/accept:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: acceptCommitmentProposal
+      x-ledger-access: commitments:write
+      summary: Record that a proposal became a commitment
+      description: |
+        Create the commitment first (the proposal's draft fills it in), then
+        name it here. Needs banking:read as well. Audited
+        (commitment_proposal.accepted).
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptProposal"
+      responses:
+        "200":
+          description: The proposal.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentProposal"
+        default:
+          $ref: "#/components/responses/Error"
+  /commitment-proposals/{id}/dismiss:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: dismissCommitmentProposal
+      x-ledger-access: commitments:write
+      summary: Dismiss a proposal, so that it does not come back
+      description: Needs banking:read as well. Audited (commitment_proposal.dismissed).
+      tags: [spending]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The proposal.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentProposal"
+        default:
+          $ref: "#/components/responses/Error"
 tags:
+  - name: spending
+    description: What was spent, budgets, recurring costs, contracts and proposed commitments.
   - name: mcp
     description: Model Context Protocol server.
   - name: meta
@@ -9342,6 +9733,20 @@ components:
       description: Only transactions with a title, branch, kind, category or label that came from here (repeat for any of several). Needs the organisation:read grant as well.
       schema:
         $ref: "#/components/schemas/AssignmentOrigin"
+    TransactionSetApart:
+      name: set_apart
+      in: query
+      required: false
+      description: true lists cash and payments read as own transfers, which spending by category or merchant sets apart; false lists the others.
+      schema:
+        type: boolean
+    TransactionCurrency:
+      name: currency
+      in: query
+      required: false
+      description: Only amounts in this currency (ISO 4217).
+      schema:
+        type: string
     TransactionCounted:
       name: counted
       in: query
@@ -9417,6 +9822,370 @@ components:
       schema:
         type: string
   schemas:
+    SpendingLook:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { $ref: "#/components/schemas/ID" }
+        name: { type: string }
+        color: { type: string }
+        icon: { type: string }
+        logo_url: { type: string, description: A merchant's stored logo, served by Ledger; absent without one. }
+    SpendingMonth:
+      type: object
+      additionalProperties: false
+      required: [month, money_out, money_back, count, payments, average]
+      properties:
+        month: { $ref: "#/components/schemas/YearMonth" }
+        money_out: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money" }
+        count: { type: integer }
+        payments: { type: integer, description: The transactions of money_out. }
+        average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+    SpendingLine:
+      type: object
+      additionalProperties: false
+      required: [parent_id, money_out, money_back, count, payments, average, months, usual, change]
+      properties:
+        category: { $ref: "#/components/schemas/SpendingLook" }
+        label: { $ref: "#/components/schemas/SpendingLook" }
+        merchant: { $ref: "#/components/schemas/SpendingLook" }
+        kind: { type: string, enum: [cash, own_transfer] }
+        parent_id: { type: ["string", "null"] }
+        money_out: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money" }
+        count: { type: integer }
+        payments: { type: integer, description: The transactions of money_out. }
+        average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        months: { type: array, items: { $ref: "#/components/schemas/SpendingMonth" } }
+        usual: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        change:
+          description: The last month's money out against usual; same when within 12 percent or 5 units. Null without usual.
+          oneOf: [{ $ref: "#/components/schemas/SpendingChange" }, { type: "null" }]
+    SpendingDay:
+      type: object
+      additionalProperties: false
+      required: [date, money_out, total]
+      properties:
+        date: { $ref: "#/components/schemas/Date" }
+        money_out: { $ref: "#/components/schemas/Money" }
+        total: { $ref: "#/components/schemas/Money" }
+    SpendingChange:
+      type: object
+      additionalProperties: false
+      required: [direction, amount]
+      properties:
+        direction: { type: string, enum: [more, less, same] }
+        amount: { $ref: "#/components/schemas/Money" }
+    SpendingPrevious:
+      type: object
+      additionalProperties: false
+      required: [month, money_out, to_same_day, days, change]
+      properties:
+        month: { $ref: "#/components/schemas/YearMonth" }
+        money_out: { $ref: "#/components/schemas/Money" }
+        to_same_day: { $ref: "#/components/schemas/Money" }
+        change: { description: The compared month's money out against to_same_day., $ref: "#/components/schemas/SpendingChange" }
+        days: { type: array, items: { $ref: "#/components/schemas/SpendingDay" } }
+    SpendingCurrency:
+      type: object
+      additionalProperties: false
+      required: [currency, money_out, money_back, count, payments, average, months, lines, uncategorised, set_apart, possible_own_transfers]
+      properties:
+        currency: { $ref: "#/components/schemas/Currency" }
+        money_out: { $ref: "#/components/schemas/Money" }
+        money_back: { $ref: "#/components/schemas/Money" }
+        count: { type: integer }
+        payments: { type: integer, description: The transactions of money_out. }
+        average: { description: money_out divided by payments; null with none., oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        months: { type: array, items: { $ref: "#/components/schemas/SpendingMonth" } }
+        lines: { type: array, items: { $ref: "#/components/schemas/SpendingLine" } }
+        uncategorised: { $ref: "#/components/schemas/SpendingLine" }
+        set_apart: { type: array, items: { $ref: "#/components/schemas/SpendingLine" } }
+        possible_own_transfers: { type: integer }
+        days: { type: array, items: { $ref: "#/components/schemas/SpendingDay" } }
+        previous: { $ref: "#/components/schemas/SpendingPrevious" }
+    SpendingCoverage:
+      type: object
+      additionalProperties: false
+      required: [history_from, accounts, stale_accounts, accounts_with_short_history]
+      properties:
+        history_from: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+        accounts: { type: integer }
+        stale_accounts: { type: integer }
+        accounts_with_short_history: { type: integer }
+    Spending:
+      type: object
+      additionalProperties: false
+      required: [from, to, through, group_by, overlapping, currencies, coverage, notice]
+      properties:
+        from: { $ref: "#/components/schemas/YearMonth" }
+        to: { $ref: "#/components/schemas/YearMonth" }
+        through: { $ref: "#/components/schemas/Date" }
+        group_by: { type: string, enum: [category, label, merchant] }
+        overlapping: { type: boolean }
+        currencies: { type: array, items: { $ref: "#/components/schemas/SpendingCurrency" } }
+        coverage: { $ref: "#/components/schemas/SpendingCoverage" }
+        notice: { type: string }
+    BudgetAmount:
+      type: object
+      additionalProperties: false
+      required: [from_month, amount]
+      properties:
+        from_month: { $ref: "#/components/schemas/YearMonth" }
+        amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+    BudgetStanding:
+      type: object
+      additionalProperties: false
+      required: [used, left, state, days_passed, days]
+      properties:
+        used: { $ref: "#/components/schemas/Money" }
+        left: { $ref: "#/components/schemas/Money" }
+        state: { type: string, enum: [ok, near, over] }
+        days_passed: { type: integer }
+        days: { type: integer }
+    Budget:
+      type: object
+      additionalProperties: false
+      required: [id, category, label, currency, amounts, month, amount, standing, average_used, version, created_at, updated_at]
+      properties:
+        id: { $ref: "#/components/schemas/ID" }
+        category: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
+        label: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
+        currency: { $ref: "#/components/schemas/Currency" }
+        amounts: { type: array, items: { $ref: "#/components/schemas/BudgetAmount" } }
+        month: { $ref: "#/components/schemas/YearMonth" }
+        amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        standing: { oneOf: [{ $ref: "#/components/schemas/BudgetStanding" }, { type: "null" }] }
+        average_used: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    BudgetTotal:
+      type: object
+      additionalProperties: false
+      required: [currency, amount, used, left]
+      properties:
+        currency: { $ref: "#/components/schemas/Currency" }
+        amount: { $ref: "#/components/schemas/Money" }
+        used: { $ref: "#/components/schemas/Money" }
+        left: { $ref: "#/components/schemas/Money" }
+    BudgetPage:
+      type: object
+      additionalProperties: false
+      required: [month, items, next_cursor, totals, notice]
+      properties:
+        month: { $ref: "#/components/schemas/YearMonth" }
+        items: { type: array, items: { $ref: "#/components/schemas/Budget" } }
+        next_cursor: { type: ["string", "null"] }
+        totals: { type: array, items: { $ref: "#/components/schemas/BudgetTotal" } }
+        notice: { type: string }
+    NewBudget:
+      type: object
+      additionalProperties: false
+      required: [amount]
+      properties:
+        category_id: { $ref: "#/components/schemas/ID" }
+        label_id: { $ref: "#/components/schemas/ID" }
+        from_month: { $ref: "#/components/schemas/YearMonth" }
+        amount: { $ref: "#/components/schemas/Money" }
+    BudgetChange:
+      type: object
+      additionalProperties: false
+      required: [amount]
+      properties:
+        from_month: { $ref: "#/components/schemas/YearMonth" }
+        amount: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        version: { type: integer }
+    RecurringCost:
+      type: object
+      additionalProperties: false
+      required: [commitment_id, name, kind, amount, schedule, end_date, year, next_date]
+      properties:
+        commitment_id: { $ref: "#/components/schemas/ID" }
+        name: { type: string }
+        kind: { type: string }
+        amount: { $ref: "#/components/schemas/Money" }
+        schedule: { $ref: "#/components/schemas/Schedule" }
+        end_date: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+        year: { $ref: "#/components/schemas/Money" }
+        next_date: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+    RecurringGroup:
+      type: object
+      additionalProperties: false
+      required: [key, group, year, average_month, costs, share_permille]
+      properties:
+        share_permille: { type: ["integer", "null"], description: Thousandths of the year's total; null when groups overlap. }
+        key: { type: ["string", "null"] }
+        group: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
+        year: { $ref: "#/components/schemas/Money" }
+        average_month: { $ref: "#/components/schemas/Money" }
+        costs: { type: array, items: { $ref: "#/components/schemas/RecurringCost" } }
+    RecurringMonth:
+      type: object
+      additionalProperties: false
+      required: [month, monthly, less_often, less_often_commitments]
+      properties:
+        month: { $ref: "#/components/schemas/YearMonth" }
+        monthly: { $ref: "#/components/schemas/Money" }
+        less_often: { $ref: "#/components/schemas/Money" }
+        less_often_commitments: { type: array, items: { $ref: "#/components/schemas/ID" } }
+    RecurringCurrency:
+      type: object
+      additionalProperties: false
+      required: [currency, year, average_month, months, groups, upcoming]
+      properties:
+        currency: { $ref: "#/components/schemas/Currency" }
+        year: { $ref: "#/components/schemas/Money" }
+        average_month: { $ref: "#/components/schemas/Money" }
+        months: { type: array, items: { $ref: "#/components/schemas/RecurringMonth" } }
+        groups: { type: array, items: { $ref: "#/components/schemas/RecurringGroup" } }
+        upcoming: { description: The next three payments to fall due, of all commitments together (one commitment can be listed more than once), and their total; null when nothing falls due any more., oneOf: [{ $ref: "#/components/schemas/RecurringUpcoming" }, { type: "null" }] }
+    RecurringUpcoming:
+      type: object
+      additionalProperties: false
+      required: [total, items]
+      properties:
+        total: { $ref: "#/components/schemas/Money" }
+        items:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [commitment_id, name, date, amount]
+            properties:
+              commitment_id: { $ref: "#/components/schemas/ID" }
+              name: { type: string }
+              date: { $ref: "#/components/schemas/Date" }
+              amount: { $ref: "#/components/schemas/Money" }
+    RecurringCosts:
+      type: object
+      additionalProperties: false
+      required: [from, to, group_by, overlapping, currencies, notice]
+      properties:
+        from: { $ref: "#/components/schemas/YearMonth" }
+        to: { $ref: "#/components/schemas/YearMonth" }
+        group_by: { type: string, enum: [kind, category, label, bucket] }
+        overlapping: { type: boolean }
+        currencies: { type: array, items: { $ref: "#/components/schemas/RecurringCurrency" } }
+        notice: { type: string }
+    ContractPayment:
+      type: object
+      additionalProperties: false
+      required: [occurrence_id, month, date, amount, number, status, outstanding]
+      properties:
+        occurrence_id: { type: ["string", "null"] }
+        month: { $ref: "#/components/schemas/YearMonth" }
+        date: { $ref: "#/components/schemas/Date" }
+        amount: { $ref: "#/components/schemas/Money" }
+        number: { type: integer }
+        status: { type: string, enum: [paid, paid_before, open, to_come] }
+        outstanding: { $ref: "#/components/schemas/Money" }
+    ContractFigures:
+      type: object
+      additionalProperties: false
+      required: [paid, left, calculated_total, difference, progress_permille, paid_count, count, months_left, days_left, unrecorded, marked_without_amount, other_currency, payments, next]
+      properties:
+        paid: { $ref: "#/components/schemas/Money" }
+        left: { $ref: "#/components/schemas/Money" }
+        calculated_total: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        difference: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        progress_permille: { type: integer }
+        paid_count: { type: integer }
+        count: { type: integer }
+        months_left: { type: integer }
+        days_left: { type: integer }
+        unrecorded: { type: integer }
+        marked_without_amount: { type: integer }
+        other_currency: { type: integer }
+        payments: { type: array, items: { $ref: "#/components/schemas/ContractPayment" } }
+        next: { oneOf: [{ $ref: "#/components/schemas/ContractPayment" }, { type: "null" }] }
+    CommitmentContract:
+      type: object
+      additionalProperties: false
+      required: [commitment_id, kind, signed_on, paid_before_count, total, deposit, final, paid_before, version, created_at, updated_at, figures]
+      properties:
+        commitment_id: { $ref: "#/components/schemas/ID" }
+        kind: { type: string, enum: [lease, loan, installments, fixed_term] }
+        signed_on: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+        paid_before_count: { type: ["integer", "null"] }
+        total: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        deposit: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        final: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        paid_before: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        figures: { oneOf: [{ $ref: "#/components/schemas/ContractFigures" }, { type: "null" }] }
+    CommitmentContractInput:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [lease, loan, installments, fixed_term] }
+        signed_on: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+        paid_before_count: { type: ["integer", "null"], minimum: 1, maximum: 10000 }
+        total: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        deposit: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        final: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        paid_before: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        version: { type: integer }
+    ProposalPayment:
+      type: object
+      additionalProperties: false
+      required: [transaction_id, account_id, date, amount, description]
+      properties:
+        transaction_id: { $ref: "#/components/schemas/ID" }
+        account_id: { $ref: "#/components/schemas/ID" }
+        date: { $ref: "#/components/schemas/Date" }
+        amount: { $ref: "#/components/schemas/Money" }
+        description: { type: string }
+    ProposalDraft:
+      type: object
+      additionalProperties: false
+      required: [name, kind, amount, schedule, start_date]
+      properties:
+        name: { type: string }
+        kind: { type: string }
+        amount: { $ref: "#/components/schemas/Money" }
+        schedule: { $ref: "#/components/schemas/Schedule" }
+        start_date: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }] }
+    CommitmentProposal:
+      type: object
+      additionalProperties: false
+      required: [id, name, merchant, amount, every_months, looks_like, origin, state, commitment_id, payments, draft, version, created_at, updated_at]
+      properties:
+        id: { $ref: "#/components/schemas/ID" }
+        name: { type: string }
+        merchant: { oneOf: [{ $ref: "#/components/schemas/SpendingLook" }, { type: "null" }] }
+        amount: { $ref: "#/components/schemas/Money" }
+        every_months: { type: integer }
+        looks_like: { type: string, enum: [subscription, service, contract] }
+        origin: { type: string, enum: [rule, model] }
+        state: { type: string, enum: [open, accepted, dismissed] }
+        commitment_id: { type: ["string", "null"] }
+        payments: { type: array, items: { $ref: "#/components/schemas/ProposalPayment" } }
+        draft: { $ref: "#/components/schemas/ProposalDraft" }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CommitmentProposalPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, notice]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CommitmentProposal" } }
+        next_cursor: { type: ["string", "null"] }
+        notice: { type: string }
+    AcceptProposal:
+      type: object
+      additionalProperties: false
+      required: [commitment_id]
+      properties:
+        commitment_id: { $ref: "#/components/schemas/ID" }
+        version: { type: integer }
     CommitmentKind:
       type: string
       enum: [service, server, domain, subscription, debt_repayment]

@@ -7,6 +7,7 @@ export const CATEGORIES: Record<string, Look>
 export const LABELS: Record<string, Look>
 export const SHOPS: Record<string, string>
 export const ROWS: Row[]
+export const ICONS: Record<string, string>
 export const LOGOS: Record<string, string>
 /** What api.iconify.design answers for the icons of these tables. */
 export function iconify(address: string): object

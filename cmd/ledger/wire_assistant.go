@@ -25,11 +25,12 @@ const assistantReason = "the assistant read the payment as this commitment"
 // wireAssistant builds what sorts transactions: the rules and the assistant
 // (ADR-0122, ADR-0123). Nothing runs before the first Sort. Its work ends with
 // base; stop ends the subscription to the settings and the program's files.
-func wireAssistant(base context.Context, st *sortingstore.Store, svc *settings.Service, databasePath string, suggested matches.Store, facts *bankfacts.Store, log *slog.Logger) (s *sorter.Service, stop func()) {
+func wireAssistant(base context.Context, st *sortingstore.Store, svc *settings.Service, databasePath string, suggested matches.Store, facts *bankfacts.Store, propose func(context.Context, assistant.Proposal) error, log *slog.Logger) (s *sorter.Service, stop func()) {
 	program := assistant.NewProgram(assistant.ProgramOptions{Dir: filepath.Join(filepath.Dir(databasePath), programDir), Log: log})
 	s = sorter.New(base, sorter.Options{
 		Store: st, Program: program, Jobs: jobs.NewDirect(log), Log: log,
 		Settings: func() sorter.Settings { return sorterSettings(svc.Snapshot()) },
+		Propose:  propose,
 		Suggest: func(ctx context.Context, transactionID, occurrenceID string) error {
 			t, err := facts.Transaction(ctx, banking.TransactionID(transactionID))
 			if err != nil {

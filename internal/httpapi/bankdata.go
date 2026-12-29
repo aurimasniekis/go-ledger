@@ -368,6 +368,8 @@ var (
 		"reading":     presentationFilterSpecs["reading"],
 		"origin":      presentationFilterSpecs["origin"],
 		"counted":     presentationFilterSpecs["counted"],
+		"set_apart":   presentationFilterSpecs["set_apart"],
+		"currency":    presentationFilterSpecs["currency"],
 		"merchant_id": {Ops: []FilterOp{OpEq}, Check: checkID("merchant_id must be a merchant identifier")},
 		// The search text is bank text: messages never repeat it.
 		"q": {Ops: []FilterOp{OpEq}, Check: func(v string) error {

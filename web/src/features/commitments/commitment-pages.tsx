@@ -30,6 +30,8 @@ import { commitmentKey, createCommitment, deleteCommitment, getCommitment, patch
 import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, type FormValues } from './form-model'
 import { kindLabel, type Commitment } from './types'
 import { PageHeader } from '@/components/page-header'
+import { acceptProposal, proposalsKey, useProposals } from '@/features/spending/api'
+import type { Proposal } from '@/features/spending/types'
 import { PageState } from '@/components/page-state'
 import { Section } from '@/components/card'
 import { cn } from '@/lib/utils'
@@ -52,8 +54,26 @@ function Trail() {
   )
 }
 
-export function NewCommitmentPage() {
+/** A proposed series as the form's values: everything stays editable, and nothing is saved until the person saves. */
+const proposed = (p: Proposal): FormValues => ({
+  ...emptyValues(),
+  name: p.draft.name,
+  kind: p.draft.kind as FormValues['kind'],
+  amount: p.draft.amount.amount,
+  currency: p.draft.amount.currency,
+  frequency: p.draft.schedule.frequency,
+  interval: p.draft.schedule.frequency === 'monthly' ? String(p.draft.schedule.interval) : '1',
+  month: p.draft.schedule.frequency === 'annual' ? String(p.draft.schedule.month) : '1',
+  day: String(p.draft.schedule.day),
+  startDate: p.draft.start_date ?? '',
+})
+
+export function NewCommitmentPage({ proposal: proposalId, contract }: { proposal?: string; contract?: boolean }) {
   const me = useMe()
+  const proposals = useProposals(!!proposalId && holds(me.data?.grants, 'banking:read'))
+  const proposal = proposals.data?.items.find((p) => p.id === proposalId)
+  // The form takes its values when it mounts, so it waits for the proposal it is filled from.
+  const waiting = !!proposalId && !proposals.isFetched && (me.data === undefined || holds(me.data.grants, 'banking:read'))
   const unread = useUnread(me, 'your permissions')
   const nav = useNavigate()
   const qc = useQueryClient()
@@ -81,9 +101,24 @@ export function NewCommitmentPage() {
               <Unread query={me} label="your permissions" held={HELD_FORM} />
             </div>
           )}
+          {proposalId && !waiting && !proposal && (
+            <p role="status" className="mb-3 text-small">
+              That proposal is no longer open, so the form starts empty.
+            </p>
+          )}
+          {proposal && (
+            <p role="status" className="mb-3 text-small text-muted-foreground">
+              Filled in from {proposal.payments.length} payments in your transactions. Check it before you save{contract ? '; the contract comes next' : ''}.
+            </p>
+          )}
+          {waiting ? (
+            <p role="status" className="text-small text-muted-foreground">
+              Loading the proposal…
+            </p>
+          ) : (
           <CommitmentForm
             mode="create"
-            initial={emptyValues()}
+            initial={proposal ? proposed(proposal) : emptyValues()}
             readOnly={!me.data}
             onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
             onSave={async (v) => {
@@ -91,10 +126,18 @@ export function NewCommitmentPage() {
               announce(`Commitment ${c.name} created.`)
               // So its page opens even when it cannot be read just now.
               qc.setQueryData(commitmentKey(c.id), c)
+              // The commitment is saved whatever becomes of the proposal, which would only be proposed again.
+              if (proposal) {
+                await acceptProposal(proposal, c.id).catch(() => announce('The proposal could not be marked as added.'))
+                await qc.invalidateQueries({ queryKey: proposalsKey })
+              }
               await invalidate()
-              if (onPage.current) await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true }, ignoreBlocker: true })
+              if (!onPage.current) return
+              if (contract) await nav({ to: '/commitments/$id/contract', params: { id: c.id }, ignoreBlocker: true })
+              else await nav({ to: '/commitments/$id', params: { id: c.id }, search: { created: true }, ignoreBlocker: true })
             }}
           />
+          )}
         </>
       )}
     </section>
@@ -269,6 +312,10 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
                   <span className="whitespace-nowrap">
                     <DateText value={c.end_date} />
                   </span>
+                  <span aria-hidden> · </span>
+                  <Link to="/commitments/$id/contract" params={{ id: c.id }} className="font-medium text-link underline">
+                    Contract
+                  </Link>
                 </>
               )}
             </span>

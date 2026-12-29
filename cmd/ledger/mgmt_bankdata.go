@@ -140,6 +140,8 @@ func transactionsList(m *mgmt, _ context.Context, args []string) int {
 	fs.BoolVar(&f.Oldest, "oldest", false, "")
 	reported := boolFlag(fs, "reported")
 	counted := boolFlag(fs, "counted")
+	setApart := boolFlag(fs, "set-apart")
+	fs.StringVar(&f.Currency, "currency", "", "")
 	if _, rc := m.parse(fs, args, false); rc != 0 {
 		return max(rc, 0)
 	}
@@ -149,6 +151,10 @@ func transactionsList(m *mgmt, _ context.Context, args []string) int {
 		return 2
 	}
 	if f.Counted, err = counted(); err != nil {
+		say(m.stderr, "transactions list: "+err.Error())
+		return 2
+	}
+	if f.SetApart, err = setApart(); err != nil {
 		say(m.stderr, "transactions list: "+err.Error())
 		return 2
 	}

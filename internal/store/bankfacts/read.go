@@ -164,6 +164,17 @@ func transactionWhere(q banking.TransactionListQuery, possible map[banking.Trans
 			where = append(where, "NOT ("+counted+")")
 		}
 	}
+	if q.SetApart != nil {
+		apart := "coalesce((" + kindSQL + "), '') IN ('cash', 'own_transfer')"
+		if !*q.SetApart {
+			apart = "NOT " + apart
+		}
+		where = append(where, apart)
+	}
+	if q.Currency != "" {
+		where = append(where, "bank_transactions.source_currency = ?")
+		args = append(args, q.Currency)
+	}
 	return where, args, nil
 }
 

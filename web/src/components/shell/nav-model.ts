@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { ArrowLeftRight, CalendarDays, House, Inbox, Landmark, Repeat, Settings, Tags, TrendingUp } from 'lucide-react'
+import { ArrowLeftRight, CalendarDays, ChartColumn, House, Inbox, Landmark, Repeat, Settings, Tags, TrendingUp } from 'lucide-react'
 import { holds } from '@/lib/auth'
 
 // The information architecture of the shell (spec v2 1.1): one rail item per top-level area, the routes on which it is
@@ -15,7 +15,7 @@ export interface AreaPage {
 }
 
 export interface Area {
-  key: 'home' | 'month' | 'outlook' | 'accounts' | 'transactions' | 'commitments' | 'review' | 'organise' | 'settings'
+  key: 'home' | 'month' | 'outlook' | 'spending' | 'accounts' | 'transactions' | 'commitments' | 'review' | 'organise' | 'settings'
   /** The visible label; it is also the link's accessible name (WCAG 2.5.3) and the e2e selector. */
   label: string
   icon: LucideIcon
@@ -35,6 +35,13 @@ export const AREAS: Area[] = [
   { key: 'month', label: 'Month', icon: CalendarDays, active: /^\/month$/, pages: [{ to: '/month', label: 'Month', visible: always }] },
   { key: 'outlook', label: 'Outlook', icon: TrendingUp, active: /^\/outlook$/, pages: [{ to: '/outlook', label: 'Outlook', visible: always }] },
   {
+    key: 'spending',
+    label: 'Spending',
+    icon: ChartColumn,
+    active: /^\/spending(\/.*)?$/,
+    pages: [{ to: '/spending', label: 'Spending', visible: (g) => holds(g, 'connections:read') && holds(g, 'organisation:read') }],
+  },
+  {
     key: 'accounts',
     label: 'Accounts',
     icon: Landmark,
@@ -52,7 +59,7 @@ export const AREAS: Area[] = [
     key: 'commitments',
     label: 'Commitments',
     icon: Repeat,
-    active: /^\/commitments(\/[^/]+)?$/,
+    active: /^\/commitments(\/[^/]+(\/contract)?)?$/,
     pages: [{ to: '/commitments', label: 'Commitments', visible: can('commitments:read') }],
   },
   {
@@ -127,13 +134,13 @@ export function activeArea(pathname: string): Area['key'] | undefined {
   return AREAS.find((a) => a.active.test(p))?.key
 }
 
-/** The phone tabs: Home, Accounts, Transactions, Month (spec v2 1.2), with Outlook and Commitments filling a hidden slot. */
+/** The phone tabs: Home, Spending, Transactions, Month (ADR-0124), with Accounts, Outlook and Commitments filling a hidden slot. */
 export function phoneTabs(areas: VisibleArea[]): VisibleArea[] {
   const byKey = new Map(areas.map((a) => [a.key, a]))
-  const main = (['home', 'accounts', 'transactions', 'month'] as const).flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []))
-  const fill = (['outlook', 'commitments'] as const).flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []))
+  const main = (['home', 'spending', 'transactions', 'month'] as const).flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []))
+  const fill = (['accounts', 'outlook', 'commitments'] as const).flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []))
   const tabs = [...main, ...fill].slice(0, 4)
-  // Keep the spec order (Home, Accounts, Transactions, Month) and put any filler after it.
+  // Keep the order (Home, Spending, Transactions, Month) and put any filler after it.
   return tabs
 }
 
@@ -149,6 +156,11 @@ const TITLES: [RegExp, string][] = [
   [/^\/$/, 'Home'],
   [/^\/month$/, 'Month'],
   [/^\/outlook$/, 'Outlook'],
+  [/^\/spending$/, 'Spending'],
+  [/^\/spending\/budgets$/, 'Budgets'],
+  [/^\/spending\/recurring$/, 'Recurring costs'],
+  [/^\/spending\/by$/, 'Spending breakdown'],
+  [/^\/spending\/(category|label|merchant)\/[^/]+$/, 'Spending detail'],
   [/^\/accounts$/, 'Accounts'],
   [/^\/accounts\/[^/]+$/, 'Account'],
   [/^\/transactions$/, 'Transactions'],
@@ -158,6 +170,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/commitments$/, 'Commitments'],
   [/^\/commitments\/new$/, 'New commitment'],
   [/^\/commitments\/[^/]+$/, 'Commitment'],
+  [/^\/commitments\/[^/]+\/contract$/, 'Contract'],
   [/^\/matches$/, 'Payment matches'],
   [/^\/suggestions$/, 'Suggestions and alerts'],
   [/^\/organisation$/, 'Categories & labels'],

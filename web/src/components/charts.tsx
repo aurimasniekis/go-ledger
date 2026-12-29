@@ -1,11 +1,14 @@
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { useGhost } from '@/lib/ghost'
+import { formatCount, SEP } from '@/lib/format'
 
 /**
- * Small hand-drawn SVG charts (decision UI-4, spec v2 2.4). They take plain numbers for geometry only: callers convert
- * the server's decimal strings with Number for drawing and never show those numbers. Both are decorative (aria-hidden):
- * put the values they draw beside them as text.
+ * Small hand-drawn charts (decision UI-4, spec v2 2.4). They take plain numbers for geometry only: callers convert the
+ * server's decimal strings with Number for drawing and never show those numbers. Spark, AreaChart and Bars are
+ * decorative (aria-hidden): put the values they draw beside them as text. ColumnChart and LineChart carry their
+ * figures themselves: a text list for screen readers and one tab stop that reads them out with the arrow keys
+ * (ADR-0124). Their axis figures are not drawn in Ghost mode.
  */
 
 /** A sparkline over the values, left to right, with an optional soft fill. Flat when every value is equal. */
@@ -358,5 +361,280 @@ export function AreaChart({ points, height = 180, className }: { points: { x: nu
       {lo >= 0 && <path d={`${d} L ${width - 1} ${height} L 1 ${height} Z`} fill="currentColor" opacity={0.12} />}
       <path d={d} fill="none" stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>
+  )
+}
+
+// ---- Spending charts (ADR-0124) ----
+
+/** The axis' lines: zero and up to three round steps under a top that holds every value. Geometry and labels only. */
+export function axisScale(values: number[]): { top: number; ticks: number[] } {
+  const max = Math.max(0, ...values)
+  if (!(max > 0)) return { top: 1, ticks: [0] }
+  const magnitude = 10 ** Math.floor(Math.log10(max / 3))
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((s) => max / s <= 3.2)!
+  const ticks = [0, 1, 2, 3].map((i) => i * step).filter((t) => t <= max)
+  return { top: max * 1.06, ticks }
+}
+
+/** One tab stop over n things: the arrow keys, Home, End and Escape move through them; hover shows one. */
+function useReadOut(n: number, name: string) {
+  const [active, setActive] = useState<number | null>(null)
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    const step = (d: number) => (active === null ? n - 1 : Math.min(n - 1, Math.max(0, active + d)))
+    const next: Record<string, number | null> = { ArrowLeft: step(-1), ArrowRight: step(1), Home: 0, End: n - 1, Escape: null }
+    if (!(e.key in next)) return
+    e.preventDefault()
+    setActive(next[e.key]!)
+  }
+  return {
+    active: active !== null && active < n ? active : null,
+    setActive,
+    frame: {
+      tabIndex: 0,
+      role: 'group' as const,
+      'aria-label': name,
+      'aria-description': 'Use the arrow keys, Home and End to read each value',
+      onKeyDown,
+      onFocus: () => setActive((a) => a ?? n - 1),
+      onBlur: () => setActive(null),
+      // A touch tap leaves before it focuses: the tapped value stays until the chart loses focus.
+      onPointerLeave: (e: PointerEvent<HTMLElement>) => {
+        if (e.pointerType !== 'touch' && document.activeElement !== e.currentTarget) setActive(null)
+      },
+    },
+  }
+}
+
+const FRAME = 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring'
+
+function ReadOut({ children }: { children: ReactNode }) {
+  return (
+    <p aria-live="polite" data-readout className="mt-2 min-h-5 text-small text-muted-foreground tabular-nums">
+      {children}
+    </p>
+  )
+}
+
+function Axis({ top, ticks }: { top: number; ticks: number[] }) {
+  const ghost = useGhost()
+  return (
+    <div aria-hidden data-axis className="relative text-right text-label text-muted-foreground tabular-nums">
+      {!ghost &&
+        ticks.map((t) => (
+          <span key={t} className="absolute right-0 -translate-y-1/2" style={{ top: `${100 - (t / top) * 100}%` }}>
+            {formatCount(t)}
+          </span>
+        ))}
+    </div>
+  )
+}
+
+export interface ColumnSegment {
+  key: string
+  /** Geometry only. */
+  value: number
+  /** A CSS colour. */
+  color: string
+  /** Drawn pale with an outline: the rest, or a month that is not the chosen one. */
+  pale?: boolean
+}
+
+export interface Column {
+  key: string
+  /** The axis label, and its one-letter form for a narrow screen. */
+  label: string
+  short: string
+  /** Bottom first. */
+  segments: ColumnSegment[]
+  /** The column's figures as text, amounts already formatted: read out, and listed for screen readers. */
+  readout: string
+  strong?: boolean
+  /** A figure under the axis label, already formatted; shown where the columns are wide enough. */
+  under?: string
+}
+
+/**
+ * Columns over months on one scale from zero, each one segment or a stack, with an optional dashed line across (a
+ * budget). The order of segments is the same in every column.
+ */
+export function ColumnChart({ name, columns, line, className }: { name: string; columns: Column[]; line?: { value: number; label: string }; className?: string }) {
+  const { active, setActive, frame } = useReadOut(columns.length, name)
+  const totals = columns.map((c) => c.segments.reduce((s, x) => s + Math.max(0, x.value), 0))
+  const { top, ticks } = axisScale([...totals, line?.value ?? 0])
+  const slots = { gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }
+  return (
+    <figure data-chart="columns" className={className}>
+      <div {...frame} className={cn('grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2', FRAME)}>
+        <Axis top={top} ticks={ticks} />
+        <div aria-hidden className="relative h-52 lg:h-64">
+          {ticks.map((t) => (
+            <span key={t} className="absolute inset-x-0 border-t border-border" style={{ top: `${100 - (t / top) * 100}%` }} />
+          ))}
+          <div className="absolute inset-0 grid gap-1 sm:gap-2.5" style={slots}>
+            {columns.map((c, i) => (
+              <span
+                key={c.key}
+                data-column={c.key}
+                className={cn('relative flex h-full flex-col-reverse items-center gap-0.5', active === i && 'bg-muted')}
+                onPointerEnter={() => setActive(i)}
+                onPointerDown={() => setActive(i)}
+              >
+                {c.segments
+                  .filter((s) => s.value > 0)
+                  .map((s) => (
+                    <span
+                      key={s.key}
+                      data-segment={s.key}
+                      className={cn('block w-full max-w-10 shrink-0 last:rounded-t-[4px]', s.pale && 'border')}
+                      style={{
+                        height: `max(2px, ${(s.value / top) * 100}%)`,
+                        backgroundColor: s.pale ? `color-mix(in srgb, ${s.color} 18%, transparent)` : s.color,
+                        borderColor: s.pale ? s.color : undefined,
+                      }}
+                    />
+                  ))}
+              </span>
+            ))}
+          </div>
+          {line && (
+            <>
+              <span data-line className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-foreground" style={{ top: `${100 - (line.value / top) * 100}%` }} />
+              <span className="pointer-events-none absolute right-0 -translate-y-full rounded bg-surface px-1.5 text-label font-semibold" style={{ top: `${100 - (line.value / top) * 100}%` }}>
+                {line.label}
+              </span>
+            </>
+          )}
+        </div>
+        <span />
+        <div aria-hidden className="mt-1.5 grid gap-1 text-center text-label text-muted-foreground sm:gap-2.5" style={slots}>
+          {columns.map((c) => (
+            <span key={c.key} className={cn('min-w-0 overflow-hidden', c.strong && 'font-bold text-foreground')}>
+              <span className="sm:hidden">{c.short}</span>
+              <span className="max-sm:hidden">{c.label}</span>
+              {c.under && <span className="block tabular-nums max-xl:hidden">{c.under}</span>}
+            </span>
+          ))}
+        </div>
+      </div>
+      <ReadOut>{active === null ? null : columns[active]!.readout}</ReadOut>
+      <ul className="sr-only">
+        {columns.map((c) => (
+          <li key={c.key}>{c.readout}</li>
+        ))}
+      </ul>
+    </figure>
+  )
+}
+
+export interface LineSeries {
+  key: string
+  label: string
+  /** Running totals by day, geometry only. */
+  values: number[]
+  /** Each day's figure as text, amounts already formatted. */
+  readouts: string[]
+  dashed?: boolean
+}
+
+/** Running totals day by day from zero, one line per series on one scale; the first series is the one being looked at. */
+export function LineChart({ name, series, days, className }: { name: string; series: LineSeries[]; days: number; className?: string }) {
+  const { active, setActive, frame } = useReadOut(days, name)
+  const { top, ticks } = axisScale(series.flatMap((s) => s.values))
+  const x = (day: number) => (days <= 1 ? 100 : (day / days) * 100)
+  const y = (v: number) => 100 - (v / top) * 100
+  const path = (values: number[]) => 'M0 100' + values.map((v, i) => `L${x(i + 1).toFixed(2)} ${y(v).toFixed(2)}`).join('')
+  const readout = (day: number) => series.map((s) => s.readouts[day]).filter(Boolean).join(SEP)
+  const last = series[0]?.values.length ?? 0
+  const marks = [1, 7, 14, 21, 28].filter((d) => d <= days)
+  return (
+    <figure data-chart="lines" className={className}>
+      <div {...frame} className={cn('grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2', FRAME)}>
+        <Axis top={top} ticks={ticks} />
+        <div
+          aria-hidden
+          className="relative h-52 lg:h-64"
+          onPointerMove={(e) => {
+            const box = e.currentTarget.getBoundingClientRect()
+            setActive(Math.min(days - 1, Math.max(0, Math.round(((e.clientX - box.left) / box.width) * days) - 1)))
+          }}
+        >
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible">
+            {ticks.map((t) => (
+              <line key={t} x1={0} x2={100} y1={y(t)} y2={y(t)} stroke="var(--border)" vectorEffect="non-scaling-stroke" />
+            ))}
+            {[...series].reverse().map((s) => (
+              <g key={s.key} data-series={s.key}>
+                {s === series[0] && s.values.length > 0 && <path d={`${path(s.values)}L${x(s.values.length).toFixed(2)} 100Z`} fill="var(--chart-1)" opacity={0.12} />}
+                <path
+                  d={path(s.values)}
+                  fill="none"
+                  stroke={s.dashed ? 'var(--muted-foreground)' : 'var(--chart-1)'}
+                  strokeWidth={s.dashed ? 2 : 2.5}
+                  strokeDasharray={s.dashed ? '5 5' : undefined}
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </g>
+            ))}
+            {active !== null && <line x1={x(active + 1)} x2={x(active + 1)} y1={0} y2={100} stroke="var(--muted-foreground)" vectorEffect="non-scaling-stroke" />}
+          </svg>
+          {last > 0 && <span className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-chart-1" style={{ left: `${x(last)}%`, top: `${y(series[0]!.values[last - 1]!)}%` }} />}
+        </div>
+        <span />
+        <div aria-hidden className="relative mt-1.5 h-4 text-label text-muted-foreground tabular-nums">
+          {marks.map((d) => (
+            <span key={d} className="absolute -translate-x-1/2" style={{ left: `${x(d)}%` }}>
+              {d}
+            </span>
+          ))}
+        </div>
+      </div>
+      <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-small">
+        {series.map((s) => (
+          <span key={s.key} className="flex items-center gap-2">
+            <span aria-hidden className={cn('w-5 border-t-2', s.dashed ? 'border-dashed border-muted-foreground' : 'border-chart-1')} />
+            {s.label}
+          </span>
+        ))}
+      </figcaption>
+      <ReadOut>{active === null ? null : readout(active)}</ReadOut>
+      <ul className="sr-only">
+        {Array.from({ length: days }, (_, d) => (
+          <li key={d}>{readout(d)}</li>
+        ))}
+      </ul>
+    </figure>
+  )
+}
+
+/**
+ * A bar of one group against a limit or against the largest group, with an optional marker (the share of the month that
+ * has passed) and the part over the limit in the overdue colour. Decorative: the figures and the state are text beside it.
+ */
+export function Meter({ value, max, color, marker, className }: { value: number; max: number; color: string; marker?: number; className?: string }) {
+  const over = value > max
+  const scale = Math.max(value, max) || 1
+  const share = (v: number) => `${Math.min(100, Math.max(0, (v / scale) * 100))}%`
+  return (
+    <span aria-hidden data-chart="meter" data-over={over || undefined} className={cn('relative block h-2', className)}>
+      <span className="flex h-full gap-0.5 overflow-hidden rounded-full bg-chart-track">
+        <span data-fill className="block h-full rounded-full" style={{ width: share(Math.min(value, max)), minWidth: value > 0 ? 2 : 0, backgroundColor: color }} />
+        {over && <span data-over-part className="block h-full flex-1 rounded-r-full bg-status-overdue" />}
+      </span>
+      {marker !== undefined && <span data-marker className="absolute -inset-y-1 w-0.5 rounded bg-foreground" style={{ left: share(max * marker) }} />}
+    </span>
+  )
+}
+
+/** Parts of one whole as one bar. Decorative: the legend beside it names each part with its share. */
+export function ShareBar({ parts, className }: { parts: { key: string; value: number; color: string }[]; className?: string }) {
+  return (
+    <div aria-hidden data-chart="share" className={cn('flex h-9 gap-0.5 overflow-hidden rounded-lg', className)}>
+      {parts
+        .filter((p) => p.value > 0)
+        .map((p) => (
+          <span key={p.key} data-part={p.key} className="block h-full min-w-0.5" style={{ flexGrow: p.value, flexBasis: 0, backgroundColor: p.color }} />
+        ))}
+    </div>
   )
 }

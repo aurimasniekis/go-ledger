@@ -329,6 +329,32 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"BankTransactionCounts", reflect.TypeFor[BankTransactionCounts](), ref("TransactionCounts"), false},
 		{"BankConsentStart", reflect.TypeFor[BankConsentStart](), ref("BankConsentStart"), false},
 		{"BankConnectionPurgePreview", reflect.TypeFor[BankConnectionPurgePreview](), ref("BankConnectionPurgePreview"), false},
+		{"SpendingLook", reflect.TypeFor[SpendingLook](), ref("SpendingLook"), false},
+		{"SpendingChange", reflect.TypeFor[SpendingChange](), ref("SpendingChange"), false},
+		{"SpendingMonth", reflect.TypeFor[SpendingMonth](), ref("SpendingMonth"), false},
+		{"SpendingLine", reflect.TypeFor[SpendingLine](), ref("SpendingLine"), false},
+		{"SpendingDay", reflect.TypeFor[SpendingDay](), ref("SpendingDay"), false},
+		{"SpendingPrevious", reflect.TypeFor[SpendingPrevious](), ref("SpendingPrevious"), false},
+		{"SpendingCurrency", reflect.TypeFor[SpendingCurrency](), ref("SpendingCurrency"), false},
+		{"SpendingCoverage", reflect.TypeFor[SpendingCoverage](), ref("SpendingCoverage"), false},
+		{"Spending", reflect.TypeFor[Spending](), ref("Spending"), false},
+		{"BudgetAmount", reflect.TypeFor[BudgetAmount](), ref("BudgetAmount"), false},
+		{"BudgetStanding", reflect.TypeFor[BudgetStanding](), ref("BudgetStanding"), false},
+		{"Budget", reflect.TypeFor[Budget](), ref("Budget"), false},
+		{"BudgetTotal", reflect.TypeFor[BudgetTotal](), ref("BudgetTotal"), false},
+		{"BudgetPage", reflect.TypeFor[BudgetPage](), ref("BudgetPage"), false},
+		{"RecurringCost", reflect.TypeFor[RecurringCost](), ref("RecurringCost"), false},
+		{"RecurringGroup", reflect.TypeFor[RecurringGroup](), ref("RecurringGroup"), false},
+		{"RecurringMonth", reflect.TypeFor[RecurringMonth](), ref("RecurringMonth"), false},
+		{"RecurringCurrency", reflect.TypeFor[RecurringCurrency](), ref("RecurringCurrency"), false},
+		{"RecurringCosts", reflect.TypeFor[RecurringCosts](), ref("RecurringCosts"), false},
+		{"ContractPayment", reflect.TypeFor[ContractPayment](), ref("ContractPayment"), false},
+		{"ContractFigures", reflect.TypeFor[ContractFigures](), ref("ContractFigures"), false},
+		{"CommitmentContract", reflect.TypeFor[CommitmentContract](), ref("CommitmentContract"), false},
+		{"ProposalPayment", reflect.TypeFor[ProposalPayment](), ref("ProposalPayment"), false},
+		{"ProposalDraft", reflect.TypeFor[ProposalDraft](), ref("ProposalDraft"), false},
+		{"CommitmentProposal", reflect.TypeFor[CommitmentProposal](), ref("CommitmentProposal"), false},
+		{"NewBudget", reflect.TypeFor[NewBudget](), ref("NewBudget"), true},
 		{"SortingMatch", reflect.TypeFor[SortingMatch](), ref("SortingMatch"), true},
 		{"SortingSet", reflect.TypeFor[SortingSet](), ref("SortingSet"), true},
 		{"SortingRuleFields", reflect.TypeFor[SortingRuleFields](), ref("SortingRuleFields"), false},
@@ -453,6 +479,21 @@ func TestTypesMatchSchemas(t *testing.T) {
 					t.Errorf("%s: member %s is always sent but openapi.yaml does not require it", c.name, k)
 				}
 			}
+		}
+	}
+	// So do the spending inputs.
+	for name, c := range map[string]struct {
+		typ          reflect.Type
+		path, method string
+	}{
+		"BudgetChange":            {reflect.TypeFor[BudgetChange](), "/budgets/{id}", "patch"},
+		"CommitmentContractInput": {reflect.TypeFor[CommitmentContractInput](), "/commitments/{id}/contract", "put"},
+		"AcceptProposal":          {reflect.TypeFor[AcceptProposal](), "/commitment-proposals/{id}/accept", "post"},
+	} {
+		props, _ := schemaProps(doc, body(c.path, c.method))
+		delete(props, "version")
+		if !slices.Equal(keys(props), keys(jsonTags(c.typ))) {
+			t.Errorf("%s: members %v, openapi.yaml has %v (minus version)", name, keys(jsonTags(c.typ)), keys(props))
 		}
 	}
 	// The transfer-mark body also allows "version"; the client sends it as If-Match.

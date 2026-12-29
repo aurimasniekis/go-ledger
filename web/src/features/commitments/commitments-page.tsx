@@ -10,6 +10,7 @@ import { Chip, StatusPill } from '@/components/chips'
 import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
+import { Proposals } from './proposals'
 import { QueryState } from '@/components/query-state'
 import { SheetContent } from '@/components/sheet'
 import { GuardedSheet } from '@/components/sheet-guard'
@@ -110,6 +111,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
         }
       />
       <div className="space-y-3">
+        <Proposals grants={me.data?.grants ?? []} />
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
           <ShowPills show={noToday ? 'all' : show} counts={counts} busy={!counts && !noToday && !listFailed} onShow={setShow} />
           {orgFilters.control && <div className="min-w-0 lg:ml-auto">{orgFilters.control}</div>}
