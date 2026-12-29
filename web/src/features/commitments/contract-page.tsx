@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, useLayoutEffect, useRef } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Check, Pencil } from 'lucide-react'
 import { AmountInput } from '@/components/amount-input'
@@ -203,10 +203,21 @@ const wordOf = (p: ContractPayment) => (p.status === 'open' && Number(p.outstand
 /** Every payment as a year by month grid; a month with two shows both. */
 function Calendar({ payments, next }: { payments: ContractPayment[]; next: ContractPayment | null }) {
   const years = [...new Set(payments.map((p) => p.month.slice(0, 4)))]
+  // Where the contract stands now: its latest payment that is not still to come, else the next one.
+  const present = [...payments].reverse().find((p) => p.status !== 'to_come') ?? next
+  const box = useRef<HTMLDivElement>(null)
+  // A grid wider than a phone opens with that payment in sight, not at January.
+  useLayoutEffect(() => {
+    const el = box.current
+    const cell = el?.querySelector('[data-present]')
+    if (!el || !cell || el.scrollWidth <= el.clientWidth) return
+    const at = cell.getBoundingClientRect()
+    el.scrollLeft += at.left - el.getBoundingClientRect().left - (el.clientWidth - at.width) / 2
+  }, [present?.number])
   return (
     <Section title="Every payment">
       <p className="mb-2 text-xs text-muted-foreground">A tick is paid, the outlined number is the next one, a plain number is still to come; ! has passed and is not paid in full.</p>
-      <div className="relative overflow-x-auto">
+      <div ref={box} className="relative overflow-x-auto">
         <table className="w-full min-w-[32rem] border-separate border-spacing-1 text-label">
           <caption className="sr-only">Every payment of the contract by year and month</caption>
           <thead>
@@ -244,6 +255,7 @@ function Calendar({ payments, next }: { payments: ContractPayment[]; next: Contr
                             <span
                               key={p.number}
                               data-status={isNext ? 'next' : p.status}
+                              data-present={present?.number === p.number || undefined}
                               title={`Payment ${p.number}, ${p.date}: ${word}`}
                               className={cn(
                                 'grid h-8 place-items-center rounded-lg border',

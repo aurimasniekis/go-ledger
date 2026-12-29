@@ -193,7 +193,7 @@ function Group({ group, id, month: asked, from: askedFrom, currency: askedCurren
                     {cur ? (
                       <>
                         <div className="flex flex-wrap items-end justify-between gap-2">
-                          <div className="@container min-w-0 flex-1">
+                          <div className="@container min-w-0 flex-1 max-sm:basis-full">
                             {inSpan ? <Money amount={inSpan.money_out.amount} currency={cur.currency} size="hero" /> : <p className="text-sm">Nothing spent.</p>}
                             {inSpan && <CameBack money={inSpan.money_back} />}
                           </div>

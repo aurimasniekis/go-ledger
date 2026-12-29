@@ -197,7 +197,7 @@ func (s Service) commitments(ctx context.Context) ([]commitments.Commitment, err
 
 // Refresh looks for series and records what changed, then returns every
 // proposal, newest first. An open proposal that a recorded commitment now
-// stands for is left out.
+// stands for, or whose payments no longer count, is left out.
 func (s Service) Refresh(ctx context.Context, today calendar.Date) ([]Proposal, error) {
 	ps, err := s.payments(ctx, today)
 	if err != nil {
@@ -224,6 +224,7 @@ func (s Service) Refresh(ctx context.Context, today calendar.Date) ([]Proposal, 
 	if err != nil {
 		return nil, err
 	}
+	// The payments that still count and that no commitment was paid with.
 	dates := map[banking.TransactionID]calendar.Date{}
 	for _, p := range ps {
 		dates[p.ID] = p.Date
@@ -233,6 +234,17 @@ func (s Service) Refresh(ctx context.Context, today calendar.Date) ([]Proposal, 
 		var last calendar.Date
 		if n := len(p.TransactionIDs); n > 0 {
 			last = dates[p.TransactionIDs[n-1]]
+		}
+		// An open proposal whose payments no longer count (own transfers, or
+		// matched since) is left out; it is back when they count again.
+		counting := 0
+		for _, id := range p.TransactionIDs {
+			if _, ok := dates[id]; ok {
+				counting++
+			}
+		}
+		if p.State == StateOpen && len(p.TransactionIDs) > 0 && counting < 2 {
+			continue
 		}
 		if p.State == StateOpen && covered(Series{Name: p.Name, Amount: p.Amount, EveryMonths: p.EveryMonths}, last, cs, today) {
 			continue

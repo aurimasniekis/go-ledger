@@ -96,7 +96,7 @@ function JobRow({ job, selected }: { job: Job; selected: boolean }) {
   const last = job.last_run
   const next = nextRun(job)
   return (
-    <li className={cn('flex items-start gap-3 border-t border-border px-4 py-3 first:border-t-0 sm:items-center', selected && 'bg-secondary')}>
+    <li className={cn('flex flex-wrap items-start gap-x-3 gap-y-2 border-t border-border px-4 py-3 first:border-t-0 sm:flex-nowrap sm:items-center', selected && 'bg-secondary')}>
       <IconBox icon={ICON[job.name] ?? ListChecks} />
       <div className="min-w-0 flex-1">
         <h2 className="flex flex-wrap items-center gap-2">
@@ -116,7 +116,8 @@ function JobRow({ job, selected }: { job: Job; selected: boolean }) {
           )}
         </p>
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-1">
+      {/* On a phone under the words, which keep the row's width. */}
+      <div className="flex w-full shrink-0 flex-row-reverse items-center justify-between gap-2 sm:w-auto sm:flex-col sm:items-end sm:gap-1">
         <Bars runs={runs} />
         <RunNow job={job} />
       </div>
@@ -199,7 +200,7 @@ function RunPanel({ job, runId }: { job: Job; runId: string | undefined }) {
         const earlier = runs.filter((r) => r.id !== run?.id)
         return (
           <div className="space-y-4">
-            <Card>
+            <Card className="overflow-hidden">
               <div className="flex items-start justify-between gap-3 p-4">
                 <div className="min-w-0">
                   <h2 className="font-semibold">
@@ -275,7 +276,7 @@ export function JobsPage() {
           const selected = jobs.find((j) => j.name === chosen) ?? jobs[0]
           return (
             <div className="grid items-start gap-4 xl:grid-cols-2">
-              <Card className={cn(chosen && 'max-xl:hidden')}>
+              <Card className={cn('overflow-hidden', chosen && 'max-xl:hidden')}>
                 <ul aria-label="Jobs">
                   {jobs.map((j) => (
                     <JobRow key={j.name} job={j} selected={j.name === selected?.name} />

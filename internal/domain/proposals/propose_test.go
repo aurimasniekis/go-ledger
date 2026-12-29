@@ -80,6 +80,18 @@ func TestPropose(t *testing.T) {
 	if _, err := suggest(proposals.LooksContract, "a", "b"); err != nil || len(m.all) != 1 {
 		t.Errorf("again: %v, %d proposals", err, len(m.all))
 	}
+	// Once its payments are own transfers it is no cost: gone while they are
+	// marked so, back when the mark is taken off.
+	m.all[0].State = proposals.StateOpen
+	for _, mark := range []cashflow.Mark{cashflow.MarkOwnTransfer, ""} {
+		for i := range m.rows {
+			m.rows[i].Mark = mark
+		}
+		got, err := s.Refresh(context.Background(), today)
+		if want := map[bool]int{true: 0, false: 1}[mark != ""]; err != nil || len(got) != want {
+			t.Errorf("mark %q: %v, %d proposals, want %d", mark, err, len(got), want)
+		}
+	}
 	m.all[0].State = proposals.StateDismissed
 	if _, err := suggest(proposals.LooksContract, "a", "b"); !errors.Is(err, proposals.ErrDismissed) {
 		t.Errorf("dismissed: %v", err)
