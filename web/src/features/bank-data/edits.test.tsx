@@ -215,14 +215,14 @@ describe('from the row', () => {
 describe('in the panel', () => {
   it('says who gave each value, and Undo takes an automatic one back', async () => {
     const user = userEvent.setup()
-    start('/transactions/t1', [T1({ title: { ...mine, value: 'Fuel at Voltra' }, category: shownCategory(FUEL), kind: { origin: 'rule', source: 'r-1', inherited: false, value: 'purchase' } })], {
+    start('/transactions/t1', [T1({ title: { ...mine, value: 'Fuel at Voltra' }, category: shownCategory(FUEL), kind: { origin: 'rule', source: 'rule:r-1', inherited: false, value: 'purchase' } })], {
       'GET /api/v1/sorting-rules': ok({ items: [{ id: 'r-1', match: { words: 'voltra' }, set: {}, enabled: true, merchant_name: null }], next_cursor: null }),
     })
     const how = await screen.findByTestId('how-sorted')
     expect(how).toHaveTextContent('Sorted by the assistant')
     // The rule is named by what it matches, never by its identifier.
     await waitFor(() => expect(how).toHaveTextContent('Set by your rule “voltra”'))
-    expect(how).not.toHaveTextContent('r-1')
+    expect(how).not.toHaveTextContent('rule:r-1')
     expect(how).toHaveTextContent('Yours: title. Nothing changes that by itself.')
     expect(within(how).queryByRole('button', { name: /^Undo ?the title$/ })).toBeNull()
     await user.click(within(how).getByRole('button', { name: /^Undo ?the category$/ }))

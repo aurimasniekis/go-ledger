@@ -29,7 +29,7 @@ import { useRememberNotice } from '@/features/sorting/remember'
 /** Who made an assignment, in words: the person's choice outranks a rule's, which outranks a model's. */
 export function originText(a: Pick<CategoryAssignment | LabelAssignment, 'origin' | 'source' | 'inherited'>): string {
   // A rule or a session is kept by its identifier, which is nothing to read; a model's name is.
-  const src = a.source && !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(a.source) ? `: ${a.source}` : ''
+  const src = a.source && !/^(rule|commitment|assistant):/.test(a.source) ? `: ${a.source}` : ''
   const base = a.origin === 'user' ? 'Your choice' : a.origin === 'rule' ? `Automatic, by a rule${src}` : `Automatic, by a model${src}`
   return a.inherited ? `${base}, inherited from the pending transaction this booking replaced` : base
 }

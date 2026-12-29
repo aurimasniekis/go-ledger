@@ -747,7 +747,7 @@ function MerchantSourceLine({ t, canWrite }: { t: BankTransaction; canWrite: boo
   const region = useId()
   return (
     <Line term="Merchant">
-      {m && <span className="text-small text-muted-foreground">{m.origin === 'user' ? 'Chosen by you' : 'Named by ' + giver(m, () => '')}</span>}
+      {m && <span className="text-small text-muted-foreground">{m.origin === 'user' ? 'Chosen by you' : 'Named by ' + giver({ origin: m.origin, source: m.source }, () => '')}</span>}
       <button type="button" aria-expanded={open} aria-controls={region} onClick={() => setOpen(!open)} className={QUIET_LINK}>
         {open ? 'Hide how it was found' : 'How it was found'}
       </button>
@@ -824,14 +824,25 @@ function FeeLines({ t, canWrite, opener }: { t: BankTransaction; canWrite: boole
 }
 
 const LOOKUP = 'a merchant source'
-/** "your rule Voltra, under 15.00 EUR", "the assistant": who gave an automatic value. A rule is named by what it matches, never by its identifier. */
-const giver = (v: { origin: string; source: string }, ruleWords: (id: string) => string) => (v.origin === 'rule' ? 'your rule' + (ruleWords(v.source) ? ' ' + ruleWords(v.source) : '') : v.origin === 'lookup' ? LOOKUP : 'the assistant')
+/** An automatic value of origin "rule" came from a sorting rule ("rule:<id>") or from the commitment it paid ("commitment:<id>"). */
+const commitmentOf = (v: { source: string }) => (v.source.startsWith('commitment:') ? v.source.slice('commitment:'.length) : undefined)
 
-/** A rule in words by its identifier, read only when a value on screen came from one; "" while unknown. */
-function useRuleWords(needed: boolean) {
-  const rules = useRules(needed).data
-  return (id: string) => {
-    const r = rules?.find((x) => x.id === id)
+/** "your rule Voltra, under 15.00 EUR", "your commitment Rent", "the assistant": who gave an automatic value, never by an identifier. */
+function giver(v: { origin: string; source: string }, names: Names) {
+  if (v.origin !== 'rule') return v.origin === 'lookup' ? LOOKUP : 'the assistant'
+  const name = names(v)
+  return (commitmentOf(v) ? 'your commitment' : 'your rule') + (name ? ' ' + name : '')
+}
+type Names = (v: { source: string }) => string
+
+/** The rule in words, or the commitment's name, behind a value; read only when one on screen came from either; "" while unknown. */
+function useSourceNames(values: { origin: string; source: string }[]): Names {
+  const rules = useRules(values.some((v) => v.origin === 'rule' && v.source.startsWith('rule:'))).data
+  const id = values.map(commitmentOf).find((x) => x !== undefined)
+  const commitment = useCommitmentName(id).data
+  return (v) => {
+    if (commitmentOf(v)) return commitmentOf(v) === id ? (commitment ?? '') : ''
+    const r = rules?.find((x) => 'rule:' + x.id === v.source)
     return r ? ruleName(r, r.merchant_name) : ''
   }
 }
@@ -855,7 +866,7 @@ function HowSorted({ t, canWrite, edits }: { t: BankTransaction; canWrite: boole
   ]
   const auto = all.filter((x) => x.v && x.v.origin !== 'user' && x.v.origin !== 'fallback')
   const own = all.filter((x) => x.v?.origin === 'user')
-  const ruleWords = useRuleWords(auto.some((x) => x.v!.origin === 'rule'))
+  const names = useSourceNames(auto.map((x) => x.v!))
   const lower = (what: string) => what.charAt(0).toLowerCase() + what.slice(1)
   if (auto.length === 0 && own.length === 0) return null
   const lead = p.category?.origin
@@ -864,7 +875,7 @@ function HowSorted({ t, canWrite, edits }: { t: BankTransaction; canWrite: boole
   for (const x of auto) {
     const v = x.v!
     const said = v.origin === lead && !v.inherited
-    const from = said ? (v.origin === 'rule' ? ruleWords(v.source) : '') : 'Set by ' + giver(v, ruleWords) + (v.inherited ? ', from the pending entry' : '')
+    const from = said ? (v.origin === 'rule' ? names(v) : '') : 'Set by ' + giver(v, names) + (v.inherited ? ', from the pending entry' : '')
     givers.set(from, [...(givers.get(from) ?? []), x])
   }
   const Icon = lead === 'rule' ? Workflow : auto.length > 0 && lead !== 'user' ? Sparkles : PenLine
@@ -872,7 +883,7 @@ function HowSorted({ t, canWrite, edits }: { t: BankTransaction; canWrite: boole
     <div className="flex items-start gap-2.5 rounded-xl bg-manual-bg p-3 text-small" data-testid="how-sorted">
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-manual" />
       <div className="min-w-0 flex-1 space-y-1.5">
-        <p className="font-semibold">{lead === 'rule' ? 'Sorted by your rule' : lead === 'model' ? 'Sorted by the assistant' : lead === 'user' ? 'Sorted by you' : auto.length > 0 ? 'Filled in for you' : 'Changed by you'}</p>
+        <p className="font-semibold">{lead === 'rule' ? (commitmentOf(p.category!) ? 'Sorted by your commitment' : 'Sorted by your rule') : lead === 'model' ? 'Sorted by the assistant' : lead === 'user' ? 'Sorted by you' : auto.length > 0 ? 'Filled in for you' : 'Changed by you'}</p>
         {[...givers].map(([from, values]) => (
           <div key={from}>
             {from && <p className="[overflow-wrap:anywhere]">{from}</p>}
