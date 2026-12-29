@@ -16,10 +16,10 @@ Inventory of the images on the documentation site ([ADR-0086](decisions/0086-doc
 | `commitments-hero` | Commitments list at 1440x900 | `/commitments` | current |
 | `commitment-new` | New commitment form | `/commitments/new` | current |
 | `accounts` | Accounts grouped by purpose, with the banks and what counts in Balance | `/accounts` | current |
-| `transactions-hero` | Bank transactions at 1440x900, the newest selected with its DetailPanel | `/transactions` | current |
+| `transactions-hero` | Bank transactions at 1440x900: invented payments with logos, categories and labels, one selected with its panel | `/transactions` | current |
 | `connections` | Bank connections | `/connections` | current |
-| `merchants` | Merchants (empty state) | `/merchants` | current |
-| `organisation` | Categories, labels and buckets (empty state) | `/organisation` | current |
+| `merchants` | Merchants with their logos and categories | `/merchants` | current |
+| `organisation` | Categories, labels and buckets: the categories in their groups | `/organisation` | current |
 | `rates` | Exchange rates (provider off) | `/rates` | current |
 | `settings` | Settings index: the settings pages in three cards | `/admin/settings` | current |
 | `suggestions` | Suggestions and alerts (empty state) | `/suggestions` | current |

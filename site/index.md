@@ -83,7 +83,7 @@ Balances can be stale. Transactions can be pending or missing. A commitment that
 <Shot name="outlook-hero" alt="The outlook through next month: each balance with its date, the commitments still due and the planned outflows" caption="The outlook against recorded commitments" />
 <Shot name="matches-hero" alt="The payment matches review queue: two identical bank payments offered for one hosting occurrence, waiting for a decision" caption="Payment matches waiting for review" />
 <Shot name="month-past-hero" full="month-past" alt="The previous month: the rent marked Paid with a bank match, an overdue hosting payment with a planned later date, and an overdue insurance premium, below the overdue and deferred totals" caption="Last month: paid, overdue, deferred" />
-<Shot name="transactions-hero" alt="Imported bank transactions with amount, currency and match state" caption="Bank transactions and their match state" />
+<Shot name="transactions-hero" alt="Bank transactions with logo, title, category, labels and amount, and one selected with its details" caption="Bank transactions you can read" />
 </div>
 
 <Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone: a paid domain renewal, two upcoming payments and the overdue hosting payment carried in" :width="390" caption="On a phone" />

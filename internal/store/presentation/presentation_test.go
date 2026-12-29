@@ -215,7 +215,7 @@ func TestResetRestoresTheAutomaticValue(t *testing.T) {
 	at := store.Timestamp{Time: t0}
 	const run = "01JZ0000000000000000000001"
 	f.exec("INSERT INTO sorting_runs (id, kind, trigger, state, planned, started_by_kind, started_by_via, started_at, ended_at) VALUES (?, 'assistant', 'refresh', 'finished', 1, 'system', 'system', ?, ?)", run, at, at)
-	f.exec("INSERT INTO sorting_changes (run_id, transaction_id, field, after_value, source) VALUES (?, ?, 'title', '\"Rent\"', 'assistant:1')", run, id)
+	f.exec("INSERT INTO sorting_changes (run_id, transaction_id, field, after_value, source) VALUES (?, ?, 'title', '[{\"value\":\"Rent\",\"origin\":\"model\",\"source\":\"assistant:1\"}]', 'assistant:1')", run, id)
 	_, err := f.st.ApplyAutomatic(f.ctx, audit.System, id, auto(organisation.OriginModel, "assistant:1", "Rent"))
 	f.must(err)
 	_, err = f.st.Set(f.ctx, alice, id, presentation.FieldTitle, "Our flat")
@@ -380,13 +380,24 @@ func TestLogos(t *testing.T) {
 		t.Errorf("stored: %v %v, due %v", v, err, due())
 	}
 	// A failed look keeps the picture; 90 days later it is looked at again.
+	// When that check fails, it waits a day, as other failed looks do.
+	f.now = f.now.Add(91 * 24 * time.Hour)
+	if w := due(); len(w) != 1 || w[0].ETag != "e1" {
+		t.Errorf("after 91 days: %+v", w)
+	}
 	f.must(f.st.Save(f.ctx, logos.Logo{MerchantID: m.ID, Status: logos.StatusFailed, Domain: "market.example", Source: logos.Source, CheckedAt: f.now}))
 	if l, err := f.st.Logo(f.ctx, m.ID); err != nil || l.Status != logos.StatusStored {
 		t.Errorf("after a failure: %+v %v", l, err)
 	}
-	f.now = f.now.Add(91 * 24 * time.Hour)
+	for _, wait := range []time.Duration{0, 23 * time.Hour} {
+		f.now = f.now.Add(wait)
+		if w := due(); len(w) != 0 {
+			t.Errorf("%v after a failed check: %+v", wait, w)
+		}
+	}
+	f.now = f.now.Add(2 * time.Hour)
 	if w := due(); len(w) != 1 || w[0].ETag != "e1" {
-		t.Errorf("after 91 days: %+v", w)
+		t.Errorf("a day after a failed check: %+v", w)
 	}
 	// Removed stays removed until the website changes.
 	f.must(f.st.Remove(f.ctx, alice, m.ID))

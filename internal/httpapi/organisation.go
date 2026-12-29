@@ -648,7 +648,11 @@ func registerAssignments(s *Server, st organisation.Store, sorted SortingStore, 
 			WriteError(w, r, err)
 			return
 		}
-		a, err := st.AddLabel(r.Context(), matchActor(r), objectOf(r), r.PathValue("label_id"))
+		add := st.AddLabel
+		if r.URL.Query().Get("restore") == "true" {
+			add = st.RestoreLabel
+		}
+		a, err := add(r.Context(), matchActor(r), objectOf(r), r.PathValue("label_id"))
 		respond(w, r, a, err)
 	}))
 	s.HandleAPI("DELETE "+obj+"/labels/{label_id}", Requires(grantOrganisationWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

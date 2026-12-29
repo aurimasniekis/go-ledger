@@ -10,8 +10,10 @@ package organisation
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -897,10 +899,45 @@ func auditTarget(obj organisation.ObjectRef) (typ, id string) {
 	return string(obj.Type), obj.ID
 }
 
-func (s *Store) assignmentEvent(ctx context.Context, tx *sql.Tx, actor audit.Actor, obj organisation.ObjectRef, k organisation.Kind, change string, origin organisation.Origin, from string, at time.Time) error {
+func (s *Store) assignmentEvent(ctx context.Context, tx *sql.Tx, actor audit.Actor, obj organisation.ObjectRef, k organisation.Kind, change string, origin organisation.Origin, from string, at time.Time, more ...map[string]string) error {
 	typ, id := auditTarget(obj)
-	return s.audit.WriteAudit(ctx, tx, audit.Event{Action: audit.OrganisationAssignmentChanged, Actor: actor, TargetType: typ, TargetID: id, At: at,
-		Details: map[string]string{"kind": string(k), "change": change, "origin": string(origin), "from": from, "via": viaOf(actor)}})
+	details := map[string]string{"kind": string(k), "change": change, "origin": string(origin), "from": from, "via": viaOf(actor)}
+	for _, m := range more {
+		maps.Copy(details, m)
+	}
+	return s.audit.WriteAudit(ctx, tx, audit.Event{Action: audit.OrganisationAssignmentChanged, Actor: actor, TargetType: typ, TargetID: id, At: at, Details: details})
+}
+
+// An object has one row for its category and one for each label, so a
+// person's decision overwrites an automatic assignment. The audit entry of the
+// decision keeps what it overwrote (replaced, replaced_origin,
+// replaced_source), and taking the decision back reads it from there. The log
+// is append-only, so nothing loses it.
+
+// replacedBy names an automatic assignment that is about to be overwritten.
+func replacedBy(id string, origin organisation.Origin, source string) map[string]string {
+	if len(source) > audit.MaxValueBytes { // a source of 200 characters may take more bytes than an entry holds
+		source = strings.ToValidUTF8(source[:audit.MaxValueBytes], "")
+	}
+	return map[string]string{"replaced": id, "replaced_origin": string(origin), "replaced_source": source}
+}
+
+// lastAssignment returns the details of the newest assignment entry of an
+// object for a category (labelID empty) or for one label's removal, or none.
+func lastAssignment(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef, k organisation.Kind, labelID string) (map[string]string, error) {
+	typ, id := auditTarget(obj)
+	var raw string
+	err := tx.QueryRowContext(ctx, "SELECT details FROM audit_log WHERE target_type = ? AND target_id = ? AND action = ?"+
+		" AND json_extract(details, '$.kind') = ? AND (? = '' OR (json_extract(details, '$.label') = ? AND json_extract(details, '$.change') = 'removed'))"+
+		" ORDER BY seq DESC LIMIT 1", typ, id, string(audit.OrganisationAssignmentChanged), string(k), labelID, labelID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]string
+	return out, json.Unmarshal([]byte(raw), &out)
 }
 
 func originName(r *catRow) string {
@@ -950,6 +987,20 @@ func (s *Store) SetCategoryWith(ctx context.Context, actor audit.Actor, obj orga
 		if err != nil {
 			return err
 		}
+		var replaced map[string]string
+		switch {
+		case prev == nil:
+		case prev.origin.Automatic():
+			replaced = replacedBy(prev.categoryID.V, prev.origin, prev.source)
+		default: // one choice of the person's after another: the first one's stays
+			last, err := lastAssignment(ctx, tx, obj, organisation.KindCategory, "")
+			if err != nil {
+				return err
+			}
+			if last["replaced"] != "" {
+				replaced = replacedBy(last["replaced"], organisation.Origin(last["replaced_origin"]), last["replaced_source"])
+			}
+		}
 		if err := upsertCategory(ctx, tx, obj, categoryID, organisation.OriginUser, "", actor, now); err != nil {
 			return err
 		}
@@ -957,7 +1008,7 @@ func (s *Store) SetCategoryWith(ctx context.Context, actor audit.Actor, obj orga
 		if categoryID == nil {
 			change = "none"
 		}
-		if err := s.assignmentEvent(ctx, tx, actor, obj, organisation.KindCategory, change, organisation.OriginUser, originName(prev), now); err != nil {
+		if err := s.assignmentEvent(ctx, tx, actor, obj, organisation.KindCategory, change, organisation.OriginUser, originName(prev), now, replaced); err != nil {
 			return err
 		}
 		out, err = readAssignments(ctx, tx, obj)
@@ -983,7 +1034,8 @@ func upsertCategory(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef,
 }
 
 // ResetCategory forgets the person's choice for an object (a category, or
-// none), so a rule or a model may assign again. It returns
+// none), so a rule or a model may assign again; the automatic category the
+// choice replaced comes back with its origin and source. It returns
 // [organisation.ErrNoAssignment] when the object has no category assignment,
 // and [organisation.ErrInheritedAssignment] when it only inherits one from the
 // pending transaction it replaces.
@@ -1014,6 +1066,11 @@ func (s *Store) ResetCategory(ctx context.Context, actor audit.Actor, obj organi
 		if _, err := tx.ExecContext(ctx, "DELETE FROM category_assignments WHERE object_type = ? AND object_id = ?", string(obj.Type), obj.ID); err != nil {
 			return err
 		}
+		if prev.origin == organisation.OriginUser {
+			if err := restoreCategory(ctx, tx, obj, now); err != nil {
+				return err
+			}
+		}
 		if err := s.assignmentEvent(ctx, tx, actor, obj, organisation.KindCategory, "reset", organisation.OriginUser, originName(prev), now); err != nil {
 			return err
 		}
@@ -1021,6 +1078,72 @@ func (s *Store) ResetCategory(ctx context.Context, actor audit.Actor, obj organi
 		return err
 	})
 	return out, err
+}
+
+// restoreCategory writes the automatic category the person's choice replaced,
+// if there was one and it still exists.
+func restoreCategory(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef, at time.Time) error {
+	last, err := lastAssignment(ctx, tx, obj, organisation.KindCategory, "")
+	if err != nil || last["replaced"] == "" {
+		return err
+	}
+	was, ok, err := stillGiven(ctx, tx, obj, "category", given{last["replaced"], organisation.Origin(last["replaced_origin"]), last["replaced_source"], false})
+	if err != nil || !ok {
+		return err
+	}
+	if _, err := getDef(ctx, tx, organisation.KindCategory, was.Value); errors.Is(err, resource.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return upsertCategory(ctx, tx, obj, &was.Value, was.Origin, was.Source, audit.Actor{Kind: audit.ActorSystem}, at)
+}
+
+// given is an automatic value, as the history of the sorting runs holds it
+// (sorting_changes, ADR-0122).
+type given struct {
+	Value     string              `json:"value"`
+	Origin    organisation.Origin `json:"origin"`
+	Source    string              `json:"source"`
+	Inherited bool                `json:"inherited"`
+}
+
+// stillGiven says what to bring back for an automatic value a person's decision
+// replaced. A sorting run that wrote the value may have been undone since (the
+// undo left the person's decision alone): then it is what that undo would have
+// put back, the run's earlier value or nothing. A value no run wrote comes back
+// as it was.
+func stillGiven(ctx context.Context, tx *sql.Tx, obj organisation.ObjectRef, field string, v given) (given, bool, error) {
+	if obj.Type != organisation.ObjectTransaction {
+		return v, true, nil
+	}
+	for seen := map[given]bool{}; !seen[v]; {
+		seen[v] = true
+		var before sql.Null[string]
+		var takenBack bool
+		err := tx.QueryRowContext(ctx, "SELECT c.before_value, c.undone = 1 OR r.undone_at IS NOT NULL FROM sorting_changes c JOIN sorting_runs r ON r.id = c.run_id"+
+			" WHERE c.transaction_id = ? AND c.field = ? AND EXISTS (SELECT 1 FROM json_each(c.after_value) WHERE json_extract(value, '$.value') = ? AND json_extract(value, '$.source') = ?)"+
+			" ORDER BY r.started_at DESC, r.id DESC LIMIT 1", obj.ID, field, v.Value, v.Source).Scan(&before, &takenBack)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !takenBack) {
+			return v, true, nil
+		}
+		if err != nil {
+			return v, false, err
+		}
+		var was []given
+		if before.Valid {
+			if err := json.Unmarshal([]byte(before.V), &was); err != nil {
+				return v, false, err
+			}
+		}
+		// One value for a category; for labels, the one of the same label.
+		i := slices.IndexFunc(was, func(g given) bool { return field != "labels" || g.Value == v.Value })
+		if i < 0 || !was[i].Origin.Automatic() || was[i].Inherited {
+			break
+		}
+		v = was[i]
+	}
+	return v, false, nil
 }
 
 // ResetAutomaticCategory resets an object's own category only while it is
@@ -1179,16 +1302,85 @@ func (s *Store) RemoveLabel(ctx context.Context, actor audit.Actor, obj organisa
 		if !ok || prev.removed {
 			return organisation.ErrNoAssignment
 		}
+		var replaced map[string]string
+		if !prev.inherited && prev.origin.Automatic() {
+			replaced = replacedBy(labelID, prev.origin, prev.source)
+		}
 		if err := upsertLabel(ctx, tx, obj, labelID, true, organisation.OriginUser, "", actor, now); err != nil {
 			return err
 		}
-		if err := s.assignmentEvent(ctx, tx, actor, obj, organisation.KindLabel, "removed", organisation.OriginUser, labelFrom(prev, true), now); err != nil {
+		if err := s.assignmentEvent(ctx, tx, actor, obj, organisation.KindLabel, "removed", organisation.OriginUser, labelFrom(prev, true), now,
+			map[string]string{"label": labelID}, replaced); err != nil {
 			return err
 		}
 		out, err = readAssignments(ctx, tx, obj)
 		return err
 	})
 	return out, err
+}
+
+// RestoreLabel takes back the person's removal of a label: the automatic
+// assignment the removal replaced comes back with its origin and source, and
+// an inherited one shows again. Where there is nothing to bring back, the
+// label is added as the person's, as [Store.AddLabel] does.
+func (s *Store) RestoreLabel(ctx context.Context, actor audit.Actor, obj organisation.ObjectRef, labelID string) (organisation.Assignments, error) {
+	if err := checkObject(obj); err != nil {
+		return organisation.Assignments{}, err
+	}
+	if !resource.ValidID(labelID) {
+		return organisation.Assignments{}, fieldErr("label_id", "label_id must be an identifier")
+	}
+	now := s.now().UTC()
+	var out organisation.Assignments
+	removal := false
+	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := objectWritable(ctx, tx, obj); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, "DELETE FROM label_assignments WHERE object_type = ? AND object_id = ? AND label_id = ? AND removed = 1 AND origin = 'user'",
+			string(obj.Type), obj.ID, labelID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		removal = true
+		last, err := lastAssignment(ctx, tx, obj, organisation.KindLabel, labelID)
+		if err != nil {
+			return err
+		}
+		if last["replaced"] != "" {
+			var was given
+			var ok bool
+			was, ok, err = stillGiven(ctx, tx, obj, "labels", given{labelID, organisation.Origin(last["replaced_origin"]), last["replaced_source"], false})
+			if err == nil && ok {
+				err = upsertLabel(ctx, tx, obj, labelID, false, was.Origin, was.Source, audit.Actor{Kind: audit.ActorSystem}, now)
+			}
+		} else {
+			var e effective
+			if e, err = loadEffective(ctx, tx, obj); err != nil {
+				return err
+			}
+			if cur, ok := e.labels[labelID]; !ok || cur.removed {
+				err = upsertLabel(ctx, tx, obj, labelID, false, organisation.OriginUser, "", actor, now)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.assignmentEvent(ctx, tx, actor, obj, organisation.KindLabel, "reset", organisation.OriginUser, string(organisation.OriginUser), now,
+			map[string]string{"label": labelID}); err != nil {
+			return err
+		}
+		out, err = readAssignments(ctx, tx, obj)
+		return err
+	})
+	if err != nil || removal {
+		return out, err
+	}
+	return s.AddLabel(ctx, actor, obj, labelID)
 }
 
 func bucketObject(obj organisation.ObjectRef) error {

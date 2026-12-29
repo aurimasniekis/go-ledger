@@ -2,7 +2,7 @@ import { AxeBuilder } from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { JOURNEY_PASSWORD, JOURNEY_USER, SPENDING_LEDGER_PORT } from './journey-data.mjs'
-import { ICONS, LOGOS } from './readable-data'
+import { ICONS, LOGOS } from './readable-shops.mjs'
 
 // Spending, budgets, recurring costs, proposals and contracts (ADR-0124) against the real binary and a simulated bank
 // with a year of invented payments (journey-server.mjs, scenario "spending"). SPENDING_SHOTS=<dir> also captures the
