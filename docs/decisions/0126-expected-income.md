@@ -12,7 +12,7 @@ must be paid. Two salaries a month are common, from one payer or from two.
 1. **An expected income is its own object**, not a kind of commitment: name, amount (`exact` or `about`), currency,
    account, schedule, start, optional end.
 2. **Schedule**: a day of the month every 1 to 12 months (31 is the last day), the last working day of the month, or
-   every 1 to 12 weeks from the start date. A day on a weekend stays, moves to the Friday before or to the Monday after.
+   every 1 to 52 weeks from the start date. A day on a weekend stays, moves to the Friday before or to the Monday after.
    Working days are Monday to Friday: Ledger has no calendar of public holidays.
 3. **A day is what was expected.** It is stored once it is at most 7 days ahead or something was said about it, with its
    amount. An edit changes only days after today that have no arrival and no decision. No day before the income was

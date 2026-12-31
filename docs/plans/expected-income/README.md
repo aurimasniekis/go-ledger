@@ -77,7 +77,8 @@ Pure functions in `internal/domain/estimate`; exact decimals; one line per curre
 taking the payments first gives a lower figure, that figure and its day are given too.
 
 **Converted**: only with a reporting currency. Each currency's end-of-day figure is converted at the outlook's rate and
-rounding, then added; a currency without a balance starts at zero; one without a usable rate is excluded and named.
+rounding, then added; a currency without a balance starts at zero; one without a usable rate is excluded and named. There is
+no converted lowest point: money in one currency does not pay for the other.
 
 **Must hold**: with `until` at a month's end, the payments of the estimate equal the outlook's planned total
 (`still_due − deferred_beyond + adjustments`).
@@ -152,7 +153,8 @@ is only asked about: also 800.00.
 500.00, and 100.00 plus the fee named as planned later. Until 28 February: 395.00 on 5 February.
 
 **I. Currencies.** 1,000.00 EUR; salary 2,000.00 EUR on the 29th; hosting 45.00 USD on the 20th, no USD account. EUR: lowest
-1,000.00, end 3,000.00. USD: no standing, 45.00 listed. Converted at 0.90: lowest 959.50 on the 20th, end 2,959.50.
+1,000.00, end 3,000.00. USD: no standing, 45.00 listed. Converted at 0.90: end 2,959.50, no lowest
+point.
 
 **J. Schedules.** Day 31: 31 Jan and 28 Feb 2027, both Sundays. Moved before: 29 Jan and 26 Feb. Moved after: 1 Feb and
 1 Mar. Last working day: 29 Jan and 26 Feb. Every 2 weeks from 8 Jan: 8 and 22 Jan, 5 and 19 Feb.
@@ -249,10 +251,26 @@ One alert per day. Both need income:read for the name and the amounts. A partly 
   grouping by status.
 - **Home**: the next income, the estimate at its end and the lowest point with its day.
 - **Income pages** under Commitments: list, form, offers, one income with its days.
-- **"Add a contract"** is always a button on a commitment. Without an end date the form asks for it first and says that no
-  payment is expected after it. Saving writes the end date, then the contract; if the second fails, the form says the end
-  date is saved and tries only the contract again. The server's rule (no contract without an end) stays.
+- **"Add a contract"** is always a button on a commitment. The form asks when it ends: a date, or "No end yet". With a date it
+  says that no payment is expected after it, and saving writes the end date, then the contract; if the second fails, the
+  form says the end date is saved and tries only the contract again. With "No end yet" what is left is not shown, and the
+  page says why. For that, task 1 drops one check in `internal/domain/contracts` (`Validate`); `figures` is already null
+  without an end.
 - **Ghost mode** hides every new amount, also on axes, in tooltips and in spoken text; dates stay.
+
+### Where the first mocks differ
+
+The mocks were drawn at the same time and mark their rules as assumed. These hold:
+
+| Mock | Rule here |
+| - | - |
+| A payment given to a later salary counts on that salary's day | It counts on its due date; only its group changes. A deferral moves the day. So a stretch may show "in the bank on its last day" too |
+| Late income is left out at once | It counts for 3 more days, on the last of them |
+| Income with a question is left out | Only the part in question is |
+| With an old balance, income since is counted, "Not confirmed" | Not counted after 3 days, "Not checked since" |
+| "Different" means 5 % | 10 %, the same as "about" accepts |
+| Contract: minimum term, notice, "Runs on" | Not in this plan (question 3) |
+| Page sentence without "not a forecast" | The estimate's own sentence; the comparison keeps its own |
 
 ### Sentences that change
 
@@ -277,7 +295,7 @@ route, alert or tool; the outlook's old figures are unchanged; purge and restore
 
 **Task 2**: every total opens by keyboard and at 390 px, and its items add up on screen; example A reads the same on Outlook,
 monthly view and Home; choosing a salary, every time and once, and taking it back; the contract button without an end
-date, with a failing second save; Ghost mode and copy lint tests; axe; screenshots at 1440x900 and 390x844 in both themes;
+date, with "No end yet", with a failing second save; Ghost mode and copy lint tests; axe; screenshots at 1440x900 and 390x844 in both themes;
 `make check` and CI's e2e pass.
 
 **Risks**: a wrong "certain" link (kept narrow, lowers the estimate only); a bank that dates its balance wrongly shifts
@@ -294,3 +312,5 @@ given. Three days of waiting. At most 12 months ahead. No income is converted to
    subtract a usual amount? *Recommended: not now; say it plainly beside the figure, and decide after using it.*
 2. **An "about" salary from the known payer, within 10 % and 3 days**, is linked without asking. Until now only exact or
    tolerated amounts were. *Recommended: yes; it can be undone, and a wrong link never adds money.*
+3. **Contracts**: the mock also draws a minimum term, a notice period and a reminder before it. That is new and not needed
+   for the button. *Recommended: a small task of its own afterwards, if wanted.*

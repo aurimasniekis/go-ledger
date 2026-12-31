@@ -11,7 +11,8 @@ CREATE TABLE expected_incomes (
     -- bank's data clears it first.
     account_id TEXT REFERENCES bank_accounts (id) ON DELETE RESTRICT,
     schedule TEXT NOT NULL CHECK (schedule IN ('day_of_month', 'last_working_day', 'every_weeks')),
-    every INTEGER NOT NULL CHECK (every BETWEEN 1 AND 12),
+    -- Months, or weeks for every_weeks.
+    every INTEGER NOT NULL CHECK (every BETWEEN 1 AND 52),
     day INTEGER CHECK (day BETWEEN 1 AND 31),
     weekend TEXT NOT NULL CHECK (weekend IN ('same', 'before', 'after')),
     start_date TEXT NOT NULL CHECK (length(start_date) = 10 AND start_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(start_date) = start_date),
@@ -25,6 +26,7 @@ CREATE TABLE expected_incomes (
     updated_at TEXT NOT NULL CHECK (length(updated_at) = 30 AND updated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z'),
     version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
     CHECK (amount NOT LIKE '-%' AND replace(replace(amount, '0', ''), '.', '') <> ''),
+    CHECK (schedule = 'every_weeks' OR every <= 12),
     CHECK ((schedule = 'day_of_month') = (day IS NOT NULL)),
     CHECK (end_date IS NULL OR end_date >= start_date)
 ) STRICT;
