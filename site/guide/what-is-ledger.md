@@ -21,7 +21,7 @@ Ledger is a self-hosted personal finance application for one technically comfort
 | Balances and bills are in different places | An outlook compares what is still due with each balance, per currency |
 | You work out whether the rent goes before or after the salary | Record the income you expect, and an estimate shows the days until then, and the lowest one |
 
-<Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" caption="The monthly view (invented data)" />
+<Shot name="month-hero" full="month" alt="The monthly view for next month, grouped by salary: under each expected salary the payments that fall after it, among them an overdue hosting payment carried in with a planned date and a domain renewal recorded by hand, with the estimate of what stands after each group" caption="The monthly view (invented data)" />
 
 ## What Ledger is not
 
@@ -33,6 +33,6 @@ Ledger is a self-hosted personal finance application for one technically comfort
 
 ## Status
 
-The current published release is **0.1.8**. See the [known limitations](/development/limitations) and the [verification report](https://github.com/aurimasniekis/go-ledger/blob/main/docs/verification-report.md) for what was and was not verified.
+The current published release is **0.1.8**; 0.1.9 is being prepared. See the [known limitations](/development/limitations) and the [verification report](https://github.com/aurimasniekis/go-ledger/blob/main/docs/verification-report.md) for what was and was not verified.
 
 Next: [Concepts](/guide/concepts).

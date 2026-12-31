@@ -6,7 +6,7 @@
 
 Each setting shows its effective value and where it comes from.
 
-<Shot name="settings" alt="The settings screen with the settings pages in three cards" />
+<Shot name="settings" alt="The currency and time zone settings, with the list of settings pages in five groups beside them" />
 
 - **Pinned values.** A value set by a flag, the environment or the YAML file is pinned: shown as text with its layer. Change it where it is set.
 - **Unsaved changes** are marked and counted in a bar with Discard and Save changes. Leaving the page or signing out with unsaved changes asks first, as on every page with a form.

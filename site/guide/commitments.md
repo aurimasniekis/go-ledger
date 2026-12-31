@@ -34,6 +34,10 @@ Ledger links a booked bank payment to an expected day on its own only when one p
 
 Recorded income is what the [estimate](/guide/outlook#the-estimate) uses. Ledger does not make days from before you recorded it.
 
+<Shot name="income" alt="The Expected income list: a salary paid in two parts whose first part arrived, and a second income, with an approximate amount, once a month, each with its next day and usual amount" caption="Expected income (invented data)" />
+
+<Shot name="income-new" alt="The form for a salary paid in parts: the whole salary, 40 percent on the 15th and the rest on the last working day, with the next days beside it" caption="Adding a salary paid in parts" />
+
 ## Correct one
 
 Deferring an occurrence and recording a manual payment are done in the monthly view, and a status override through the API: see [correcting an occurrence](/guide/monthly-view#correcting-an-occurrence).

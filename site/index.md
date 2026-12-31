@@ -78,16 +78,16 @@ Balances can be stale. Transactions can be pending or missing. A commitment that
 
 ## See it
 
-<Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" caption="The monthly view (invented data)" />
+<Shot name="month-hero" full="month" alt="The monthly view for next month, grouped by salary: under each expected salary the payments that fall after it, among them an overdue hosting payment carried in with a planned date and a domain renewal recorded by hand, with the estimate of what stands after each group" caption="The monthly view (invented data)" />
 
 <div class="ld-gallery">
-<Shot name="outlook-hero" alt="The outlook through next month: each balance with its date, the commitments still due and the planned outflows" caption="The outlook against recorded commitments" />
+<Shot name="outlook-hero" alt="The outlook through next month: the balance now, the estimated lowest day and last day, and a chart of the expected salaries and recorded commitments on the way" caption="The outlook against recorded commitments" />
 <Shot name="matches-hero" alt="The payment matches review queue: two identical bank payments offered for one hosting occurrence, waiting for a decision" caption="Payment matches waiting for review" />
 <Shot name="month-past-hero" full="month-past" alt="The previous month: the rent marked Paid with a bank match, an overdue hosting payment with a planned later date, and an overdue insurance premium, below the overdue and deferred totals" caption="Last month: paid, overdue, deferred" />
 <Shot name="transactions-hero" alt="Bank transactions with logo, title, category, labels and amount, and one selected with its details" caption="Bank transactions you can read" />
 </div>
 
-<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone: a paid domain renewal, two upcoming payments and the overdue hosting payment carried in" :width="390" caption="On a phone" />
+<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone, grouped by salary: the overdue hosting payment carried in, a paid domain renewal and upcoming payments" :width="390" caption="On a phone" />
 
 Screenshots are the real UI from the offline test harness: the real binary, a simulated bank and invented data.
 

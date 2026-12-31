@@ -6,9 +6,9 @@ The outlook compares the commitments **still due** with the **bank balances Ledg
 The outlook is an outlook against recorded commitments. It is **not** a statement of money that is safe to spend. Balances can be stale, transactions can be pending or missing, and a commitment that was never recorded is not counted.
 :::
 
-<Shot name="outlook-hero" alt="The outlook through next month: each balance with its date, the commitments still due and the planned outflows" caption="Outlook through next month (invented data)" />
+<Shot name="outlook-hero" alt="The outlook through next month: the balance now, the estimated lowest day and last day, a chart of the way there, and beside what it is made of the comparison without any income" caption="Outlook through next month, with expected income recorded (invented data)" />
 
-The amount still due is subtracted from a balance that is as of a past date, so the last line is a comparison against recorded commitments, not money that is safe to spend. The balance is dated a few days before the capture, and the one payment noted as recorded after it is the sample domain renewal, paid by hand. Two earlier occurrences are overdue; one has a plan that moves it into next month and is shown separately as deferred in.
+The picture has [expected income](/guide/commitments#expected-income) recorded, so the top is [the estimate](#the-estimate): the balance now, the lowest day on the way and the last day. **Without any income** beside the list is the comparison: the bank balance less the commitments still due. The balance is as of a past date, so neither is money that is safe to spend. The balance is dated a few days before the capture; the salary part booked since is added to **Balance now**, and the sample domain renewal, recorded as paid by hand, is taken off. Without recorded income the page shows the comparison only.
 
 ## What the total is made of
 
@@ -39,5 +39,7 @@ It is an estimate from what you recorded, and it is marked as one wherever it ap
 - **No estimate for a bucket.** Income has no buckets, so a slice shows only the comparison.
 
 ### From salary to salary
+
+<Shot name="outlook-stretches" alt="The outlook's stretches from one salary to the next, each with what comes in, what goes out and what stands after its payments, marked as an estimate" caption="From one salary to the next (invented data)" />
 
 The days are split at each expected income. Each stretch shows what comes in, what goes out and what stands after its payments. The first one is named after the salary that has come ("From Salary A, 28 Dec", until the next one); before a salary has come it is called "Until Salary B". A payment belongs to the stretch its date falls in. When another salary pays it, select **Paid from…** on the payment and choose the salary, one still to come or one that has arrived, for this time or for every time: Ledger shows what changes before you save, and you can take it back. Choosing a salary only moves the payment to another group. It does not change when it is due, and it does not change the estimate for a day.
