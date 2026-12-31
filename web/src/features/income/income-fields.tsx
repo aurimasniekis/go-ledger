@@ -4,6 +4,7 @@ import { Section } from '@/components/card'
 import { Field } from '@/components/field'
 import { SegmentedControl } from '@/components/segmented-control'
 import { Switch } from '@/components/switch'
+import { DateInput } from '@/components/ui/date-input'
 import { Input, Select } from '@/components/ui/input'
 import { holds, useMe } from '@/lib/auth'
 import { useBankAccounts } from '@/features/bank-data/api'
@@ -23,6 +24,10 @@ export function useAccountChoices(known: IncomeAccount | null | undefined): Inco
 export function IncomeFields({ v, set, errors, disabled, account, payer, found, bare = false }: { v: IncomeValues; set: (e: Partial<IncomeValues>) => void; errors: Problems; disabled: boolean; account?: IncomeAccount | null; /** Whether the payer is known, so Ledger can link on its own. */ payer: boolean; /** How many payments the form was filled from. */ found?: number; /** In a Sheet: no cards. */ bare?: boolean }) {
   const id = useId()
   const accounts = useAccountChoices(account)
+  /** A date that is typed in part is not a value yet: it is kept as a mark, so that saving names the field. */
+  const entry = (k: 'start_date' | 'end_date', ok: boolean) => {
+    if (v.unread.includes(k) === ok) set({ unread: ok ? v.unread.replace(k, '') : v.unread + k })
+  }
   const what = (
     <div className="space-y-3">
       <Field label="Name" name="name" error={errors.name}>
@@ -44,7 +49,7 @@ export function IncomeFields({ v, set, errors, disabled, account, payer, found, 
             />
           </div>
           <Field label="Usual amount" name="amount" error={errors.amount} hint={found ? 'The middle of the ' + formatCount(found) + ' payments.' : undefined}>
-            {(p) => <AmountInput as={Input} {...p} inputMode="decimal" autoComplete="off" value={v.amount} disabled={disabled} onChange={(e) => set({ amount: e.target.value })} />}
+            {(p) => <AmountInput as={Input} {...p} autoComplete="off" value={v.amount} disabled={disabled} onChange={(e) => set({ amount: e.target.value })} />}
           </Field>
           <Field label="Currency" name="currency" error={errors.currency}>
             {(p) => <Input {...p} autoComplete="off" maxLength={3} value={v.currency} disabled={disabled} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} />}
@@ -118,10 +123,10 @@ export function IncomeFields({ v, set, errors, disabled, account, payer, found, 
             </Field>
           )}
           <Field label="First time" name="start_date" error={errors.start_date}>
-            {(p) => <Input {...p} type="date" value={v.start_date} disabled={disabled} onChange={(e) => set({ start_date: e.target.value })} />}
+            {(p) => <DateInput {...p} pickerLabel="Choose the first day" value={v.start_date} disabled={disabled} onChange={(start_date) => set({ start_date })} onEntry={(ok) => entry('start_date', ok)} />}
           </Field>
           <Field label="Last time (optional)" name="end_date" error={errors.end_date} hint="Empty means it goes on.">
-            {(p) => <Input {...p} type="date" value={v.end_date} disabled={disabled} onChange={(e) => set({ end_date: e.target.value })} />}
+            {(p) => <DateInput {...p} pickerLabel="Choose the last day" value={v.end_date} disabled={disabled} onChange={(end_date) => set({ end_date })} onEntry={(ok) => entry('end_date', ok)} />}
           </Field>
         </div>
       </div>

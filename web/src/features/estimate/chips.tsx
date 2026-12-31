@@ -1,5 +1,6 @@
 import { ArrowLeftRight, ChartSpline, History, Landmark } from 'lucide-react'
 import { Chip } from '@/components/chips'
+import { cn } from '@/lib/utils'
 
 // What kind of figure stands beside the word: what the bank reported, or what Ledger worked out. The two differ in
 // border, icon and words, never in colour alone.
@@ -19,4 +20,4 @@ export const EstimateChip = ({ converted = false }: { converted?: boolean }) => 
   </Chip>
 )
 /** Before a figure that rests on an income whose amount is not exact. */
-export const About = () => <span className="mr-1 text-label font-medium tracking-normal text-muted-foreground">about </span>
+export const About = ({ wide = false }: { /** Not on a phone: the label over the figure says it there. */ wide?: boolean }) => <span className={cn('mr-1 text-label font-medium tracking-normal text-muted-foreground', wide && 'max-sm:hidden')}>about </span>

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch } from '@/lib/api'
+import { apiFetch, isGone } from '@/lib/api'
 import { incomePrefix } from '@/features/income/api'
 import type { MonthItem } from '@/features/month/types'
 import type { Estimate, OutlookItems, PaidFrom, Pick } from './types'
@@ -18,6 +18,19 @@ export function useEstimate(until?: string, currency?: string, enabled = true) {
   })
 }
 
+/** A salary tried for a payment without saving it: the parameters of GET /estimate that begin with try_. */
+export type Try = Partial<Record<'try_occurrence' | 'try_commitment' | 'try_income' | 'try_day' | 'try_pick', string>>
+
+/** The estimate as it would be with the tried salary. */
+export function useTriedEstimate(until: string, tried: Try | null) {
+  const q = new URLSearchParams({ until, ...tried }).toString()
+  return useQuery({
+    queryKey: [...estimatePrefix, 'try', q],
+    enabled: tried !== null,
+    queryFn: ({ signal }) => apiFetch<Estimate>('/api/v1/estimate?' + q, { signal }),
+  })
+}
+
 /** The items behind the outlook's overdue and upcoming totals, for the same months and bucket. Under the outlook's key, so what refetches the totals refetches them. */
 export function useOutlookItems(through: string | undefined, bucket: string | undefined, enabled = true) {
   const q = new URLSearchParams({ ...(through ? { through } : {}), ...(bucket ? { bucket } : {}) }).toString()
@@ -33,6 +46,11 @@ export const getOccurrence = (id: string) => apiFetch<MonthItem>(`/api/v1/occurr
 const everyTime = (commitmentId: string) => `/api/v1/commitments/${enc(commitmentId)}/paid-from`
 const once = (occurrenceId: string) => `/api/v1/occurrences/${enc(occurrenceId)}/paid-from`
 
+/** The salary chosen for every time, or null. */
+export const getEveryTime = (commitmentId: string) => apiFetch<PaidFrom>(everyTime(commitmentId)).catch((e: unknown) => {
+  if (isGone(e)) return null
+  throw e
+})
 /** The salary chosen for every time. A grouping only: it changes no due date and no status, and the last write wins. */
 export const payEveryTime = (commitmentId: string, body: { income_id: string; pick: Pick }) => apiFetch<PaidFrom>(everyTime(commitmentId), { method: 'PUT', json: body })
 export const clearEveryTime = (commitmentId: string) => apiFetch<void>(everyTime(commitmentId), { method: 'DELETE' })

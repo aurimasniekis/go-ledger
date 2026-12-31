@@ -318,10 +318,16 @@ function Pressing({ day: d, income: i, estimate: c, today, canWrite, onOpen }: {
   } else {
     const part = isPartial(d)
     const way = part ? 'less' : differs(d)
+    // Signed, and the server's: what the whole day came to against what was expected of it.
+    const off = d.state === 'arrived' && d.difference ? { ...d.difference, amount: d.difference.amount.replace(/^-/, '') } : null
     icon = way === 'more' ? ArrowUp : ArrowDown
     title = part ? (
       <>
-        {month} came with <Amount amount={d.remaining.amount} currency={d.remaining.currency} /> less than usual
+        {month} came in part, <Amount amount={d.remaining.amount} currency={d.remaining.currency} /> {d.state === 'expected' ? 'is still to come' : 'has not come'}
+      </>
+    ) : off ? (
+      <>
+        {month} came with <Amount amount={off.amount} currency={off.currency} /> {way} than usual
       </>
     ) : (
       month + ' came with ' + way + ' than usual'

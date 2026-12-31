@@ -24,7 +24,7 @@ import type { Money as MoneyT, MonthItem, MonthSummary, MonthTotals } from './ty
 import type { PaymentMatch } from '@/features/matches/types'
 import { kindIcon } from '@/features/commitments/kind-icon'
 import { About, EstimateChip } from '@/features/estimate/chips'
-import { shortDay, stretchName } from '@/features/estimate/model'
+import { rangeStart, shortDay, stretchName } from '@/features/estimate/model'
 import type { MonthIncome } from '@/features/estimate/types'
 import { MonthFigure, MonthFigures, MonthIncomeCard, MonthIncomeList, MonthOpenLine } from '@/features/income/month-income'
 
@@ -572,7 +572,7 @@ function SalaryCard({ g, several, asOf, ...p }: MonthBoardProps & { g: SalaryGro
           <p className="text-xs text-muted-foreground tabular-nums">
             {s ? (
               <>
-                <time dateTime={s.from}>{shortDay(s.from, asOf)}</time> to <time dateTime={s.to}>{shortDay(s.to, asOf)}</time>
+                <time dateTime={s.from}>{rangeStart(s.from, s.to, asOf)}</time> to <time dateTime={s.to}>{shortDay(s.to, asOf)}</time>
               </>
             ) : (
               'Planned for a later month, cancelled, or due before the commitment was recorded'

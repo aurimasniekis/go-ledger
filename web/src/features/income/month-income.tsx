@@ -12,7 +12,7 @@ import { namedAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useEstimate } from '@/features/estimate/api'
 import { About } from '@/features/estimate/chips'
-import { monthEnd, notCountedText, plural } from '@/features/estimate/model'
+import { monthEnd, notCountedText, plural, shortDay } from '@/features/estimate/model'
 import { DayBlock } from '@/features/estimate/open-row'
 import type { MonthIncome } from '@/features/estimate/types'
 import { isZeroAmount } from '@/features/month/month'
@@ -80,8 +80,8 @@ export function MonthIncomeCard({ income, lead }: { income: MonthIncome; lead?: 
   const unread = days.filter((d) => d.state === 'not_checked')
   const coming = days.filter((d) => open(d) && d.state !== 'late' && d.state !== 'not_checked')
   const counted = days.filter((d) => d.state !== 'skipped')
-  // One income is named, several are counted.
-  const who = (list: IncomeDay[]) => (list.length === 1 ? list[0]!.name : plural(list.length, 'payment'))
+  // One income says its day, several are counted.
+  const when = (list: IncomeDay[], word: string, of = (d: IncomeDay) => d.expected_date) => (list.length === 1 ? word + ' ' + shortDay(of(list[0]!)) : plural(list.length, 'payment'))
   const w = (m: MoneyT) => Math.max(0, Number(m.amount) || 0)
   const bar: [string, string, MoneyT][] = [['bg-status-paid', 'arrived', c.arrived]]
   if (some(c.to_come)) bar.push(['bg-chart-1', 'to come', c.to_come])
@@ -91,10 +91,10 @@ export function MonthIncomeCard({ income, lead }: { income: MonthIncome; lead?: 
     <Section title="Income" action={action}>
       <MonthFigures>
         <MonthFigure label="Expected" m={c.expected} about={about(counted)} sub={counted.length + ' in ' + monthName(days[0]!.expected_date)} testId="income-expected" />
-        <MonthFigure label="Arrived" dot="bg-status-paid" m={c.arrived} sub={came.length ? who(came) : 'nothing yet'} testId="income-arrived" />
-        {c.to_come && <MonthFigure label="To come" dot="bg-chart-1" m={c.to_come} about={about(coming)} sub={coming.length ? who(coming) : 'nothing more'} testId="income-to-come" />}
-        {some(c.late) && <MonthFigure label="Late" dot="bg-status-overdue" m={c.late} about={about(late)} sub={who(late)} testId="income-late" />}
-        {some(c.not_checked) && <MonthFigure label="Not checked" dot="bg-status-stale" m={c.not_checked} about={about(unread)} sub={who(unread)} testId="income-not-checked" />}
+        <MonthFigure label="Arrived" dot="bg-status-paid" m={c.arrived} sub={came.length ? when(came, 'on', (d) => d.arrivals.filter((a) => a.counts).at(-1)!.date) : 'nothing yet'} testId="income-arrived" />
+        {c.to_come && <MonthFigure label="To come" dot="bg-chart-1" m={c.to_come} about={about(coming)} sub={coming.length ? when(coming, 'on') : 'nothing more'} testId="income-to-come" />}
+        {some(c.late) && <MonthFigure label="Late" dot="bg-status-overdue" m={c.late} about={about(late)} sub={when(late, 'since')} testId="income-late" />}
+        {some(c.not_checked) && <MonthFigure label="Not checked" dot="bg-status-stale" m={c.not_checked} about={about(unread)} sub={when(unread, 'since')} testId="income-not-checked" />}
       </MonthFigures>
       <div role="img" aria-label={c.currency + ' income: ' + bar.map(([, word, m]) => word + ' ' + namedAmount(m.amount)).join(', ')} className="mt-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-chart-track">
         {bar.map(([tone, word, m]) => w(m) > 0 && <span key={word} className={tone} style={{ flexGrow: c.to_come ? w(m) : 0, flexBasis: c.to_come ? 0 : (w(m) / (w(c.expected) || 1)) * 100 + '%', minWidth: 2 }} />)}

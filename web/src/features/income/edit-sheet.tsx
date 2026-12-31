@@ -29,6 +29,8 @@ const MEMBERS: FormMembers<ExpectedIncome, IncomeValues> = {
   end_date: { label: 'Last time', show: (d) => d || 'goes on' },
   starts_stretch: { label: 'Starts a new stretch' },
   notes: { label: 'Notes' },
+  // No member of the income: only which dates are typed in part.
+  unread: { label: 'Dates' },
 }
 
 /** Changes an income. Days that are past keep what was expected of them; the change counts from now on. */

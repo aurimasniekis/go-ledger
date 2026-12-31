@@ -88,6 +88,8 @@ export interface IncomeValues {
   weekend: Weekend
   start_date: string
   end_date: string
+  /** The date fields whose text is not a date yet. */
+  unread: string
   starts_stretch: boolean
   notes: string
 }
@@ -105,6 +107,7 @@ export function valuesOf(d?: IncomeDraft | ExpectedIncome, currency = ''): Incom
     weekend: d?.schedule.weekend ?? 'before',
     start_date: d?.start_date ?? '',
     end_date: d?.end_date ?? '',
+    unread: '',
     starts_stretch: d?.starts_stretch ?? true,
     notes: d?.notes ?? '',
   }
@@ -127,8 +130,8 @@ export function check(v: IncomeValues): Problems {
   if (!/^[A-Z]{3}$/.test(v.currency.trim())) p.currency = 'Use three capital letters.'
   if (v.kind === 'day_of_month' && !whole(v.day, 31)) p.day = 'Enter a day from 1 to 31.'
   if (v.kind === 'every_weeks' ? !whole(v.every, 52) : !whole(v.every, 12)) p.every = v.kind === 'every_weeks' ? 'Enter 1 to 52 weeks.' : 'Enter 1 to 12 months.'
-  if (!isIsoDate(v.start_date)) p.start_date = 'Enter the first day as YYYY-MM-DD.'
-  if (v.end_date && !isIsoDate(v.end_date)) p.end_date = 'Enter the last day as YYYY-MM-DD, or leave it empty.'
+  if (!isIsoDate(v.start_date) || v.unread.includes('start_date')) p.start_date = 'Enter the first day as YYYY-MM-DD.'
+  if (v.unread.includes('end_date') || (v.end_date && !isIsoDate(v.end_date))) p.end_date = 'Enter the last day as YYYY-MM-DD, or leave it empty.'
   else if (v.end_date && v.end_date < v.start_date) p.end_date = 'The last time cannot be before the first.'
   return p
 }

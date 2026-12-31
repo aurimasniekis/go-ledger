@@ -41,11 +41,15 @@ function Figure({ label, tag, money, about, under, narrow, className }: { label:
   return (
     <div className={cn('@container min-w-0', className)}>
       <p className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-small font-medium text-muted-foreground', narrow && 'flex-col items-start')}>
-        {label}
+        {/* One flex item, so that the phone's word stays with its label. */}
+        <span>
+          {label}
+          {about && <span className={narrow ? undefined : 'sm:hidden'}>, about</span>}
+        </span>
         {tag}
       </p>
       <p className="mt-1.5">
-        {about && <About />}
+        {about && !narrow && <About wide />}
         <Money amount={money.amount} currency={money.currency} size="tile" />
       </p>
       <div className="mt-0.5 text-xs text-muted-foreground">{under}</div>
@@ -351,7 +355,7 @@ export function EstimateView({ estimate, outlook, items, words, reporting }: { e
           <Stretches c={c} asOf={asOf} several={order.length > 1} onPaidFrom={paidFrom(c)} />
         </div>
       ))}
-      {choosing && chosen && <PaidFromSheet key={choosing.payment.occurrence_id} payment={choosing.payment} estimate={chosen} asOf={asOf} canPlan={canWrite} focusBack={backTo(choosing.trigger)} onClose={() => setChoosing(null)} />}
+      {choosing && chosen && <PaidFromSheet key={choosing.payment.occurrence_id} payment={choosing.payment} estimate={chosen} asOf={asOf} until={estimate.until} canPlan={canWrite} focusBack={backTo(choosing.trigger)} onClose={() => setChoosing(null)} />}
     </div>
   )
 }

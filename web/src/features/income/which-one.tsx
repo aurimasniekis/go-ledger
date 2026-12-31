@@ -12,7 +12,6 @@ import { useOnline } from '@/lib/connection'
 import { lostAnswer, notConfirmedText } from '@/lib/saves'
 import { cn } from '@/lib/utils'
 import { useTransactions } from '@/features/bank-data/api'
-import { About } from '@/features/estimate/chips'
 import { dateOfDay, dayNumber, daysBetween, plural } from '@/features/estimate/model'
 import { compareAmounts } from './model'
 import type { IncomeDay, Money as MoneyT } from './types'
@@ -30,10 +29,10 @@ interface Candidate {
 /** Why a payment is offered: facts to compare, never a claim that it is the one. */
 function why(c: Candidate, d: IncomeDay): string {
   const side = compareAmounts(c.amount, d.amount)
-  const amount = side === 0 ? 'Same amount' : side === undefined ? 'Another currency' : side < 0 ? 'Less than expected' : 'More than expected'
+  const size = side === 0 ? 'Same amount' : side === undefined ? 'Another currency' : side < 0 ? 'Less than expected' : 'More than expected'
   const off = daysBetween(d.expected_date, c.date)
   const day = off === 0 ? 'on the expected day' : plural(Math.abs(off), 'day') + (off > 0 ? ' later' : ' earlier')
-  return amount + ', ' + day + (c.known ? ', from the known payer' : '')
+  return size + ', ' + day + (c.known ? ', from the known payer' : '')
 }
 
 const ROW = 'flex cursor-pointer items-start gap-3 rounded-xl border p-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring'
@@ -164,7 +163,7 @@ function Form({ d, search, onClose }: { d: IncomeDay; search: boolean; onClose: 
         <p className="mt-4 flex items-start gap-1.5 text-small text-muted-foreground">
           <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
           <span className="min-w-0">
-            Booked payments are in the bank balance already. Until you choose, the estimate does not add that part of {d.amount_kind === 'about' && <About />}
+            Booked payments are in the bank balance already. Until you choose, the estimate does not add that part of {d.amount_kind === 'about' && 'about '}
             <Amount amount={d.amount.amount} currency={d.amount.currency} />, so it can’t be counted twice.
           </span>
         </p>

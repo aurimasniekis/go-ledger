@@ -1,31 +1,24 @@
-import { useState, type FormEvent, useLayoutEffect, useRef } from 'react'
+import { useState, useLayoutEffect, useRef } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Check, Pencil } from 'lucide-react'
-import { AmountInput } from '@/components/amount-input'
+import { CalendarOff, Check, Pencil } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
-import { Card, Section } from '@/components/card'
-import { ConfirmDialog } from '@/components/confirm-dialog'
-import { DateInput } from '@/components/ui/date-input'
-import { Field } from '@/components/field'
-import { FormError } from '@/components/form-error'
+import { Card, IconBox, Section } from '@/components/card'
 import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { Amount, DateText } from '@/components/formatted'
 import { Meter } from '@/components/charts'
 import { Button } from '@/components/ui/button'
-import { Input, Select } from '@/components/ui/input'
-import { splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { formatAmount, MONTH_NAMES } from '@/lib/format'
 import { useGhost } from '@/lib/ghost'
-import { useSave } from '@/lib/saves'
 import { cn } from '@/lib/utils'
 import { CONTRACT_KINDS } from '@/features/spending/contract-note'
 import { AlertSettingLink } from '@/features/spending/alert-link'
-import { contractKey, deleteContract, recurringPrefix, setContract, useContract, useInvalidate } from '@/features/spending/api'
-import type { Contract, ContractFigures, ContractKind, ContractPayment, ContractPaymentStatus, Money as MoneyValue } from '@/features/spending/types'
+import { useContract } from '@/features/spending/api'
+import type { Contract, ContractFigures, ContractPayment, ContractPaymentStatus, Money as MoneyValue } from '@/features/spending/types'
 import { useCommitment } from './api'
+import { ContractForm } from './contract-form'
 import { ContractHeading, daysUntil, PaidOn } from './contract-extras'
 import type { Commitment } from './types'
 
@@ -42,18 +35,34 @@ export function ContractPage({ id }: { id: string }) {
   const me = useMe()
   const commitment = useCommitment(id)
   const contract = useContract(id)
+  const [editing, setEditing] = useState(false)
+  const canWrite = holds(me.data?.grants, 'commitments:write')
+  const adding = !!commitment.data && contract.data === null && canWrite
+  const form = adding || (editing && !!contract.data)
   return (
     <div className="space-y-4">
-      <Breadcrumb current="Contract">
+      <Breadcrumb current={form ? undefined : 'Contract'}>
         <Link to="/commitments/$id" params={{ id }}>
           {commitment.data?.name ?? 'Commitment'}
         </Link>
       </Breadcrumb>
-      <PageHeader title={commitment.data?.name ?? 'Contract'} actions={commitment.data && contract.data && <ContractHeading id={id} figures={contract.data.figures} />} />
+      <PageHeader
+        title={form ? (adding ? 'Add a contract' : 'Change the contract') : (commitment.data?.name ?? 'Contract')}
+        description={form && `Amounts are in ${commitment.data!.amount.currency}. Fill in what you know and leave the rest empty; nothing is estimated.`}
+        actions={!form && commitment.data && contract.data && <ContractHeading id={id} figures={contract.data.figures} />}
+      />
       <QueryState query={commitment} label="the commitment" stamp="none">
         {(c) => (
           <QueryState query={contract} label="the contract" stamp="none">
-            {(k) => <Loaded commitment={c} contract={k} canWrite={holds(me.data?.grants, 'commitments:write')} />}
+            {(k) =>
+              form ? (
+                <ContractForm key={k ? 'change' : 'add'} commitment={c} contract={k} onDone={() => setEditing(false)} />
+              ) : k ? (
+                <Loaded commitment={c} contract={k} onEdit={canWrite ? () => setEditing(true) : undefined} />
+              ) : (
+                <Card className="p-4 text-small sm:p-5">This commitment has no contract recorded, and your role cannot add one.</Card>
+              )
+            }
           </QueryState>
         )}
       </QueryState>
@@ -61,26 +70,31 @@ export function ContractPage({ id }: { id: string }) {
   )
 }
 
-function Loaded({ commitment, contract, canWrite }: { commitment: Commitment; contract: Contract | null; canWrite: boolean }) {
-  const [editing, setEditing] = useState(false)
+/** A contract without an end: nothing is worked out from it, and the page says why. */
+function NoEnd({ onEdit }: { onEdit?: () => void }) {
+  return (
+    <Card className="flex items-start gap-3 p-4 sm:p-5" data-testid="contract-no-end">
+      <IconBox icon={CalendarOff} size="md" />
+      <div className="min-w-0 flex-1">
+        <h2 className="text-heading font-semibold">No end yet</h2>
+        <p className="mt-1 max-w-[60ch] text-small text-muted-foreground">What is still to pay is not shown, because the contract has no end. It runs on until you end it.</p>
+        {onEdit && (
+          <Button variant="outline" className="mt-3" onClick={onEdit}>
+            Set an end date
+          </Button>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+function Loaded({ commitment, contract, onEdit }: { commitment: Commitment; contract: Contract; onEdit?: () => void }) {
   const today = useMe().data?.reporting?.today
-  if (!commitment.end_date)
-    return (
-      <Card className="p-4 text-small sm:p-5">
-        A contract needs an end: give this commitment an end date first.{' '}
-        <Link to="/commitments/$id" params={{ id: commitment.id }} className="font-medium text-link underline">
-          Change the commitment
-        </Link>
-      </Card>
-    )
-  if (!contract || editing) {
-    if (!canWrite) return <Card className="p-4 text-small sm:p-5">This commitment has no contract recorded, and your role cannot add one.</Card>
-    return <ContractForm commitment={commitment} contract={contract} onDone={() => setEditing(false)} />
-  }
   const figures = contract.figures
   return (
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
       <div className="min-w-0 space-y-4 lg:col-span-8">
+        {!commitment.end_date && <NoEnd onEdit={onEdit} />}
         {figures && <Standing figures={figures} contract={contract} start={commitment.start_date} end={commitment.end_date} />}
         {figures && <Calendar payments={figures.payments} next={figures.next} />}
         {figures && <Recorded figures={figures} />}
@@ -94,7 +108,7 @@ function Loaded({ commitment, contract, canWrite }: { commitment: Commitment; co
             </p>
           </Section>
         )}
-        <Section title="When it ends">
+        {commitment.end_date && <Section title="When it ends">
           <p className="text-small">
             {figures?.payments.length ? (
               <>
@@ -109,8 +123,8 @@ function Loaded({ commitment, contract, canWrite }: { commitment: Commitment; co
             )}
           </p>
           <AlertSettingLink kind="contract_ending">Reminder before a contract ends</AlertSettingLink>
-        </Section>
-        <Facts commitment={commitment} contract={contract} onEdit={canWrite ? () => setEditing(true) : undefined} />
+        </Section>}
+        <Facts commitment={commitment} contract={contract} onEdit={onEdit} />
       </div>
     </div>
   )
@@ -296,7 +310,7 @@ function Facts({ commitment, contract, onEdit }: { commitment: Commitment; contr
     ...(contract.paid_before ? [['Paid before Ledger', money(contract.paid_before)] as [string, React.ReactNode]] : []),
     ...(contract.total ? [['Total in the contract', money(contract.total)] as [string, React.ReactNode]] : []),
     ...(contract.figures?.calculated_total ? [['Total of these figures', money(contract.figures.calculated_total)] as [string, React.ReactNode]] : []),
-    ['Runs', <span key="r"><DateText value={commitment.start_date} /> to <DateText value={commitment.end_date!} /></span>],
+    ['Runs', <span key="r">{!commitment.end_date && 'From '}<DateText value={commitment.start_date} />{commitment.end_date ? <> to <DateText value={commitment.end_date} /></> : ', no end yet'}</span>],
   ]
   return (
     <Section
@@ -318,107 +332,6 @@ function Facts({ commitment, contract, onEdit }: { commitment: Commitment; contr
           </div>
         ))}
       </dl>
-    </Section>
-  )
-}
-
-const AMOUNTS = [
-  ['total', 'Total in the contract', 'What it says is paid over its whole life.'],
-  ['deposit', 'Paid at the start', 'A deposit or first payment.'],
-  ['final', 'Closing payment', 'A final or buy-out payment.'],
-  ['paid_before', 'Paid before Ledger', 'Instalments paid before your transactions start.'],
-] as const
-
-function ContractForm({ commitment, contract, onDone }: { commitment: Commitment; contract: Contract | null; onDone: () => void }) {
-  const invalidate = useInvalidate()
-  const [kind, setKind] = useState<ContractKind>(contract?.kind ?? 'fixed_term')
-  const [signed, setSigned] = useState(contract?.signed_on ?? '')
-  const [count, setCount] = useState(contract?.paid_before_count ? String(contract.paid_before_count) : '')
-  const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(AMOUNTS.map(([k]) => [k, contract?.[k]?.amount ?? ''])))
-  const [removing, setRemoving] = useState(false)
-  const currency = commitment.amount.currency
-  const done = async () => {
-    await invalidate(contractKey(commitment.id), recurringPrefix)
-    onDone()
-  }
-  const save = useSave({
-    what: 'A contract',
-    mutationFn: () =>
-      setContract(commitment.id, contract?.version, {
-        kind,
-        signed_on: signed || undefined,
-        paid_before_count: count ? Number(count) : undefined,
-        ...Object.fromEntries(Object.entries(amounts).map(([k, v]) => [k, v.trim() ? { amount: v.trim(), currency } : undefined])),
-      }),
-    onSuccess: done,
-  })
-  const errors = splitErrors(save.error, ['kind', 'signed_on', 'paid_before_count', 'total', 'deposit', 'final', 'paid_before'])
-  return (
-    <Section title={contract ? 'Change the contract' : 'Add the contract'} className="max-w-2xl">
-      <form
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault()
-          save.mutate()
-        }}
-        className="space-y-3"
-      >
-        <p className="text-small text-muted-foreground">Amounts are in {currency}. Fill in what you know and leave the rest empty; nothing is estimated.</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Kind" name="kind" error={errors.fields.kind}>
-            {(p) => (
-              <Select {...p} value={kind} onChange={(e) => setKind(e.target.value as ContractKind)}>
-                {Object.entries(CONTRACT_KINDS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Signed on" name="signed_on" error={errors.fields.signed_on}>
-            {(p) => <DateInput {...p} pickerLabel="Choose the day it was signed" value={signed} onChange={setSigned} />}
-          </Field>
-          {AMOUNTS.map(([k, label, hint]) => (
-            <Field key={k} label={label} name={k} hint={hint} error={errors.fields[k]}>
-              {(p) => <AmountInput as={Input} {...p} value={amounts[k]!} onChange={(e) => setAmounts((a) => ({ ...a, [k]: e.target.value }))} />}
-            </Field>
-          ))}
-          <Field label="Payments made before Ledger" name="paid_before_count" hint="How many." error={errors.fields.paid_before_count}>
-            {(p) => <Input {...p} inputMode="numeric" pattern="[0-9]*" value={count} onChange={(e) => setCount(e.target.value)} />}
-          </Field>
-        </div>
-        <FormError message={errors.form} />
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={save.isPending}>
-            Save contract
-          </Button>
-          {contract && (
-            <>
-              <Button type="button" variant="ghost" onClick={onDone}>
-                Cancel
-              </Button>
-              <Button type="button" variant="ghost" onClick={() => setRemoving(true)}>
-                Remove contract
-              </Button>
-            </>
-          )}
-        </div>
-      </form>
-      {contract && (
-        <ConfirmDialog
-          open={removing}
-          onOpenChange={setRemoving}
-          title="Remove the contract?"
-          description="The commitment, its due dates and its payments stay. What the contract added is forgotten."
-          confirmLabel="Remove contract"
-          destructive
-          check="It is not known whether the contract was removed: check this page before you try again."
-          onConfirm={async () => {
-            await deleteContract(commitment.id, contract.version)
-            await done()
-          }}
-        />
-      )}
     </Section>
   )
 }

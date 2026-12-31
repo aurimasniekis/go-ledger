@@ -7,7 +7,7 @@ import { Money } from '@/components/money'
 import { cn } from '@/lib/utils'
 import { isZeroAmount } from '@/features/month/month'
 import { About, EstimateChip } from './chips'
-import { hasFee, outgoing, plural, shortDay, stretchName } from './model'
+import { hasFee, outgoing, plural, rangeStart, shortDay, stretchName } from './model'
 import { PaidFromButton, type ListProps } from './made-of'
 import type { EstimateCurrency, EstimatePayment, Money as MoneyT, Stretch } from './types'
 
@@ -61,7 +61,7 @@ function StretchCard({ s, before, title, asOf, first, onPaidFrom }: { s: Stretch
           <div className="min-w-0 flex-1">
             <h3 className="text-sm font-semibold [overflow-wrap:anywhere]">{title}</h3>
             <p className="text-xs text-muted-foreground tabular-nums">
-              <time dateTime={s.from}>{shortDay(s.from, asOf)}</time> to <time dateTime={s.to}>{shortDay(s.to, asOf)}</time>
+              <time dateTime={s.from}>{rangeStart(s.from, s.to, asOf)}</time> to <time dateTime={s.to}>{shortDay(s.to, asOf)}</time>
             </p>
           </div>
         </div>

@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/skeleton'
 import { StatusBadge } from '@/components/status-badge'
 import { cn } from '@/lib/utils'
 import { kindIcon } from '@/features/commitments/kind-icon'
-import { isZeroAmount } from '@/features/month/month'
+import { isZeroAmount, monthLabel } from '@/features/month/month'
 import type { OutlookCurrency } from '@/features/outlook/types'
 import { About, BankChip, EstimateChip, OldBankChip } from './chips'
 import { countedIncomes, hasFee, notCountedText, paymentsOf, plural, shortDay } from './model'
@@ -66,7 +66,7 @@ const ROW = 'relative border-t border-border py-3 first:border-t-0'
 const NAME = 'block rounded-sm text-small leading-5 font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const FACT = 'text-xs text-muted-foreground'
 
-function Row({ date, icon, name, facts, amount, state, children }: { date: string; icon: ReactNode; name: ReactNode; facts: ReactNode; amount: ReactNode; state: ReactNode; children?: ReactNode }) {
+function Row({ date, icon, name, facts, figure, state, children }: { date: string; icon: ReactNode; name: ReactNode; facts: ReactNode; figure: ReactNode; state: ReactNode; children?: ReactNode }) {
   return (
     <li className={ROW}>
       <div className="flex items-start gap-3">
@@ -80,7 +80,7 @@ function Row({ date, icon, name, facts, amount, state, children }: { date: strin
             {facts}
           </div>
           <div className="ml-auto flex max-w-full flex-col items-end gap-1">
-            {amount}
+            {figure}
             {state}
           </div>
         </div>
@@ -103,7 +103,7 @@ function ItemRow({ item: i, payment, asOf, onPaidFrom }: { item: OutlookItem; pa
           {i.name}
         </Link>
       }
-      amount={<Money amount={i.outstanding.amount} currency={i.outstanding.currency} className="text-sm" />}
+      figure={<Money amount={i.outstanding.amount} currency={i.outstanding.currency} className="text-sm" />}
       state={<StatusPill status={partly ? 'partially_paid' : i.state} timing={partly && i.state === 'overdue' ? 'overdue' : null} />}
       facts={
         <>
@@ -145,7 +145,15 @@ function ItemRow({ item: i, payment, asOf, onPaidFrom }: { item: OutlookItem; pa
               Plus <Amount amount={i.planned_fees.amount} currency={i.planned_fees.currency} /> of planned fees, listed on their own
             </p>
           )}
-          {payment && <PaidFromButton payment={payment} asOf={asOf} onPaidFrom={onPaidFrom} />}
+          <div className="flex flex-wrap gap-x-4">
+            {payment && <PaidFromButton payment={payment} asOf={asOf} onPaidFrom={onPaidFrom} />}
+            {/* An overdue one can be months old: the monthly view of its month is where its payment is recorded. */}
+            {i.state === 'overdue' && (
+              <Link to="/month" search={{ month: i.due_date.slice(0, 7) }} className="mt-1 inline-flex min-h-6 items-center rounded-sm text-xs font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:min-h-11">
+                See {monthLabel(i.due_date.slice(0, 7))}
+              </Link>
+            )}
+          </div>
         </>
       }
     >
@@ -187,7 +195,7 @@ export function IncomeRow({ income: i, asOf, amount }: { income: EstimateIncome;
           {i.name}
         </Link>
       }
-      amount={
+      figure={
         <span className="text-sm">
           {i.amount_kind === 'about' && <About />}
           <Money amount={amount.amount} currency={amount.currency} />
@@ -280,7 +288,7 @@ function PlanList({ payments, fees, asOf, total, words }: { payments: EstimatePa
                 )}
               </p>
             }
-            amount={<Money amount={(fees ? p.planned_fees : p.amount).amount} currency={p.amount.currency} className="text-sm" />}
+            figure={<Money amount={(fees ? p.planned_fees : p.amount).amount} currency={p.amount.currency} className="text-sm" />}
             state={<Chip>{fees ? 'Fee' : 'Later, ' + shortDay(p.date, asOf)}</Chip>}
           />
         ))}

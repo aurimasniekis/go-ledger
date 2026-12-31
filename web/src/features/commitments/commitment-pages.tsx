@@ -3,7 +3,7 @@ import { useOnPage } from '@/lib/on-page'
 import { Unread, useUnread } from '@/components/query-state'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Undo2 } from 'lucide-react'
+import { FilePlus2, FileText, Undo2 } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,10 +30,12 @@ import { commitmentKey, createCommitment, deleteCommitment, getCommitment, patch
 import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, type FormValues } from './form-model'
 import { kindLabel, type Commitment } from './types'
 import { PageHeader } from '@/components/page-header'
-import { acceptProposal, proposalsKey, useProposals } from '@/features/spending/api'
+import { acceptProposal, proposalsKey, useContract, useProposals } from '@/features/spending/api'
 import type { Proposal } from '@/features/spending/types'
 import { PageState } from '@/components/page-state'
-import { Section } from '@/components/card'
+import { Card, IconBox, Section } from '@/components/card'
+import { Skeleton } from '@/components/skeleton'
+import { CONTRACT_KINDS } from '@/features/spending/contract-note'
 import { cn } from '@/lib/utils'
 import { useToast } from '@/components/toast'
 import { changedSince, goneToast, isGone, mayBeSaved, NotSent, maybeSavedText, notConfirmedText, storedText, Unanswered, useSave } from '@/lib/saves'
@@ -141,6 +143,51 @@ export function NewCommitmentPage({ proposal: proposalId, contract }: { proposal
         </>
       )}
     </section>
+  )
+}
+
+/** The commitment's contract, or the way to add one. It needs no end date. */
+function ContractCard({ id, canWrite }: { id: string; canWrite: boolean }) {
+  const q = useContract(id)
+  const contract = q.data
+  if (contract === undefined && !q.isError)
+    return (
+      <Card className="mb-4 flex items-start gap-3 p-4 sm:p-5" aria-hidden>
+        <Skeleton className="size-9" />
+        <div className="flex-1 space-y-2">
+          <Skeleton className="h-4 w-2/5" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-9 w-36" />
+        </div>
+      </Card>
+    )
+  if (contract === null && !canWrite) return null
+  const [title, words] =
+    contract === undefined
+      ? ['Contract', 'Whether there is one could not be read.']
+      : contract === null
+        ? ['No contract yet', 'Signed something for this? Add it to keep its facts and see what was paid so far. It needs no end date.']
+        : ['Contract', CONTRACT_KINDS[contract.kind] + (contract.figures ? `, ${contract.figures.paid_count} of ${contract.figures.count} payments paid.` : ', no end yet.')]
+  return (
+    <Card role="region" aria-label={title} data-testid="commitment-contract" className="mb-4 flex items-start gap-3 p-4 sm:p-5">
+      <IconBox icon={FileText} size="md" />
+      <div className="min-w-0 flex-1">
+        <h2 className="text-heading font-semibold">{title}</h2>
+        <p className="mt-1 text-small text-muted-foreground">{words}</p>
+        {contract === undefined ? (
+          <Button variant="outline" className="mt-3" onClick={() => void q.refetch()}>
+            Try again
+          </Button>
+        ) : (
+          <Button asChild variant={contract ? 'outline' : 'default'} className="mt-3">
+            <Link to="/commitments/$id/contract" params={{ id }}>
+              {!contract && <FilePlus2 aria-hidden className="size-4" />}
+              {contract ? 'See the contract' : 'Add a contract'}
+            </Link>
+          </Button>
+        )}
+      </div>
+    </Card>
   )
 }
 
@@ -312,10 +359,6 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
                   <span className="whitespace-nowrap">
                     <DateText value={c.end_date} />
                   </span>
-                  <span aria-hidden> · </span>
-                  <Link to="/commitments/$id/contract" params={{ id: c.id }} className="font-medium text-link underline">
-                    Contract
-                  </Link>
                 </>
               )}
             </span>
@@ -360,6 +403,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         }}
         onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
         after={stopCard}
+        aside={<ContractCard id={c.id} canWrite={canWrite} />}
         onSave={async (v, on, lefts) => {
           const body: Record<string, unknown> = Object.assign({}, ...(lefts ?? []).map((l) => patchBody(on!, v, l)), patchBody(on!, v))
           if (Object.keys(body).length === 0) throw new NotSent('Nothing has changed, so there is nothing to save.')

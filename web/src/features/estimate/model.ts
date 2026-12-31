@@ -15,11 +15,14 @@ export function shortDay(iso: string, from?: string): string {
   return from && Math.abs(daysBetween(from, iso)) > 330 ? text + ' ' + iso.slice(0, 4) : text
 }
 
+/** The first day of a range: "1" in "1 to 14 Jan", "29 Dec" in "29 Dec to 14 Jan". */
+export const rangeStart = (from: string, to: string, asOf?: string) => (from.slice(0, 7) === to.slice(0, 7) && from !== to ? String(Number(from.slice(8))) : shortDay(from, asOf))
+
 /** The last day of a month (YYYY-MM). */
 export const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10)
 
 /** An amount that goes out, with its sign. Text only: nothing is calculated. */
-export const outgoing = (amount: string) => (isZeroAmount(amount) ? amount : amount.startsWith('-') ? amount.slice(1) : '-' + amount)
+export const outgoing = (figure: string) => (isZeroAmount(figure) ? figure : figure.startsWith('-') ? figure.slice(1) : '-' + figure)
 
 /** "Salary A", with its day when the payer has more than one in the window. */
 export const salaryName = (s: Pick<StretchIncome, 'name' | 'name_with_date' | 'date'>, asOf: string) => (s.name_with_date ? s.name + ', ' + shortDay(s.date, asOf) : s.name)

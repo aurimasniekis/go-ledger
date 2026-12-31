@@ -175,8 +175,10 @@ export function EstimateChart({ c, asOf, until, history, name, compact = false, 
           ))}
         </div>
       </div>
-      {!bare && <Legend payment={marks.some((m) => !m.income)} income={marks.some((m) => m.income)} notRead={read < asOf} />}
-      <ReadOut>{active === null ? null : readout(active)}</ReadOut>
+      <div className="lg:flex lg:items-baseline lg:justify-between lg:gap-6">
+        {!bare && <Legend payment={marks.some((m) => !m.income)} income={marks.some((m) => m.income)} notRead={read < asOf} />}
+        <ReadOut className={bare ? 'mt-0' : 'lg:min-w-0 lg:flex-1 lg:text-right'}>{active === null ? null : readout(active)}</ReadOut>
+      </div>
       <ul className="sr-only">
         {c.days.map((d, i) => (
           <li key={d.date}>{readout(i)}</li>

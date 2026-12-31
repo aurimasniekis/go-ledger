@@ -11,7 +11,7 @@ import { FailedState } from '@/components/state-panels'
 import { About, EstimateChip, OldBankChip } from '@/features/estimate/chips'
 import { EstimateChart } from '@/features/estimate/estimate-chart'
 import { useHistory } from '@/features/estimate/estimate-view'
-import { countedIncomes, daysBetween, leftOutIncomes, notCountedText, shortDay, stretchName } from '@/features/estimate/model'
+import { countedIncomes, daysBetween, leftOutIncomes, notCountedText, rangeStart, shortDay, stretchName } from '@/features/estimate/model'
 import type { Estimate, EstimateCurrency, EstimateIncome } from '@/features/estimate/types'
 import { isZeroAmount } from '@/features/month/month'
 import { plural } from './home-model'
@@ -71,18 +71,24 @@ function GoesOn({ e, c, className }: { e: Estimate; c: EstimateCurrency; classNa
       className={className}
     >
       <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-[11rem_minmax(0,1fr)]" data-testid="home-estimate">
-        <div className="flex flex-wrap gap-x-6 gap-y-3 sm:flex-col sm:flex-nowrap sm:gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(8.5rem,100%),1fr))] gap-x-4 gap-y-3 sm:flex sm:flex-col sm:gap-4">
           <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">Lowest, {shortDay(s.lowest.date, e.as_of)}</p>
+            <p className="text-xs text-muted-foreground">
+              Lowest, {shortDay(s.lowest.date, e.as_of)}
+              {s.lowest.about && <span className="sm:hidden">, about</span>}
+            </p>
             <div className="@container mt-0.5" data-testid="home-estimate-lowest">
-              {s.lowest.about && <About />}
+              {s.lowest.about && <About wide />}
               <Money amount={s.lowest.amount.amount} currency={s.lowest.amount.currency} size="stat" />
             </div>
           </div>
           <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">On {shortDay(s.end.date, e.as_of)}</p>
+            <p className="text-xs text-muted-foreground">
+              On {shortDay(s.end.date, e.as_of)}
+              {s.end.about && <span className="sm:hidden">, about</span>}
+            </p>
             <div className="@container mt-0.5" data-testid="home-estimate-end">
-              {s.end.about && <About />}
+              {s.end.about && <About wide />}
               <Money amount={s.end.amount.amount} currency={s.end.amount.currency} size="stat" />
             </div>
           </div>
@@ -100,7 +106,7 @@ function GoesOn({ e, c, className }: { e: Estimate; c: EstimateCurrency; classNa
           </span>
         </p>
       )}
-      <Caveat estimate className="mt-4" />
+      <Caveat estimate className="mt-2" />
     </Section>
   )
 }
@@ -131,7 +137,7 @@ export function SalariesCard({ query, reporting, className }: { query: UseQueryR
             None until <DateText value={e.until} />.
           </p>
         ) : (
-          <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] gap-2" data-testid="home-next-income">
+          <ul className="grid grid-cols-1 gap-2" data-testid="home-next-income">
             {next.map((i) => (
               <li key={i.income_id + i.scheduled_date} className="flex min-h-14 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl bg-muted px-3 py-2">
                 <IconBox icon={Banknote} className={i.not_counted ? 'bg-surface text-muted-foreground' : 'bg-status-paid-bg text-status-paid'} />
@@ -170,7 +176,7 @@ export function SalariesCard({ query, reporting, className }: { query: UseQueryR
               <span className="min-w-[min(8rem,100%)] flex-1">
                 <span className="font-medium [overflow-wrap:anywhere]">{stretchName(s.starts_with, c.stretches[n + 1]?.starts_with, s.to, e.as_of)}</span>{' '}
                 <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                  {shortDay(s.from, e.as_of)} to {shortDay(s.to, e.as_of)}
+                  {rangeStart(s.from, s.to, e.as_of)} to {shortDay(s.to, e.as_of)}
                 </span>
               </span>
               <span className="ml-auto text-right">

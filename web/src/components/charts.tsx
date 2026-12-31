@@ -407,9 +407,9 @@ export function useReadOut(n: number, name: string) {
 
 export const FRAME = 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring'
 
-export function ReadOut({ children }: { children: ReactNode }) {
+export function ReadOut({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <p aria-live="polite" data-readout className="mt-2 min-h-5 text-small text-muted-foreground tabular-nums">
+    <p aria-live="polite" data-readout className={cn('mt-2 min-h-5 text-small text-muted-foreground tabular-nums', className)}>
       {children}
     </p>
   )
