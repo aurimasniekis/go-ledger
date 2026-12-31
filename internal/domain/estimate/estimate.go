@@ -5,6 +5,7 @@
 //
 //	start = counted balances + booked after them - recorded by hand after them
 //	end of a day = start of the day + income of the day - payments of the day
+//	               + booked ahead in - booked ahead out
 //
 // The rules:
 //
@@ -18,6 +19,9 @@
 //     after it on the last of them. Later it is not counted: "late", or "not
 //     checked" when the bank was not read since. What arrived is in the start;
 //     what is only asked about is not counted.
+//   - What the bank booked with a date after today counts on that date, in or
+//     out, own transfers included. It is neither an expected income nor an
+//     unpaid commitment any more, so it is a figure of its own.
 //   - An income without an account, or into an account that is not in the
 //     balance, is listed and not counted.
 //   - Income of a day comes before its payments. When the other order would go
@@ -169,14 +173,42 @@ type Point struct {
 	About bool
 }
 
+// Ahead is what the bank booked with a date after today. Both are nil without
+// a start.
+type Ahead struct {
+	In, Out *money.Money
+}
+
+func (a *Ahead) add(v money.Money) {
+	if v.Sign() < 0 {
+		out := add(*a.Out, v.Abs())
+		a.Out = &out
+		return
+	}
+	in := add(*a.In, v)
+	a.In = &in
+}
+
+// to adds what was booked ahead to a figure.
+func (a Ahead) to(v money.Money) money.Money {
+	if a.In == nil {
+		return v
+	}
+	return sub(add(v, *a.In), *a.Out)
+}
+
 // Day is one day of the estimate. End is set only with a start.
 type Day struct {
 	Date     calendar.Date
 	Income   money.Money
 	Payments money.Money
+	Ahead    Ahead
 	End      *money.Money
 	About    bool
 }
+
+// after is the end of the day that starts with v.
+func (d Day) after(v money.Money) money.Money { return d.Ahead.to(sub(add(v, d.Income), d.Payments)) }
 
 // StretchStart is an income that starts a stretch.
 type StretchStart struct {
@@ -195,8 +227,9 @@ type Stretch struct {
 	Starts   []StretchStart
 	Income   money.Money
 	Payments money.Money
+	Ahead    Ahead
 	Items    []Payment
-	// After is the stretch before + Income - Payments. InBank is the end of the
+	// After is the stretch before + Income - Payments and what is booked ahead. InBank is the end of the
 	// last day, only when it differs from After; Lowest the lowest end of day,
 	// only when it does not: a lower figure beside a higher one would read like
 	// a mistake.
@@ -218,6 +251,7 @@ type Line struct {
 	PaymentsFirst *Point
 	Income        money.Money
 	Payments      money.Money
+	Ahead         Ahead
 	About         bool
 	Days          []Day
 	Stretches     []Stretch
@@ -228,10 +262,19 @@ type Line struct {
 	LaterTotal money.Money
 }
 
+// Booking is money the bank booked for a day.
+type Booking struct {
+	Date   calendar.Date
+	Amount money.Money
+}
+
 // Input is what one currency's estimate is made of.
 type Input struct {
 	Currency money.Currency
 	Start    *Start
+	// Ahead are the bookings dated after today, out as a negative amount. They
+	// count only with a start.
+	Ahead []Booking
 	// Payments are all that is owed, whenever it is planned.
 	Payments []Payment
 	Incomes  []Income
@@ -255,11 +298,15 @@ func zeroOf(c money.Currency) money.Money {
 // Compute works out one currency from today through until.
 func Compute(today, until calendar.Date, in Input) Line {
 	zero := zeroOf(in.Currency)
-	l := Line{Currency: in.Currency, Start: in.Start, Income: zero, Payments: zero, LaterTotal: zero, Incomes: in.Incomes, Stretches: []Stretch{}}
+	none := Ahead{}
+	if in.Start != nil {
+		none = Ahead{In: &zero, Out: &zero}
+	}
+	l := Line{Currency: in.Currency, Start: in.Start, Income: zero, Payments: zero, Ahead: none, LaterTotal: zero, Incomes: in.Incomes, Stretches: []Stretch{}}
 	byDay := map[calendar.Date]*Day{}
 	day := func(d calendar.Date) *Day {
 		if byDay[d] == nil {
-			byDay[d] = &Day{Date: d, Income: zero, Payments: zero}
+			byDay[d] = &Day{Date: d, Income: zero, Payments: zero, Ahead: none}
 		}
 		return byDay[d]
 	}
@@ -285,7 +332,7 @@ func Compute(today, until calendar.Date, in Input) Line {
 	}
 	slices.SortFunc(starts, calendar.Date.Compare)
 	for n, from := range starts {
-		s := Stretch{From: from, To: until, Income: zero, Payments: zero, Items: []Payment{}, Starts: []StretchStart{}}
+		s := Stretch{From: from, To: until, Income: zero, Payments: zero, Ahead: none, Items: []Payment{}, Starts: []StretchStart{}}
 		if n+1 < len(starts) {
 			s.To, _ = starts[n+1].AddDays(-1)
 		}
@@ -332,6 +379,19 @@ func Compute(today, until calendar.Date, in Input) Line {
 	}
 	sortPayments(l.Later)
 
+	for _, b := range in.Ahead {
+		if in.Start == nil || b.Date.After(until) {
+			continue
+		}
+		day(b.Date).Ahead.add(b.Amount)
+		l.Ahead.add(b.Amount)
+		for n := range l.Stretches {
+			if s := &l.Stretches[n]; !b.Date.Before(s.From) && !b.Date.After(s.To) {
+				s.Ahead.add(b.Amount)
+			}
+		}
+	}
+
 	for _, d := range byDay {
 		l.Days = append(l.Days, *d)
 	}
@@ -362,12 +422,13 @@ func (l *Line) stand() {
 	var first *Point
 	for n := range l.Days {
 		d := &l.Days[n]
-		if d.Income.Sign() > 0 && d.Payments.Sign() > 0 {
-			if v := sub(at, d.Payments); first == nil || less(v, first.Amount) {
+		in, out := add(d.Income, *d.Ahead.In), add(d.Payments, *d.Ahead.Out)
+		if in.Sign() > 0 && out.Sign() > 0 {
+			if v := sub(at, out); first == nil || less(v, first.Amount) {
 				first = &Point{Date: d.Date, Amount: v, About: n > 0 && l.Days[n-1].About}
 			}
 		}
-		at = sub(add(at, d.Income), d.Payments)
+		at = d.after(at)
 		end := at
 		d.End = &end
 		if l.Lowest == nil || less(end, l.Lowest.Amount) {
@@ -382,7 +443,7 @@ func (l *Line) stand() {
 	before := l.Start.Amount()
 	for n := range l.Stretches {
 		s := &l.Stretches[n]
-		after := sub(add(before, s.Income), s.Payments)
+		after := s.Ahead.to(sub(add(before, s.Income), s.Payments))
 		before, s.After = after, &after
 		var low, bank Point
 		for _, d := range l.Days {

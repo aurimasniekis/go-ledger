@@ -112,6 +112,8 @@ type estimateCurrencyJSON struct {
 	Standing     *estimateStandingJSON `json:"standing"`
 	Income       money.Money           `json:"income"`
 	Payments     money.Money           `json:"payments"`
+	AheadIn      *money.Money          `json:"booked_ahead_in"`
+	AheadOut     *money.Money          `json:"booked_ahead_out"`
 	About        bool                  `json:"about"`
 	Days         []estimateDayJSON     `json:"days"`
 	Stretches    []estimateStretchJSON `json:"stretches"`
@@ -143,6 +145,8 @@ type estimateDayJSON struct {
 	Date     calendar.Date `json:"date"`
 	Income   money.Money   `json:"income"`
 	Payments money.Money   `json:"payments"`
+	AheadIn  *money.Money  `json:"booked_ahead_in"`
+	AheadOut *money.Money  `json:"booked_ahead_out"`
 	End      *money.Money  `json:"end"`
 	About    bool          `json:"about"`
 }
@@ -162,6 +166,8 @@ type stretchJSON struct {
 	StartsWith    []stretchStartJSON `json:"starts_with"`
 	Income        money.Money        `json:"income"`
 	Payments      money.Money        `json:"payments"`
+	AheadIn       *money.Money       `json:"booked_ahead_in"`
+	AheadOut      *money.Money       `json:"booked_ahead_out"`
 	AfterPayments *money.Money       `json:"after_payments"`
 	InBank        *estimatePointJSON `json:"in_bank"`
 	Lowest        *estimatePointJSON `json:"lowest"`
@@ -169,7 +175,7 @@ type stretchJSON struct {
 }
 
 func toStretchJSON(s estimate.Stretch) stretchJSON {
-	out := stretchJSON{From: s.From, To: s.To, StartsWith: make([]stretchStartJSON, len(s.Starts)), Income: s.Income, Payments: s.Payments,
+	out := stretchJSON{From: s.From, To: s.To, StartsWith: make([]stretchStartJSON, len(s.Starts)), Income: s.Income, Payments: s.Payments, AheadIn: s.Ahead.In, AheadOut: s.Ahead.Out,
 		AfterPayments: s.After, InBank: toPoint(s.InBank), Lowest: toPoint(s.Lowest), About: s.About}
 	for i, x := range s.Starts {
 		out.StartsWith[i] = stretchStartJSON{IncomeID: x.IncomeID, Name: x.Name, Scheduled: x.Scheduled, Date: x.On, NameWithDate: x.NameWithDate}
@@ -293,7 +299,7 @@ func toEstimateJSON(e estimate.Estimate) estimateJSON {
 		names[a.ID] = &incomeAccountJSON{ID: a.ID, Name: a.Name, Institution: a.Institution}
 	}
 	for n, l := range e.Lines {
-		c := estimateCurrencyJSON{Currency: l.Currency, Income: l.Income, Payments: l.Payments, About: l.About, Days: make([]estimateDayJSON, len(l.Days)),
+		c := estimateCurrencyJSON{Currency: l.Currency, Income: l.Income, Payments: l.Payments, AheadIn: l.Ahead.In, AheadOut: l.Ahead.Out, About: l.About, Days: make([]estimateDayJSON, len(l.Days)),
 			Stretches: make([]estimateStretchJSON, len(l.Stretches)), Incomes: make([]estimateIncomeJSON, len(l.Incomes)),
 			PlannedLater: estimateLaterJSON{Total: l.LaterTotal, Items: toEstimatePayments(l.Later, e.AsOf)}, Accounts: estimateAccounts(e.Accounts, l.Currency)}
 		if s := l.Start; s != nil {
@@ -301,7 +307,7 @@ func toEstimateJSON(e estimate.Estimate) estimateJSON {
 				Start: s.Amount(), End: toPoint(l.End), Lowest: toPoint(l.Lowest), PaymentsFirst: toPoint(l.PaymentsFirst), Stale: s.Stale}
 		}
 		for i, d := range l.Days {
-			c.Days[i] = estimateDayJSON(d)
+			c.Days[i] = estimateDayJSON{Date: d.Date, Income: d.Income, Payments: d.Payments, AheadIn: d.Ahead.In, AheadOut: d.Ahead.Out, End: d.End, About: d.About}
 		}
 		for i, s := range l.Stretches {
 			c.Stretches[i] = estimateStretchJSON{toStretchJSON(s), toEstimatePayments(s.Items, e.AsOf)}

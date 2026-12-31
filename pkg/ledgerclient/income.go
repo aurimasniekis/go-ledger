@@ -240,6 +240,8 @@ type EstimateCurrency struct {
 	Standing     *EstimateStanding    `json:"standing"`
 	Income       Money                `json:"income"`
 	Payments     Money                `json:"payments"`
+	AheadIn      *Money               `json:"booked_ahead_in"`
+	AheadOut     *Money               `json:"booked_ahead_out"`
 	About        bool                 `json:"about"`
 	Days         []EstimateDay        `json:"days"`
 	Stretches    []EstimateStretch    `json:"stretches"`
@@ -274,6 +276,8 @@ type EstimateDay struct {
 	Date     string `json:"date"`
 	Income   Money  `json:"income"`
 	Payments Money  `json:"payments"`
+	AheadIn  *Money `json:"booked_ahead_in"`
+	AheadOut *Money `json:"booked_ahead_out"`
 	End      *Money `json:"end"`
 	About    bool   `json:"about"`
 }
@@ -294,6 +298,8 @@ type Stretch struct {
 	StartsWith    []StretchStart `json:"starts_with"`
 	Income        Money          `json:"income"`
 	Payments      Money          `json:"payments"`
+	AheadIn       *Money         `json:"booked_ahead_in"`
+	AheadOut      *Money         `json:"booked_ahead_out"`
 	AfterPayments *Money         `json:"after_payments"`
 	InBank        *EstimatePoint `json:"in_bank"`
 	Lowest        *EstimatePoint `json:"lowest"`

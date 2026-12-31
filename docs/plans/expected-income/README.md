@@ -41,11 +41,12 @@ Pure functions in `internal/domain/estimate`; exact decimals; one line per curre
 \+ what the bank booked after them − payments recorded by hand after them.
 
 - *Booked after*: for each counted account, all booked transactions that count, dated after that account's balance date
-  and not after today, in and out, own transfers included. One rule covers a salary, a rent and groceries.
+  and not after today, in and out, own transfers included. One rule covers a salary, a rent and groceries. What is
+  dated after today counts on its own date (table below).
 - *By hand*: records dated after the oldest counted balance, as in today's `payments_after_balance`.
 - The balance itself is shown as the bank reported it, with its date. Each addition is a line of its own.
 
-**Then for each day**: start of the day + income of the day − payments of the day.
+**Then for each day**: start of the day + income of the day − payments of the day + booked ahead in − booked ahead out.
 
 | Case | Rule |
 | - | - |
@@ -61,6 +62,8 @@ Pure functions in `internal/domain/estimate`; exact decimals; one line per curre
 | Income later than that | Not counted; listed as "Late, not counted" |
 | Late, but the bank was not read since | Not counted; listed as "Not checked since" with the date of the last reading, never as late |
 | Arrived | Nothing: it is in the balance or in "booked after" |
+| Booked by the bank with a date after today (often the next working day), linked or matched or not | On that date, in or out, own transfers included. It is a figure of its own ("booked ahead"), not part of income or payments, so those still equal what is expected and still due |
+| A payment recorded by hand that the bank books too | Subtracted twice until the two are matched: it errs low, and both are shown |
 | Partly arrived | The rest, by the same rules, until it is complete or the person says "that is all of it" |
 | An open question about a transaction | The amount less that transaction, never below zero |
 | Pending transactions | Not counted; the commitment or income still is. If the bank gives only an expected or available balance, pending money may be in it: a pending candidate then counts as an open question, and the line says so |
@@ -81,7 +84,7 @@ rounding, then added; a currency without a balance starts at zero; one without a
 no converted lowest point: money in one currency does not pay for the other.
 
 **Must hold**: with `until` at a month's end, the payments of the estimate equal the outlook's planned total
-(`still_due − deferred_beyond + adjustments`).
+(`still_due − deferred_beyond + adjustments`). The end = start + income − payments + booked ahead in − booked ahead out.
 
 ### Stretches
 
@@ -101,7 +104,8 @@ A payment belongs to the first rule that fits:
 A chosen day already past means the first stretch; one after the window means the last, and it is named. A skipped,
 deleted or differently dated income falls back to the next rule. The income must have the commitment's currency.
 
-Each stretch gives: in, out, **after its payments** (previous + in − out), the lowest end of day within its dates, and
+Each stretch gives: in, out, what is booked ahead in its dates, **after its payments** (previous + in − out + booked
+ahead), the lowest end of day within its dates, and
 **in the bank on its last day** when that differs. When it differs, the lowest day is not shown: a lowest figure above the
 main one reads like a mistake, and "in the bank" already says it. A stretch is named by its salaries ("From Salary A");
 when one payer has more than one salary in the window, the name also carries the date. All "out" together, plus what is
@@ -175,6 +179,21 @@ The rules are in ADR-0126, points 4 to 7. The cases:
 | Bonus inside the salary | Asked when above 10 % (exact: any difference); linked, the day has the real amount |
 | Bonus as a payment of its own | Not linked once the day is complete; it is in the balance like any money in |
 | Linked transaction is withdrawn by the bank | The link stops counting; the day waits again |
+| A transfer between own accounts | Cannot be linked: refused, and the answer says to mark it as not an own transfer if that is wrong |
+| The person linked something to the day while the job ran | The job adds nothing: a day with an arrival that counts gets no other without being asked |
+
+**Changing the schedule** (ADR-0126, point 3). A changed schedule never expects a salary again that a day already stands for:
+
+| On the day of the change | What happens |
+| - | - |
+| Expected on the 10th, not here on the 12th, moved to the 15th | The 15th replaces the 10th. Moved back, the 10th waits again |
+| The same, moved to the 5th | The 10th stays for its days of waiting; the next is the 5th of next month |
+| Expected on the 20th, moved to the 5th on the 12th | Late since the 5th, not counted; linked if it came near that day. The next is the 5th of next month |
+| Expected on the 15th, here on the 13th, moved to the 16th | Nothing new this month; the next is the 16th of next month |
+| Monthly to every 2 weeks | The open day is replaced by the new day at most a week away |
+| Late already | Stays as late, not counted; the new day is expected |
+
+A refusal goes along with a day that moves.
 
 **Undo**: refusing a link keeps it from being made again; taking the refusal back lets Ledger decide again. Deleting an
 income removes its days and links and nothing of the bank's; ending it keeps the past, so the screen offers that first.
@@ -185,7 +204,8 @@ The estimate runs the same rules in memory when read, so it is right in the minu
 **Found for you**: at least 3 incoming payments, one payer, account and currency, that count and are no refund, transfer
 or own transfer, amounts within 25 % of the middle one, on days one schedule explains within 3 days, the last one not
 missed. One payer paying twice a month gives one offer: a
-[salary paid in parts](#a-salary-paid-in-parts). The offer fills the form; the person can change everything. "About" is
+[salary paid in parts](#a-salary-paid-in-parts). The latest 200 payments of a payer are looked at, for at most 4 offers
+before those are put together. The offer fills the form; the person can change everything. "About" is
 suggested unless all amounts are equal.
 
 ## A salary paid in parts
@@ -294,7 +314,8 @@ One alert per day. Both need income:read for the name and the amounts. A partly 
   says that no payment is expected after it, and saving writes the end date, then the contract; if the second fails, the
   form says the end date is saved and tries only the contract again. With "No end yet" what is left is not shown, and the
   page says why. A contract without an end is never called "Fixed term": that kind needs an end date, and the form does not
-  offer it with "No end yet". For that, task 1 drops one check in `internal/domain/contracts` (`Validate`); `figures` is already null
+  offer it with "No end yet". Removing the end date of a commitment whose contract is a fixed-term one is refused, and the
+  answer says to keep an end date or change the kind of the contract first. For that, task 1 drops one check in `internal/domain/contracts` (`Validate`); `figures` is already null
   without an end.
 - **Ghost mode** hides every new amount, also on axes, in tooltips and in spoken text; dates stay.
 

@@ -56,6 +56,14 @@
         "amount": "800.00",
         "currency": "EUR"
       },
+      "booked_ahead_in": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "booked_ahead_out": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
       "about": false,
       "days": [
         {
@@ -66,6 +74,14 @@
           },
           "payments": {
             "amount": "800.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_in": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_out": {
+            "amount": "0.00",
             "currency": "EUR"
           },
           "end": {
@@ -81,6 +97,14 @@
             "currency": "EUR"
           },
           "payments": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_in": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_out": {
             "amount": "0.00",
             "currency": "EUR"
           },
@@ -102,6 +126,14 @@
           },
           "payments": {
             "amount": "800.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_in": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_out": {
+            "amount": "0.00",
             "currency": "EUR"
           },
           "after_payments": {
