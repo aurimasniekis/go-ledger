@@ -178,6 +178,8 @@ func runMgmt(args []string, stdout, stderr io.Writer, env mgmtEnv) int {
 	cmd := args[0]
 	rest := args[1:]
 	switch cmd {
+	case "estimate":
+		return estimateShow(m, rest)
 	case "me", "grants":
 		return m.runLeaf(cmd, rest, func(ctx context.Context, c *ledgerclient.Client) error {
 			if cmd == "me" {

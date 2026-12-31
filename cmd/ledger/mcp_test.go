@@ -677,13 +677,65 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		t.Fatalf("no sample objects: %s", resultText(created))
 	}
 	httpReq := map[string]func() (string, string, string){
-		"list_commitments":  func() (string, string, string) { return "GET", "/commitments", "" },
-		"get_commitment":    func() (string, string, string) { return "GET", "/commitments/" + c.ID, "" },
-		"list_occurrences":  func() (string, string, string) { return "GET", "/occurrences?month=2026-11", "" },
-		"get_month_summary": func() (string, string, string) { return "GET", "/occurrences/summary?month=2026-11", "" },
-		"get_outlook":       func() (string, string, string) { return "GET", "/outlook", "" },
-		"get_attention":     func() (string, string, string) { return "GET", "/attention", "" },
-		"get_occurrence":    func() (string, string, string) { return "GET", "/occurrences/" + occ.Items[0].ID, "" },
+		"list_commitments":      func() (string, string, string) { return "GET", "/commitments", "" },
+		"get_commitment":        func() (string, string, string) { return "GET", "/commitments/" + c.ID, "" },
+		"list_occurrences":      func() (string, string, string) { return "GET", "/occurrences?month=2026-11", "" },
+		"get_month_summary":     func() (string, string, string) { return "GET", "/occurrences/summary?month=2026-11", "" },
+		"get_outlook":           func() (string, string, string) { return "GET", "/outlook", "" },
+		"get_attention":         func() (string, string, string) { return "GET", "/attention", "" },
+		"get_occurrence":        func() (string, string, string) { return "GET", "/occurrences/" + occ.Items[0].ID, "" },
+		"list_expected_incomes": func() (string, string, string) { return "GET", "/expected-incomes", "" },
+		"get_expected_income":   func() (string, string, string) { return "GET", "/expected-incomes/" + fakeID, "" },
+		"create_expected_income": func() (string, string, string) {
+			return "POST", "/expected-incomes", string(mustJSON(createIncomeArgs()))
+		},
+		"set_expected_income": func() (string, string, string) {
+			return "PATCH", "/expected-incomes/" + fakeID, `{"notes":"x","version":1}`
+		},
+		"delete_expected_income":      func() (string, string, string) { return "DELETE", "/expected-incomes/" + fakeID, "" },
+		"list_expected_income_splits": func() (string, string, string) { return "GET", "/expected-income-splits", "" },
+		"get_expected_income_split":   func() (string, string, string) { return "GET", "/expected-income-splits/" + fakeID, "" },
+		"create_expected_income_split": func() (string, string, string) {
+			return "POST", "/expected-income-splits", string(mustJSON(createSplitArgs()))
+		},
+		"set_expected_income_split": func() (string, string, string) {
+			return "PATCH", "/expected-income-splits/" + fakeID, `{"notes":"x","version":1}`
+		},
+		"delete_expected_income_split": func() (string, string, string) { return "DELETE", "/expected-income-splits/" + fakeID, "" },
+		"calculate_expected_income_split": func() (string, string, string) {
+			return "POST", "/expected-income-splits/amounts", string(mustJSON(calculateSplitArgs()))
+		},
+		"list_expected_income_days": func() (string, string, string) { return "GET", "/expected-income-days", "" },
+		"set_expected_income_day_decision": func() (string, string, string) {
+			return "PUT", "/expected-incomes/" + fakeID + "/days/2026-11-30/decision", `{"decision":"skipped"}`
+		},
+		"clear_expected_income_day_decision": func() (string, string, string) {
+			return "DELETE", "/expected-incomes/" + fakeID + "/days/2026-11-30/decision", ""
+		},
+		"set_expected_income_arrival": func() (string, string, string) {
+			return "PUT", "/expected-incomes/" + fakeID + "/days/2026-11-30/arrivals/" + fakeID, `{"state":"rejected"}`
+		},
+		"clear_expected_income_arrival": func() (string, string, string) {
+			return "DELETE", "/expected-incomes/" + fakeID + "/days/2026-11-30/arrivals/" + fakeID, ""
+		},
+		"list_expected_income_offers": func() (string, string, string) { return "GET", "/expected-income-offers", "" },
+		"dismiss_expected_income_offer": func() (string, string, string) {
+			return "PUT", "/expected-income-offers/" + fakeOfferKey + "/dismissal", ""
+		},
+		"restore_expected_income_offer": func() (string, string, string) {
+			return "DELETE", "/expected-income-offers/" + fakeOfferKey + "/dismissal", ""
+		},
+		"get_estimate":             func() (string, string, string) { return "GET", "/estimate", "" },
+		"list_outlook_items":       func() (string, string, string) { return "GET", "/outlook/items", "" },
+		"get_commitment_paid_from": func() (string, string, string) { return "GET", "/commitments/" + fakeID + "/paid-from", "" },
+		"set_commitment_paid_from": func() (string, string, string) {
+			return "PUT", "/commitments/" + fakeID + "/paid-from", `{"income_id":"` + fakeID + `","pick":"after"}`
+		},
+		"clear_commitment_paid_from": func() (string, string, string) { return "DELETE", "/commitments/" + fakeID + "/paid-from", "" },
+		"set_occurrence_paid_from": func() (string, string, string) {
+			return "PUT", "/occurrences/" + fakeID + "/paid-from", `{"income_id":null,"scheduled_date":null}`
+		},
+		"clear_occurrence_paid_from": func() (string, string, string) { return "DELETE", "/occurrences/" + fakeID + "/paid-from", "" },
 		"create_commitment": func() (string, string, string) {
 			b, _ := json.Marshal(newCommitmentArgs("Parity 2"))
 			return "POST", "/commitments", string(b)
@@ -1000,7 +1052,34 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"get_attention":     nil,
 		"get_occurrence":    {"id": occ.Items[0].ID},
 		"create_commitment": newCommitmentArgs("Parity 2"),
-		"delete_commitment": {"id": "01JD3Y4C8V9M2Q7W5R6T0XZBNT", "version": 1},
+
+		"list_expected_incomes":              nil,
+		"get_expected_income":                {"id": fakeID},
+		"create_expected_income":             createIncomeArgs(),
+		"set_expected_income":                {"id": fakeID, "version": 1, "notes": "x"},
+		"delete_expected_income":             {"id": fakeID, "version": 1},
+		"list_expected_income_splits":        nil,
+		"get_expected_income_split":          {"id": fakeID},
+		"create_expected_income_split":       createSplitArgs(),
+		"set_expected_income_split":          {"id": fakeID, "version": 1, "notes": "x"},
+		"delete_expected_income_split":       {"id": fakeID, "version": 1},
+		"calculate_expected_income_split":    calculateSplitArgs(),
+		"list_expected_income_days":          nil,
+		"set_expected_income_day_decision":   {"id": fakeID, "scheduled_date": "2026-11-30", "decision": "skipped"},
+		"clear_expected_income_day_decision": {"id": fakeID, "scheduled_date": "2026-11-30", "version": 1},
+		"set_expected_income_arrival":        {"id": fakeID, "scheduled_date": "2026-11-30", "transaction_id": fakeID, "state": "rejected"},
+		"clear_expected_income_arrival":      {"id": fakeID, "scheduled_date": "2026-11-30", "transaction_id": fakeID, "version": 1},
+		"list_expected_income_offers":        nil,
+		"dismiss_expected_income_offer":      {"key": fakeOfferKey},
+		"restore_expected_income_offer":      {"key": fakeOfferKey},
+		"get_estimate":                       nil,
+		"list_outlook_items":                 nil,
+		"get_commitment_paid_from":           {"id": fakeID},
+		"set_commitment_paid_from":           {"id": fakeID, "income_id": fakeID, "pick": "after"},
+		"clear_commitment_paid_from":         {"id": fakeID},
+		"set_occurrence_paid_from":           {"id": fakeID, "income_id": nil, "scheduled_date": nil},
+		"clear_occurrence_paid_from":         {"id": fakeID},
+		"delete_commitment":                  {"id": "01JD3Y4C8V9M2Q7W5R6T0XZBNT", "version": 1},
 
 		"list_payment_matches":                nil,
 		"get_payment_match_counts":            nil,
@@ -1172,6 +1251,10 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 	}{
 		{"commitments:read", f.admin, []string{"commitments:read"}},
 		{"commitments:write", f.admin, []string{"commitments:write"}},
+		{"income:read", f.admin, []string{"income:read"}},
+		{"income:write", f.admin, []string{"income:write"}},
+		{"income:read and commitments:read", f.admin, []string{"income:read", "commitments:read"}},
+		{"income:read and commitments:write", f.admin, []string{"income:read", "commitments:write"}},
 		{"users:read only", f.admin, []string{"users:read"}},
 		{"banking:read only", f.admin, []string{"banking:read"}},
 		{"audit:read only", f.admin, []string{"audit:read"}},

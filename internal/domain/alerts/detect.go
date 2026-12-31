@@ -64,6 +64,7 @@ type Detector struct {
 	Contracts   Contracts
 	Assistant   Assistant
 	Jobs        Jobs
+	Incomes     Incomes
 	// Zone places an instant on a date.
 	Zone calendar.Zone
 	// Today returns today in the reporting zone; Now is the clock.
@@ -116,6 +117,8 @@ func (d *Detector) Available(k Kind) bool {
 		return d.Assistant != nil
 	case KindJobFailing:
 		return d.Jobs != nil
+	case KindIncomeLate, KindIncomeDifferent:
+		return d.Incomes != nil
 	}
 	return false
 }
@@ -177,6 +180,7 @@ func (d *Detector) Run(ctx context.Context) (Report, error) {
 		{[]Kind{KindContractEnding}, d.contracts},
 		{[]Kind{KindAssistantStopped}, d.assistant},
 		{[]Kind{KindJobFailing}, d.jobs},
+		{[]Kind{KindIncomeLate, KindIncomeDifferent}, d.incomes},
 	} {
 		if !slices.ContainsFunc(detect.kinds, on) {
 			continue

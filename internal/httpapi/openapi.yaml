@@ -5673,6 +5673,8 @@ paths:
         "alert_kinds.low_balance": [pulse]
         "alert_kinds.charged_twice": [pulse]
         "alert_kinds.job_failing": [pulse]
+        "alert_kinds.income_late": [pulse]
+        "alert_kinds.income_different": [pulse]
         assistant: [enabled, credential, api_key, model, schedule, send_counterparty, skip_transfers, "allow.titles", "allow.categories", "allow.new_labels", "allow.merchants", "allow.commitments", "limits.batch", "limits.turns", "limits.session_time", "limits.session_cost", "limits.daily", "limits.monthly_cost"]
       summary: Change members of a settings group
       description: |
@@ -5795,6 +5797,8 @@ paths:
         "alert_kinds.low_balance": [pulse]
         "alert_kinds.charged_twice": [pulse]
         "alert_kinds.job_failing": [pulse]
+        "alert_kinds.income_late": [pulse]
+        "alert_kinds.income_different": [pulse]
         assistant: [enabled, credential, api_key, model, schedule, send_counterparty, skip_transfers, "allow.titles", "allow.categories", "allow.new_labels", "allow.merchants", "allow.commitments", "limits.batch", "limits.turns", "limits.session_time", "limits.session_cost", "limits.daily", "limits.monthly_cost"]
       summary: Reset a settings group to its defaults
       description: |
@@ -8642,7 +8646,7 @@ paths:
         optional extra wording a model wrote, labelled with its provider and model, never a replacement.
         An open alert follows its situation: facts and message are as of the last check. Amounts, balances and names are shown only with
         the grant that shows them elsewhere: organisation:read for a budget, connections:read for an account or a transaction,
-        commitments:read for a commitment or an occurrence, banking:read for a proposal or a merchant. Without it facts is empty,
+        commitments:read for a commitment or an occurrence, banking:read for a proposal or a merchant, income:read for an expected income. Without it facts is empty,
         model_text is null and message says in neutral words which grant is missing; this holds for every route that answers an alert.
       tags: [decisions]
       parameters:
@@ -8665,14 +8669,14 @@ paths:
             type: array
             items:
               type: string
-              enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
+              enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing, income_late, income_different]
           style: form
           explode: true
         - name: object_type
           in: query
           schema:
             type: string
-            enum: [bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job]
+            enum: [bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job, expected_income]
         - name: object_id
           in: query
           schema:
@@ -13799,7 +13803,7 @@ components:
             maxLength: 256
     SettingsGroupName:
       type: string
-      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, jobs, alert_kinds.consent_expiring, alert_kinds.commitment_amount_changed, alert_kinds.unmatched_overdue, alert_kinds.commitment_due_soon, alert_kinds.bank_refresh_failing, alert_kinds.budget_near, alert_kinds.budget_over, alert_kinds.unusual_payment, alert_kinds.recurring_found, alert_kinds.contract_ending, alert_kinds.assistant_stopped, alert_kinds.low_balance, alert_kinds.charged_twice, alert_kinds.job_failing, assistant, learning, appearance, logos]
+      enum: [reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts, jobs, alert_kinds.consent_expiring, alert_kinds.commitment_amount_changed, alert_kinds.unmatched_overdue, alert_kinds.commitment_due_soon, alert_kinds.bank_refresh_failing, alert_kinds.budget_near, alert_kinds.budget_over, alert_kinds.unusual_payment, alert_kinds.recurring_found, alert_kinds.contract_ending, alert_kinds.assistant_stopped, alert_kinds.low_balance, alert_kinds.charged_twice, alert_kinds.job_failing, alert_kinds.income_late, alert_kinds.income_different, assistant, learning, appearance, logos]
     SettingsApplyState:
       type: object
       required: [state]
@@ -16156,7 +16160,7 @@ components:
         incomes_without_account:
           type: integer
           minimum: 0
-          description: Expected incomes that lose their account and are not counted until another is chosen.
+          description: Expected incomes that lose their account and are not counted until another is chosen. A salary paid in parts counts once.
     BankConnectionPurgePreview:
       type: object
       description: What deleting a bank connection would do, as counts (ADR-0111).
@@ -16550,7 +16554,7 @@ components:
           $ref: "#/components/schemas/Version"
     AlertKindName:
       type: string
-      enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
+      enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing, income_late, income_different]
     AlertKind:
       type: object
       description: One kind of alert as it stands (ADR-0125).
@@ -16625,10 +16629,10 @@ components:
           $ref: "#/components/schemas/ID"
         kind:
           type: string
-          enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing]
+          enum: [consent_expiring, commitment_amount_changed, unmatched_overdue, commitment_due_soon, bank_refresh_failing, budget_near, budget_over, unusual_payment, recurring_found, contract_ending, assistant_stopped, low_balance, charged_twice, job_failing, income_late, income_different]
         object_type:
           type: string
-          enum: [bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job]
+          enum: [bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job, expected_income]
         object_id:
           type: string
         facts:
@@ -17430,8 +17434,8 @@ components:
         recorded_payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Payments recorded by hand after the oldest counted balance; taken off." }
         start: { allOf: [{ $ref: "#/components/schemas/SignedMoney" }], description: "balance + booked_in - booked_out - recorded_payments: today, before what is still to come today." }
         end: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The end of the last day." }
-        lowest: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The first day with the lowest end of day." }
-        payments_first: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }], description: "Set when taking the payments of a day before its income gives a lower figure than lowest: that figure and its day." }
+        lowest: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The first day with the lowest end of day. The start counts too: when no day ends below it, this is the start, dated as_of and never about." }
+        payments_first: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }], description: "Set when taking the payments of a day before its income gives a figure below lowest: that figure and its day." }
         stale: { type: boolean, description: "A counted account has data that is not fresh; accounts says which." }
     EstimateDay:
       type: object

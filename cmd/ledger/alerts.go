@@ -38,7 +38,7 @@ var alertRaisedEvent = outbox.Definition{
 	Trigger: "an alert is newly raised and its kind is sent to Pulse (alerts.kinds.<kind>.pulse, by default when alerts.channels lists pulse; a dismissed alert is never sent again)",
 	Fields: []outbox.Field{
 		{Name: "kind", Kind: outbox.KindString, Required: true, Doc: "one of the alert kinds, as GET /api/v1/alert-kinds lists them"},
-		{Name: "object_type", Kind: outbox.KindString, Required: true, Doc: "bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction or job"},
+		{Name: "object_type", Kind: outbox.KindString, Required: true, Doc: "bank_connection, bank_account, commitment, occurrence, commitment_proposal, budget, merchant, transaction, job or expected_income"},
 		{Name: "object_id", Kind: outbox.KindString, Required: true, Doc: "id of that object; a job is named by its name, with the connection for one bank"},
 	},
 }
@@ -92,6 +92,8 @@ func alertSettings(cfg config.Alerts) alerts.Settings {
 		set(alerts.KindLowBalance, k.LowBalance.Enabled, k.LowBalance.Pulse, 0)
 		set(alerts.KindChargedTwice, k.ChargedTwice.Enabled, k.ChargedTwice.Pulse, k.ChargedTwice.Days)
 		set(alerts.KindJobFailing, k.JobFailing.Enabled, k.JobFailing.Pulse, k.JobFailing.Times)
+		set(alerts.KindIncomeLate, k.IncomeLate.Enabled, k.IncomeLate.Pulse, k.IncomeLate.Days)
+		set(alerts.KindIncomeDifferent, k.IncomeDifferent.Enabled, k.IncomeDifferent.Pulse, k.IncomeDifferent.Percent)
 		low := out[alerts.KindLowBalance]
 		if m, err := dommoney.Parse(k.LowBalance.Amount, k.LowBalance.Currency); err == nil {
 			low.Amount = m
@@ -150,6 +152,7 @@ func newAlertRunner(cfg config.Alerts, db *store.DB, aw store.AuditWriter, ob *o
 		Payments:  alertPayments{facts: cashflowstore.New(db, aw, now), merchants: parts.merchants},
 		Proposals: alertProposals{found: proposalService(db, aw, parts.commitments, now), zone: zone, now: now}, Contracts: alertContracts{st},
 		Budgets: alertBudgets{budgets: spent.Budgets, query: spent.Query},
+		Incomes: alertIncomes{incomeService(db, aw, facts, zone, now)},
 		Now:     now, Settings: settings,
 	}
 	return r

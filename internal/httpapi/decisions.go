@@ -201,6 +201,7 @@ var alertGrants = map[alerts.ObjectType]authz.Grant{
 	alerts.ObjectMerchant:       grantBankingRead, // a proposal of a known merchant
 	alerts.ObjectBankConnection: {},
 	alerts.ObjectJob:            {},
+	alerts.ObjectIncome:         grantIncomeRead,
 }
 
 // toAlertJSON is the alert as the caller may see it: without the grant of what

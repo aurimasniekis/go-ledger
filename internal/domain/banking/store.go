@@ -296,8 +296,11 @@ type PurgePlan struct {
 	SupersededSuggestions, ResolvedAlerts int
 	// IncomeArrivals are the links of expected income that count now, kept with
 	// the amount, currency and date; IncomesWithoutAccount the expected incomes
-	// that lose their account (ADR-0126).
+	// that lose their account, a salary paid in parts counted once (ADR-0126).
 	IncomeArrivals, IncomesWithoutAccount int
+	// IncomeRowsWithoutAccount are the stored incomes behind that count, each
+	// part for itself: what the deletion checks its changed rows against.
+	IncomeRowsWithoutAccount int
 	// Snapshots are the payment matches kept, detached from their purged
 	// transaction, with a minimal immutable evidence snapshot.
 	Snapshots PurgeSnapshots

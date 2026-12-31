@@ -45,6 +45,10 @@ func (k AlertKinds) validate(pulseEnabled bool, bad func(key, msg string)) {
 	within("charged_twice.days", k.ChargedTwice.Days, 1, 14)
 	base("job_failing", k.JobFailing.Pulse)
 	within("job_failing.times", k.JobFailing.Times, 1, 20)
+	base("income_late", k.IncomeLate.Pulse)
+	within("income_late.days", k.IncomeLate.Days, 1, 30)
+	base("income_different", k.IncomeDifferent.Pulse)
+	within("income_different.percent", k.IncomeDifferent.Percent, 1, 100)
 	if _, err := money.ParseCurrency(k.LowBalance.Currency); err != nil {
 		bad("alerts.kinds.low_balance.currency", "must be an ISO 4217 currency code")
 	} else if m, err := money.Parse(k.LowBalance.Amount, k.LowBalance.Currency); err != nil || m.Sign() < 0 {
