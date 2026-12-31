@@ -58,15 +58,19 @@ The **estimate** ([ADR-0127](decisions/0127-estimate-and-outlook-from-salary-to-
 | `not_checked` | more than 3 days past, but the account was not read since | not counted, and never called late: refresh the bank |
 | `arrived`, `skipped` | done | nothing more is added |
 
-Where to use it: `ledger incomes` (`list`, `get`, `create`, `set`, `delete`, `days`, `decide`, `link`, `unlink`, `offers`), `ledger estimate`, `ledger outlook items`, and `ledger commitments paid-from` and `ledger occurrences paid-from` (which salary pays what: a grouping that moves no date). The same operations are [MCP tools](mcp.md) and routes of the Management API. Income needs the `income:read` and `income:write` grants, which only administrators have; the estimate also needs `commitments:read`, its balances `connections:read`, and the offers `banking:read`.
+Where to use it: `ledger incomes` (`list`, `get`, `create`, `set`, `delete`, `days`, `decide`, `link`, `unlink`, `offers`), `ledger income-splits` (`list`, `get`, `create`, `set`, `delete`, `amounts`), `ledger estimate`, `ledger outlook items`, and `ledger commitments paid-from` and `ledger occurrences paid-from` (which salary pays what: a grouping that moves no date). The same operations are [MCP tools](mcp.md) and routes of the Management API. Income needs the `income:read` and `income:write` grants, which only administrators have; the estimate also needs `commitments:read`, its balances `connections:read`, and the offers `banking:read`.
 
 Two alerts, both on by default and one per expected day: `income_late` ("Salary is late", more than 3 days past, `alerts.kinds.income_late.days`, 1 to 30) and `income_different` ("Income differs", a complete day more than 10 % above or below, `alerts.kinds.income_different.percent`, 1 to 100). A day whose account was not read since gets no late alert, nor does one with a payment waiting for your answer. Without `income:read` an alert shows neither the name nor the amount.
+
+A salary paid in 2 to 4 parts a month is entered once, as the whole and its parts (`ledger income-splits`); each part is an expected income of its own, and the salary is changed and deleted as one. After a change in the middle of a month, no money is expected again that a day already stands for: an open day can be expected with less than its part, or not be there, and its amount is worked out on every read. The alerts use that amount.
 
 Limits to know:
 
 - Public holidays are not known. Working days are Monday to Friday; a payment a few days early or late is still recognised or asked about.
 - A payment you recorded by hand that the bank also books is subtracted twice until the two are matched: the estimate errs low.
-- At most 4 offers are made for one payer, from its latest 200 payments.
+- At most 4 offers are made for one payer, from its latest 200 payments, before those of one split salary are put together.
+- After a split salary changes in the middle of a month, three cases err low for that month only: a part added on its own day or up to 3 days after it is not expected while the rest is already lower; a larger amount for a part that is waiting or came is not made up; and the days in the old currency are not subtracted after a change of currency. If you put the rest on a part that already came this month instead of removing that part, the rest is expected from the next month.
+- One income does not turn into a split one: end the old income and add the split salary with a start after that end.
 - Changing an income between monthly and weekly can leave one expected day too many or too few near the change. Look at the next days after such a change, and mark a wrong one as not expected (`ledger incomes decide <id> <date> --decision skipped`).
 
 ## Readiness and liveness

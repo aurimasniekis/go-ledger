@@ -18,6 +18,21 @@ func createIncomeArgs() map[string]any {
 	}
 }
 
+func calculateSplitArgs() map[string]any {
+	return map[string]any{"amount": map[string]any{"amount": "2500.00", "currency": "EUR"},
+		"parts": []any{map[string]any{"share": "percent", "percent": "40"}, map[string]any{"share": "rest"}}}
+}
+
+func createSplitArgs() map[string]any {
+	month := func(day int) map[string]any {
+		return map[string]any{"kind": "day_of_month", "every": 1, "day": day, "weekend": "same"}
+	}
+	return map[string]any{
+		"name": "Parted salary", "amount": map[string]any{"amount": "2500.00", "currency": "EUR"}, "amount_kind": "exact", "start_date": "2026-11-01",
+		"parts": []any{map[string]any{"share": "percent", "percent": "40", "schedule": month(14)}, map[string]any{"share": "rest", "schedule": month(28)}},
+	}
+}
+
 // Expected income, the estimate and "paid from" through the MCP tools.
 func TestMCPIncomeJourney(t *testing.T) {
 	f := newMCPFixture(t, mcpOpts{})
@@ -85,4 +100,25 @@ func TestMCPIncomeJourney(t *testing.T) {
 		}
 	}
 	do("delete_expected_income", map[string]any{"id": id, "version": 2})
+
+	if got := do("calculate_expected_income_split", calculateSplitArgs())["amounts"].([]any); got[1].(map[string]any)["amount"] != "1500.00" {
+		t.Errorf("calculated: %v", got)
+	}
+	split := do("create_expected_income_split", createSplitArgs())
+	of := split["id"].(string)
+	part := split["parts"].([]any)[0].(map[string]any)["income_id"].(string)
+	if res := call(t, cs, "delete_expected_income", map[string]any{"id": part, "version": 1}); !res.IsError {
+		t.Error("a part was deleted alone")
+	}
+	changed := do("set_expected_income_split", map[string]any{"id": of, "version": 1, "amount": map[string]any{"amount": "3000.00", "currency": "EUR"}})
+	if first := changed["parts"].([]any)[0].(map[string]any)["amount"].(map[string]any); first["amount"] != "1200.00" {
+		t.Errorf("40 %% of the new whole: %v", first)
+	}
+	if got := do("get_expected_income_split", map[string]any{"id": of}); got["version"] != 2.0 {
+		t.Errorf("split: %v", got)
+	}
+	if got := do("list_expected_income_splits", nil)["items"].([]any); len(got) != 1 {
+		t.Errorf("splits: %v", got)
+	}
+	do("delete_expected_income_split", map[string]any{"id": of, "version": 2})
 }

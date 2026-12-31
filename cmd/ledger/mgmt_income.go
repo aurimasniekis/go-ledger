@@ -117,6 +117,9 @@ func incomeText(w io.Writer, i *ledgerclient.ExpectedIncome) {
 	kv(w, "id", i.ID, "name", i.Name, "amount", money(i.Amount)+" ("+i.AmountKind+")", "account", account,
 		"schedule", incomeScheduleText(i.Schedule), "start", i.StartDate, "end", deref(i.EndDate), "next", next,
 		"payer", deref(i.PayerName), "stretch", fmt.Sprint(i.StartsStretch), "notes", deref(i.Notes), "version", fmt.Sprint(i.Version))
+	if i.Split != nil {
+		kv(w, "part of split salary", i.Split.ID)
+	}
 }
 
 func incomesList(m *mgmt, _ context.Context, args []string) int {
@@ -492,7 +495,24 @@ func incomesOffers(m *mgmt, _ context.Context, args []string) int {
 		return m.emit(o, func(w io.Writer) {
 			tw := table(w, "KEY", "PAYER", "AMOUNT", "SCHEDULE", "NEXT", "PAYMENTS")
 			for _, x := range o.Items {
-				row(tw, x.Key, x.PayerName, money(x.Draft.Amount)+" ("+x.Draft.AmountKind+")", incomeScheduleText(x.Draft.Schedule), x.NextDate, len(x.Payments))
+				// An offer has one draft: of an income, or of a salary paid in
+				// parts, which "income-splits create" takes.
+				var amount, schedule string
+				switch {
+				case x.Draft != nil:
+					amount, schedule = money(x.Draft.Amount)+" ("+x.Draft.AmountKind+")", incomeScheduleText(x.Draft.Schedule)
+				case x.SplitDraft != nil:
+					parts := make([]string, len(x.SplitDraft.Parts))
+					for i, p := range x.SplitDraft.Parts {
+						share := p.Share
+						if p.Amount != nil {
+							share = money(*p.Amount)
+						}
+						parts[i] = share + " " + incomeScheduleText(p.Schedule)
+					}
+					amount, schedule = money(x.SplitDraft.Amount)+" ("+x.SplitDraft.AmountKind+")", "in parts: "+strings.Join(parts, "; ")
+				}
+				row(tw, x.Key, x.PayerName, amount, schedule, x.NextDate, len(x.Payments))
 			}
 			_ = tw.Flush()
 			if len(o.Items) == 0 {

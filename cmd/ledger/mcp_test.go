@@ -692,7 +692,19 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"set_expected_income": func() (string, string, string) {
 			return "PATCH", "/expected-incomes/" + fakeID, `{"notes":"x","version":1}`
 		},
-		"delete_expected_income":    func() (string, string, string) { return "DELETE", "/expected-incomes/" + fakeID, "" },
+		"delete_expected_income":      func() (string, string, string) { return "DELETE", "/expected-incomes/" + fakeID, "" },
+		"list_expected_income_splits": func() (string, string, string) { return "GET", "/expected-income-splits", "" },
+		"get_expected_income_split":   func() (string, string, string) { return "GET", "/expected-income-splits/" + fakeID, "" },
+		"create_expected_income_split": func() (string, string, string) {
+			return "POST", "/expected-income-splits", string(mustJSON(createSplitArgs()))
+		},
+		"set_expected_income_split": func() (string, string, string) {
+			return "PATCH", "/expected-income-splits/" + fakeID, `{"notes":"x","version":1}`
+		},
+		"delete_expected_income_split": func() (string, string, string) { return "DELETE", "/expected-income-splits/" + fakeID, "" },
+		"calculate_expected_income_split": func() (string, string, string) {
+			return "POST", "/expected-income-splits/amounts", string(mustJSON(calculateSplitArgs()))
+		},
 		"list_expected_income_days": func() (string, string, string) { return "GET", "/expected-income-days", "" },
 		"set_expected_income_day_decision": func() (string, string, string) {
 			return "PUT", "/expected-incomes/" + fakeID + "/days/2026-11-30/decision", `{"decision":"skipped"}`
@@ -1046,6 +1058,12 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"create_expected_income":             createIncomeArgs(),
 		"set_expected_income":                {"id": fakeID, "version": 1, "notes": "x"},
 		"delete_expected_income":             {"id": fakeID, "version": 1},
+		"list_expected_income_splits":        nil,
+		"get_expected_income_split":          {"id": fakeID},
+		"create_expected_income_split":       createSplitArgs(),
+		"set_expected_income_split":          {"id": fakeID, "version": 1, "notes": "x"},
+		"delete_expected_income_split":       {"id": fakeID, "version": 1},
+		"calculate_expected_income_split":    calculateSplitArgs(),
 		"list_expected_income_days":          nil,
 		"set_expected_income_day_decision":   {"id": fakeID, "scheduled_date": "2026-11-30", "decision": "skipped"},
 		"clear_expected_income_day_decision": {"id": fakeID, "scheduled_date": "2026-11-30", "version": 1},

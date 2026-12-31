@@ -13,6 +13,58 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 )
 
+// A salary paid in parts that changed in the middle of a month: the alerts
+// speak of what each day is expected with on the day they are raised, and of no
+// day that is left with nothing (ADR-0126 point 10).
+func TestIncomeAlertsOfAChangedSplitSalary(t *testing.T) {
+	// 1000 came; then the whole is lowered: in 400 and 800 the second day is
+	// expected with 200, and at 900 with nothing.
+	t.Run("less than its part", func(t *testing.T) {
+		changedSplitAlerts(t, "1200.00", "400.00", "Expected on 2027-01-20: 200.00 EUR has not come.")
+	})
+	t.Run("left with nothing", func(t *testing.T) { changedSplitAlerts(t, "900.00", "100.00", "") })
+}
+
+func changedSplitAlerts(t *testing.T, lowered, part, want string) {
+	t.Helper()
+	r := newIncomeRig(t, noon(2027, 1, 2))
+	account := r.bank.tx(t, "STREAMING SERVICE").AccountID
+	const parts = `[{"share":"amount","amount":{"amount":"%s","currency":"EUR"},"schedule":{"kind":"day_of_month","every":1,"day":5,"weekend":"same"}},` +
+		`{"share":"rest","schedule":{"kind":"day_of_month","every":1,"day":20,"weekend":"same"}}]`
+	made := r.ok(201, "POST", "/expected-income-splits", fmt.Sprintf(`{"name":"Salary","amount":{"amount":"2500.00","currency":"EUR"},"amount_kind":"exact",`+
+		`"account_id":"%s","start_date":"2027-01-01","parts":`+parts+`}`, account, "1000.00"))
+	item := "/expected-income-splits/" + made["id"].(string)
+	first := asMap(t, asList(t, made["parts"])[0])["income_id"].(string)
+	al := store.NewAuditLog(r.f.db)
+	run := newAlertRunner(config.Alerts{}, r.f.db, al, nil, mustParts(t, r.f.db, al), bankfacts.New(r.f.db, nil), calendar.FixedZone(calendar.MustLoadZone("UTC")), func() time.Time { return r.f.now }, nil)
+	run.det.Zone = calendar.MustLoadZone("UTC")
+	run.det.Today = func() (calendar.Date, error) { return run.det.Zone.Today(r.f.now) }
+	late := func() []string {
+		t.Helper()
+		if _, err := run.det.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, x := range asList(t, r.ok(200, "GET", "/alerts?state=open&object_type=expected_income", "")["items"]) {
+			out = append(out, asMap(t, x)["message"].(string))
+		}
+		return out
+	}
+
+	r.f.now = noon(2027, 1, 6)
+	tx := r.books("Juniper Labs", "1000.00", "2027-01-05")
+	version := fmt.Sprintf("\"%v\"", one(t, r.ok(200, "GET", "/expected-income-days?from=2027-01-05&to=2027-01-05&income_id="+first, "")["items"])["version"])
+	r.ok(200, "PUT", "/expected-incomes/"+first+"/days/2027-01-05/arrivals/"+tx, `{"state":"confirmed"}`, "If-Match", version)
+	r.ok(200, "PATCH", item, fmt.Sprintf(`{"amount":{"amount":"%s","currency":"EUR"},"parts":`+parts+`}`, lowered, part),
+		"If-Match", r.splitVersion(item), "Content-Type", "application/merge-patch+json")
+	// The bank is read again; its fixture does not have the payment booked here.
+	r.at(noon(2027, 1, 30))
+	r.exec("UPDATE bank_transactions SET no_longer_reported_at = NULL WHERE id = ?", tx)
+	if got := strings.Join(late(), " | "); got != want {
+		t.Errorf("late: %q, want %q", got, want)
+	}
+}
+
 // The two income alerts over the stores: late only once the bank was read
 // since, different once another amount is linked, and neither a name nor an
 // amount without income:read.

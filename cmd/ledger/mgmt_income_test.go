@@ -90,6 +90,24 @@ func TestCLIIncome(t *testing.T) {
 	cli("", 2, "incomes", "link", id, "2027-01-10")
 	cli("", 1, "incomes", "decide", id, "2027-01-09", "--decision", "skipped")
 
+	// A salary paid in parts is kept as one, and its parts are incomes.
+	has(ok("income-splits", "list"), "(none)")
+	has(ok("income-splits", "amounts", "--amount", "2500.00", "--currency", "EUR", "--part", "percent:40", "--part", "rest"), "1000.00 EUR", "1500.00 EUR")
+	ok("income-splits", "create", "--name", "Parted", "--amount", "2500.00", "--currency", "EUR", "--account", account, "--start-date", "2027-02-01",
+		"--part", "percent:40,day=14,weekend=before", "--part", "rest,day=last")
+	split := r.ok(200, "GET", "/expected-income-splits", "")["items"].([]any)[0].(map[string]any)["id"].(string)
+	has(ok("income-splits", "list"), split, "1000.00 EUR + 1500.00 EUR")
+	has(ok("income-splits", "get", split), "Parted", "40 %", "on day 14, a weekend day moves before", "last working day")
+	has(ok("income-splits", "set", split, "--amount", "3000.00"), "1200.00 EUR", "1800.00 EUR", "version:     2")
+	has(ok("income-splits", "set", split, "--part", "amount:500.00,day=14", "--part", "rest,day=28"), "500.00 EUR", "2500.00 EUR", "on day 28")
+	cli("", 2, "income-splits", "set", split)
+	cli("", 2, "income-splits", "set", split, "--part", "half,day=1")
+	cli("", 2, "income-splits", "create", "--part", "rest,day=soon")
+	cli("", 2, "income-splits", "amounts", "--part", "rest,day=1")
+	cli("ldgr_income_read", 1, "income-splits", "delete", split)
+	ok("income-splits", "delete", split)
+	has(ok("income-splits", "list"), "(none)")
+
 	rent := r.ok(201, "POST", "/commitments", `{"name":"Flat","kind":"service","amount":{"amount":"800.00","currency":"EUR"},`+
 		`"schedule":{"version":1,"frequency":"monthly","interval":1,"day":25},"start_date":"2027-01-25"}`)["id"].(string)
 	items := ok("outlook", "items", "--through", "2027-01", "--state", "upcoming")

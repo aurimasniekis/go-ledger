@@ -48,7 +48,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runAuth(args[1:], stdout, stderr, opsEnv{Stdin: os.Stdin})
 	case "settings":
 		return runSettings(args[1:], stdout, stderr, opsEnv{Stdin: os.Stdin}, mgmtEnv{})
-	case "me", "grants", "users", "commitments", "occurrences", "matching", "bank", "rates", "tokens", "audit", "categories", "labels", "buckets", "organisation", "suggestions", "alerts", "decision-providers", "decision-tasks", "rules", "transactions", "spending", "budgets", "recurring-costs", "contracts", "proposals", "sorting-rules", "sorting-runs", "assistant", "jobs", "incomes", "estimate", "outlook":
+	case "me", "grants", "users", "commitments", "occurrences", "matching", "bank", "rates", "tokens", "audit", "categories", "labels", "buckets", "organisation", "suggestions", "alerts", "decision-providers", "decision-tasks", "rules", "transactions", "spending", "budgets", "recurring-costs", "contracts", "proposals", "sorting-rules", "sorting-runs", "assistant", "jobs", "incomes", "income-splits", "estimate", "outlook":
 		return runMgmt(args, stdout, stderr, mgmtEnv{})
 	case "mcp":
 		ctx, stop := mcpContext()
