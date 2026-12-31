@@ -4,7 +4,7 @@ Ledger is a single binary with the web UI embedded. It needs no other service. P
 
 ## Release binaries
 
-Each release provides `.tar.gz` archives for linux (amd64 and arm64) and macOS (arm64), with `checksums.txt` (SHA-256) and SBOMs, on the [Releases page](https://github.com/aurimasniekis/go-ledger/releases); the current published release is [v0.1.7](https://github.com/aurimasniekis/go-ledger/releases/tag/v0.1.7). v0.1.8 is being prepared; the commands below show its file names, so use the version you install in place of 0.1.8 until it is published. Download the archive for your platform and `checksums.txt`, verify the checksum, unpack, and put `ledger` on your `PATH`:
+Each release provides `.tar.gz` archives for linux (amd64 and arm64) and macOS (arm64), with `checksums.txt` (SHA-256) and SBOMs, on the [Releases page](https://github.com/aurimasniekis/go-ledger/releases); the current published release is [v0.1.8](https://github.com/aurimasniekis/go-ledger/releases/tag/v0.1.8). The commands below use its file names. Download the archive for your platform and `checksums.txt`, verify the checksum, unpack, and put `ledger` on your `PATH`:
 
 ```sh
 sha256sum --check --ignore-missing checksums.txt
