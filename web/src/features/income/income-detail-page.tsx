@@ -684,6 +684,7 @@ function Alerts({ enabled }: { enabled: boolean }) {
 function GoesOut({ c, today }: { c: EstimateCurrency; today: string }) {
   const [first, second] = c.stretches
   const next = second?.starts_with[0]
+  const names = second?.starts_with.filter((s) => s.date === next?.date).map((s) => s.name) ?? []
   if (!first || !next || first.items.length === 0) return null
   return (
     <Section
@@ -694,7 +695,7 @@ function GoesOut({ c, today }: { c: EstimateCurrency; today: string }) {
         </Link>
       }
     >
-      <p className="-mt-3 mb-2 text-xs text-muted-foreground">Before {next.name} comes</p>
+      <p className="-mt-3 mb-2 text-xs text-muted-foreground">Before {[...new Set(names)].join(' and ')} {names.length > 1 ? 'come' : 'comes'}</p>
       <ul className="divide-y divide-border text-small">
         {first.items.map((p) => (
           <li key={p.occurrence_id} className="flex flex-wrap justify-between gap-x-3 py-2 last:pb-0">
