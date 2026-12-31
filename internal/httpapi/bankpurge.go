@@ -34,6 +34,7 @@ type bankPurgeRemovedJSON struct {
 	TransferMarks      int `json:"transfer_marks"`
 	AccountPurposes    int `json:"account_purposes"`
 	TransactionDetails int `json:"transaction_details"`
+	IncomeLinks        int `json:"income_links"`
 }
 
 type bankPurgeKeptJSON struct {
@@ -48,6 +49,8 @@ type bankPurgeKeptJSON struct {
 type bankPurgeChangedJSON struct {
 	SuggestionsSuperseded int `json:"suggestions_superseded"`
 	AlertsResolved        int `json:"alerts_resolved"`
+	IncomeArrivals        int `json:"income_arrivals"`
+	IncomesWithoutAccount int `json:"incomes_without_account"`
 }
 
 // bankPurgeCountsJSON is what a purge deletes, removes, keeps and changes.
@@ -105,11 +108,12 @@ func toPurgeCounts(p banking.PurgePlan) bankPurgeCountsJSON {
 		Deleted: bankPurgeDeletedJSON{Accounts: p.Accounts, Balances: p.Balances, Transactions: p.Transactions, RefreshRuns: p.RefreshRuns,
 			MerchantEnrichments: p.Enrichments, DerivedAssignments: p.DerivedAssignments, DerivedMatches: p.DerivedMatches, DerivedDetails: p.DerivedDetails},
 		RemovedDecisions: bankPurgeRemovedJSON{MerchantDecisions: p.Removed.MerchantDecisions, Assignments: p.Removed.Assignments,
-			BucketMembers: p.Removed.BucketMembers, TransferMarks: p.Removed.TransferMarks, AccountPurposes: p.Removed.AccountPurposes, TransactionDetails: p.Removed.TransactionDetails},
+			BucketMembers: p.Removed.BucketMembers, TransferMarks: p.Removed.TransferMarks, AccountPurposes: p.Removed.AccountPurposes, TransactionDetails: p.Removed.TransactionDetails, IncomeLinks: p.Removed.IncomeLinks},
 		KeptMatches: bankPurgeKeptJSON{PaidEvidence: p.Snapshots.PaidEvidence, WithinTolerance: p.Snapshots.Tolerance,
 			ReplacingManualPayments: p.Snapshots.Replacing, OtherHistory: p.Snapshots.History,
 			ClosedSuggestions: p.Snapshots.ClosedSuggestions, Occurrences: p.Occurrences},
-		Changed: bankPurgeChangedJSON{SuggestionsSuperseded: p.SupersededSuggestions, AlertsResolved: p.ResolvedAlerts},
+		Changed: bankPurgeChangedJSON{SuggestionsSuperseded: p.SupersededSuggestions, AlertsResolved: p.ResolvedAlerts,
+			IncomeArrivals: p.IncomeArrivals, IncomesWithoutAccount: p.IncomesWithoutAccount},
 	}
 }
 

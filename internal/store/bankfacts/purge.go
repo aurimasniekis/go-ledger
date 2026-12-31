@@ -54,6 +54,9 @@ var (
 	pendingSuggestion = "state = 'pending' AND ((object_type = 'transaction' AND object_id IN (" + purgeTransactions + "))" +
 		" OR (object_type = 'account' AND object_id IN (" + purgeAccounts + ")))"
 
+	// Links of expected income (a) to a purged transaction that count now.
+	arrivedIncome = "a.state = 'confirmed' AND EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = a.transaction_id AND t.account_id IN (" + purgeAccounts + ") AND " + countableT + ")"
+
 	// Open alerts about the connection, its accounts, their transactions, and
 	// the job that refreshes it (ADR-0125).
 	openPurgedAlert = "state = 'open' AND ((object_type = 'bank_connection' AND object_id = ?1)" +
@@ -84,6 +87,8 @@ var purgeReferences = map[string]string{
 	"transaction_fee_links":            "as transaction_details, for a fee or a payment that goes",
 	"sorting_changes":                  "derived (ADR-0122): deleted, so a run can no longer be undone for these transactions",
 	"assistant_answers":                "derived (ADR-0122): deleted",
+	"expected_incomes":                 "user entry (ADR-0126): kept without its account",
+	"expected_income_arrivals":         "a link that counts keeps amount, currency and date without its transaction; a refusal, or a link that no longer counts, removed; both counted in the audit entry",
 	"commitment_proposal_transactions": "derived (ADR-0124): deleted, with every open proposal left without a payment",
 }
 
@@ -121,6 +126,9 @@ var purgeCounts = []struct {
 	{func(p *banking.PurgePlan) *int { return &p.Removed.TransactionDetails }, "SELECT (SELECT count(*) FROM transaction_details WHERE origin = 'user' AND transaction_id IN (" + purgeTransactions + "))" +
 		" + (SELECT count(*) FROM transaction_fee_links WHERE origin = 'user' AND " + purgedFeeLink + ")"},
 	{func(p *banking.PurgePlan) *int { return &p.Removed.AccountPurposes }, "SELECT count(*) FROM bank_account_purposes WHERE account_id IN (" + purgeAccounts + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.IncomeArrivals }, "SELECT count(*) FROM expected_income_arrivals a WHERE " + arrivedIncome},
+	{func(p *banking.PurgePlan) *int { return &p.Removed.IncomeLinks }, "SELECT count(*) FROM expected_income_arrivals a WHERE a.transaction_id IN (" + purgeTransactions + ") AND NOT (" + arrivedIncome + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.IncomesWithoutAccount }, "SELECT count(*) FROM expected_incomes WHERE account_id IN (" + purgeAccounts + ")"},
 }
 
 // planTx reads the plan of a purge of id at at inside tx.
@@ -305,6 +313,13 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 				" evidence_currency = t.source_currency, evidence_booking_date = coalesce(t.booking_date, t.value_date, t.transaction_date)," +
 				" evidence_provider = t.provider, evidence_counted = CASE WHEN " + countableT + " THEN 1 ELSE 0 END, version = m.version + 1, updated_at = ?2" +
 				" FROM bank_transactions t WHERE t.id = m.transaction_id AND t.account_id IN (" + purgeAccounts + ")", []any{id, at}, p.Snapshots.Total(), false},
+			{"days of income links", "UPDATE expected_income_days SET version = version + 1, updated_at = ?2 WHERE id IN (SELECT a.day_id FROM expected_income_arrivals a WHERE a.transaction_id IN (" + purgeTransactions + "))", []any{id, at}, -1, false},
+			{"income links", "DELETE FROM expected_income_arrivals AS a WHERE a.transaction_id IN (" + purgeTransactions + ") AND NOT (" + arrivedIncome + ")", []any{id}, p.Removed.IncomeLinks, false},
+			{"income arrivals", "UPDATE expected_income_arrivals AS a SET transaction_id = NULL, purged_amount = t.source_amount, purged_currency = t.source_currency," +
+				" purged_date = coalesce(t.booking_date, t.value_date, t.transaction_date), version = a.version + 1, updated_at = ?2" +
+				" FROM bank_transactions t WHERE t.id = a.transaction_id AND t.account_id IN (" + purgeAccounts + ")", []any{id, at}, p.IncomeArrivals, false},
+			// updated_at stays: it says since when days are worked out from the terms.
+			{"income accounts", "UPDATE expected_incomes SET account_id = NULL, version = version + 1 WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.IncomesWithoutAccount, false},
 			{"superseded links", "UPDATE bank_transactions SET superseded_by = NULL WHERE superseded_by IS NOT NULL AND account_id IN (" + purgeAccounts + ")", []any{id}, -1, false},
 			{"pending decision suggestions", "UPDATE decision_suggestions SET state = 'superseded', decided_at = ?2, version = version + 1 WHERE " + pendingSuggestion, []any{id, at}, p.SupersededSuggestions, false},
 			{"open alerts", "UPDATE alerts SET state = 'resolved', closed_at = ?2, version = version + 1 WHERE " + openPurgedAlert, []any{id, at}, p.ResolvedAlerts, false},

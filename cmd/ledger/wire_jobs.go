@@ -131,6 +131,8 @@ type recordedMatching struct {
 	engine *automatch.Engine
 	runner domjobs.Runner
 	mu     *sync.Mutex
+	// income links arrivals to expected income after the payments (ADR-0126).
+	income func(context.Context) (int, error)
 }
 
 func (m recordedMatching) run(ctx context.Context, trigger domjobs.Trigger, by audit.Actor, do func(context.Context) (automatch.Result, error)) (res automatch.Result, err error) {
@@ -146,6 +148,15 @@ func (m recordedMatching) run(ctx context.Context, trigger domjobs.Trigger, by a
 		run.Count("suggested", res.Suggested)
 		run.Log().InfoContext(ctx, "payment matching finished", "candidates", res.Candidates, "confirmed", res.Confirmed,
 			"suggested", res.Suggested, "dropped", res.Dropped, "skipped", res.Skipped)
+		if m.income == nil {
+			return nil
+		}
+		n, ierr := m.income(ctx)
+		if ierr != nil {
+			run.Log().ErrorContext(ctx, "linking expected income failed")
+			return jobs.Partial("income_links_failed", ierr)
+		}
+		run.Log().InfoContext(ctx, "expected income linked", "links", n)
 		return nil
 	})
 	if errors.Is(rerr, domjobs.ErrRunning) {

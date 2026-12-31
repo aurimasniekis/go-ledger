@@ -1,0 +1,32 @@
+{
+  "income_id": "01JZEX00000000000000000013",
+  "name": "Salary",
+  "scheduled_date": "2027-01-12",
+  "expected_date": "2027-01-12",
+  "amount": {
+    "amount": "2000.00",
+    "currency": "EUR"
+  },
+  "amount_kind": "exact",
+  "account_id": "01JZEX00000000000000000001",
+  "account": {
+    "id": "01JZEX00000000000000000001",
+    "name": "Everyday",
+    "institution": "Example Bank"
+  },
+  "state": "late",
+  "days_late": 4,
+  "decision": null,
+  "arrived": {
+    "amount": "0.00",
+    "currency": "EUR"
+  },
+  "remaining": {
+    "amount": "2000.00",
+    "currency": "EUR"
+  },
+  "difference": null,
+  "arrivals": [],
+  "questions": [],
+  "version": 1
+}

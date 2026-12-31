@@ -47,6 +47,8 @@ var moneyPackages = []string{
 	"../../store/deferrals",
 	"../monthview",
 	"../cashflow",
+	"../income",
+	"../estimate",
 	"../../providers/enablebanking",
 }
 
@@ -57,6 +59,7 @@ var moneyPackages = []string{
 var scanOnlyPackages = []string{
 	"../../store/bankfacts",
 	"../../store/fxrates",
+	"../../store/income",
 	"../../store/commitments",
 	"../../store/cashflow",
 }

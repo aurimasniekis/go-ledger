@@ -447,11 +447,11 @@ The monthly view: every occurrence of the month with its payment state, its comm
 
 ### `get_attention`
 
-Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested), open matches whose bank transaction can no longer back them (matches.needs_review) and their union with each match once (matches.to_review; the two overlap, so do not add them), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.
+Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested), open matches whose bank transaction can no longer back them (matches.needs_review) and their union with each match once (matches.to_review; the two overlap, so do not add them), pending model suggestions, open alerts per kind, booked payments that may be an expected income (income_questions), bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read, connections:read or income:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read, income:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.
 
 - Kind: read
 - Operation: `GET /api/v1/attention`
-- Grant: `commitments:read` or `decisions:read` or `connections:read`
+- Grant: `commitments:read` or `decisions:read` or `connections:read` or `income:read`
 
 <details><summary>Input schema</summary>
 

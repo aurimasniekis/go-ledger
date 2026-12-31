@@ -189,23 +189,43 @@ var (
 	opAnswerAssistantQuestion  = operation{ID: "answerAssistantQuestion", Method: http.MethodPost, Path: "/transactions/{id}/question/answer"}
 
 	// Cash flow and own-transfer marks (task B6a, ADR-0088).
-	opGetSpending       = operation{ID: "getSpending", Method: http.MethodGet, Path: "/spending", Query: []string{"from", "to", "group_by", "account_id", "currency", "category_id", "label_id", "merchant_id"}}
-	opListBudgets       = operation{ID: "listBudgets", Method: http.MethodGet, Path: "/budgets", Query: []string{"limit", "cursor", "month"}}
-	opCreateBudget      = operation{ID: "createBudget", Method: http.MethodPost, Path: "/budgets"}
-	opGetBudget         = operation{ID: "getBudget", Method: http.MethodGet, Path: "/budgets/{id}"}
-	opUpdateBudget      = operation{ID: "updateBudget", Method: http.MethodPatch, Path: "/budgets/{id}"}
-	opDeleteBudget      = operation{ID: "deleteBudget", Method: http.MethodDelete, Path: "/budgets/{id}"}
-	opGetRecurringCosts = operation{ID: "getRecurringCosts", Method: http.MethodGet, Path: "/recurring-costs", Query: []string{"group_by"}}
-	opGetContract       = operation{ID: "getCommitmentContract", Method: http.MethodGet, Path: "/commitments/{id}/contract"}
-	opSetContract       = operation{ID: "setCommitmentContract", Method: http.MethodPut, Path: "/commitments/{id}/contract"}
-	opDeleteContract    = operation{ID: "deleteCommitmentContract", Method: http.MethodDelete, Path: "/commitments/{id}/contract"}
-	opListProposals     = operation{ID: "listCommitmentProposals", Method: http.MethodGet, Path: "/commitment-proposals", Query: []string{"limit", "cursor", "state"}}
-	opAcceptProposal    = operation{ID: "acceptCommitmentProposal", Method: http.MethodPost, Path: "/commitment-proposals/{id}/accept"}
-	opDismissProposal   = operation{ID: "dismissCommitmentProposal", Method: http.MethodPost, Path: "/commitment-proposals/{id}/dismiss"}
-	opGetCashFlow       = operation{ID: "getCashFlow", Method: http.MethodGet, Path: "/cash-flow", Query: []string{"month"}}
-	opGetTransferMark   = operation{ID: "getTransactionTransferMark", Method: http.MethodGet, Path: "/transactions/{id}/transfer-mark"}
-	opSetTransferMark   = operation{ID: "setTransactionTransferMark", Method: http.MethodPut, Path: "/transactions/{id}/transfer-mark", Query: []string{"removed_version"}}
-	opClearTransferMark = operation{ID: "clearTransactionTransferMark", Method: http.MethodDelete, Path: "/transactions/{id}/transfer-mark"}
+	opGetSpending         = operation{ID: "getSpending", Method: http.MethodGet, Path: "/spending", Query: []string{"from", "to", "group_by", "account_id", "currency", "category_id", "label_id", "merchant_id"}}
+	opListBudgets         = operation{ID: "listBudgets", Method: http.MethodGet, Path: "/budgets", Query: []string{"limit", "cursor", "month"}}
+	opCreateBudget        = operation{ID: "createBudget", Method: http.MethodPost, Path: "/budgets"}
+	opGetBudget           = operation{ID: "getBudget", Method: http.MethodGet, Path: "/budgets/{id}"}
+	opUpdateBudget        = operation{ID: "updateBudget", Method: http.MethodPatch, Path: "/budgets/{id}"}
+	opDeleteBudget        = operation{ID: "deleteBudget", Method: http.MethodDelete, Path: "/budgets/{id}"}
+	opGetRecurringCosts   = operation{ID: "getRecurringCosts", Method: http.MethodGet, Path: "/recurring-costs", Query: []string{"group_by"}}
+	opListIncomes         = operation{ID: "listExpectedIncomes", Method: http.MethodGet, Path: "/expected-incomes", Query: []string{"limit", "cursor"}}
+	opCreateIncome        = operation{ID: "createExpectedIncome", Method: http.MethodPost, Path: "/expected-incomes"}
+	opGetIncome           = operation{ID: "getExpectedIncome", Method: http.MethodGet, Path: "/expected-incomes/{id}"}
+	opUpdateIncome        = operation{ID: "updateExpectedIncome", Method: http.MethodPatch, Path: "/expected-incomes/{id}"}
+	opDeleteIncome        = operation{ID: "deleteExpectedIncome", Method: http.MethodDelete, Path: "/expected-incomes/{id}"}
+	opListIncomeDays      = operation{ID: "listExpectedIncomeDays", Method: http.MethodGet, Path: "/expected-income-days", Query: []string{"from", "to", "income_id"}}
+	opSetIncomeDecision   = operation{ID: "setExpectedIncomeDayDecision", Method: http.MethodPut, Path: "/expected-incomes/{id}/days/{scheduled_date}/decision"}
+	opClearIncomeDecision = operation{ID: "clearExpectedIncomeDayDecision", Method: http.MethodDelete, Path: "/expected-incomes/{id}/days/{scheduled_date}/decision"}
+	opSetIncomeArrival    = operation{ID: "setExpectedIncomeArrival", Method: http.MethodPut, Path: "/expected-incomes/{id}/days/{scheduled_date}/arrivals/{transaction_id}"}
+	opClearIncomeArrival  = operation{ID: "clearExpectedIncomeArrival", Method: http.MethodDelete, Path: "/expected-incomes/{id}/days/{scheduled_date}/arrivals/{transaction_id}"}
+	opListIncomeOffers    = operation{ID: "listExpectedIncomeOffers", Method: http.MethodGet, Path: "/expected-income-offers"}
+	opDismissIncomeOffer  = operation{ID: "dismissExpectedIncomeOffer", Method: http.MethodPut, Path: "/expected-income-offers/{key}/dismissal"}
+	opRestoreIncomeOffer  = operation{ID: "restoreExpectedIncomeOffer", Method: http.MethodDelete, Path: "/expected-income-offers/{key}/dismissal"}
+	opGetEstimate         = operation{ID: "getEstimate", Method: http.MethodGet, Path: "/estimate", Query: []string{"until", "currency", "try_occurrence", "try_commitment", "try_income", "try_day", "try_pick"}}
+	opListOutlookItems    = operation{ID: "listOutlookItems", Method: http.MethodGet, Path: "/outlook/items", Query: []string{"through", "currency", "state", "bucket"}}
+	opGetPaidFrom         = operation{ID: "getCommitmentPaidFrom", Method: http.MethodGet, Path: "/commitments/{id}/paid-from"}
+	opSetPaidFrom         = operation{ID: "setCommitmentPaidFrom", Method: http.MethodPut, Path: "/commitments/{id}/paid-from"}
+	opClearPaidFrom       = operation{ID: "clearCommitmentPaidFrom", Method: http.MethodDelete, Path: "/commitments/{id}/paid-from"}
+	opSetPaidFromOnce     = operation{ID: "setOccurrencePaidFrom", Method: http.MethodPut, Path: "/occurrences/{id}/paid-from"}
+	opClearPaidFromOnce   = operation{ID: "clearOccurrencePaidFrom", Method: http.MethodDelete, Path: "/occurrences/{id}/paid-from"}
+	opGetContract         = operation{ID: "getCommitmentContract", Method: http.MethodGet, Path: "/commitments/{id}/contract"}
+	opSetContract         = operation{ID: "setCommitmentContract", Method: http.MethodPut, Path: "/commitments/{id}/contract"}
+	opDeleteContract      = operation{ID: "deleteCommitmentContract", Method: http.MethodDelete, Path: "/commitments/{id}/contract"}
+	opListProposals       = operation{ID: "listCommitmentProposals", Method: http.MethodGet, Path: "/commitment-proposals", Query: []string{"limit", "cursor", "state"}}
+	opAcceptProposal      = operation{ID: "acceptCommitmentProposal", Method: http.MethodPost, Path: "/commitment-proposals/{id}/accept"}
+	opDismissProposal     = operation{ID: "dismissCommitmentProposal", Method: http.MethodPost, Path: "/commitment-proposals/{id}/dismiss"}
+	opGetCashFlow         = operation{ID: "getCashFlow", Method: http.MethodGet, Path: "/cash-flow", Query: []string{"month"}}
+	opGetTransferMark     = operation{ID: "getTransactionTransferMark", Method: http.MethodGet, Path: "/transactions/{id}/transfer-mark"}
+	opSetTransferMark     = operation{ID: "setTransactionTransferMark", Method: http.MethodPut, Path: "/transactions/{id}/transfer-mark", Query: []string{"removed_version"}}
+	opClearTransferMark   = operation{ID: "clearTransactionTransferMark", Method: http.MethodDelete, Path: "/transactions/{id}/transfer-mark"}
 
 	// How a transaction is shown and merchant logos (ADR-0121).
 	opSetTransactionDetail   = operation{ID: "setTransactionDetail", Method: http.MethodPut, Path: "/transactions/{id}/details/{field}"}
@@ -291,6 +311,8 @@ var operations = []operation{
 	opListDecisionConsents, opGetDecisionConsent, opGrantDecisionConsent, opRevokeDecisionConsent,
 	opListJobs, opGetJob, opListJobRuns, opStartJob, opGetJobRun, opListJobRunLines,
 	opGetSpending, opListBudgets, opCreateBudget, opGetBudget, opUpdateBudget, opDeleteBudget, opGetRecurringCosts,
+	opListIncomes, opCreateIncome, opGetIncome, opUpdateIncome, opDeleteIncome, opListIncomeDays, opSetIncomeDecision, opClearIncomeDecision, opSetIncomeArrival, opClearIncomeArrival, opListIncomeOffers, opDismissIncomeOffer, opRestoreIncomeOffer,
+	opGetEstimate, opListOutlookItems, opGetPaidFrom, opSetPaidFrom, opClearPaidFrom, opSetPaidFromOnce, opClearPaidFromOnce,
 	opGetContract, opSetContract, opDeleteContract, opListProposals, opAcceptProposal, opDismissProposal,
 	opListSortingRules, opCreateSortingRule, opPreviewSortingRules, opListSortingRuleProposals, opGetSortingRule, opUpdateSortingRule, opDeleteSortingRule, opPreviewSortingRun, opStartSortingRun, opListSortingRuns, opGetSortingRun, opListSortingRunChanges, opStopSortingRun, opUndoSortingRun, opListSortingResults, opGetAssistant, opGetAssistantConsent, opGrantAssistantConsent, opRevokeAssistantConsent, opListAssistantQuestions, opAnswerAssistantQuestion,
 }

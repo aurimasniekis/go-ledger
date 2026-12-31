@@ -78,6 +78,7 @@ type attentionJSON struct {
 	Matches            *attentionMatchesJSON     `json:"matches"`
 	SuggestionsPending *int                      `json:"suggestions_pending"`
 	AssistantQuestions *int                      `json:"assistant_questions"`
+	IncomeQuestions    *int                      `json:"income_questions"`
 	AlertsOpen         *[]attentionAlertJSON     `json:"alerts_open"`
 	Connections        *attentionConnectionsJSON `json:"connections"`
 	UnmatchedOutgoing  *attentionUnmatchedJSON   `json:"unmatched_outgoing"`
@@ -86,7 +87,7 @@ type attentionJSON struct {
 
 // registerAttention registers GET /attention. A caller needs at least one of
 // the grants its members read (commitments:read, decisions:read,
-// connections:read); each member is computed only when the caller holds its
+// connections:read, income:read); each member is computed only when the caller holds its
 // own grant, and is null otherwise. Overdue comes from the outlook builder
 // with no balances and no conversion: one line per currency with a commitment
 // still due, each equal to that currency's line of GET /outlook. The build
@@ -94,11 +95,11 @@ type attentionJSON struct {
 // call writes nothing.
 // Connections come from the connection service. Cost is one query per member,
 // plus that outlook build for overdue.
-func registerAttention(s *Server, src AttentionSource, base outlook.Service, banks *bankconnect.Service, zone calendar.ZoneFunc, now func() time.Time) {
+func registerAttention(s *Server, src AttentionSource, base outlook.Service, banks *bankconnect.Service, incomeQuestions func(context.Context) (int, error), zone calendar.ZoneFunc, now func() time.Time) {
 	if now == nil {
 		now = time.Now
 	}
-	s.HandleAPI("GET "+AttentionPath, RequiresAny(grantCommitmentsRead, grantDecisionsRead, grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.HandleAPI("GET "+AttentionPath, RequiresAny(grantCommitmentsRead, grantDecisionsRead, grantConnectionsRead, grantIncomeRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if len(r.URL.Query()) > 0 {
 			WriteError(w, r, Validation("query", "attention takes no parameters"))
 			return
@@ -174,6 +175,14 @@ func registerAttention(s *Server, src AttentionSource, base outlook.Service, ban
 				return
 			}
 			out.AssistantQuestions = &n
+		}
+		if p.Allows(grantIncomeRead) && incomeQuestions != nil {
+			n, err := incomeQuestions(r.Context())
+			if err != nil {
+				fail(err)
+				return
+			}
+			out.IncomeQuestions = &n
 		}
 		if p.Allows(grantConnectionsRead) {
 			if banks != nil {

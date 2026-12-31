@@ -106,15 +106,30 @@ func TestPaidBeforeLedger(t *testing.T) {
 	check(t, "difference", got.Difference, "100.00")
 }
 
-func TestNeedsAnEndAndItsCurrency(t *testing.T) {
+func TestOnlyAFixedTermNeedsAnEnd(t *testing.T) {
 	c := terms("2027-01-05")
+	for _, k := range contracts.Kinds() {
+		if errs := (contracts.Fields{Kind: k}).Validate(c); len(errs) != 0 {
+			t.Errorf("%s with an end: %v", k, errs)
+		}
+	}
 	c.EndDate = nil
+	for _, k := range contracts.Kinds() {
+		errs := contracts.Fields{Kind: k}.Validate(c)
+		if refused := len(errs) == 1 && errs[0].Field == "end_date"; refused != (k == contracts.KindFixedTerm) || len(errs) > 1 {
+			t.Errorf("%s without an end: %v", k, errs)
+		}
+	}
+}
+
+func TestNeedsAKindAndItsCurrency(t *testing.T) {
+	c := terms("2027-01-05")
 	errs := contracts.Fields{Kind: "boat", Total: money.MustParse("1", "USD"), Final: eur("0")}.Validate(c)
 	got := map[string]bool{}
 	for _, e := range errs {
 		got[e.Field] = true
 	}
-	for _, f := range []string{"kind", "end_date", "total.currency", "final.amount"} {
+	for _, f := range []string{"kind", "total.currency", "final.amount"} {
 		if !got[f] {
 			t.Errorf("no error for %s: %v", f, errs)
 		}

@@ -2,7 +2,8 @@
 // type, signing date and the amounts the person knows, and the figures derived
 // from them and from the commitment's occurrences: paid, left, progress. A
 // contract never changes an occurrence or a payment. Its end is the
-// commitment's end date.
+// commitment's end date; only a fixed term needs one, and without one nothing
+// is worked out about what is left.
 package contracts
 
 import (
@@ -62,8 +63,8 @@ func (f Fields) Validate(c commitments.Fields) []commitments.FieldError {
 	if !slices.Contains(Kinds(), f.Kind) {
 		add("kind", "kind must be lease, loan, installments or fixed_term")
 	}
-	if c.EndDate == nil {
-		add("end_date", "a contract needs an end date: set it on the commitment first")
+	if f.Kind == KindFixedTerm && c.EndDate == nil {
+		add("end_date", "a fixed-term contract needs an end date: set it on the commitment first")
 	}
 	if f.PaidBeforeCount < 0 || f.PaidBeforeCount > MaxPaidBeforeCount {
 		add("paid_before_count", "paid_before_count must be between 1 and 10000, or null")

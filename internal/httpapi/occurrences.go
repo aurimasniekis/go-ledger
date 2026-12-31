@@ -278,6 +278,9 @@ type monthSummaryJSON struct {
 	// Filter is set when the month was restricted by category or label: the
 	// rows and the totals then cover only the matching commitments (task O3).
 	Filter *orgFilterJSON `json:"filter"`
+	// Income is the month's expected income and its stretches (ADR-0127), null
+	// without income:read and for a filtered month.
+	Income *monthIncomeJSON `json:"income"`
 }
 
 const (
@@ -358,7 +361,7 @@ func toMonthSummaryJSON(s monthview.Summary, now time.Time, bank monthBankJSON, 
 
 // Occurrences are derived from commitment definitions, so reading them needs
 // the commitments read grant; there is no separate occurrence grant.
-func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reader, pay payments.Store, cs commitments.Store, plans deferrals.Reader, todayFn today, grace payments.GraceFunc, now func() time.Time, banks bankViews) {
+func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reader, pay payments.Store, cs commitments.Store, plans deferrals.Reader, todayFn today, grace payments.GraceFunc, now func() time.Time, banks bankViews, incomeOf func(*http.Request, monthview.Summary, calendar.Date) (*monthIncomeJSON, error)) {
 	if now == nil {
 		now = time.Now
 	}
@@ -547,6 +550,13 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 		p, _ := authz.FromContext(r.Context())
 		res := toMonthSummaryJSON(sum, now(), monthBank(r.Context(), banks), p.Allows(grantBankingRead))
 		res.Filter = orgFilterEcho(categories, labels, "occurrences of commitments")
+		if !active {
+			// A part of the commitments says nothing about what a salary has to pay.
+			if res.Income, err = incomeOf(r, sum, today); err != nil {
+				WriteError(w, r, err)
+				return
+			}
+		}
 		WriteJSON(w, http.StatusOK, res)
 	}))
 	s.HandleAPI("GET "+OccurrencesPath+"/{id}", Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
