@@ -126,6 +126,31 @@ const (
 	ProposalAccepted  Action = "commitment_proposal.accepted"  // Details: commitment_id
 	ProposalDismissed Action = "commitment_proposal.dismissed" // No details.
 
+	// Expected income (ADR-0126). The target is the income; day is the
+	// scheduled date. No entry carries an amount, a name or bank text.
+	ExpectedIncomeCreated          Action = "expected_income.created"           // Details: currency
+	ExpectedIncomeUpdated          Action = "expected_income.updated"           // Details: fields
+	ExpectedIncomeDeleted          Action = "expected_income.deleted"           // Details: currency
+	ExpectedIncomeDayDecided       Action = "expected_income.day_decided"       // Details: day, decision
+	ExpectedIncomeDayReopened      Action = "expected_income.day_reopened"      // Details: day, previous
+	ExpectedIncomeArrivalConfirmed Action = "expected_income.arrival_confirmed" // Details: day, transaction_id, origin
+	ExpectedIncomeArrivalRejected  Action = "expected_income.arrival_rejected"  // Details: day, transaction_id, origin
+	ExpectedIncomeArrivalCleared   Action = "expected_income.arrival_cleared"   // Details: day, transaction_id, previous
+	ExpectedIncomeOfferDismissed   Action = "expected_income.offer_dismissed"   // No details; the target is the offer's key.
+	ExpectedIncomeOfferRestored    Action = "expected_income.offer_restored"    // No details.
+
+	// A salary paid in parts, written as one (ADR-0126 point 10).
+	ExpectedIncomeSplitCreated Action = "expected_income_split.created" // Details: currency, parts
+	ExpectedIncomeSplitUpdated Action = "expected_income_split.updated" // Details: fields
+	ExpectedIncomeSplitDeleted Action = "expected_income_split.deleted" // Details: currency, parts
+
+	// The income a commitment is paid from (ADR-0127). The target is the
+	// commitment or the occurrence.
+	CommitmentPaidFromSet     Action = "commitment.paid_from_set"     // Details: income_id, pick
+	CommitmentPaidFromCleared Action = "commitment.paid_from_cleared" // No details.
+	OccurrencePaidFromSet     Action = "occurrence.paid_from_set"     // Details: income_id, day; none for "by its date"
+	OccurrencePaidFromCleared Action = "occurrence.paid_from_cleared" // No details.
+
 	// OccurrencesRegenerated records changed commitment terms reaching stored
 	// occurrences (task C2, ADR-0027); the target is the commitment.
 	// Details: effective_from, created, updated, removed, kept_paid (counts).

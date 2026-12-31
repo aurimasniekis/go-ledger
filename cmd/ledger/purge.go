@@ -240,8 +240,11 @@ func printPurgePlan(w io.Writer, p banking.PurgePlan, verb string) {
 	row("transfer marks", p.Removed.TransferMarks)
 	row("account purposes you chose", p.Removed.AccountPurposes)
 	row("titles, kinds and fee links you set", p.Removed.TransactionDetails)
+	row("answers about expected income", p.Removed.IncomeLinks)
 	head(verb + " changed (kept as history):")
 	row("pending decision suggestions, now superseded", p.SupersededSuggestions)
 	row("open alerts about the connection, now resolved", p.ResolvedAlerts)
+	row("arrivals of expected income, kept as amount and date", p.IncomeArrivals)
+	row("expected incomes, now without an account", p.IncomesWithoutAccount)
 	_ = tw.Flush()
 }

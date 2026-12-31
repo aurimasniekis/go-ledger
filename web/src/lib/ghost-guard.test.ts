@@ -14,7 +14,7 @@ const HIDES = ['Money', 'Amount', 'AmountInput', 'AccountHint', 'TextWithAmounts
 /** Texts that are kept while the person decides, so they are hidden where they are drawn (ChangedElsewhere, TextWithAmounts, the announcer). */
 const HIDDEN_WHERE_DRAWN = ['features/commitments/commitment-form.tsx r.amount', 'features/commitments/conflict.ts m.amount', 'features/commitments/conflict.ts m.tolerance']
 /** A decimal field that holds no amount: the least confidence of a decision task. */
-const NOT_MONEY = ['features/decision-settings/tasks.tsx']
+const NOT_MONEY = ['features/decision-settings/tasks.tsx', 'features/income/percent-input.tsx']
 
 const RAW = /^(amount|tolerance|identifier_hint)$|(Amount|Tolerance)$/
 

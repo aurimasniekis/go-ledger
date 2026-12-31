@@ -79,6 +79,8 @@ export interface CommitmentFormProps {
   after?: ReactNode
   /** Notices the page shows above the cards, in the form column (Saved, read-only, could not refresh). */
   before?: ReactNode
+  /** A card over the Preview (the commitment's contract). */
+  aside?: ReactNode
 }
 
 export function CommitmentForm(p: CommitmentFormProps) {
@@ -558,6 +560,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
       </form>
 
       <aside aria-labelledby={formId + '-preview'} className={cn('min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1', p.before ? 'lg:row-span-3' : 'lg:row-span-2')}>
+        {p.aside}
         <div className={cn(card, 'space-y-3')}>
           <h2 id={formId + '-preview'} className="text-heading font-semibold">
             Preview

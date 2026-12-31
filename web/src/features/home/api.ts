@@ -35,15 +35,15 @@ export function useLatestTransactions(enabled = true) {
 }
 
 /**
- * Every query prefix Home reads (spec v2 5.4): the outlook, the month summary and the due range (occurrences), the
+ * Every query prefix Home reads (spec v2 5.4): the outlook, the estimate, the month summary and the due range (occurrences), the
  * attention counts, the payment matches, the bank data and the cash flow. A recorded payment, a status set by hand or the
  * undo of either invalidates the first four (it also changes which match decisions can still be undone); Refresh all of them,
  * the bank connections included (the attention strip reads them).
  */
-export const PAYMENT_KEYS: QueryKey[] = [['occurrences'], ['outlook'], attentionKey, matchesKey]
+export const PAYMENT_KEYS: QueryKey[] = [['occurrences'], ['outlook'], ['estimate'], attentionKey, matchesKey]
 /** What Home reads from the fetched bank data, which changes when a bank refresh ends. */
-export const FETCHED_KEYS: QueryKey[] = [['outlook'], attentionKey, matchesKey, [...bankDataKey, 'transactions'], [...cashFlowPrefix]]
-export const HOME_KEYS: QueryKey[] = [...PAYMENT_KEYS, [...bankDataKey, 'transactions'], [...cashFlowPrefix], connectionsKey]
+export const FETCHED_KEYS: QueryKey[] = [['outlook'], ['estimate'], ['expected-income'], attentionKey, matchesKey, [...bankDataKey, 'transactions'], [...cashFlowPrefix]]
+export const HOME_KEYS: QueryKey[] = [...PAYMENT_KEYS, ['expected-income'], [...bankDataKey, 'transactions'], [...cashFlowPrefix], connectionsKey]
 
 /** Refetches what Home shows and resolves when every refetch has settled. */
 export function refreshHome(qc: QueryClient): Promise<unknown> {

@@ -5,6 +5,7 @@ import { connection, reconnectRequired, run } from '@/features/banking/fixtures'
 import type { BankConnection } from '@/features/banking/types'
 import { STALE_AFTER_MS } from '@/features/month/month-board'
 import { installApi, ok, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
+import type { OutlookItem, OutlookItems } from '@/features/estimate/types'
 import type { FreshnessState, Outlook, OutlookAccount } from './types'
 
 const PATH = '/api/v1/outlook'
@@ -48,6 +49,18 @@ function outlook(over: Partial<Outlook> = {}): Outlook {
   }
 }
 
+/** One item behind the totals. */
+const item = (id: string, name: string, due: string, state: 'overdue' | 'upcoming', amount: string, over: Partial<OutlookItem> = {}): OutlookItem => ({
+  occurrence_id: id, commitment_id: 'c-' + id, name, kind: 'service', due_date: due, state, planned_date: null, plan_missed: false, planned_fees: eur('0.00'),
+  amount: eur(amount), paid: eur('0.00'), outstanding: eur(amount), payments: [], last_payments: [], last_account: null, ...over,
+})
+const behind = (over: Partial<OutlookItems> = {}): OutlookItems => ({
+  as_of: '2026-11-16', through: '2026-11',
+  totals: [{ currency: 'EUR', state: 'overdue', count: 2, amount: eur('160.00') }, { currency: 'EUR', state: 'upcoming', count: 1, amount: eur('100.00') }],
+  items: [item('o1', 'Rent', '2026-09-05', 'overdue', '100.00'), item('o2', 'Phone', '2026-10-08', 'overdue', '60.00', { planned_date: '2026-11-10', plan_missed: true }), item('o3', 'Gym', '2026-11-28', 'upcoming', '100.00', { planned_date: '2026-12-04' })],
+  ...over,
+})
+
 /** A copy of an account with another freshness state; stale for every state but fresh, as the server reports it. */
 function withState(a: OutlookAccount, state: FreshnessState, id = a.id): OutlookAccount {
   return { ...a, id, freshness: { ...a.freshness, state, stale: state !== 'fresh' } }
@@ -89,7 +102,7 @@ describe('Outlook page', () => {
     expect(screen.getByRole('heading', { level: 1 }).closest('header')!.textContent).toContain('Recorded commitments only. Not a forecast, and not money that is safe to spend.')
     expect(await screen.findByTestId('outlook-notice')).toHaveTextContent('does not tell you how much money is safe to spend')
     const e = within(screen.getByTestId('outlook-EUR'))
-    expect(e.getByText('Commitments still due through November 2026')).toBeInTheDocument()
+    expect(e.getByText('Commitments still due').nextElementSibling).toHaveTextContent(/^−260\.00/)
     expect(e.getAllByText(/940.50/).length).toBeGreaterThan(0)
     const g = within(screen.getByTestId('outlook-GBP'))
     expect(g.getAllByText(/−27.50/).length).toBeGreaterThan(0)
@@ -104,70 +117,63 @@ describe('Outlook page', () => {
     expect(calls.find((c) => c.path === PATH)!.query.toString()).toBe('')
   })
 
-  it('says a missed plan with only a fee unpaid has no outstanding principal, keeping the server zero', async () => {
-    const base = outlook()
-    const feeOnly = outlook({
-      currencies: [
-        { ...base.currencies[0]!, planned_outflows: { total: eur('5.00'), deferred_in: eur('0.00'), deferred_beyond: eur('0.00'), adjustments: eur('5.00'), missed_count: 1, missed_outstanding: eur('0.00') } },
-        { ...base.currencies[1]!, planned_outflows: { total: gbp('0.00'), deferred_in: gbp('0.00'), deferred_beyond: gbp('0.00'), adjustments: gbp('0.00') } },
-      ],
-    })
-    responder = () => ({ status: 200, json: feeOnly })
+  it('opens each total by keyboard to its items, in date order, ending in the same total', async () => {
+    responder = () => ok(outlook())
+    calls = installApi({ ...signedIn(), ['GET ' + PATH]: (r) => responder(r), 'GET /api/v1/outlook/items': ok(behind()) })
     renderApp('/outlook')
-    const e = within(await screen.findByTestId('outlook-EUR'))
-    expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('1 plan missed')
-    expect(e.getByTestId('outlook-planned-missed').nextElementSibling).toHaveTextContent('0.00 EUR')
-    expect(e.getByTestId('outlook-planned-missed-hint')).toHaveTextContent('No principal is outstanding: only a planned fee is unpaid.')
-    expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('outstanding principal of it')
+    const overdue = within(within(await screen.findByTestId('outlook-EUR')).getByTestId('sum-overdue'))
+    await waitFor(() => expect(overdue.getByRole('button')).toHaveTextContent('2 items since 5 Sep'))
+    const open = overdue.getByRole('button')
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    open.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(open).toHaveAttribute('aria-expanded', 'true')
+    expect(overdue.getAllByRole('listitem').map((x) => within(x).getAllByRole('link')[0]!.textContent)).toEqual(['Rent', 'Phone'])
+    expect(overdue.getByText('2 items together').parentElement).toHaveTextContent('160.00 EUR')
+    // Where a payment of an old month is recorded.
+    expect(overdue.getByRole('link', { name: 'See September 2026' })).toHaveAttribute('href', '/month?month=2026-09')
+    expect(calls.find((c) => c.path.endsWith('/outlook/items'))!.query.get('through')).toBe('2026-11')
   })
 
-  it('says two missed plans with only fees unpaid have no outstanding principal, keeping the server zero', async () => {
-    const base = outlook()
-    const feesOnly = outlook({
-      currencies: [
-        { ...base.currencies[0]!, planned_outflows: { total: eur('10.00'), deferred_in: eur('0.00'), deferred_beyond: eur('0.00'), adjustments: eur('10.00'), missed_count: 2, missed_outstanding: eur('0.00') } },
-        { ...base.currencies[1]!, planned_outflows: { total: gbp('0.00'), deferred_in: gbp('0.00'), deferred_beyond: gbp('0.00'), adjustments: gbp('0.00') } },
-      ],
-    })
-    responder = () => ({ status: 200, json: feesOnly })
+  it('says when the items behind a total are not loaded, and tries again', async () => {
+    responder = () => ok(outlook())
+    let broken = true
+    installApi({ ...signedIn(), ['GET ' + PATH]: (r) => responder(r), 'GET /api/v1/outlook/items': () => (broken ? { status: 400, json: { code: 'invalid', message: 'boom', request_id: 'r' } } : ok(behind())) })
     renderApp('/outlook')
-    const e = within(await screen.findByTestId('outlook-EUR'))
-    expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('2 plans missed')
-    expect(e.getByTestId('outlook-planned-missed').nextElementSibling).toHaveTextContent('0.00 EUR')
-    expect(e.getByTestId('outlook-planned-missed-hint')).toHaveTextContent('No principal is outstanding: only planned fees are unpaid.')
-    expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('outstanding principal of them')
+    const overdue = within(within(await screen.findByTestId('outlook-EUR')).getByTestId('sum-overdue'))
+    await userEvent.click(overdue.getByRole('button'))
+    expect(await overdue.findByText('These items are not loaded')).toBeInTheDocument()
+    broken = false
+    await userEvent.click(overdue.getByRole('button', { name: /Try again|Retry/ }))
+    expect(await overdue.findByText('2 items together')).toBeInTheDocument()
   })
 
-  it('shows planned outflows beside, never instead of, what is still due: deferred in, deferred beyond and fees in words', async () => {
+  it('shows what plans to pay later change beside, never instead of, what is still due, and marks the item', async () => {
     const base = outlook()
     const withPlans = outlook({
       currencies: [
-        { ...base.currencies[0]!, planned_outflows: { total: eur('205.00'), deferred_in: eur('100.00'), deferred_beyond: eur('60.00'), adjustments: eur('5.00'), missed_count: 2, missed_outstanding: eur('30.00') } },
+        { ...base.currencies[0]!, planned_outflows: { total: eur('205.00'), deferred_in: eur('100.00'), deferred_beyond: eur('60.00'), adjustments: eur('5.00'), missed_count: 1, missed_outstanding: eur('60.00') } },
         { ...base.currencies[1]!, planned_outflows: { total: gbp('7.50'), deferred_in: gbp('0.00'), deferred_beyond: gbp('0.00'), adjustments: gbp('0.00') } },
       ],
     })
-    responder = () => ({ status: 200, json: withPlans })
+    installApi({ ...signedIn(), ['GET ' + PATH]: ok(withPlans), 'GET /api/v1/outlook/items': ok(behind()) })
     renderApp('/outlook')
     const e = within(await screen.findByTestId('outlook-EUR'))
     // The obligation rows are unchanged by plans.
-    expect(e.getByText('Commitments still due through November 2026').nextElementSibling).toHaveTextContent('260.00 EUR')
-    expect(e.getByText('Overdue (past original due date)').nextElementSibling).toHaveTextContent('160.00 EUR')
-    expect(e.getByTestId('outlook-planned-heading')).toHaveTextContent('Planned outflows')
-    expect(e.getByTestId('outlook-planned-heading').nextElementSibling?.tagName).toBe('DD')
-    expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('2 plans missed')
-    expect(e.getByTestId('outlook-planned-missed').nextElementSibling).toHaveTextContent('30.00 EUR')
-    expect(e.queryByTestId('outlook-planned-missed-hint')).toBeNull()
-    expect(e.getByText('Planned to be paid through November 2026').nextElementSibling).toHaveTextContent('205.00 EUR')
-    expect(e.getByTestId('outlook-planned-deferred-in')).toHaveTextContent('of which deferred in: still due, planned in a later month than its own')
-    expect(e.getByTestId('outlook-planned-deferred-in').nextElementSibling).toHaveTextContent('100.00 EUR')
-    expect(e.getByTestId('outlook-planned-fees')).toHaveTextContent('fees and charges still planned (not part of "still due")')
-    expect(e.getByTestId('outlook-planned-beyond')).toHaveTextContent('Still due but planned after November 2026 (deferred beyond this view)')
-    // A currency with no plan effect shows its planned total only, with no zero rows.
+    expect(e.getByTestId('sum-overdue')).toHaveTextContent('160.00 EUR')
+    expect(e.getByTestId('sum-upcoming')).toHaveTextContent('100.00 EUR')
+    expect(e.getByTestId('sum-later')).toHaveTextContent('Planned after 30 Nov')
+    expect(e.getByTestId('sum-later')).toHaveTextContent('60.00 EUR')
+    expect(e.getByTestId('sum-fees')).toHaveTextContent('Planned fees')
+    expect(e.getByTestId('sum-fees')).toHaveTextContent('5.00 EUR')
+    for (const [row, mark] of [['sum-overdue', 'Plan missed, was 2026-11-10'], ['sum-upcoming', 'Planned for 2026-12-04']] as const) {
+      await userEvent.click(within(e.getByTestId(row)).getByRole('button'))
+      expect(await within(e.getByTestId(row)).findByText(mark)).toBeInTheDocument()
+    }
+    // A currency with no plan effect has no rows for them.
     const g = within(screen.getByTestId('outlook-GBP'))
-    expect(g.getByText('Planned to be paid through November 2026').nextElementSibling).toHaveTextContent('7.50 GBP')
-    expect(g.queryByTestId('outlook-planned-deferred-in')).toBeNull()
-    expect(g.queryByTestId('outlook-planned-beyond')).toBeNull()
-    expect(g.queryByTestId('outlook-planned-missed')).toBeNull()
+    expect(g.queryByTestId('sum-later')).toBeNull()
+    expect(g.queryByTestId('sum-fees')).toBeNull()
   })
 
   it('shows the converted totals without calling a rates endpoint, and links to the rates page only with rates:read', async () => {
@@ -227,10 +233,11 @@ describe('Outlook page', () => {
     expect(await screen.findByText(/need the connections:read grant/)).toBeInTheDocument()
     // Said above the figures too, not only under "About these figures".
     expect(screen.getByRole('note')).toHaveTextContent('You cannot read bank connections.')
-    expect(within(screen.getByTestId('outlook-EUR')).getByText('Not shown')).toBeInTheDocument()
+    expect(screen.getByTestId('outlook-EUR')).toHaveTextContent('Bank balance not shown.')
+    expect(within(screen.getByTestId('outlook-EUR')).queryByTestId('sum-now')).toBeNull()
     expect(screen.queryByRole('region', { name: /^Accounts counted/ })).toBeNull()
-    // Without balances there is nothing to draw against the commitments: no bars.
-    expect(document.querySelector('[data-chart="same-scale"]')).toBeNull()
+    // Without balances there is no difference to show.
+    expect(screen.queryByText('Balance minus commitments still due')).toBeNull()
   })
 
   it('moves the window and keeps the last data when a refresh fails', async () => {
@@ -238,9 +245,10 @@ describe('Outlook page', () => {
     responder = (r) => (n++ === 0 ? { status: 200, json: outlook() } : r.query.get('through') === '2026-12' ? { status: 200, json: outlook({ window: { from: '2026-09', through: '2026-12', truncated: false, not_recorded_count: 0 } }) } : { status: 500, json: { code: 'internal', message: 'boom', request_id: 'r' } })
     renderApp('/outlook')
     await screen.findByTestId('outlook-EUR')
-    await userEvent.click(screen.getByRole('button', { name: 'Count commitments through December 2026' }))
+    await userEvent.click(screen.getByRole('button', { name: 'End of December' }))
     await waitFor(() => expect(screen.getByTestId('outlook-window')).toHaveTextContent(/through December 2026$/))
-    expect(screen.getByRole('combobox', { name: 'Through' })).toHaveValue('2026-12')
+    expect(screen.getByRole('combobox', { name: 'Until' })).toHaveValue('2026-12')
+    expect(screen.getByRole('button', { name: 'End of December' })).toHaveAttribute('aria-pressed', 'true')
     expect(calls.filter((c) => c.path === PATH).at(-1)!.query.get('through')).toBe('2026-12')
   })
 
@@ -254,7 +262,7 @@ describe('Outlook page', () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')
     const e = within(await screen.findByTestId('outlook-EUR'))
-    expect(e.getByText('Bank balance, counted accounts').tagName).toBe('DT')
+    expect(e.getByTestId('sum-now')).toHaveTextContent('Now')
     expect(e.getByTestId('outlook-balance-meta-EUR')).toHaveTextContent(/^1 account · fetched .* · bank date 2026-11-15/)
     expect(e.getAllByText(/1.200.50/).length).toBeGreaterThan(0)
     const note = screen.getByTestId('outlook-after-EUR')
@@ -262,15 +270,6 @@ describe('Outlook page', () => {
     // No caveat when nothing was recorded after the balance's date.
     expect(screen.queryByTestId('outlook-after-GBP')).toBeNull()
     expect(screen.getByTestId('outlook-balance-meta-GBP')).toHaveTextContent('bank date 2026-11-13')
-  })
-
-  it('links each overdue month to its monthly view', async () => {
-    responder = () => ({ status: 200, json: outlook() })
-    renderApp('/outlook')
-    const list = within(await screen.findByRole('list', { name: 'Overdue EUR by month' }))
-    expect(list.getByRole('link', { name: 'September 2026' })).toHaveAttribute('href', '/month?month=2026-09')
-    expect(list.getByRole('link', { name: 'October 2026' })).toHaveAttribute('href', '/month?month=2026-10')
-    expect(list.getAllByRole('listitem')[1]).toHaveTextContent(/\(1 item, 60\.00\sEUR/)
   })
 
   it('shows only the explanation when nothing besides the reporting currency converts', async () => {
@@ -297,9 +296,6 @@ describe('Outlook page', () => {
     expect(await screen.findByTestId('outlook-not-recorded')).toHaveTextContent('3 occurrences were due before the commitments they belong to were created, so they are left out of these figures. They show as "not recorded" in the monthly view for the month they were due.')
     expect(screen.getByTestId('outlook-stale-GBP')).toHaveTextContent('1 of 1 balance not refreshed in 90 min.')
     expect(screen.getByTestId('outlook-window')).toHaveTextContent('Everything still owed since your first commitment started (December 2025), through November 2026')
-    const through = screen.getByRole('group', { name: 'Commitments counted through' })
-    expect(within(through).getByRole('combobox', { name: 'Through' })).toBeInTheDocument()
-    expect(within(through).getAllByRole('button')).toHaveLength(2)
   })
 
   it('words the not-fresh count by state, so an account refreshed recently but now needing reconnect is not called stale', async () => {
@@ -421,18 +417,13 @@ describe('Outlook page', () => {
     expect(screen.queryByRole('region', { name: /^Converted to/ })).toBeNull()
   })
 
-  it('ties the payments-after-balance caveat to the balance-minus-still-due row', async () => {
+  it('says the payments-after-balance caveat with the comparison it qualifies', async () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')
-    const e = within(await screen.findByTestId('outlook-EUR'))
-    const row = e.getByText('Balance minus commitments still due')
-    expect(row.tagName).toBe('DT')
-    // The caution is a dd of the same row (the div holding the dt and its figure), across the card under both.
-    expect(row.parentElement).toContainElement(screen.getByTestId('outlook-after-EUR'))
-    expect(screen.getByTestId('outlook-after-EUR').closest('dd')).toHaveClass('col-span-full')
-    expect(row.parentElement).toHaveTextContent(/This difference may be too high\. 2 payments \(35\.00/)
-    // The GBP line has no payments after its balance, so its row has no caveat.
-    expect(within(screen.getByTestId('outlook-GBP')).queryByRole('note')).toBeNull()
+    await screen.findByTestId('outlook-EUR')
+    expect(screen.getByTestId('comparison-EUR')).toContainElement(screen.getByTestId('outlook-after-EUR'))
+    // The GBP line has no payments after its balance, so it has no caveat.
+    expect(within(screen.getByTestId('comparison-GBP')).queryByRole('note')).toBeNull()
   })
 
   it('says "updated", not "fetched", for the page\'s own time when it is offline, stale or could not refresh', async () => {
@@ -470,36 +461,6 @@ describe('Outlook page', () => {
     responder = () => ({ status: 200, json: outlook({ currencies: [], converted: null, accounts: [] }) })
     renderApp('/outlook')
     expect(await screen.findByRole('link', { name: 'connect a bank on the Connections page' })).toHaveAttribute('href', '/connections')
-  })
-  it('gives the three figures of a card one weight: the same label style and the same figure size (spec v2 6.6)', async () => {
-    responder = () => ({ status: 200, json: outlook() })
-    renderApp('/outlook')
-    const card = await screen.findByTestId('outlook-EUR')
-    const labels = ['balance', 'still-due', 'difference'].map((r) => card.querySelector('dt[data-row="' + r + '"]')!)
-    expect(labels.map((l) => l.className)).toEqual([labels[0]!.className, labels[0]!.className, labels[0]!.className])
-    const figures = labels.map((l) => l.nextElementSibling!.querySelector('span.tabular-nums')!.className)
-    expect(new Set(figures).size).toBe(1)
-    expect(figures[0]).toContain('text-stat')
-    expect(labels[2]).toHaveTextContent(/^Balance minus commitments still due/)
-  })
-
-  it('draws the balance and what is still due as two bars on one scale, and no remainder bar', async () => {
-    responder = () => ({ status: 200, json: outlook() })
-    renderApp('/outlook')
-    const card = await screen.findByTestId('outlook-EUR')
-    const chart = card.querySelector('[data-chart="same-scale"]')!
-    expect(chart).toHaveAttribute('role', 'img')
-    expect(chart.getAttribute('aria-label')).toMatch(/^Bank balance 1.200\.50 and commitments still due 260\.00 EUR, drawn on one scale$/)
-    const bars = [...chart.querySelectorAll<HTMLElement>('[data-bar]')]
-    expect(bars.map((b) => b.dataset.bar)).toEqual(['balance', 'still-due'])
-    expect(bars[0]!.style.width).toBe('100%')
-    expect(parseFloat(bars[1]!.style.width)).toBeCloseTo((260 / 1200.5) * 100, 3)
-    // A balance below zero draws an empty track and says so in words.
-    const gbp = within(screen.getByTestId('outlook-GBP'))
-    const gbpChart = screen.getByTestId('outlook-GBP').querySelector('[data-chart="same-scale"]')!
-    expect([...gbpChart.querySelectorAll<HTMLElement>('[data-bar]')].map((b) => b.dataset.bar)).toEqual(['still-due'])
-    expect(gbp.getByText('Bank balance')).toBeInTheDocument()
-    expect(gbpChart.querySelector('[data-empty="balance"]')).toHaveTextContent('below zero')
   })
 
   it('lists every account with its purpose, your change beside the bank type, and why it is not counted', async () => {
@@ -546,20 +507,11 @@ describe('Outlook page', () => {
     expect(meta.textContent).toMatch(/bank date 2026-10-31\s·\s16 days old\s·\sStale/)
   })
 
-  it('puts the month select before the arrows in the DOM, so Tab order is the visual order at 200 % text', async () => {
-    responder = () => ({ status: 200, json: outlook() })
-    renderApp('/outlook')
-    const group = await screen.findByRole('group', { name: 'Commitments counted through' })
-    const controls = [...group.querySelectorAll('select, button')]
-    expect(controls).toHaveLength(3)
-    expect(controls[0]).toBe(within(group).getByRole('combobox', { name: 'Through' }))
-  })
-
   it('offers the through, convert and bucket choices in the header row and keeps them in the address', async () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')
-    const through = await screen.findByRole('combobox', { name: 'Through' })
-    expect([...through.querySelectorAll('option')].map((o) => o.textContent).slice(0, 2)).toEqual(['November 2026', 'December 2026'])
+    const through = await screen.findByRole('combobox', { name: 'Until' })
+    expect([...through.querySelectorAll('option')].map((o) => o.textContent).slice(0, 2)).toEqual(['2026-11-30', '2026-12-31'])
     await userEvent.selectOptions(through, '2027-02')
     await waitFor(() => expect(calls.filter((c) => c.path === PATH).at(-1)!.query.get('through')).toBe('2027-02'))
     const convert = screen.getByRole('combobox', { name: 'Convert to' })

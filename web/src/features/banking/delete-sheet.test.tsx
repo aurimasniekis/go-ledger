@@ -20,9 +20,9 @@ const FILE = 'ledger.db.pre-purge-20261221T181004.512345678Z.db'
 
 const counts = {
   deleted: { accounts: 2, transactions: 1284, balances: 418, refresh_runs: 386, merchant_enrichments: 903, derived_assignments: 187, derived_matches: 6, derived_details: 0 },
-  removed_decisions: { merchant_decisions: 12, assignments: 38, transfer_marks: 4, bucket_members: 1, account_purposes: 0, transaction_details: 0 },
+  removed_decisions: { merchant_decisions: 12, assignments: 38, transfer_marks: 4, bucket_members: 1, account_purposes: 0, transaction_details: 0, income_links: 0 },
   kept_matches: { paid_evidence: 14, within_tolerance: 0, replacing_manual_payments: 0, other_history: 3, closed_suggestions: 1, occurrences: 14 },
-  changed: { suggestions_superseded: 2, alerts_resolved: 1 },
+  changed: { suggestions_superseded: 2, alerts_resolved: 1, income_arrivals: 0, incomes_without_account: 0 },
 }
 const target = { connection_id: ID, provider: 'fake', application: 'fake-app', institution: { id: BANK, name: BANK, country: 'DE' } }
 const preview = (over: Partial<PurgePreview> = {}) => ({ ...target, ...counts, status: 'disconnected', can_purge: true, refusals: [], confirmation: 'print-1', as_of: '2026-12-21T18:00:00Z', version: 7, ...over })
@@ -144,6 +144,28 @@ describe('the preview', () => {
     expect(within(s).queryByText('Account purposes you chose')).toBeNull() // a zero is left out
     expect(button('Delete bank and data')).toBeDisabled()
     expect(within(s).getByText(/^Germany/)).toHaveTextContent(/fake-app.*fetched 2026-11-21/)
+  })
+
+  it('names what it does to expected income, before and after, and nothing of it when there is none', async () => {
+    const income = { ...counts, removed_decisions: { ...counts.removed_decisions, income_links: 5 }, changed: { ...counts.changed, income_arrivals: 7, incomes_without_account: 1 } }
+    const env = setup({ [PREVIEW]: ok(preview(income)), [PURGE]: () => ((env.list.items = []), ok({ ...target, ...income, purged_at: '2026-12-21T18:10:04Z', backup_file: FILE })) })
+    const s = await open(env)
+    const said = (el: HTMLElement) => {
+      expect(within(el).getByText('Answers about your expected income').parentElement).toHaveTextContent('5')
+      expect(within(el).getByText('1 expected income loses its account').closest('li')).toHaveTextContent('No outlook counts it until you choose another account.')
+      expect(within(el).getByText('7 arrivals of expected income keep only amount, currency and date')).toBeInTheDocument()
+    }
+    await within(s).findByText('This cannot be undone in Ledger')
+    said(s)
+    await confirm(env)
+    said(await screen.findByRole('dialog', { name: 'Bank deleted' }))
+  })
+
+  it('leaves expected income out when the deletion does not touch it', async () => {
+    const env = setup({})
+    const s = await open(env)
+    await within(s).findByText('This cannot be undone in Ledger')
+    expect(s).not.toHaveTextContent(/expected income/)
   })
 
   it('uses the singular for one locked payment', async () => {

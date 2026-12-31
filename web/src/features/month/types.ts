@@ -3,6 +3,7 @@
 // arithmetic on them (ADR-0005).
 
 import type { DeferralPlan } from '@/features/deferrals/types'
+import type { MonthIncome } from '@/features/estimate/types'
 
 export interface Money {
   amount: string
@@ -120,6 +121,8 @@ export interface MonthSummary {
   totals: MonthTotals[]
   /** Set when a category or label filter restricted the month: the items and totals cover only the matching commitments. */
   filter?: { category_ids: string[]; label_ids: string[]; note: string } | null
+  /** The month's income and its stretches (ADR-0127), beside the totals and never in them; null without income:read. */
+  income?: MonthIncome | null
   freshness: {
     computed_at: string
     occurrences_changed_at: string | null

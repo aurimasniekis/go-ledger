@@ -1,0 +1,253 @@
+{
+  "notice": "An estimate from recorded income and commitments. Everyday spending is not in it, and it is not money that is safe to spend.",
+  "days": [
+    {
+      "income_id": "01JZEX00000000000000000011",
+      "name": "Salary A",
+      "scheduled_date": "2027-01-15",
+      "expected_date": "2027-01-15",
+      "amount": {
+        "amount": "1100.00",
+        "currency": "EUR"
+      },
+      "amount_kind": "exact",
+      "account_id": "01JZEX00000000000000000001",
+      "account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      },
+      "state": "expected",
+      "days_late": 0,
+      "decision": null,
+      "arrived": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "remaining": {
+        "amount": "1100.00",
+        "currency": "EUR"
+      },
+      "difference": null,
+      "arrivals": [],
+      "questions": [],
+      "version": 1
+    },
+    {
+      "income_id": "01JZEX00000000000000000012",
+      "name": "Salary B",
+      "scheduled_date": "2027-01-29",
+      "expected_date": "2027-01-29",
+      "amount": {
+        "amount": "1400.00",
+        "currency": "EUR"
+      },
+      "amount_kind": "about",
+      "account_id": "01JZEX00000000000000000001",
+      "account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      },
+      "state": "expected",
+      "days_late": 0,
+      "decision": null,
+      "arrived": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "remaining": {
+        "amount": "1400.00",
+        "currency": "EUR"
+      },
+      "difference": null,
+      "arrivals": [],
+      "questions": [],
+      "version": 0
+    }
+  ],
+  "currencies": [
+    {
+      "currency": "EUR",
+      "expected": {
+        "amount": "2500.00",
+        "currency": "EUR"
+      },
+      "arrived": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "to_come": {
+        "amount": "2500.00",
+        "currency": "EUR"
+      },
+      "late": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "not_checked": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "stretches": [
+        {
+          "past": true,
+          "from": "2027-01-01",
+          "to": "2027-01-10",
+          "starts_with": [],
+          "income": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_in": null,
+          "booked_ahead_out": null,
+          "after_payments": null,
+          "in_bank": null,
+          "lowest": null,
+          "about": false,
+          "occurrence_ids": []
+        },
+        {
+          "past": false,
+          "from": "2027-01-11",
+          "to": "2027-01-14",
+          "starts_with": [],
+          "income": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "120.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_in": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_out": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "after_payments": {
+            "amount": "520.00",
+            "currency": "EUR"
+          },
+          "in_bank": null,
+          "lowest": {
+            "date": "2027-01-13",
+            "amount": {
+              "amount": "520.00",
+              "currency": "EUR"
+            },
+            "about": false
+          },
+          "about": false,
+          "occurrence_ids": [
+            "01JZEX00000000000000000200",
+            "01JZEX00000000000000000201"
+          ]
+        },
+        {
+          "past": false,
+          "from": "2027-01-15",
+          "to": "2027-01-28",
+          "starts_with": [
+            {
+              "income_id": "01JZEX00000000000000000011",
+              "name": "Salary A",
+              "scheduled_date": "2027-01-15",
+              "date": "2027-01-15",
+              "name_with_date": false
+            }
+          ],
+          "income": {
+            "amount": "1100.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "885.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_in": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_out": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "after_payments": {
+            "amount": "735.00",
+            "currency": "EUR"
+          },
+          "in_bank": null,
+          "lowest": {
+            "date": "2027-01-25",
+            "amount": {
+              "amount": "735.00",
+              "currency": "EUR"
+            },
+            "about": false
+          },
+          "about": false,
+          "occurrence_ids": [
+            "01JZEX00000000000000000202",
+            "01JZEX00000000000000000203"
+          ]
+        },
+        {
+          "past": false,
+          "from": "2027-01-29",
+          "to": "2027-01-31",
+          "starts_with": [
+            {
+              "income_id": "01JZEX00000000000000000012",
+              "name": "Salary B",
+              "scheduled_date": "2027-01-29",
+              "date": "2027-01-29",
+              "name_with_date": false
+            }
+          ],
+          "income": {
+            "amount": "1400.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "165.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_in": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "booked_ahead_out": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "after_payments": {
+            "amount": "1970.00",
+            "currency": "EUR"
+          },
+          "in_bank": null,
+          "lowest": {
+            "date": "2027-01-31",
+            "amount": {
+              "amount": "1970.00",
+              "currency": "EUR"
+            },
+            "about": true
+          },
+          "about": true,
+          "occurrence_ids": [
+            "01JZEX00000000000000000204",
+            "01JZEX00000000000000000205"
+          ]
+        }
+      ]
+    }
+  ]
+}

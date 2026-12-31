@@ -105,6 +105,11 @@ func TestToolArgumentMappingHasNoCollisions(t *testing.T) {
 			if strings.Contains(tl.Path, "{purpose}") {
 				args = map[string]any{"purpose": "savings", "version": float64(1)}
 			}
+			for name, value := range map[string]string{"{scheduled_date}": "2026-11-30", "{transaction_id}": "01JD3Y4C8V9M2Q7W5R6T0XZBNT"} {
+				if strings.Contains(tl.Path, name) {
+					args[strings.Trim(name, "{}")] = value
+				}
+			}
 			r, err := buildRequest(tl, args)
 			if err != nil || r.IfMatch != "" {
 				t.Errorf("%s: version must not become If-Match unless declared: %+v %v", tl.Name, r, err)

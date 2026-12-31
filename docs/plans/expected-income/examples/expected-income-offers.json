@@ -1,0 +1,60 @@
+{
+  "items": [
+    {
+      "key": "5e1f0c9a7b3d2468ace013f7-m1-31",
+      "payer_name": "Juniper Labs",
+      "account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      },
+      "payments": [
+        {
+          "transaction_id": "01JZEX00000000000000000410",
+          "date": "2026-10-30",
+          "amount": {
+            "amount": "1400.00",
+            "currency": "EUR"
+          }
+        },
+        {
+          "transaction_id": "01JZEX00000000000000000411",
+          "date": "2026-11-30",
+          "amount": {
+            "amount": "1403.20",
+            "currency": "EUR"
+          }
+        },
+        {
+          "transaction_id": "01JZEX00000000000000000412",
+          "date": "2026-12-31",
+          "amount": {
+            "amount": "1380.00",
+            "currency": "EUR"
+          }
+        }
+      ],
+      "next_date": "2027-01-29",
+      "draft": {
+        "name": "Juniper Labs",
+        "amount": {
+          "amount": "1400.00",
+          "currency": "EUR"
+        },
+        "amount_kind": "about",
+        "account_id": "01JZEX00000000000000000001",
+        "schedule": {
+          "kind": "last_working_day",
+          "every": 1,
+          "day": null,
+          "weekend": "same"
+        },
+        "start_date": "2027-01-29",
+        "end_date": null,
+        "payer_key": "juniper labs",
+        "starts_stretch": true,
+        "notes": null
+      }
+    }
+  ]
+}

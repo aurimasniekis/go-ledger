@@ -22,6 +22,9 @@ import { GroupPage, type GroupSearch } from '@/features/spending/group-page'
 import { BudgetsPage, type BudgetsSearch } from '@/features/budgets/budgets-page'
 import { RecurringPage, type RecurringSearch } from '@/features/commitments/recurring-page'
 import { ContractPage } from '@/features/commitments/contract-page'
+import { IncomePage } from '@/features/income/income-page'
+import { IncomeNewPage } from '@/features/income/income-new-page'
+import { IncomeDetailPage } from '@/features/income/income-detail-page'
 import { CommitmentsPage } from '@/features/commitments/commitments-page'
 import { isShow, type Show } from '@/features/commitments/list-model'
 import { EditCommitmentPage, NewCommitmentPage } from '@/features/commitments/commitment-pages'
@@ -313,6 +316,28 @@ const contractRoute = createRoute({
   },
 })
 
+// Expected income (ADR-0126): the list, the form (?offer fills it from payments Ledger found) and one income. "income" is a
+// static segment, so it wins over a commitment's $id.
+const incomeRoute = createRoute({ getParentRoute: () => appRoute, path: '/commitments/income', component: IncomePage })
+const incomeNewRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/commitments/income/new',
+  // ?parts_of adds an income that exists again as a salary paid in parts.
+  validateSearch: (s: Record<string, unknown>): { offer?: string; parts_of?: string } => (typeof s.offer === 'string' && s.offer ? { offer: s.offer } : typeof s.parts_of === 'string' && s.parts_of ? { parts_of: s.parts_of } : {}),
+  component: function IncomeNewRoute() {
+    const { offer, parts_of: one } = incomeNewRoute.useSearch()
+    return <IncomeNewPage key={(offer ?? '') + (one ?? '')} offer={offer} partsOf={one} />
+  },
+})
+const incomeDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/commitments/income/$id',
+  component: function IncomeDetailRoute() {
+    const { id } = incomeDetailRoute.useParams()
+    return <IncomeDetailPage key={id} id={id} />
+  },
+})
+
 // Categories, labels and buckets (S9, ADR-0104): ?kind=label or ?kind=bucket picks the card; categories have no parameter.
 const organisationRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -456,6 +481,9 @@ const routeTree = rootRoute.addChildren([
     recurringRoute,
     spendingGroupRoute,
     contractRoute,
+    incomeRoute,
+    incomeNewRoute,
+    incomeDetailRoute,
     child('/merchants', MerchantsPage),
     merchantRoute,
     organisationRoute,

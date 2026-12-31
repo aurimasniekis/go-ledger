@@ -17,6 +17,8 @@ export interface Attention {
   suggestions_pending: number | null
   /** sorting:read: open questions of the assistant (ADR-0122). */
   assistant_questions?: number | null
+  /** income:read: expected income a payment was found for and that waits for an answer. Answered on the income pages, not in Review. */
+  income_questions?: number | null
   /** decisions:read: open alerts per kind. */
   alerts_open: { kind: string; count: number }[] | null
   /** connections:read */
@@ -31,7 +33,7 @@ export const attentionKey = ['attention'] as const
 
 /** The route needs one of these grants; without any of them the query is not made. */
 export function canReadAttention(grants: readonly string[] | undefined): boolean {
-  return holds(grants, 'commitments:read') || holds(grants, 'decisions:read') || holds(grants, 'connections:read')
+  return holds(grants, 'commitments:read') || holds(grants, 'decisions:read') || holds(grants, 'connections:read') || holds(grants, 'income:read')
 }
 
 /**

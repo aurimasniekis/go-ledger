@@ -1,4 +1,4 @@
-import { Fragment, useId, type ReactNode } from 'react'
+import { Fragment, useId, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
 import { ChevronRight, Ellipsis, Info, Sparkles } from 'lucide-react'
@@ -6,11 +6,12 @@ import { MenuContent } from '@/components/menu-content'
 import { MenuRoot, PopoverContent, PopoverRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card, IconBox } from '@/components/card'
+import { Card, IconBox, Section, cardLinkClass } from '@/components/card'
 import { StatTile } from '@/components/stat-tile'
 import { StatusPill } from '@/components/chips'
 import { StatusBadge } from '@/components/status-badge'
 import { Money } from '@/components/money'
+import { SegmentedControl } from '@/components/segmented-control'
 import { Caveat, CAVEAT } from '@/components/caveat'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { Amount, DateText } from '@/components/formatted'
@@ -18,10 +19,15 @@ import { namedAmount } from '@/lib/format'
 import { isNetworkError } from '@/lib/connection'
 import { ProvenanceChips, PurgedEvidenceNote, isManual, provenanceOf } from './provenance'
 import { ageLabel, canPlanLater, isZeroAmount, monthLabel } from './month'
-import { carriedText, dateBlock, filterCounts, FILTERS, groupedRows, groupOf, monthNameOf, monthRows, paidOf, tileCurrency, type Filter, type MonthRow } from './month-model'
+import { carriedText, dateBlock, filterCounts, FILTERS, groupedRows, groupOf, monthNameOf, monthRows, paidOf, salaryGroups, tileCurrency, type Filter, type MonthRow, type SalaryGroup } from './month-model'
 import type { Money as MoneyT, MonthItem, MonthSummary, MonthTotals } from './types'
 import type { PaymentMatch } from '@/features/matches/types'
 import { kindIcon } from '@/features/commitments/kind-icon'
+import { About, EstimateChip } from '@/features/estimate/chips'
+import { useArrived, useEstimate } from '@/features/estimate/api'
+import { dateOfDay, dayNumber, groupName, monthEnd, paymentsOf, plural, rangeStart, shortDay } from '@/features/estimate/model'
+import type { EstimatePayment, MonthIncome, StretchIncome } from '@/features/estimate/types'
+import { MonthFigure, MonthFigures, MonthIncomeCard, MonthIncomeList, MonthOpenLine } from '@/features/income/month-income'
 
 /** The page's one offline sentence: every action that is off while offline points to it (aria-describedby). */
 export const OFFLINE_NOTE_ID = 'record-offline-note'
@@ -70,8 +76,11 @@ export interface MonthBoardProps {
   onFilter: (f: Filter) => void
 }
 
+type GroupBy = 'salary' | 'status'
+
 export function MonthBoard(p: MonthBoardProps) {
   const label = monthLabel(p.month)
+  const [by, setBy] = useState<GroupBy>('salary')
   if (p.status === 'pending') return <LoadingState label={label} />
   if (!p.data) {
     return isNetworkError(p.error) ? (
@@ -85,10 +94,23 @@ export function MonthBoard(p: MonthBoardProps) {
   const data = p.data
   const carried = data.carried_in ?? []
   const empty = data.items.length === 0 && carried.length === 0
+  // Without a recorded income the month reads as it always did. A slice of the commitments has no estimate, so it is
+  // listed by status only.
+  const income = data.income && (data.income.days.length > 0 || data.income.currencies.some((c) => c.stretches.some((s) => s.starts_with.length > 0))) ? data.income : null
+  const slice = !!data.filter || !!p.visible
   const rows = monthRows(data.items, carried, p.visible)
   return (
     <div className="space-y-4">
       <Freshness {...p} data={data} />
+      {income && (
+        <>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <CommitmentTotals data={data} reporting={p.reporting} />
+            <MonthIncomeCard income={income} lead={tileCurrency(p.reporting, data.totals) ?? p.reporting ?? undefined} />
+          </div>
+          <MonthIncomeList income={income} month={p.month} />
+        </>
+      )}
       {empty ? (
         <EmptyState id="month-empty" level={2} title={'No commitments fall due in ' + label}>
           Nothing is scheduled for this month. A commitment shows here once its schedule has a due date in it; use the month buttons to look at another month.
@@ -102,10 +124,10 @@ export function MonthBoard(p: MonthBoardProps) {
         </EmptyState>
       ) : (
         <>
-          <Totals data={data} reporting={p.reporting} />
+          {!income && <Totals data={data} reporting={p.reporting} />}
           {p.filterNote?.(rows.length, data.items.length + carried.length)}
-          <Occurrences {...p} rows={rows} />
-          <Caveat />
+          <Occurrences {...p} rows={rows} income={slice ? null : income} asOf={data.as_of} by={by} onBy={setBy} />
+          {income && !slice && by === 'salary' ? <Caveat estimate /> : <Caveat />}
         </>
       )}
     </div>
@@ -224,6 +246,55 @@ function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | 
   )
 }
 
+/** The same totals as one card, where the month's income stands beside them. */
+function CommitmentTotals({ data, reporting }: { data: MonthSummary; reporting?: string | null }) {
+  const cur = tileCurrency(reporting, data.totals)
+  const t = data.totals.find((x) => x.currency === cur)
+  const action = (
+    <Link to="/commitments" className={cardLinkClass}>
+      All commitments
+      <ChevronRight aria-hidden className="size-3.5" />
+    </Link>
+  )
+  if (!t)
+    return (
+      <Section title="Commitments" action={action}>
+        <p className="text-small text-muted-foreground">Nothing is due in {monthNameOf(data.month)}.</p>
+      </Section>
+    )
+  // The day the oldest overdue one was due, of the month's own rows.
+  const since = data.items.filter((i) => i.amount.currency === t.currency && groupOf(i) === 'overdue').map((i) => i.due_date).sort()[0]
+  const planned = !!t.planned && [t.deferred_out, t.carried_in, t.adjustments].some(hasAmount)
+  return (
+    <Section title="Commitments" action={action}>
+      <MonthFigures>
+        <MonthFigure label="Scheduled" m={t.due} sub={t.occurrence_count + ' in ' + monthNameOf(data.month)} testId="tile-due" />
+        <MonthFigure label="Paid" dot="bg-status-paid" m={t.paid} sub={paidOf(data.items, t)} testId="tile-paid" />
+        {t.upcoming && <MonthFigure label="Upcoming" dot="bg-chart-1" m={t.upcoming} sub={(t.upcoming_count ?? 0) + ' not due yet'} testId="tile-upcoming" />}
+        <MonthFigure label="Overdue" dot="bg-status-overdue" m={t.overdue} sub={since ? 'since ' + shortDay(since, data.as_of) : 'nothing'} testId="tile-overdue" />
+      </MonthFigures>
+      <SplitBar t={t} className="mt-4" />
+      <MonthOpenLine label="Still due" m={t.outstanding} testId="tile-outstanding" />
+      {planned && (
+        <div className="mt-2 flex text-small">
+          <PlannedLine t={t} />
+        </div>
+      )}
+      <Extras t={t} />
+      {data.totals.length > 1 && (
+        <div className="mt-3 divide-y divide-border border-t border-border" data-testid="currency-lines">
+          {data.totals
+            .filter((x) => x !== t)
+            .map((x) => (
+              <CurrencyLine key={x.currency} t={x} lead={false} />
+            ))}
+        </div>
+      )}
+      <Caveat className="mt-3" />
+    </Section>
+  )
+}
+
 /** One currency: its split bar (paid, overdue, upcoming) or, for another currency, the same figures in words, and what is planned this month. */
 // A phrase of the currency line ("34.00 GBP upcoming") moves to the next line whole, and wraps inside only when it is
 // longer than a whole line (a phone at 200 % text): the page never scrolls sideways for it.
@@ -277,50 +348,62 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
           )}
         </span>
       )}
-      {t.planned && (
-        <span className="flex min-w-0 basis-full items-start gap-2 text-muted-foreground sm:basis-auto">
-          <span data-testid={'plan-figures-' + t.currency} className="min-w-0">
-            Planned this month{' '}
-            <strong data-testid={'planned-' + t.currency} className="font-semibold text-foreground">
-              <Money amount={t.planned.amount} currency={t.planned.currency} size="inline" fit />
-            </strong>
-            {t.deferred_out && (
-              <>
-                {' · '}
-                <span className={GROUP}>deferred out {money(t.deferred_out)}</span>
-              </>
-            )}
-            {hasAmount(t.carried_in) && (
-              <>
-                {' · '}
-                <span className={GROUP}>carried in {money(t.carried_in!)}</span>
-              </>
-            )}
-            {hasAmount(t.adjustments) && (
-              <>
-                {' · '}
-                <span className={GROUP}>fees {money(t.adjustments!)}</span>
-              </>
-            )}
-          </span>
-          <PlannedHelp t={t} />
-        </span>
-      )}
-      {(hasAmount(t.overpaid) || t.unconverted_evidence_count > 0) && (
-        <p className="basis-full text-label text-muted-foreground">
-          {hasAmount(t.overpaid) && (
-            <>
-              Includes <Money amount={t.overpaid.amount} currency={t.overpaid.currency} size="inline" fit /> paid above the amounts due.{' '}
-            </>
-          )}
-          {t.unconverted_evidence_count > 0 && (
-            <>
-              {t.unconverted_evidence_count} {t.unconverted_evidence_count === 1 ? 'occurrence has' : 'occurrences have'} payments in another currency, which are not counted here.
-            </>
-          )}
-        </p>
-      )}
+      {t.planned && <PlannedLine t={t} />}
+      <Extras t={t} />
     </div>
+  )
+}
+
+/** What is planned to be paid this month, and what moved it away from what is still due. */
+function PlannedLine({ t }: { t: MonthTotals }) {
+  const money = (m: MoneyT) => <Money amount={m.amount} currency={m.currency} size="inline" fit code={false} />
+  return (
+    <span className="flex min-w-0 basis-full items-start gap-2 text-muted-foreground sm:basis-auto">
+      <span data-testid={'plan-figures-' + t.currency} className="min-w-0">
+        Planned this month{' '}
+        <strong data-testid={'planned-' + t.currency} className="font-semibold text-foreground">
+          <Money amount={t.planned!.amount} currency={t.planned!.currency} size="inline" fit />
+        </strong>
+        {t.deferred_out && (
+          <>
+            {' · '}
+            <span className={GROUP}>deferred out {money(t.deferred_out)}</span>
+          </>
+        )}
+        {hasAmount(t.carried_in) && (
+          <>
+            {' · '}
+            <span className={GROUP}>carried in {money(t.carried_in!)}</span>
+          </>
+        )}
+        {hasAmount(t.adjustments) && (
+          <>
+            {' · '}
+            <span className={GROUP}>fees {money(t.adjustments!)}</span>
+          </>
+        )}
+      </span>
+      <PlannedHelp t={t} />
+    </span>
+  )
+}
+
+/** What the figures of a currency hold that is not obvious: payments above the amounts due, or in another currency. */
+function Extras({ t }: { t: MonthTotals }) {
+  if (!hasAmount(t.overpaid) && t.unconverted_evidence_count === 0) return null
+  return (
+    <p className="basis-full text-label text-muted-foreground">
+      {hasAmount(t.overpaid) && (
+        <>
+          Includes <Money amount={t.overpaid.amount} currency={t.overpaid.currency} size="inline" fit /> paid above the amounts due.{' '}
+        </>
+      )}
+      {t.unconverted_evidence_count > 0 && (
+        <>
+          {t.unconverted_evidence_count} {t.unconverted_evidence_count === 1 ? 'occurrence has' : 'occurrences have'} payments in another currency, which are not counted here.
+        </>
+      )}
+    </p>
   )
 }
 
@@ -404,21 +487,23 @@ function PlannedHelp({ t }: { t: MonthTotals }) {
   )
 }
 
-function Occurrences(p: MonthBoardProps & { rows: MonthRow[] }) {
+function Occurrences(p: MonthBoardProps & { rows: MonthRow[]; income: MonthIncome | null; asOf: string; by: GroupBy; onBy: (by: GroupBy) => void }) {
   const counts = filterCounts(p.rows)
   const groups = groupedRows(p.rows, p.filter)
+  const salaries = p.income && p.by === 'salary' ? salaryGroups(p.income, p.rows, p.filter, tileCurrency(p.reporting, p.data?.totals ?? [])) : null
   const current = FILTERS.find((f) => f.filter === p.filter)!
   return (
     <section aria-labelledby="month-occurrences" className="space-y-3">
       <h2 id="month-occurrences" className="sr-only">
         Occurrences
       </h2>
+      <div className={cn(p.income && 'flex flex-wrap items-center justify-between gap-3')}>
       {/* One row: it scrolls sideways on a phone (pills never shrink or wrap), with a fade at the edge; wraps from sm. */}
       <div
         role="group"
         aria-label="Show occurrences"
         data-testid="status-filters"
-        className="flex gap-2 max-sm:overflow-x-auto max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] max-sm:[scrollbar-width:none] sm:flex-wrap"
+        className="flex max-w-full min-w-0 gap-2 max-sm:overflow-x-auto max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] max-sm:[scrollbar-width:none] sm:flex-wrap"
       >
         {FILTERS.map((f) => {
           const on = f.filter === p.filter
@@ -438,6 +523,21 @@ function Occurrences(p: MonthBoardProps & { rows: MonthRow[] }) {
           )
         })}
       </div>
+      {p.income && (
+        <SegmentedControl
+          label="Group by"
+          segments={[
+            { key: 'salary', label: 'By salary' },
+            { key: 'status', label: 'By status' },
+          ]}
+          value={p.by}
+          onChange={p.onBy}
+        />
+      )}
+      </div>
+      {salaries && salaries.length > 0 ? (
+        <SalaryCards {...p} groups={salaries} several={(p.income?.currencies.length ?? 0) > 1} />
+      ) : (
       <Card className="overflow-hidden py-2">
         {groups.length === 0 ? (
           <p className="px-4 py-6 text-small text-muted-foreground sm:px-5">
@@ -447,7 +547,111 @@ function Occurrences(p: MonthBoardProps & { rows: MonthRow[] }) {
           groups.map((g) => <GroupList key={g.group} {...p} label={g.label} rows={g.rows} />)
         )}
       </Card>
+      )}
     </section>
+  )
+}
+
+/**
+ * The stretches of the month. The days before its first salary belong to the one that came before them, and a stretch can
+ * count payments of another month: neither is in the month's own answer, so both are read beside it.
+ */
+function SalaryCards({ groups, ...p }: MonthBoardProps & { groups: SalaryGroup[]; several: boolean; asOf: string }) {
+  const arrived = useArrived(p.asOf)
+  const listed = new Set([...(p.data?.items ?? []), ...(p.data?.carried_in ?? [])].map((i) => i.id))
+  const elsewhere = (g: SalaryGroup) => (g.stretch?.after_payments ? g.stretch.occurrence_ids.filter((id) => !listed.has(id)) : [])
+  const estimate = useEstimate(monthEnd(p.month), undefined, groups.some((g) => elsewhere(g).length > 0))
+  const payments = new Map(estimate.data?.currencies.flatMap(paymentsOf).map((x) => [x.occurrence_id, x]))
+  const before = (g: SalaryGroup) => {
+    const s = g.stretch
+    if (!s || !g.currency || (s.past ? s.starts_with.length > 0 : s.from > p.asOf)) return []
+    return arrived(g.currency, s.past ? dateOfDay(dayNumber(s.from) - 1) : p.asOf)
+  }
+  return (
+    <div data-testid="month-salaries" className="grid grid-cols-1 gap-4">
+      {groups.map((g) => (
+        <SalaryCard key={g.key} {...p} g={g} arrived={before(g)} others={elsewhere(g).map((id) => payments.get(id))} />
+      ))}
+    </div>
+  )
+}
+
+/** The payments of other months that a stretch counts, named: its figure would not agree with its list without them. */
+function OtherMonths({ list, asOf }: { list: (EstimatePayment | undefined)[]; asOf: string }) {
+  const known = list.filter((x) => x !== undefined)
+  return (
+    <p data-testid="other-months" className="border-t border-border px-4 py-3 text-small text-muted-foreground sm:px-5">
+      Also counted here, from another month:{' '}
+      {known.length === list.length && list.length <= 3
+        ? known.map((x, n) => (
+            <Fragment key={x.occurrence_id}>
+              {n > 0 && '; '}
+              {x.name}, due {shortDay(x.due_date, asOf)}
+              {x.state === 'overdue' && ', overdue'}, <Amount amount={x.amount.amount} currency={x.amount.currency} />
+            </Fragment>
+          ))
+        : plural(list.length, 'payment')}
+      .{' '}
+      <Link to="/outlook" className="font-medium text-link underline">
+        See the Outlook
+      </Link>
+    </p>
+  )
+}
+
+/**
+ * One stretch from salary to salary with the month's rows in it. A stretch still open says where the estimate stands
+ * after its payments; a past one only what came in and what was paid.
+ */
+function SalaryCard({ g, several, asOf, arrived, others, ...p }: MonthBoardProps & { g: SalaryGroup; several: boolean; asOf: string; arrived: StretchIncome[]; others: (EstimatePayment | undefined)[] }) {
+  const id = useId()
+  const s = g.stretch
+  const name = s && groupName(s, g.next?.starts_with, asOf, arrived)
+  return (
+    <Card className="overflow-hidden" data-testid="salary-group">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-muted px-4 py-3 sm:px-5">
+        <div className="min-w-0 flex-1 basis-52">
+          <h3 id={id} className="text-heading font-semibold [overflow-wrap:anywhere]">
+            {name ? name.title + (several ? ', ' + g.currency : '') : 'Outside these days'}
+          </h3>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {name?.until ? (
+              name.until
+            ) : s ? (
+              <>
+                <time dateTime={s.from}>{rangeStart(s.from, s.to, asOf)}</time> to <time dateTime={s.to}>{shortDay(s.to, asOf)}</time>
+              </>
+            ) : (
+              'Planned for a later month, cancelled, or due before the commitment was recorded'
+            )}
+          </p>
+        </div>
+        {s?.after_payments ? (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small">
+            <span className="text-muted-foreground">After its payments</span>
+            <span>
+              {s.about && <About />}
+              <Money amount={s.after_payments.amount} currency={s.after_payments.currency} size="row" />
+            </span>
+            <EstimateChip />
+          </p>
+        ) : s?.past ? (
+          <p className="text-small text-muted-foreground">
+            Came in <Money amount={s.income.amount} currency={s.income.currency} size="inline" fit className="font-semibold text-foreground" /> · paid <Money amount={s.payments.amount} currency={s.payments.currency} size="inline" fit className="font-semibold text-foreground" />
+          </p>
+        ) : null}
+      </div>
+      {g.rows.length === 0 ? (
+        <p className="border-t border-border px-4 py-3 text-small text-muted-foreground sm:px-5">No commitment falls due in it.</p>
+      ) : (
+        <ul aria-labelledby={id} className="divide-y divide-border border-t border-border">
+          {g.rows.map((r) => (
+            <OccurrenceRow key={(r.carried ? 'c-' : '') + r.item.id} row={r} {...p} />
+          ))}
+        </ul>
+      )}
+      {others.length > 0 && <OtherMonths list={others} asOf={asOf} />}
+    </Card>
   )
 }
 

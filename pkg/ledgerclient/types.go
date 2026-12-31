@@ -798,6 +798,7 @@ type BankPurgeRemovedDecisions struct {
 	TransferMarks      int `json:"transfer_marks"`
 	AccountPurposes    int `json:"account_purposes"`
 	TransactionDetails int `json:"transaction_details"`
+	IncomeLinks        int `json:"income_links"`
 }
 
 // BankPurgeKeptMatches counts the payment matches kept with an evidence
@@ -816,6 +817,10 @@ type BankPurgeKeptMatches struct {
 type BankPurgeChanged struct {
 	SuggestionsSuperseded int `json:"suggestions_superseded"`
 	AlertsResolved        int `json:"alerts_resolved"`
+	// IncomeArrivals keep their amount and date; IncomesWithoutAccount are the
+	// expected incomes that lose their account, a salary paid in parts once.
+	IncomeArrivals        int `json:"income_arrivals"`
+	IncomesWithoutAccount int `json:"incomes_without_account"`
 }
 
 // BankConnectionPurgePreview is what deleting a connection would do. While
@@ -1062,6 +1067,9 @@ type Attention struct {
 	// AssistantQuestions are the assistant's open questions; it needs
 	// sorting:read.
 	AssistantQuestions *int `json:"assistant_questions"`
+	// IncomeQuestions are the payments that may be an expected income; it needs
+	// income:read.
+	IncomeQuestions *int `json:"income_questions"`
 	// Connections needs connections:read.
 	Connections *struct {
 		NeedsAction     int `json:"needs_action"`

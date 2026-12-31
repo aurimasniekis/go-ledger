@@ -1,0 +1,55 @@
+{
+  "income_id": "01JZEX00000000000000000012",
+  "name": "Salary B",
+  "scheduled_date": "2027-01-29",
+  "expected_date": "2027-01-29",
+  "amount": {
+    "amount": "1400.00",
+    "currency": "EUR"
+  },
+  "amount_kind": "about",
+  "account_id": "01JZEX00000000000000000001",
+  "account": {
+    "id": "01JZEX00000000000000000001",
+    "name": "Everyday",
+    "institution": "Example Bank"
+  },
+  "state": "expected",
+  "days_late": 0,
+  "decision": null,
+  "arrived": {
+    "amount": "0.00",
+    "currency": "EUR"
+  },
+  "remaining": {
+    "amount": "1400.00",
+    "currency": "EUR"
+  },
+  "difference": null,
+  "arrivals": [],
+  "questions": [
+    {
+      "transaction_id": "01JZEX00000000000000000402",
+      "amount": {
+        "amount": "700.00",
+        "currency": "EUR"
+      },
+      "date": "2027-01-28",
+      "text": "JUNIPER LABS",
+      "pending": false,
+      "known_payer": true
+    },
+    {
+      "transaction_id": "01JZEX00000000000000000403",
+      "amount": {
+        "amount": "700.00",
+        "currency": "EUR"
+      },
+      "date": "2027-01-29",
+      "text": "JUNIPER LABS",
+      "pending": false,
+      "known_payer": true
+    }
+  ],
+  "version": 1
+}

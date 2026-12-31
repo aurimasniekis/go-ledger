@@ -126,12 +126,14 @@ test('defer within a month, carry to the next, undo, re-import and match', async
   await test.step('the outlook shows what is still due and what is planned, with the deferred amount apart', async () => {
     await page.goto('/outlook?through=' + d.laterMonth)
     const card = page.getByTestId('outlook-EUR')
-    await expect(card.getByText('Commitments still due through ' + d.laterMonthName, { exact: true }).locator('xpath=following-sibling::dd[1]')).toContainText('100.00 EUR')
-    await expect(card.getByText('Planned to be paid through ' + d.laterMonthName).locator('xpath=following-sibling::dd[1]')).toContainText('100.00 EUR')
-    await expect(card.getByTestId('outlook-planned-deferred-in')).toContainText('of which deferred in')
-    await expect(card.getByTestId('outlook-planned-deferred-in').locator('xpath=following-sibling::dd[1]')).toContainText('50.00 EUR')
+    await expect(card.getByText('Commitments still due', { exact: true }).locator('xpath=following-sibling::dd[1]')).toContainText('100.00')
+    // The plan is said on the payment it moves, in the list behind the total.
+    for (const id of ['sum-overdue', 'sum-upcoming']) if (await card.getByTestId(id).getByRole('button').count()) await card.getByTestId(id).getByRole('button').first().click()
+    await expect(card.getByText('Planned for ' + d.carried)).toBeVisible()
+    await expect(card.getByTestId('sum-later')).toHaveCount(0)
     await page.goto('/outlook?through=' + d.month)
-    await expect(page.getByTestId('outlook-planned-beyond')).toContainText('Still due but planned after ' + d.monthName)
+    await expect(page.getByTestId('sum-later')).toContainText('Planned after ')
+    await expect(page.getByTestId('sum-later')).toContainText('50.00 EUR')
   })
 
   await test.step('undo the plan from the carried-in row: the occurrence is planned in its own month again', async () => {

@@ -304,7 +304,7 @@ var (
 	// cannot be imported here, its test checks the lists agree.
 	decisionProviders = []string{"openrouter", "openai", "anthropic", "typesafe"}
 	decisionPurposes  = []string{"categorisation", "label_suggestion", "alerts", "payment_matching"}
-	alertKinds        = []string{"consent_expiring", "commitment_amount_changed", "unmatched_overdue", "commitment_due_soon", "bank_refresh_failing", "budget_near", "budget_over", "unusual_payment", "recurring_found", "contract_ending", "assistant_stopped", "low_balance", "charged_twice", "job_failing"}
+	alertKinds        = []string{"consent_expiring", "commitment_amount_changed", "unmatched_overdue", "commitment_due_soon", "bank_refresh_failing", "budget_near", "budget_over", "unusual_payment", "recurring_found", "contract_ending", "assistant_stopped", "low_balance", "charged_twice", "job_failing", "income_late", "income_different"}
 )
 
 func suggestionFields() []Field {
@@ -421,6 +421,24 @@ var Definitions = map[Action][]Field{
 	ProposalAccepted:  {f("commitment_id")},
 	ProposalDismissed: {},
 
+	ExpectedIncomeCreated:          {f("currency")},
+	ExpectedIncomeUpdated:          {f("fields")},
+	ExpectedIncomeDeleted:          {f("currency")},
+	ExpectedIncomeDayDecided:       {f("day"), f("decision", "complete", "skipped")},
+	ExpectedIncomeDayReopened:      {f("day"), f("previous", "complete", "skipped")},
+	ExpectedIncomeArrivalConfirmed: {f("day"), f("transaction_id"), f("origin", "auto", "user")},
+	ExpectedIncomeArrivalRejected:  {f("day"), f("transaction_id"), f("origin", "auto", "user")},
+	ExpectedIncomeArrivalCleared:   {f("day"), f("transaction_id"), f("previous", "confirmed", "rejected")},
+	ExpectedIncomeOfferDismissed:   {},
+	ExpectedIncomeOfferRestored:    {},
+	ExpectedIncomeSplitCreated:     {f("currency"), f("parts")},
+	ExpectedIncomeSplitUpdated:     {f("fields")},
+	ExpectedIncomeSplitDeleted:     {f("currency"), f("parts")},
+	CommitmentPaidFromSet:          {f("income_id"), f("pick", "on_or_before", "after")},
+	CommitmentPaidFromCleared:      {},
+	OccurrencePaidFromSet:          {f("income_id"), f("day")},
+	OccurrencePaidFromCleared:      {},
+
 	OccurrencesRegenerated: {f("effective_from"), f("created"), f("updated"), f("removed"), f("kept_paid"), f("kept_history"), f("removed_out_of_range"), f("kept_override"), f("cancelled_referenced")},
 
 	ManualPaymentRecorded:          {f("payment_id"), f("currency")},
@@ -502,7 +520,8 @@ var Definitions = map[Action][]Field{
 	BankConnectionPurged: {f("provider"), f("application"), f("by", "host", "api"), f("accounts"), f("balances"), f("transactions"), f("refresh_runs"),
 		f("enrichments"), f("derived_assignments"), f("derived_matches"), f("derived_details"), f("suggestions_superseded"), f("alerts_resolved"),
 		f("snapshots_paid"), f("snapshots_tolerance"), f("snapshots_replacing"), f("snapshots_history"), f("suggestions_closed"), f("occurrences"),
-		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed"), f("transfer_marks_removed"), f("account_purposes_removed"), f("transaction_details_removed")},
+		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed"), f("transfer_marks_removed"), f("account_purposes_removed"), f("transaction_details_removed"),
+		f("income_arrivals_kept"), f("income_links_removed"), f("incomes_without_account")},
 	BankAccountPurposeSet:         accountPurposeFields(),
 	BankAccountPurposeReset:       accountPurposeFields(),
 	AccountPurposeCountingSet:     {f("counts", "true", "false"), f("previous", "true", "false", "default")},

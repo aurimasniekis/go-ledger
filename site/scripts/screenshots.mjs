@@ -7,7 +7,7 @@
 // Usage (from the repository root, after `make build-full` and `cd web && pnpm exec playwright install chromium`):
 //   node site/scripts/screenshots.mjs [path to the ledger binary]      or: make docs-screenshots
 //
-// Output: <name>-hero-light.webp and -dark for the landscape crops (1440x900 at 2x, not clipped; from the top of the page, or from the frame element where a screen has one), <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
+// Output: outlook-stretches-light.webp and -dark is one section of the outlook; <name>-hero-light.webp and -dark for the landscape crops (1440x900 at 2x, not clipped; from the top of the page, or from the frame element where a screen has one), <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -53,18 +53,25 @@ const scratch = mkdtempSync(join(tmpdir(), 'ledger-shots-'))
 // The payments of the browser tests, moved so that the newest is today's, as the bank reports them. A title names no month: it would
 // be the wrong one on another day.
 const shift = Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(ROWS[0][1])
+// The invented salary that pictures of expected income show: its first part came today, so that one stretch is named after a
+// salary that arrived (Ledger makes no day before the income was recorded), and the rest comes in twelve days.
+const daysFromToday = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)
+const SALARY = { name: 'Harbour College', total: '2600.00', first: '1400.00', arrived: daysFromToday(0), later: daysFromToday(12) }
 const payments = ROWS.map(([key, date, shop, title, category, labels, amount, , , kind, branch, bank]) => ({
   key, shop, category, labels, kind, branch, bank, amount, title: title.replace(/, (November|December)$/, ''), date: new Date(Date.parse(date) + shift).toISOString().slice(0, 10),
 }))
 const bankFile = join(scratch, 'bank.json')
-writeFileSync(bankFile, JSON.stringify(payments.map((p) => {
+writeFileSync(bankFile, JSON.stringify([...payments.map((p) => {
   const party = { name: p.shop ? SHOPS[p.shop] : p.title }
   const credit = !p.amount.startsWith('-')
   return {
     entry_reference: 'shots-' + p.key, transaction_amount: { currency: 'EUR', amount: p.amount.replace('-', '') }, credit_debit_indicator: credit ? 'CRDT' : 'DBIT', status: 'BOOK',
     booking_date: p.date, value_date: p.date, ...(credit ? { debtor: party } : { creditor: party }), remittance_information: [p.bank],
   }
-})))
+}), {
+  entry_reference: 'shots-salary', transaction_amount: { currency: 'EUR', amount: SALARY.first }, credit_debit_indicator: 'CRDT', status: 'BOOK',
+  booking_date: SALARY.arrived, value_date: SALARY.arrived, debtor: { name: SALARY.name }, remittance_information: ['SALARY ADVANCE'],
+}]))
 const server = spawn('node', [join(root, 'web/e2e/journey-server.mjs'), bin], {
   env: { ...process.env, TMPDIR: scratch, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT), JOURNEY_BALANCE_DATE: balanceDate, JOURNEY_BANK_FILE: bankFile },
   stdio: 'inherit',
@@ -108,9 +115,13 @@ const screens = [
   { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), frame: monthFrame, mobileFrom: (p) => p.getByTestId('occurrence-row').first(), mobileThrough: (p) => p.getByTestId('occurrence-row').last() },
   { name: 'month-past', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first(), frame: monthFrame },
   { name: 'outlook', path: '/outlook?through=' + d.nextMonth, ready: (p) => p.getByRole('main').getByTestId(/^account-/).first() },
+  // section: only that part of the page is captured. The stretches from one salary to the next, under the outlook's totals.
+  { name: 'outlook-stretches', path: '/outlook?through=' + d.nextMonth, ready: (p) => p.getByTestId('stretch').first(), section: (p) => p.getByTestId('stretches-EUR') },
   { name: 'matches', path: '/matches', ready: (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first() },
   // All: the seed's current-month commitments (Rent, hosting, insurance) end on the 28th of the previous month, so Active would hide them.
   { name: 'commitments', path: '/commitments?show=all', ready: (p) => p.getByRole('main').getByRole('link', { name: 'Rent', exact: true }) },
+  { name: 'income', path: '/commitments/income', ready: (p) => p.getByRole('main').getByRole('link', { name: SALARY.name }).first() },
+  { name: 'income-new', path: '/commitments/income/new', ready: (p) => p.getByLabel('Name', { exact: true }), open: async (p) => { await fillSalary(p) } },
   { name: 'commitment-new', path: '/commitments/new', ready: (p) => p.getByLabel('Name', { exact: true }) },
   { name: 'accounts', path: '/accounts', ready: (p) => p.getByRole('main').getByTestId('account-row').first() },
   // open: the transactions crop selects a payment with a logo, a category and a label, so the DetailPanel beside the list is in the picture (ADR-0098).
@@ -119,11 +130,29 @@ const screens = [
   { name: 'merchants', path: '/merchants', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'organisation', path: '/organisation', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'rates', path: '/settings/exchange-rates', ready: (p) => p.getByRole('main').getByRole('heading').first() },
-  { name: 'settings', path: '/settings', ready: (p) => p.getByRole('region', { name: 'Money and banks' }).getByRole('link').first() },
+  { name: 'settings', path: '/settings', ready: (p) => p.getByRole('navigation', { name: 'Settings pages' }).getByRole('group', { name: 'Money and banks' }).getByRole('link').first() },
   { name: 'suggestions', path: '/suggestions', ready: (p) => p.getByRole('heading', { level: 1, name: 'Suggestions' }) },
   { name: 'rules', path: '/admin/rules', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'security', path: '/account/security', ready: (p) => p.getByRole('main').getByRole('heading').first() },
 ]
+// The form of a salary paid in parts, filled in and not saved.
+async function fillSalary(p) {
+  await p.getByLabel('Name', { exact: true }).fill('Juniper Labs')
+  await p.getByRole('button', { name: 'In parts' }).or(p.getByRole('radio', { name: 'In parts' })).click()
+  await p.getByLabel('Whole salary of a month').fill('3250.00')
+  await p.getByRole('combobox', { name: 'Account' }).selectOption({ index: 1 })
+  await p.getByLabel('Currency', { exact: true }).fill('EUR')
+  await p.getByLabel('First time', { exact: true }).fill(daysFromToday(1))
+  const one = p.getByRole('group', { name: 'Part 1', exact: true })
+  await one.getByLabel('Day', { exact: true }).fill('15')
+  await one.getByLabel('Percent', { exact: true }).fill('40')
+  await p.getByRole('group', { name: 'The rest', exact: true }).getByLabel('Comes').selectOption('last_working_day')
+  await expect(p.getByTestId('part-amount').first()).toContainText(/1\s300\.00/)
+  await expect(p.getByTestId('part-amount').last()).toContainText(/1\s950\.00/)
+  await p.waitForLoadState('networkidle')
+  await p.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0) })
+}
+
 const desktop = { width: 1100, height: 800 }
 const mobile = { width: 390, height: 844 }
 // The landscape crops (name-hero): one 1440x900 viewport, the same 16:10 on every gallery. Without a frame element it starts at the top of the page.
@@ -193,6 +222,34 @@ async function seed(page) {
   const run = await page.request.post(base + '/api/v1/payment-matching/runs', { headers })
   if (run.status() !== 200) throw new Error('matching run failed: ' + run.status())
   await sort(page, headers)
+  await expectIncome(page, headers, make, next)
+}
+
+// Records what is expected: a salary paid in two parts, whose first part Ledger links to the payment of the same day, and a
+// pension-like second income. Two bills of the next month give the stretches between them something to pay.
+async function expectIncome(page, headers, make, next) {
+  const monthly = (day) => ({ version: 1, frequency: 'monthly', interval: 1, day })
+  await make({ name: 'Flat rent', kind: 'service', amount: { amount: '780.00', currency: 'EUR' }, schedule: monthly(3), start_date: next + '-01' })
+  await make({ name: 'Electricity', kind: 'service', amount: { amount: '84.30', currency: 'EUR' }, schedule: monthly(14), start_date: next + '-01' })
+  const account = (await (await page.request.get(base + '/api/v1/bank-accounts')).json()).items[0].id
+  const post = async (path, data) => {
+    const res = await page.request.post(base + '/api/v1' + path, { headers, data })
+    if (res.status() !== 201) throw new Error(path + ': ' + res.status() + ' ' + (await res.text()))
+  }
+  const onDayOf = (date) => ({ kind: 'day_of_month', every: 1, day: Number(date.slice(8)), weekend: 'same' })
+  await post('/expected-income-splits', {
+    name: SALARY.name, amount: { amount: SALARY.total, currency: 'EUR' }, amount_kind: 'exact', account_id: account, start_date: SALARY.arrived,
+    parts: [{ share: 'amount', amount: { amount: SALARY.first, currency: 'EUR' }, schedule: onDayOf(SALARY.arrived) }, { share: 'rest', schedule: onDayOf(SALARY.later) }],
+  })
+  await post('/expected-incomes', {
+    name: 'Evening classes', amount: { amount: '350.00', currency: 'EUR' }, amount_kind: 'about', account_id: account, start_date: daysFromToday(0),
+    schedule: onDayOf(daysFromToday(23)), starts_stretch: false,
+  })
+  // Linking runs with payment matching.
+  const run = await page.request.post(base + '/api/v1/payment-matching/runs', { headers })
+  if (run.status() !== 200) throw new Error('matching run failed: ' + run.status())
+  const days = await (await page.request.get(base + '/api/v1/expected-income-days?from=' + SALARY.arrived + '&to=' + daysFromToday(0))).json()
+  if (!JSON.stringify(days).includes('"state":"arrived"')) throw new Error('the first part of the salary was not linked to its payment: ' + JSON.stringify(days))
 }
 
 // Names and sorts the payments as a person would, through the API. Only the logos go straight into the throwaway database: Ledger
@@ -272,6 +329,12 @@ function openThrowaway() {
   return db
 }
 
+// A section's cards reach its edges: give the picture a margin in the page's own colour, taken from its first pixel.
+async function margin(png) {
+  const [r, g, b] = await sharp(png).raw().toBuffer()
+  return sharp(png).extend({ top: 32, bottom: 32, left: 32, right: 32, background: { r, g, b } }).png().toBuffer()
+}
+
 async function optimise(png, file) {
   // Lossy WebP at this quality keeps UI text crisp and is roughly a tenth of the PNG size.
   await sharp(png).webp({ quality: 72, effort: 6 }).toFile(file)
@@ -334,10 +397,12 @@ async function capture(theme, viewport, suffix, list, viewportOnly = false) {
       await page.evaluate((y) => window.scrollTo(0, y - 16), y)
       await page.waitForTimeout(150)
     }
-    const png = viewportOnly
+    const png = s.section
+      ? await s.section(page).screenshot({ type: 'png', animations: 'disabled', caret: 'hide' })
+      : viewportOnly
       ? await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' })
       : await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', fullPage: true, clip: { x: 0, y: top, width: viewport.width, height } })
-    await optimise(png, join(out, s.name + suffix + '-' + theme + '.webp'))
+    await optimise(s.section ? await margin(png) : png, join(out, s.name + suffix + '-' + theme + '.webp'))
     console.log('captured', s.name + suffix, theme)
   }
   await context.close()

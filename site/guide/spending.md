@@ -40,7 +40,7 @@ At least three payments to one payee, of nearly the same amount and a month or m
 
 ## Contracts
 
-A commitment with an end date can carry a contract: a lease, a loan, instalments or a fixed term. Record what you know: the total, what was paid at the start, a closing payment, and what was paid before your transactions begin. Nothing is estimated.
+A commitment can carry a contract: a lease, a loan, instalments or a fixed term. It can be without an end (**No end yet**), except for a fixed term; what is left and the time left are shown only when there is an end. Record what you know: the total, what was paid at the start, a closing payment, and what was paid before your transactions begin. Nothing is estimated.
 
 The contract page shows what has been paid and what is left, the time left, every payment by year and month, and the payments recorded as made. When the total in the contract does not match what the figures come to, the page says by how much. Ledger does not keep a contract number. A reminder before a contract ends, and a warning when a budget is nearly used or over, are [alerts](/guide/suggestions#alerts): the contract and budget pages link to their settings.
 

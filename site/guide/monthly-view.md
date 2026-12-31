@@ -6,13 +6,13 @@ The monthly view is the main screen: a month of your commitments, each occurrenc
 
 The top of the page gives the month's figures as the server worked them out, in the reporting currency: **Scheduled this month**, **Paid** ("2 of 6"), **Still due** (which says how much of it is overdue, "includes 20.00 overdue") and **Carried in** (amounts still owed from earlier months and planned in this one). Under them each currency has one line: a bar of paid and still due, and what is **planned this month**, with an ⓘ that explains the formula. Currencies are never added together. The line under the month name says what the statuses are based on: their date, how old the bank data is, and how many commitments a bank match paid.
 
-The filter pills (All, Overdue, Upcoming, Paid, Not recorded) narrow the list, and each count is the number of rows it shows. The list is grouped by status. An occurrence carried in from an earlier month sits in its status group with its own date and "Carried in from …".
+The filter pills (All, Overdue, Upcoming, Paid, Not recorded) narrow the list, and each count is the number of rows it shows. The list is grouped by status, or [by salary](#expected-income) when you have recorded expected income. An occurrence carried in from an earlier month sits in its group with its own date and "Carried in from …".
 
 The first frame starts at the filter pills, so the rows are in view; the figures sit above it. The previous month's page is too short to scroll that far, so its frame shows the end of the page. Select an image to open the whole page.
 
-<Shot name="month-hero" full="month" alt="The monthly view for next month, from the filter pills down: under Overdue a hosting payment carried in from an earlier month with a planned date, under Upcoming two payments, and under Paid a domain renewal recorded by hand" caption="Next month, with invented data (select for the full page)" />
+<Shot name="month-hero" full="month" alt="The monthly view for next month, from the filter pills down, grouped by salary: under each expected salary the payments that fall after it, among them a hosting payment carried in from an earlier month with a planned date and a domain renewal recorded by hand" caption="Next month, with invented data (select for the full page)" />
 
-From the top: a hosting payment that is still overdue, carried in because its plan falls in this month (its own due date and the plan are both shown); two upcoming payments with **Record**; and a domain renewal recorded as paid by hand, marked "Recorded by you" with a dashed edge so it never looks like a bank fact.
+The picture has expected income recorded, so the payments are grouped by salary. Each group says what would stand after its payments, marked as an estimate. In the first one are a hosting payment that is still overdue, carried in because its plan falls in this month (its own due date and the plan are both shown), an upcoming payment with **Record**, and a domain renewal recorded as paid by hand, marked "Recorded by you" with a dashed edge so it never looks like a bank fact.
 
 ## A past month
 
@@ -28,11 +28,15 @@ The rent was matched to an imported bank payment and confirmed automatically (ma
 - **Overdue means past the original due date, among recorded commitments.** Only a confirmed match or a recorded manual payment counts as paid. A payment Ledger has not seen yet, such as a stale import or a pending transaction, is not counted as paid; the freshness notice says how old the bank data is.
 - **Not recorded.** An occurrence that fell due before its commitment was created is shown as "not recorded" and is left out of the totals and the outlook.
 
+## Expected income
+
+When you have recorded [expected income](/guide/commitments#expected-income), the month has a part of its own for it: what arrived, what is still expected and what is late. It is never added to the figures of your commitments. **By salary** groups the payments by the income that comes before them, or the one you chose with **Paid from…**; **By status** is the grouping described above.
+
 ## On a phone
 
 Use the month controls to move between months (Today goes back to the current one). On a phone the figures take two rows of two, each row keeps its date, the status sits under the amount, and the actions are in ⋯:
 
-<Shot name="month-mobile" alt="The rows of the monthly view on a 390 pixel wide phone: the overdue hosting payment carried in, with its pointer to a bank suggestion, two upcoming payments and a paid domain renewal" :width="390" />
+<Shot name="month-mobile" alt="The rows of the monthly view on a 390 pixel wide phone: grouped by salary, the overdue hosting payment carried in, with its pointer to a bank suggestion, a paid domain renewal and upcoming payments" :width="390" />
 
 ## Correcting an occurrence
 

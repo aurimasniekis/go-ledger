@@ -48,6 +48,8 @@ describe('navigation per role', () => {
     ['/spending/recurring', 'spending'],
     ['/spending/category/none', 'spending'],
     ['/commitments/01JD3Y4C8V9M2Q7W5R6T0XZA01/contract', 'commitments'],
+    ['/commitments/income', 'commitments'],
+    ['/commitments/income/01JD3Y4C8V9M2Q7W5R6T0XZA01', 'commitments'],
     ['/accounts', 'accounts'],
     ['/accounts/01JD3Y4C8V9M2Q7W5R6T0XZA01', 'accounts'],
     ['/connections', 'accounts'],
@@ -89,6 +91,7 @@ describe('document titles', () => {
     '/settings/model-providers', '/settings/jobs', '/settings/alerts', '/settings/events', '/settings/users', '/settings/roles', '/settings/sign-in', '/settings/sso', '/settings/api-tokens',
     '/settings/mcp', '/settings/logging', '/settings/deployment',
     '/spending', '/spending/budgets', '/spending/recurring', '/spending/by', '/spending/category/x', '/commitments/x/contract',
+    '/commitments/income', '/commitments/income/new', '/commitments/income/x',
   ]
   it('every route has its own "<Page> - Ledger" title', () => {
     const titles = samples.map((p) => documentTitle(p))

@@ -13,7 +13,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startModelDouble } from './model-double.mjs'
-import { BANK_PORT as DEFAULT_BANK_PORT, JOURNEY_PASSWORD, JOURNEY_USER, LEDGER_PORT as DEFAULT_LEDGER_PORT, deferralDates, journeyDates } from './journey-data.mjs'
+import { BANK_PORT as DEFAULT_BANK_PORT, JOURNEY_PASSWORD, JOURNEY_USER, LEDGER_PORT as DEFAULT_LEDGER_PORT, deferralDates, incomeDates, journeyDates } from './journey-data.mjs'
 
 
 // A second instance (the deferral journey, DF3) runs on its own ports with its own bank data, so the two journeys never share state.
@@ -120,6 +120,22 @@ const homeBank = (d) => {
     ] },
   ]
 }
+// The income scenario (e2e/income.spec.ts): a monthly payer Ledger can offer as income, a salary that came today, and one
+// that came in two parts, and one paid in two parts every month.
+const incomeTransactions = () => {
+  const { today, day, monthly, between } = incomeDates()
+  return [
+    ...monthly.map((date, n) => booked('income-juniper-' + n, date, ['1400.00', '1403.20', '1380.00', '1400.00'][n], 'Juniper Labs', 'SALARY', { credit: true })),
+    ...monthly.map((date, n) => booked('income-meadow-a-' + n, date, '400.00', 'Meadow School', 'SALARY', { credit: true })),
+    ...between.map((date, n) => booked('income-meadow-b-' + n, date, '1600.00', 'Meadow School', 'SALARY', { credit: true })),
+    booked('income-harbour', today, '900.00', 'Harbour College', 'SALARY', { credit: true }),
+    booked('income-workshop-1', day(-1), '350.00', 'Workshop Collective', 'FEE 1 OF 2', { credit: true }),
+    booked('income-workshop-2', today, '350.00', 'Workshop Collective', 'FEE 2 OF 2', { credit: true }),
+    // Booked with tomorrow's date, as banks do: neither in the balance's past nor an expected payment.
+    booked('income-ahead', day(1), '12.34', 'Night Train', 'TICKET'),
+    booked('income-shop', day(-2), '23.17', 'Corner Grocer', 'CARD PURCHASE'),
+  ]
+}
 let homeData
 const homeAccounts = () => (homeData ??= homeBank(journeyDates(new Date())))
 const homeAccount = (uid) => homeAccounts().find((a) => uid.endsWith('-' + a.key))
@@ -212,11 +228,11 @@ const bank = createServer((req, res) => {
         // The balance is as of the first day of the previous month: payments recorded since are not in it.
         // JOURNEY_BALANCE_DATE (YYYY-MM-DD) overrides it; only site/scripts/screenshots.mjs sets it.
         const h = scenario === 'home' ? homeAccount(am[1]) : undefined
-        const amount = h ? money(h.balance, h.currency ?? 'EUR') : eur('1250.40')
-        return json(res, 200, { balances: [{ name: 'Closing booked', balance_amount: amount, balance_type: 'CLBD', reference_date: process.env.JOURNEY_BALANCE_DATE || d.day(1) }] })
+        const amount = h ? money(h.balance, h.currency ?? 'EUR') : eur(scenario === 'income' ? '640.00' : '1250.40')
+        return json(res, 200, { balances: [{ name: 'Closing booked', balance_amount: amount, balance_type: 'CLBD', reference_date: process.env.JOURNEY_BALANCE_DATE || (scenario === 'income' ? incomeDates().today : d.day(1)) }] })
       }
       // One page, then done: the first request has no continuation key.
-      const list = scenario === 'home' ? (homeAccount(am[1])?.transactions ?? []) : scenario === 'spending' ? spendingTransactions(new Date()) : transactions
+      const list = scenario === 'home' ? (homeAccount(am[1])?.transactions ?? []) : scenario === 'spending' ? spendingTransactions(new Date()) : scenario === 'income' ? incomeTransactions() : transactions
       return json(res, 200, { transactions: url.searchParams.get('continuation_key') ? [] : list, continuation_key: null })
     }
     return fail(res, 404, 'WRONG_REQUEST_PARAMETERS')

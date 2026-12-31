@@ -15,6 +15,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
+	"github.com/aurimasniekis/go-ledger/internal/domain/contracts"
 	"github.com/aurimasniekis/go-ledger/internal/domain/occurrences"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
@@ -305,6 +306,16 @@ func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expect
 		if len(changed) == 0 {
 			out = before
 			return nil
+		}
+		if before.EndDate != nil && f.EndDate == nil {
+			var fixed bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM commitment_contracts WHERE commitment_id = ? AND kind = ?)", id, string(contracts.KindFixedTerm)).Scan(&fixed); err != nil {
+				return err
+			}
+			if fixed {
+				return &commitments.ValidationError{Errors: []commitments.FieldError{{Field: "end_date",
+					Message: "the contract is a fixed-term one, which needs an end date: keep an end date, or change the kind of the contract first"}}}
+			}
 		}
 		now := s.now().UTC()
 		set := "name = ?, kind = ?, amount = ?, currency = ?, schedule = ?, start_date = ?, end_date = ?, priority = ?, notes = ?, match_tolerance_amount = ?, match_tolerance_currency = ?, leeway_kind = ?, leeway_days = ?, leeway_until = ?, leeway_conditions = ?, leeway_consequences = ?, leeway_source = ?, updated_at = ?"

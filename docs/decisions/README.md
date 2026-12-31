@@ -127,5 +127,7 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0123: Corrections become rules](0123-learning-from-corrections.md)
 - [ADR-0124: Spending, budgets, recurring costs and contracts](0124-spending-budgets-and-contracts.md)
 - [ADR-0125: Settings in one list, jobs with a history, alerts that explain themselves](0125-settings-jobs-and-alerts.md)
+- [ADR-0126: Expected income is an object of its own](0126-expected-income.md)
+- [ADR-0127: The estimate, and the outlook from salary to salary](0127-estimate-and-outlook-from-salary-to-salary.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

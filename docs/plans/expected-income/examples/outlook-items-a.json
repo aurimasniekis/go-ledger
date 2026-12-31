@@ -1,0 +1,391 @@
+{
+  "as_of": "2027-01-11",
+  "through": "2027-01",
+  "totals": [
+    {
+      "currency": "EUR",
+      "state": "overdue",
+      "count": 1,
+      "amount": {
+        "amount": "30.00",
+        "currency": "EUR"
+      }
+    },
+    {
+      "currency": "EUR",
+      "state": "upcoming",
+      "count": 5,
+      "amount": {
+        "amount": "1140.00",
+        "currency": "EUR"
+      }
+    }
+  ],
+  "items": [
+    {
+      "occurrence_id": "01JZEX00000000000000000200",
+      "commitment_id": "01JZEX00000000000000000100",
+      "name": "Phone",
+      "kind": "subscription",
+      "due_date": "2027-01-08",
+      "state": "overdue",
+      "planned_date": null,
+      "plan_missed": false,
+      "planned_fees": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "amount": {
+        "amount": "30.00",
+        "currency": "EUR"
+      },
+      "paid": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "outstanding": {
+        "amount": "30.00",
+        "currency": "EUR"
+      },
+      "payments": [],
+      "last_payments": [
+        {
+          "date": "2026-12-08",
+          "amount": {
+            "amount": "30.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        },
+        {
+          "date": "2026-11-08",
+          "amount": {
+            "amount": "30.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        }
+      ],
+      "last_account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      }
+    },
+    {
+      "occurrence_id": "01JZEX00000000000000000201",
+      "commitment_id": "01JZEX00000000000000000101",
+      "name": "Electricity",
+      "kind": "service",
+      "due_date": "2027-01-13",
+      "state": "upcoming",
+      "planned_date": null,
+      "plan_missed": false,
+      "planned_fees": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "amount": {
+        "amount": "90.00",
+        "currency": "EUR"
+      },
+      "paid": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "outstanding": {
+        "amount": "90.00",
+        "currency": "EUR"
+      },
+      "payments": [
+        {
+          "state": "suggested",
+          "kind": "bank_transaction",
+          "id": "01JZEX00000000000000000300",
+          "date": "2027-01-11",
+          "amount": {
+            "amount": "88.40",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          },
+          "text": "BRIGHTGRID 01/2027"
+        }
+      ],
+      "last_payments": [
+        {
+          "date": "2026-12-13",
+          "amount": {
+            "amount": "90.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        },
+        {
+          "date": "2026-11-13",
+          "amount": {
+            "amount": "90.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        }
+      ],
+      "last_account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      }
+    },
+    {
+      "occurrence_id": "01JZEX00000000000000000202",
+      "commitment_id": "01JZEX00000000000000000102",
+      "name": "Rent",
+      "kind": "service",
+      "due_date": "2027-01-18",
+      "state": "upcoming",
+      "planned_date": null,
+      "plan_missed": false,
+      "planned_fees": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "amount": {
+        "amount": "850.00",
+        "currency": "EUR"
+      },
+      "paid": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "outstanding": {
+        "amount": "850.00",
+        "currency": "EUR"
+      },
+      "payments": [],
+      "last_payments": [
+        {
+          "date": "2026-12-18",
+          "amount": {
+            "amount": "850.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        },
+        {
+          "date": "2026-11-18",
+          "amount": {
+            "amount": "850.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        }
+      ],
+      "last_account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      }
+    },
+    {
+      "occurrence_id": "01JZEX00000000000000000203",
+      "commitment_id": "01JZEX00000000000000000103",
+      "name": "Internet",
+      "kind": "service",
+      "due_date": "2027-01-25",
+      "state": "upcoming",
+      "planned_date": null,
+      "plan_missed": false,
+      "planned_fees": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "amount": {
+        "amount": "35.00",
+        "currency": "EUR"
+      },
+      "paid": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "outstanding": {
+        "amount": "35.00",
+        "currency": "EUR"
+      },
+      "payments": [],
+      "last_payments": [
+        {
+          "date": "2026-12-25",
+          "amount": {
+            "amount": "35.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        },
+        {
+          "date": "2026-11-25",
+          "amount": {
+            "amount": "35.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        }
+      ],
+      "last_account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      }
+    },
+    {
+      "occurrence_id": "01JZEX00000000000000000204",
+      "commitment_id": "01JZEX00000000000000000104",
+      "name": "Gym",
+      "kind": "subscription",
+      "due_date": "2027-01-30",
+      "state": "upcoming",
+      "planned_date": null,
+      "plan_missed": false,
+      "planned_fees": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "amount": {
+        "amount": "45.00",
+        "currency": "EUR"
+      },
+      "paid": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "outstanding": {
+        "amount": "45.00",
+        "currency": "EUR"
+      },
+      "payments": [],
+      "last_payments": [
+        {
+          "date": "2026-12-30",
+          "amount": {
+            "amount": "45.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        },
+        {
+          "date": "2026-11-30",
+          "amount": {
+            "amount": "45.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        }
+      ],
+      "last_account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      }
+    },
+    {
+      "occurrence_id": "01JZEX00000000000000000205",
+      "commitment_id": "01JZEX00000000000000000105",
+      "name": "Insurance",
+      "kind": "service",
+      "due_date": "2027-01-31",
+      "state": "upcoming",
+      "planned_date": null,
+      "plan_missed": false,
+      "planned_fees": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "amount": {
+        "amount": "120.00",
+        "currency": "EUR"
+      },
+      "paid": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "outstanding": {
+        "amount": "120.00",
+        "currency": "EUR"
+      },
+      "payments": [],
+      "last_payments": [
+        {
+          "date": "2026-12-30",
+          "amount": {
+            "amount": "120.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        },
+        {
+          "date": "2026-11-30",
+          "amount": {
+            "amount": "120.00",
+            "currency": "EUR"
+          },
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        }
+      ],
+      "last_account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      }
+    }
+  ]
+}

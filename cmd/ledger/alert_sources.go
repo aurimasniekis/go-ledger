@@ -10,6 +10,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
+	"github.com/aurimasniekis/go-ledger/internal/domain/income"
 	"github.com/aurimasniekis/go-ledger/internal/domain/outlook"
 	"github.com/aurimasniekis/go-ledger/internal/jobs"
 	alertstore "github.com/aurimasniekis/go-ledger/internal/store/alerts"
@@ -114,6 +115,29 @@ func (a alertPayments) Since(ctx context.Context, from calendar.Date) ([]alerts.
 		out = append(out, alerts.Payment{TransactionID: string(r.ID), MerchantID: shop, Date: r.Date, Amount: r.Amount.Neg()})
 	}
 	slices.SortFunc(out, func(x, y alerts.Payment) int { return strings.Compare(x.TransactionID, y.TransactionID) })
+	return out, nil
+}
+
+// alertIncomes reads the days of expected income as the estimate sees them,
+// with the certain links of the moment. It stores nothing.
+type alertIncomes struct{ svc *income.Service }
+
+func (a alertIncomes) Days(ctx context.Context, from, today calendar.Date) ([]alerts.IncomeDay, error) {
+	run := *a.svc
+	run.Today = func() (calendar.Date, error) { return today, nil }
+	snap, err := run.Snapshot(ctx, from, today)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]alerts.IncomeDay, 0, len(snap.Days))
+	for _, d := range snap.Days {
+		of := snap.Incomes[d.IncomeID]
+		end := of.End
+		out = append(out, alerts.IncomeDay{IncomeID: d.IncomeID, Scheduled: d.Scheduled, Expected: d.Expected, Amount: d.Amount, Now: of.Amount,
+			Arrived: d.Arrived(), Missing: d.Remaining(), Done: d.Done(), Skipped: d.Decision == income.Skipped,
+			Question: slices.ContainsFunc(d.Questions, func(q income.Question) bool { return !q.Pending }),
+			Checked:  snap.Checked(d.AccountID), Ended: !end.IsZero() && end.Before(today)})
+	}
 	return out, nil
 }
 

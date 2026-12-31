@@ -8,6 +8,7 @@ import { MenuRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Section, cardLinkClass } from '@/components/card'
 import { Money } from '@/components/money'
+import { Caveat } from '@/components/caveat'
 import { StatusPill } from '@/components/chips'
 import { ProgressSplit } from '@/components/progress-split'
 import { EmptyState, FailedState } from '@/components/state-panels'
@@ -36,6 +37,8 @@ export interface CommitmentsCardProps {
   online: boolean
   onRecord: (item: MonthItem, trigger: HTMLElement | null) => void
   className?: string
+  /** Says the caveat here, when the outlook's comparison is not on the page to say it. */
+  caveat?: boolean
 }
 
 /**
@@ -198,6 +201,7 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
           />
         </div>
       </div>
+      {p.caveat && <Caveat />}
     </Section>
   )
 }

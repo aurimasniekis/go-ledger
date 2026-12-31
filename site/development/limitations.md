@@ -9,6 +9,10 @@ Ledger lists what it does not do and what is undecided, rather than hiding it. T
 - **The "needs review" state is reserved, not built.** Ambiguous matches use the existing badges; a dedicated visual state for them does not exist yet ([design system](https://github.com/aurimasniekis/go-ledger/blob/main/docs/design-system.md)).
 - **Duplicate payments** (one bill paid twice) are not detected beyond the ambiguity and overpayment checks. Reversal and split transactions have no model beyond one-to-one matching.
 - **The outlook is not advice.** It compares balances with recorded commitments only. Balances can be stale and unrecorded commitments are not counted.
+- **The estimate leaves out everyday spending.** It is worked out from recorded commitments and expected income only, so the real balance will be lower. It is not a forecast of spending. Budgets are not taken off, a bucket has no estimate, and money still pending at the bank is not counted.
+- **Expected income has no days before it was recorded**, so earlier salaries are not linked to it. Public holidays are not known.
+- **Changing a salary between monthly and weekly can leave one expected day too many or too few** near the change, and **the last salary of an income that ends on that same day is never reported late**. The other limits of expected income are in [operations](https://aurimasniekis.github.io/go-ledger/operators/operations).
+- **A contract has no minimum term and no notice period**, and a service without an end has no contract kind of its own. Ledger cannot remind you of the last day to give notice.
 
 ## Banks and external services
 
@@ -31,14 +35,14 @@ Ledger lists what it does not do and what is undecided, rather than hiding it. T
 
 ## Delivery
 
-- Releases 0.1.0 to 0.1.8 are published on GitHub (archives, checksums and SBOMs) and as container images on Docker Hub; 0.1.8 is the current published release. Releases 0.1.0 to 0.1.8 are **not signed or attested**. The Terraform provider has a **signed** v0.1.3 GitHub release, but its listing on the Terraform Registry is **not done yet**, so `terraform init` cannot fetch it from the Registry.
-- The Terraform provider cannot manage bank connections, matches, merchant merges, sessions or two-factor set-up. Each exception has its reason in the provider's coverage inventory.
+- Releases 0.1.0 to 0.1.8 are published on GitHub (archives, checksums and SBOMs) and as container images on Docker Hub; 0.1.8 is the current published release; 0.1.9 is being prepared and is not published yet. Releases 0.1.0 to 0.1.8 are **not signed or attested**. The Terraform provider has a **signed** v0.1.3 GitHub release, but its listing on the Terraform Registry is **not done yet**, so `terraform init` cannot fetch it from the Registry.
+- The Terraform provider cannot manage bank connections, matches, merchant merges, sessions or two-factor set-up. Each of these exceptions has its reason in the provider's coverage inventory. The Terraform provider up to 0.1.3 cannot manage expected income or which salary pays what; the next version will.
 - The presets named in the original brief were available as titles only. Whether the build meets their original texts is unknown.
 - Still-open product decisions: whether Ledger stays single-person in practice, retention and split transactions, currencies and rounding, the rate provider, and the detailed requirements behind some named presets.
 
 ## Not verified
 
-The verification report covers 0.1.0; there is no separate verification record for 0.1.1, 0.1.2, 0.1.3, 0.1.4, 0.1.5, 0.1.6, 0.1.7 or 0.1.8. The 0.1.0 release was checked offline: with fixtures, test doubles, a simulated bank and the end-to-end suite against the real binary. These were **not** checked, and nothing here is inferred from the checks that were run ([verification report](https://github.com/aurimasniekis/go-ledger/blob/main/docs/verification-report.md) §3):
+The verification report covers 0.1.0; there is no separate verification record for 0.1.1, 0.1.2, 0.1.3, 0.1.4, 0.1.5, 0.1.6, 0.1.7 or 0.1.8, or for 0.1.9, which is being prepared. The 0.1.0 release was checked offline: with fixtures, test doubles, a simulated bank and the end-to-end suite against the real binary. These were **not** checked, and nothing here is inferred from the checks that were run ([verification report](https://github.com/aurimasniekis/go-ledger/blob/main/docs/verification-report.md) §3):
 
 - **Live Enable Banking** in either mode, and the "Restriction of Use" section of its terms.
 - **Live decision providers** (OpenAI, OpenRouter, Anthropic, TypeSafe): answer quality, rate limits and retention.

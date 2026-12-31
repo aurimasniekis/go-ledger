@@ -115,6 +115,37 @@ type FailingJob struct {
 	Since string
 }
 
+// IncomeDay is one day of an expected income as it stands.
+type IncomeDay struct {
+	IncomeID string
+	// Scheduled names the day; Expected is the day it was to come.
+	Scheduled calendar.Date
+	Expected  calendar.Date
+	Amount    money.Money
+	// Now is what the income is expected with at present: for a part of a split
+	// salary the present amount of the part.
+	Now money.Money
+	// Arrived is what counts of the linked payments, Missing what is still
+	// expected (zero when the day is done).
+	Arrived money.Money
+	Missing money.Money
+	// Done: nothing more is expected. Skipped: it does not come this time.
+	Done    bool
+	Skipped bool
+	// Question: a booked transaction waits for the person's answer.
+	Question bool
+	// Checked is the day the income's account was last read; zero when never.
+	Checked calendar.Date
+	// Ended: the income's last day is past.
+	Ended bool
+}
+
+// Incomes reads the days of expected income from from through today, by
+// income and then by day, storing nothing.
+type Incomes interface {
+	Days(ctx context.Context, from, today calendar.Date) ([]IncomeDay, error)
+}
+
 // Jobs reads the jobs that failed at least times in a row.
 type Jobs interface {
 	Failing(ctx context.Context, times int) ([]FailingJob, error)

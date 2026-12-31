@@ -3,6 +3,8 @@ export const BANK_PORT: number
 export const DEFERRAL_LEDGER_PORT: number
 export const DEFERRAL_BANK_PORT: number
 export const SPENDING_LEDGER_PORT: number
+export const INCOME_LEDGER_PORT: number
+export function incomeDates(now?: Date): { today: string; day: (n: number) => string; monthly: string[]; next: string }
 export const COMMITMENTS_LEDGER_PORT: number
 export const COMMITMENTS_BANK_PORT: number
 export const A11Y_LEDGER_PORT: number

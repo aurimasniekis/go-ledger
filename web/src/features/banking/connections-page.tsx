@@ -143,6 +143,7 @@ export function ConnectionsPage() {
   // answer is there, so they are dropped: Home, Accounts and Outlook show that they are loading.
   const dropBankData = () => {
     void qc.resetQueries({ queryKey: ['outlook'] })
+    void qc.resetQueries({ queryKey: ['estimate'] })
     void qc.resetQueries({ queryKey: bankDataKey })
   }
   // An older list (its reload failed) keeps the notice; a bank that is deleted or connected again takes it away.

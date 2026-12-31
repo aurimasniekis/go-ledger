@@ -1,0 +1,32 @@
+{
+  "name": "Salary C",
+  "amount": {
+    "amount": "2500.00",
+    "currency": "EUR"
+  },
+  "amount_kind": "exact",
+  "account_id": "01JZEX00000000000000000001",
+  "start_date": "2027-01-01",
+  "payer_key": "harbour college",
+  "parts": [
+    {
+      "share": "percent",
+      "percent": "40",
+      "schedule": {
+        "kind": "day_of_month",
+        "every": 1,
+        "day": 15,
+        "weekend": "before"
+      }
+    },
+    {
+      "share": "rest",
+      "schedule": {
+        "kind": "last_working_day",
+        "every": 1,
+        "day": null,
+        "weekend": "same"
+      }
+    }
+  ]
+}

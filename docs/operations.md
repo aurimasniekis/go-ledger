@@ -2,7 +2,7 @@
 
 How Ledger behaves when its data is old, when something it depends on is down, and what to watch. It is for the person running `ledger serve`. Every key, endpoint and metric below is taken from the code; where something could not be confirmed from the code it is marked **unverified**. Defaults are the ones in [`config.example.yaml`](../config.example.yaml), which is generated from the configuration definition; a test compares the defaults in the page's `| key | default |` tables with that definition.
 
-**Ledger never tells you money is safe to spend.** The month view shows what is paid, upcoming and overdue among the commitments you recorded. The outlook compares recorded commitments still due with the bank balances Ledger last fetched. Both are only as good as their freshness, which is why every figure carries it. Neither is advice or a guarantee.
+**Ledger never tells you money is safe to spend.** The month view shows what is paid, upcoming and overdue among the commitments you recorded. The outlook compares recorded commitments still due with the bank balances Ledger last fetched. The estimate adds the income you expect and follows both day by day; everyday spending is not in it, and it is not a forecast of spending. All are only as good as their freshness, which is why every figure carries it. Neither is advice or a guarantee.
 
 Related pages: [configuration and runtime settings](settings.md), [backup and restore](backup-restore.md), [demo data](demo-data.md), [Enable Banking setup](enable-banking.md), [Pulse events](events.md), [authentication](auth.md), [release](release.md), [MCP](mcp.md), [TypeSafe](typesafe.md). Background: ADR [0009](decisions/0009-metrics-and-health.md) (metrics and health), [0028](decisions/0028-background-refresh-scheduler.md) (scheduler), [0048](decisions/0048-rates-api-ui-metrics-readiness.md) (rates), [0055](decisions/0055-bank-refresh-request-cooldown.md) (refresh cooldown), [0060](decisions/0060-decision-provider-layer.md) (decision providers), [0078](decisions/0078-typesafe-matcher-assist.md) (matching assist).
 
@@ -20,7 +20,7 @@ Everything Ledger shows comes from its own SQLite database. Bank data, exchange 
 | Decision providers and decision tasks (optional; OpenRouter, OpenAI, Anthropic, TypeSafe) | A task that is off, has no recorded consent, has reached its monthly cap, timed out or hit a provider outage makes no suggestion and changes nothing. A settings write that could not rebuild a component reports `apply_state: failed` with a code; a stored key that does not open under the current key-encryption key is `unreadable` | `GET /api/v1/decision-providers`, `/decision-tasks`, `/decision-consents`, and the settings groups (`apply_state`); `ledger_decision_questions_total{task,outcome}` (outcomes `asked`, `skipped`, `failed`); a startup warning when a stored key cannot be opened | Re-enter the key, reseal or reset it (see settings.md), raise or wait out `monthly_requests`, or leave the task off. Suggestions are never needed for anything else to work |
 | Matching assist (optional, only with a TypeSafe `payment_matching` task) | Asked in the background after a matching run has written everything. Timeout, rate limit, unavailable, rejected key, exhausted budget, no consent, disabled or error stop that pass for the run; the groups that hit a transient outage wait in an in-memory queue (100 groups, 3 attempts each), which a restart forgets | Log line per stopped pass with a closed reason code, never content; the same `ledger_decision_questions_total` with `task="payment_matching"`. In the match review screen a model suggestion keeps the engine's reason and appends the model marker | Nothing is needed: a rule-created suggestion stays in the review queue, and a model answer is never confirmed automatically. Details in ADR-0078 |
 | Pulse event outbox (optional) | Events are `pending`, `published` or `failed`. With publishing off nothing is recorded. A bad credential, unreachable server or missing grant leaves events pending and retried for up to 24 hours, then `failed` | `ledger_events_pending`, `ledger_events_published_total`, `ledger_events_failed_total`, `ledger_events_retries_total`, `ledger_events_duplicate_total`, `ledger_pulse_connected`; logs with `job=outbox-publisher` and `job=outbox-retention`; the `pulse` settings group reports why publishing did not start | Fix the URL or credentials (applied live through the `pulse` settings group), or leave publishing off. Details in events.md |
-| Alerts | Detectors run on `alerts.interval` (default `1h`) and after a bank refresh that stored something | `GET /api/v1/alerts`; in-app only unless `alerts.channels` lists `pulse` | Dismiss, or fix the cause (reconnect, a missing payment) |
+| Alerts | Detectors run on `alerts.interval` (default `1h`) and after a bank refresh that stored something | `GET /api/v1/alerts`; in-app only unless `alerts.channels` lists `pulse` | Dismiss, or fix the cause (reconnect, a missing payment or income) |
 
 ### The bank data as a whole
 
@@ -44,6 +44,34 @@ The shared UI states (loading, empty, failed, disconnected, stale) are listed in
 - **never_refreshed**: no refresh of the account has succeeded yet.
 
 A stale or failed bank never fails `/readyz`.
+
+## Expected income and the estimate
+
+An **expected income** is what you say will come in: a name, an amount (`exact` or `about`), a currency, the account and a schedule ([ADR-0126](decisions/0126-expected-income.md)). It is never a commitment, and it never changes a bank fact. A booked incoming payment that certainly is it (same account and currency, at most 3 days away, the amount, and the payer where that is known) is linked by the same job that matches payments; anything less certain is asked. You can always link, refuse, take back, close a day ("that is all of it") or skip it.
+
+The **estimate** ([ADR-0127](decisions/0127-estimate-and-outlook-from-salary-to-salary.md)) starts from the balances the outlook counts, adds what the bank booked after each balance, and moves day by day by expected income and unpaid commitments, per currency, never adding currencies together. It always carries its sentence: "An estimate from recorded income and commitments. Everyday spending is not in it, and it is not money that is safe to spend." In each currency the end is the start plus income, less payments, plus `booked_ahead_in`, less `booked_ahead_out` (what the bank booked with a date still to come). The lowest point is the first day with the lowest end, or today with the start when no day ends below it, so it is never above what is there now. The currency's lowest point counts today's start this way; the lowest of the first stretch does not.
+
+| State of an expected day | Meaning | In the estimate |
+| --- | --- | --- |
+| `expected` | to come, or at most 3 days past | counted (a late one on the last of the 3 days) |
+| `late` | more than 3 days past and the account was read after that | not counted |
+| `not_checked` | more than 3 days past, but the account was not read since | not counted, and never called late: refresh the bank |
+| `arrived`, `skipped` | done | nothing more is added |
+
+Where to use it: `ledger incomes` (`list`, `get`, `create`, `set`, `delete`, `days`, `decide`, `link`, `unlink`, `offers`), `ledger income-splits` (`list`, `get`, `create`, `set`, `delete`, `amounts`), `ledger estimate`, `ledger outlook items`, and `ledger commitments paid-from` and `ledger occurrences paid-from` (which salary pays what: a grouping that moves no date). The same operations are [MCP tools](mcp.md) and routes of the Management API. Income needs the `income:read` and `income:write` grants, which only administrators have; the estimate also needs `commitments:read`, its balances `connections:read`, and the offers `banking:read`.
+
+Two alerts, both on by default and one per expected day: `income_late` ("Salary is late", more than 3 days past, `alerts.kinds.income_late.days`, 1 to 30) and `income_different` ("Income differs", a complete day more than 10 % above or below, `alerts.kinds.income_different.percent`, 1 to 100). A day whose account was not read since gets no late alert, nor does one with a booked payment waiting for your answer (only a booked one holds "Salary is late" back). A last salary whose end date is its own day is never reported late. "Income differs" also goes away when the income is now expected with what arrived; the past day keeps its amount. Without `income:read` an alert shows neither the name nor the amount.
+
+A salary paid in 2 to 4 parts a month is entered once, as the whole and its parts (`ledger income-splits`); each part is an expected income of its own, and the salary is changed and deleted as one. After a change in the middle of a month, no money is expected again that a day already stands for: an open day can be expected with less than its part, or not be there, and its amount is worked out on every read. The alerts use that amount.
+
+Limits to know:
+
+- Public holidays are not known. Working days are Monday to Friday; a payment a few days early or late is still recognised or asked about.
+- A payment you recorded by hand that the bank also books is subtracted twice until the two are matched: the estimate errs low.
+- At most 4 offers are made for one payer, from its latest 200 payments, before those of one split salary are put together.
+- After a split salary changes in the middle of a month, three cases err low for that month only: a part added on its own day or up to 3 days after it is not expected while the rest is already lower; a larger amount for a part that is waiting or came is not made up; and the days in the old currency are not subtracted after a change of currency. If you put the rest on a part that already came this month instead of removing that part, the rest is expected from the next month.
+- One income does not turn into a split one: end the old income and add the split salary with a start after that end.
+- Changing an income between monthly and weekly can leave one expected day too many or too few near the change. Look at the next days after such a change, and mark a wrong one as not expected (`ledger incomes decide <id> <date> --decision skipped`).
 
 ## Readiness and liveness
 
@@ -183,7 +211,7 @@ the server again. Three rules apply to every recipe:
 
 ### Containers
 
-The examples use the image `docker.io/aurimasniekis/ledger:0.1.8` and a named volume `ledger-data` mounted at `/data`,
+The examples use the image `docker.io/aurimasniekis/ledger:0.1.9` and a named volume `ledger-data` mounted at `/data`,
 with the key file from [install](https://aurimasniekis.github.io/go-ledger/guide/install). Use the names from your own `docker run`.
 
 **Limits for the container.** With the assistant on ([ADR-0122](decisions/0122-assistant.md)), Ledger starts Claude Code as a
@@ -208,7 +236,7 @@ printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.8 \
+  docker.io/aurimasniekis/ledger:0.1.9 \
   auth set-password --create administrator alice
 unset PASSWORD
 docker run -d --name ledger \
@@ -217,7 +245,7 @@ docker run -d --name ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.8
+  docker.io/aurimasniekis/ledger:0.1.9
 ```
 
 **Later host commands** (break-glass, a token, settings): stop the server, run the one-shot against its volumes, then start it.
@@ -228,7 +256,7 @@ docker stop -t 60 ledger
 docker run --rm -i --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.8 \
+  docker.io/aurimasniekis/ledger:0.1.9 \
   auth reset-2fa alice
 docker start ledger
 ```
@@ -240,7 +268,7 @@ docker stop -t 60 ledger
 docker run --rm --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.8 \
+  docker.io/aurimasniekis/ledger:0.1.9 \
   token create --grant commitments:read --expires 2160h alice | your-secret-store put ledger-token
 docker start ledger
 ```
@@ -256,7 +284,7 @@ The same recipes with Docker Compose. The service is named `ledger`; this `compo
 ```yaml
 services:
   ledger:
-    image: docker.io/aurimasniekis/ledger:0.1.8
+    image: docker.io/aurimasniekis/ledger:0.1.9
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

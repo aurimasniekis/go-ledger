@@ -50,10 +50,11 @@ const YOURS: Row[] = [
   ['bucket_members', 'Accounts in your buckets'],
   ['transaction_details', 'Names and details you set'],
   ['account_purposes', 'Account purposes you chose'],
+  ['income_links', 'Answers about your expected income'],
 ]
 const FOLDED = [...FROM_BANK, ...WORKED_OUT].map(([k]) => k)
 /** Every count the sheet shows; the API's others are part of these. */
-const SHOWN: Key[] = ['accounts', 'transactions', ...FOLDED, ...YOURS.map(([k]) => k), 'paid_evidence', 'other_history', 'closed_suggestions', 'suggestions_superseded', 'alerts_resolved']
+const SHOWN: Key[] = ['accounts', 'transactions', ...FOLDED, ...YOURS.map(([k]) => k), 'paid_evidence', 'other_history', 'closed_suggestions', 'suggestions_superseded', 'alerts_resolved', 'income_arrivals', 'incomes_without_account']
 
 const many = (n: number, one: string, more = one + 's') => formatCount(n) + ' ' + (n === 1 ? one : more)
 /** The counts now, and the ones the person had read before when they differ. */
@@ -168,7 +169,7 @@ const List = ({ title, icon: Icon, items }: { title: string; icon: LucideIcon; i
   )
 
 function changes(f: Figures, done?: boolean): Item[] {
-  const { paid_evidence: paid, transactions, suggestions_superseded: suggestions, alerts_resolved: alerts } = f.c
+  const { paid_evidence: paid, transactions, suggestions_superseded: suggestions, alerts_resolved: alerts, income_arrivals: arrivals, incomes_without_account: incomes } = f.c
   const closed = [suggestions > 0 && many(suggestions, 'open suggestion'), alerts > 0 && many(alerts, 'open alert')].filter(Boolean)
   const out: Item[] = []
   if (paid > 0)
@@ -180,6 +181,21 @@ function changes(f: Figures, done?: boolean): Item[] {
       (paid === 1 ? 'It' : 'They') + ' can no longer be corrected or undone.',
     ])
   else if (moved(f, 'paid_evidence')) out.push([<>No payment is locked<Was k="paid_evidence" f={f} /></>])
+  if (incomes > 0 || moved(f, 'incomes_without_account'))
+    out.push([
+      <>
+        {incomes === 0 ? 'No expected income loses its account' : many(incomes, 'expected income') + (incomes === 1 ? ' loses its account' : ' lose their account')}
+        <Was k="incomes_without_account" f={f} />
+      </>,
+      incomes > 0 && `No outlook counts ${incomes === 1 ? 'it' : 'them'} until you choose another account.`,
+    ])
+  if (arrivals > 0 || moved(f, 'income_arrivals'))
+    out.push([
+      <>
+        {arrivals === 0 ? 'No arrival of expected income changes' : many(arrivals, 'arrival') + ' of expected income ' + (arrivals === 1 ? 'keeps' : 'keep') + ' only amount, currency and date'}
+        <Was k="income_arrivals" f={f} />
+      </>,
+    ])
   if (transactions > 0) out.push(['Cash flow, this month included', `It is worked out from stored transactions, so its figures ${done ? 'changed' : 'change'}.`])
   if (closed.length > 0 || moved(f, 'suggestions_superseded') || moved(f, 'alerts_resolved'))
     out.push([
