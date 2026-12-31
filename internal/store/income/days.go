@@ -39,7 +39,7 @@ func (s *Store) changeDay(ctx context.Context, id string, scheduled calendar.Dat
 		}
 		c := change{income: i}
 		var version int64
-		err = tx.QueryRowContext(ctx, "SELECT id, coalesce(decision, ''), version FROM expected_income_days WHERE income_id = ? AND scheduled_date = ?", id, sqlvalue.Date{Date: scheduled}).Scan(&c.day, &c.decision, &version)
+		err = tx.QueryRowContext(ctx, "SELECT id, coalesce(decision, ''), version FROM expected_income_days WHERE income_id = ? AND scheduled_date = ? AND void = 0", id, sqlvalue.Date{Date: scheduled}).Scan(&c.day, &c.decision, &version)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			d, err := s.day(ctx, tx, i, scheduled)
@@ -279,7 +279,7 @@ func (s *Store) LinkCertain(ctx context.Context, links []income.Link) (int, erro
 func (s *Store) linkCertain(ctx context.Context, tx *sql.Tx, l income.Link, now time.Time) (bool, error) {
 	var day string
 	var cur sqlvalue.Currency
-	err := tx.QueryRowContext(ctx, "SELECT d.id, d.currency FROM expected_income_days d WHERE d.income_id = ?1 AND d.scheduled_date = ?2 AND d.decision IS NULL"+
+	err := tx.QueryRowContext(ctx, "SELECT d.id, d.currency FROM expected_income_days d WHERE d.income_id = ?1 AND d.scheduled_date = ?2 AND d.decision IS NULL AND d.void = 0"+
 		" AND NOT EXISTS (SELECT 1 FROM expected_income_arrivals a WHERE a.day_id = d.id AND a.transaction_id = ?3)", l.IncomeID, sqlvalue.Date{Date: l.Scheduled}, l.TransactionID).Scan(&day, &cur)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -432,7 +432,7 @@ func (s *Store) tryOccurrence(ctx context.Context, tx *sql.Tx, occurrenceID, inc
 		return out, err
 	}
 	var stored bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM expected_income_days WHERE income_id = ? AND scheduled_date = ?)", incomeID, sqlvalue.Date{Date: scheduled}).Scan(&stored); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM expected_income_days WHERE income_id = ? AND scheduled_date = ? AND void = 0)", incomeID, sqlvalue.Date{Date: scheduled}).Scan(&stored); err != nil {
 		return out, err
 	}
 	if !stored {

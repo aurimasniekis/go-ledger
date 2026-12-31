@@ -216,12 +216,44 @@ func (s *Store) UpdateSplit(ctx context.Context, actor audit.Actor, id string, e
 				}
 			}
 		}
-		if out, _, err = s.split(ctx, tx, id); err != nil {
+		if out, incomes, err = s.split(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := s.fit(ctx, tx, out, incomes, today, now); err != nil {
 			return err
 		}
 		return s.event(ctx, tx, audit.ExpectedIncomeSplitUpdated, actor, income.SplitTargetType, id, now, map[string]string{"fields": changedSplit(old, out)})
 	})
 	return out, err
+}
+
+// fit applies [income.Split.Fit] to the days of a changed salary.
+func (s *Store) fit(ctx context.Context, tx *sql.Tx, sp income.Split, incomes map[string]income.Income, today calendar.Date, now time.Time) error {
+	of, stored := map[string]income.Income{}, map[string][]income.Day{}
+	for id, i := range incomes {
+		if i.Split == nil || i.Split.SplitID != sp.ID {
+			continue
+		}
+		days, err := s.storedDays(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		of[id], stored[id] = i, days
+	}
+	for _, d := range sp.Fit(of, stored, today) {
+		if _, err := s.insertDay(ctx, tx, of[d.IncomeID], d.Scheduled, now); err != nil {
+			return err
+		}
+		// A day that is not needed keeps the amount of its part.
+		set, args := "void = 1", []any{store.Timestamp{Time: now}, d.IncomeID, sqlvalue.Date{Date: d.Scheduled.Scheduled}}
+		if d.Amount.Sign() > 0 {
+			set, args = "amount = ?4", append(args, sqlvalue.Amount{Decimal: d.Amount.Amount()})
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE expected_income_days SET "+set+", updated_at = ?1, version = version + 1 WHERE income_id = ?2 AND scheduled_date = ?3", args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // endPart ends an income the salary no longer has with the last day it was

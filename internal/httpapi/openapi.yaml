@@ -9995,7 +9995,11 @@ paths:
         One change of all its parts. As for one income, it changes only days after today
         without an arrival and without a decision. With a new amount the percentages and the rest are
         calculated again. parts replaces the whole list: a part with an income_id is that part,
-        one without takes the part at its place unless another names it, and is new otherwise.
+        one without is the part with its day, else the part at its place, unless another is
+        that one, and is new otherwise. Money a day that stays already stands for is not
+        expected again: a part has at most one day in a month, and the days still open in a
+        month with such days come to at most the whole less what those were expected with.
+        So such a day can have less than its part, or not be there at all.
         A part left out ends: its past and its links stay, and naming it again brings it back,
         so the parts of before undo a change. Audited (expected_income_split.updated).
       tags: [income]

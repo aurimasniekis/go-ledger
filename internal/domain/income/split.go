@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 )
@@ -202,8 +203,9 @@ func (f SplitFields) Incomes() []Fields {
 }
 
 // Place says which income of the salary each new part is (ADR-0126 point 10):
-// the one it names, a present or a former part; without a name the part at its
-// place, unless another names that one; else none, and it is new.
+// the one it names, a present or a former part; without a name the part with its
+// day, else the part at its place, unless another is that one; else none, and it
+// is new.
 func (s Split) Place(parts []Part) ([]Part, []commitments.FieldError) {
 	var errs []commitments.FieldError
 	out, named := slices.Clone(parts), map[string]bool{}
@@ -218,11 +220,88 @@ func (s Split) Place(parts []Part) ([]Part, []commitments.FieldError) {
 		named[p.IncomeID] = true
 	}
 	for i := range out {
+		if out[i].IncomeID != "" {
+			continue
+		}
+		for _, o := range s.Parts {
+			if !named[o.IncomeID] && o.Schedule == out[i].Schedule {
+				out[i].IncomeID, named[o.IncomeID] = o.IncomeID, true
+				break
+			}
+		}
+	}
+	for i := range out {
 		if out[i].IncomeID == "" && i < len(s.Parts) && !named[s.Parts[i].IncomeID] {
 			out[i].IncomeID = s.Parts[i].IncomeID
 		}
 	}
 	return out, errs
+}
+
+// Fitted is what a day still to come is expected with after a change.
+type Fitted struct {
+	IncomeID  string
+	Scheduled ScheduledDay
+	// Amount is zero when the day is not needed.
+	Amount money.Money
+}
+
+// Fit works out which days after today are expected with less than their part,
+// so that a change in the middle of a month never expects money again that a
+// kept day stands for (ADR-0126 point 10). In a month with kept days, the open
+// ones come to at most the whole less what the kept ones were expected with,
+// whatever arrived for them. The first parts are served first: the last is the
+// rest. A late day stands for nothing, as in [Upcoming], and neither does one in
+// another currency. The incomes are the present and the former parts, already
+// changed, with their stored days.
+func (s Split) Fit(incomes map[string]Income, stored map[string][]Day, today calendar.Date) []Fitted {
+	left := map[calendar.YearMonth]money.Money{}
+	for id := range incomes {
+		for _, d := range stored[id] {
+			if d.Void || d.Amount.Currency() != s.Amount.Currency() || !d.settled() && (d.Expected.After(today) || !d.waits(today)) {
+				continue
+			}
+			m := d.Scheduled.YearMonth()
+			if _, ok := left[m]; !ok {
+				left[m] = s.Amount
+			}
+			// One currency: Sub cannot fail.
+			left[m], _ = left[m].Sub(d.Amount)
+		}
+	}
+	none, _ := s.Amount.Sub(s.Amount)
+	var out []Fitted
+	for m, rest := range left {
+		for _, p := range s.Parts {
+			i := incomes[p.IncomeID]
+			var open []ScheduledDay
+			for _, d := range stored[i.ID] {
+				if !d.settled() && d.Expected.After(today) {
+					open = append(open, ScheduledDay{Scheduled: d.Scheduled, Expected: d.Expected})
+				}
+			}
+			// The weekend rule moves a day by at most two.
+			first := m.First()
+			open = append(open, Upcoming(i, stored[i.ID], shift(today, 1), shift(first, 33))...)
+			for _, d := range open {
+				if d.Scheduled.YearMonth() != m {
+					continue
+				}
+				after, _ := rest.Sub(i.Amount)
+				switch {
+				case after.Sign() >= 0:
+					rest = after
+					continue
+				case rest.Sign() > 0:
+					out = append(out, Fitted{IncomeID: i.ID, Scheduled: d, Amount: rest})
+				default:
+					out = append(out, Fitted{IncomeID: i.ID, Scheduled: d, Amount: none})
+				}
+				rest = none
+			}
+		}
+	}
+	return out
 }
 
 // Combine puts the offers of one payer that come every month on different days

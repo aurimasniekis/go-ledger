@@ -224,6 +224,21 @@ working day) and an amount or a percentage of the whole; the last part is the re
   refused, by the API and by the database. An answer about a day (arrived, "that is all of it", skipped) belongs to the part.
 - **A change** keeps every day up to today, and later days with an arrival or an answer, as they were. A part taken away
   ends and keeps its past; sending the parts of before brings it back, with its "Paid from".
+- **Changed in the middle of a month**, no money is expected again that a day already stands for. Point 3 holds for each part:
+  its day that came or was answered gets no second one that month. And the parts still open that month come to at most the
+  whole less what the days that stay were **expected** with, whatever arrived for them; the first parts are served first. A
+  late day stands for nothing, as for every income. From the next month on, the parts are the new ones.
+
+  | 2,500.00, on the 14th of the month | Still expected that month |
+  | - | - |
+  | 1,000.00 and 500.00 came, 1,000.00 is open; changed to 1,000.00 and the rest (1,500.00) | 1,000.00 |
+  | 1,000.00 came; the whole is raised to 3,000.00 | 2,000.00 |
+  | 1,000.00 came; the whole is lowered to 1,200.00, in 400.00 and 800.00 | 200.00 |
+  | 1,000.00 came; the whole is lowered to 900.00 | Nothing, never less than zero |
+
+  Two limits, both on the low side or shown: if the person puts the rest on a part that already came this month instead of
+  removing that part, the rest is expected from the next month. After a change of currency, the days in the old one are not
+  subtracted, because Ledger does not convert here.
 - **The payer** learned from one part is the payer of all.
 - **From one income to a split one** there is no conversion: the person ends the old income and adds the split one with a start
   after that end. The old one keeps its past days and their links; a payment linked to one of them is never a payment of the

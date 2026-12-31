@@ -176,7 +176,7 @@ func (s *Store) storedDays(ctx context.Context, tx *sql.Tx, id string) ([]income
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id, income_id, scheduled_date, expected_date, amount, currency, amount_kind, coalesce(decision, ''), version, created_at FROM expected_income_days"+
+	rows, err := tx.QueryContext(ctx, "SELECT id, income_id, scheduled_date, expected_date, amount, currency, amount_kind, coalesce(decision, ''), void, version, created_at FROM expected_income_days"+
 		" WHERE ?1 = '' OR income_id = ?1 ORDER BY expected_date, id", id)
 	if err != nil {
 		return nil, err
@@ -190,7 +190,7 @@ func (s *Store) storedDays(ctx context.Context, tx *sql.Tx, id string) ([]income
 		var amount sqlvalue.Amount
 		var cur sqlvalue.Currency
 		var made store.Timestamp
-		if err := rows.Scan(&id, &d.IncomeID, &scheduled, &expected, &amount, &cur, &d.Kind, &d.Decision, &d.Version, &made); err != nil {
+		if err := rows.Scan(&id, &d.IncomeID, &scheduled, &expected, &amount, &cur, &d.Kind, &d.Decision, &d.Void, &d.Version, &made); err != nil {
 			return nil, err
 		}
 		if d.Amount, err = sqlvalue.Money(amount, cur); err != nil {
@@ -490,8 +490,8 @@ func arrivalIDs(ctx context.Context, tx *sql.Tx, incomeID string, scheduled cale
 // newTerms gives the stored days after today that nothing was said about the
 // income's present amount, and stores the days that are near.
 func (s *Store) newTerms(ctx context.Context, tx *sql.Tx, i income.Income, today calendar.Date, now time.Time) error {
-	if _, err := tx.ExecContext(ctx, "UPDATE expected_income_days AS d SET amount = ?1, currency = ?2, amount_kind = ?3, updated_at = ?4, version = version + 1"+
-		" WHERE d.income_id = ?5 AND d.expected_date > ?6 AND d.decision IS NULL AND (d.amount <> ?1 OR d.currency <> ?2 OR d.amount_kind <> ?3)"+
+	if _, err := tx.ExecContext(ctx, "UPDATE expected_income_days AS d SET amount = ?1, currency = ?2, amount_kind = ?3, void = 0, updated_at = ?4, version = version + 1"+
+		" WHERE d.income_id = ?5 AND d.expected_date > ?6 AND d.decision IS NULL AND (d.amount <> ?1 OR d.currency <> ?2 OR d.amount_kind <> ?3 OR d.void = 1)"+
 		" AND NOT EXISTS (SELECT 1 FROM expected_income_arrivals a WHERE a.day_id = d.id AND a.state = 'confirmed')",
 		sqlvalue.Amount{Decimal: i.Amount.Amount()}, i.Amount.Currency().Code(), i.Kind, store.Timestamp{Time: now}, i.ID, sqlvalue.Date{Date: today}); err != nil {
 		return err
