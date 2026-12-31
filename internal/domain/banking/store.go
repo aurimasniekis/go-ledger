@@ -294,6 +294,10 @@ type PurgePlan struct {
 	// (moved to superseded, kept as history) and open alerts about the
 	// connection (resolved).
 	SupersededSuggestions, ResolvedAlerts int
+	// IncomeArrivals are the links of expected income that count now, kept with
+	// the amount, currency and date; IncomesWithoutAccount the expected incomes
+	// that lose their account (ADR-0126).
+	IncomeArrivals, IncomesWithoutAccount int
 	// Snapshots are the payment matches kept, detached from their purged
 	// transaction, with a minimal immutable evidence snapshot.
 	Snapshots PurgeSnapshots
@@ -358,11 +362,14 @@ type PurgeRemovals struct {
 	// TransactionDetails: titles, branches, kinds and fee links a person set
 	// on a purged transaction (ADR-0121).
 	TransactionDetails int
+	// IncomeLinks: refusals of a purged transaction as an expected income, and
+	// links that no longer count (ADR-0126).
+	IncomeLinks int
 }
 
 // Total is the number of removed decisions.
 func (r PurgeRemovals) Total() int {
-	return r.MerchantDecisions + r.Assignments + r.BucketMembers + r.TransferMarks + r.AccountPurposes + r.TransactionDetails
+	return r.MerchantDecisions + r.Assignments + r.BucketMembers + r.TransferMarks + r.AccountPurposes + r.TransactionDetails + r.IncomeLinks
 }
 
 // Refusal is why the plan cannot be carried out, or nil: the connection is
@@ -415,6 +422,7 @@ func PurgeAudit(plan PurgePlan, actor audit.Actor, by string, at time.Time) audi
 			"merchant_decisions_removed": n(plan.Removed.MerchantDecisions), "assignments_removed": n(plan.Removed.Assignments),
 			"bucket_members_removed": n(plan.Removed.BucketMembers), "transfer_marks_removed": n(plan.Removed.TransferMarks), "account_purposes_removed": n(plan.Removed.AccountPurposes),
 			"transaction_details_removed": n(plan.Removed.TransactionDetails),
+			"income_arrivals_kept":        n(plan.IncomeArrivals), "income_links_removed": n(plan.Removed.IncomeLinks), "incomes_without_account": n(plan.IncomesWithoutAccount),
 		}}
 }
 

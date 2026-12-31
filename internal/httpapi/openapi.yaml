@@ -15884,7 +15884,7 @@ components:
     BankPurgeRemovedDecisions:
       type: object
       description: The person's own decisions on the deleted data, removed with it.
-      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes, transaction_details]
+      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes, transaction_details, income_links]
       properties:
         merchant_decisions:
           type: integer
@@ -15910,6 +15910,10 @@ components:
           type: integer
           minimum: 0
           description: Titles, branches, kinds and fee links a person set.
+        income_links:
+          type: integer
+          minimum: 0
+          description: Answers that a transaction is not an expected income, and links that no longer counted.
     BankPurgeKeptMatches:
       type: object
       description: Payment matches kept as history with an evidence snapshot. They can no longer be changed.
@@ -15942,7 +15946,7 @@ components:
     BankPurgeChanged:
       type: object
       description: Other rows that change and stay as history.
-      required: [suggestions_superseded, alerts_resolved]
+      required: [suggestions_superseded, alerts_resolved, income_arrivals, incomes_without_account]
       properties:
         suggestions_superseded:
           type: integer
@@ -15952,6 +15956,14 @@ components:
           type: integer
           minimum: 0
           description: Open alerts about the connection, its accounts and their transactions, resolved.
+        income_arrivals:
+          type: integer
+          minimum: 0
+          description: Arrivals of expected income that keep only amount, currency and date.
+        incomes_without_account:
+          type: integer
+          minimum: 0
+          description: Expected incomes that lose their account and are not counted until another is chosen.
     BankConnectionPurgePreview:
       type: object
       description: What deleting a bank connection would do, as counts (ADR-0111).

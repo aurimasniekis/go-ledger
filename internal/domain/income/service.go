@@ -45,7 +45,7 @@ type Service struct {
 	// Accounts reads the accounts of every bank.
 	Accounts func(ctx context.Context) (map[banking.AccountID]AccountInfo, error)
 	Today    func() (calendar.Date, error)
-	Zone     calendar.Zone
+	Zone     calendar.ZoneFunc
 }
 
 // Snapshot is the expected income of a range of days with what the bank shows
@@ -130,7 +130,7 @@ func (s Service) Snapshot(ctx context.Context, from, to calendar.Date) (Snapshot
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("income: resolving today: %w", err)
 	}
-	out := Snapshot{Today: today, Incomes: map[string]Income{}, Accounts: map[banking.AccountID]AccountInfo{}, Days: []Day{}, zone: s.Zone}
+	out := Snapshot{Today: today, Incomes: map[string]Income{}, Accounts: map[banking.AccountID]AccountInfo{}, Days: []Day{}, zone: s.Zone.In(ctx)}
 	incomes, err := s.Store.List(ctx)
 	if err != nil || len(incomes) == 0 {
 		return out, err

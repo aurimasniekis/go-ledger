@@ -324,6 +324,8 @@ var (
 	ErrNotIncome = errors.New("only a booked incoming transaction in the income's currency that the bank still reports can be linked")
 	// ErrUnknownAccount: the account does not exist.
 	ErrUnknownAccount = errors.New("no such account")
+	// ErrUnknownIncome: a choice names an income that does not exist.
+	ErrUnknownIncome = errors.New("no such expected income")
 	// ErrCurrency: a salary pays for commitments of its own currency.
 	ErrCurrency = errors.New("the income has another currency")
 	// ErrVersionRequired: the day is stored, so a write must name its version.
