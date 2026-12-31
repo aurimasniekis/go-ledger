@@ -228,11 +228,11 @@ test('expected income, the estimate and the salary that pays', async ({ page }) 
   })
 
   await test.step('Home and the Outlook with the same last day read the same', async () => {
-    const answer = page.waitForResponse((r) => r.url().includes('/api/v1/estimate'))
     await page.goto('/')
     const end = await figure(page.getByTestId('home-estimate-end'))
     const lowest = await figure(page.getByTestId('home-estimate-lowest'))
-    const e = await (await answer).json()
+    const last = await page.getByRole('region', { name: /How it goes on/ }).getByRole('time').first().textContent()
+    const e = await (await page.request.get('/api/v1/estimate?until=' + last)).json()
     const low = e.currencies.find((c: { currency: string }) => c.currency === 'EUR').standing.lowest
     if (low.date === e.as_of) await expect(page.getByTestId('home-estimate')).toContainText('Lowest, today')
     const stretches = await page.getByTestId('home-stretches').getByRole('listitem').locator('[data-amount="visual"]').allTextContents()
