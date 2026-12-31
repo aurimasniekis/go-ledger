@@ -18,7 +18,7 @@ func (d *incomeDays) Days(context.Context, calendar.Date, calendar.Date) ([]aler
 // waiting is a day of 1000.00 with nothing arrived, read on the day the tests
 // call today.
 func waiting(id, on string) alerts.IncomeDay {
-	return alerts.IncomeDay{IncomeID: id, Scheduled: date(on), Expected: date(on), Amount: eur("1000.00"),
+	return alerts.IncomeDay{IncomeID: id, Scheduled: date(on), Expected: date(on), Amount: eur("1000.00"), Now: eur("1000.00"),
 		Arrived: eur("0.00"), Missing: eur("1000.00"), Checked: date("2026-03-20")}
 }
 
@@ -68,6 +68,13 @@ func TestIncomeDifferentBounds(t *testing.T) {
 	for arrived, want := range map[string]bool{"1100.00": false, "900.00": false, "1100.01": true, "899.99": true, "1000.00": false} {
 		if _, differs, ok := alerts.IncomeDifferent(complete("i", "2026-03-01", arrived), 10); !ok || differs != want {
 			t.Errorf("%s: %v %v", arrived, differs, ok)
+		}
+	}
+	now := complete("i", "2026-03-01", "1200.00")
+	for present, want := range map[string]bool{"1000.00": true, "1200.00": false, "1333.33": false, "1333.34": true} {
+		now.Now = eur(present)
+		if _, differs, _ := alerts.IncomeDifferent(now, 10); differs != want {
+			t.Errorf("expected now with %s: differs %v", present, differs)
 		}
 	}
 	part := waiting("i", "2026-03-01")

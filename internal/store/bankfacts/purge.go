@@ -128,7 +128,8 @@ var purgeCounts = []struct {
 	{func(p *banking.PurgePlan) *int { return &p.Removed.AccountPurposes }, "SELECT count(*) FROM bank_account_purposes WHERE account_id IN (" + purgeAccounts + ")"},
 	{func(p *banking.PurgePlan) *int { return &p.IncomeArrivals }, "SELECT count(*) FROM expected_income_arrivals a WHERE " + arrivedIncome},
 	{func(p *banking.PurgePlan) *int { return &p.Removed.IncomeLinks }, "SELECT count(*) FROM expected_income_arrivals a WHERE a.transaction_id IN (" + purgeTransactions + ") AND NOT (" + arrivedIncome + ")"},
-	{func(p *banking.PurgePlan) *int { return &p.IncomesWithoutAccount }, "SELECT count(*) FROM expected_incomes WHERE account_id IN (" + purgeAccounts + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.IncomesWithoutAccount }, "SELECT count(DISTINCT coalesce(split_id, id)) FROM expected_incomes WHERE account_id IN (" + purgeAccounts + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.IncomeRowsWithoutAccount }, "SELECT count(*) FROM expected_incomes WHERE account_id IN (" + purgeAccounts + ")"},
 }
 
 // planTx reads the plan of a purge of id at at inside tx.
@@ -320,7 +321,7 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 				" FROM bank_transactions t WHERE t.id = a.transaction_id AND t.account_id IN (" + purgeAccounts + ")", []any{id, at}, p.IncomeArrivals, false},
 			{"accounts of split salaries", "UPDATE expected_income_splits SET version = version + 1 WHERE id IN (SELECT split_id FROM expected_incomes WHERE account_id IN (" + purgeAccounts + "))", []any{id}, -1, false},
 			// updated_at stays: it says since when days are worked out from the terms.
-			{"income accounts", "UPDATE expected_incomes SET account_id = NULL, version = version + 1 WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.IncomesWithoutAccount, false},
+			{"income accounts", "UPDATE expected_incomes SET account_id = NULL, version = version + 1 WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.IncomeRowsWithoutAccount, false},
 			{"superseded links", "UPDATE bank_transactions SET superseded_by = NULL WHERE superseded_by IS NOT NULL AND account_id IN (" + purgeAccounts + ")", []any{id}, -1, false},
 			{"pending decision suggestions", "UPDATE decision_suggestions SET state = 'superseded', decided_at = ?2, version = version + 1 WHERE " + pendingSuggestion, []any{id, at}, p.SupersededSuggestions, false},
 			{"open alerts", "UPDATE alerts SET state = 'resolved', closed_at = ?2, version = version + 1 WHERE " + openPurgedAlert, []any{id, at}, p.ResolvedAlerts, false},

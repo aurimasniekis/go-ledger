@@ -122,6 +122,9 @@ type IncomeDay struct {
 	Scheduled calendar.Date
 	Expected  calendar.Date
 	Amount    money.Money
+	// Now is what the income is expected with at present: for a part of a split
+	// salary the present amount of the part.
+	Now money.Money
 	// Arrived is what counts of the linked payments, Missing what is still
 	// expected (zero when the day is done).
 	Arrived money.Money
