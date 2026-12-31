@@ -411,6 +411,31 @@ var fixtureChecks = map[string]func(t *testing.T, db *DB){
 			t.Fatal(err)
 		}
 	},
+	// Migration 0054 lets a salary be split: an income there was is no part of
+	// one, and its day, link and choices stay.
+	"0053_expected_income.sql": func(t *testing.T, db *DB) {
+		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			for what, q := range map[string]string{
+				"the income, unsplit": "SELECT count(*) FROM expected_incomes WHERE amount = '1100.00' AND version = 2 AND split_id IS NULL AND part IS NULL AND share IS NULL AND percent IS NULL",
+				"its day":             "SELECT count(*) FROM expected_income_days WHERE version = 2",
+				"its arrival":         "SELECT count(*) FROM expected_income_arrivals WHERE transaction_id IS NOT NULL AND state = 'confirmed'",
+				"the dismissal":       "SELECT count(*) FROM expected_income_dismissals",
+				"every time":          "SELECT count(*) FROM commitment_paid_from",
+				"once":                "SELECT count(*) FROM occurrence_paid_from",
+			} {
+				if n := queryInt(t, tx, q); n != 1 {
+					t.Errorf("%s: %d rows, want 1", what, n)
+				}
+			}
+			if n := queryInt(t, tx, "SELECT count(*) FROM expected_income_splits"); n != 0 {
+				t.Errorf("%d split salaries, want none", n)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 }
 
 func TestMigrationHarness(t *testing.T) {

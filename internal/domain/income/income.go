@@ -117,7 +117,9 @@ type Income struct {
 	// rewrites what was expected.
 	Since calendar.Date
 	// Recorded is the day it was entered: no day before it is ever made.
-	Recorded  calendar.Date
+	Recorded calendar.Date
+	// Split is its place in a salary paid in parts, nil when it is none of one.
+	Split     *PartOf
 	Version   int64
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -191,6 +193,11 @@ type Day struct {
 	// Questions are the transactions that may be this income.
 	Questions     []Question
 	StartsStretch bool
+	// Split is the place of the income in a salary paid in parts, or nil.
+	Split *PartOf
+	// Planned is what a stored day of a salary paid in parts was planned with,
+	// where that is not what the income says now.
+	Planned Planned
 	// Version is 0 while the day is not stored; Made is the day it was stored.
 	Version int64
 	Made    calendar.Date
@@ -343,6 +350,8 @@ var (
 	ErrUnknownIncome = errors.New("no such expected income")
 	// ErrCurrency: a salary pays for commitments of its own currency.
 	ErrCurrency = errors.New("the income has another currency")
+	// ErrPart: the terms of a part belong to its salary.
+	ErrPart = errors.New("this is a part of a split salary: change or delete the salary")
 	// ErrVersionRequired: the day is stored, so a write must name its version.
 	ErrVersionRequired = errors.New("the day is stored: name the version the change is based on")
 )
@@ -402,6 +411,14 @@ type Store interface {
 	Create(ctx context.Context, actor audit.Actor, f Fields) (Income, error)
 	Update(ctx context.Context, actor audit.Actor, id string, expected int64, f Fields) (Income, error)
 	Delete(ctx context.Context, actor audit.Actor, id string, expected int64) error
+
+	// A salary paid in parts is written as one; Update and Delete refuse a part
+	// with [ErrPart].
+	Splits(ctx context.Context) ([]Split, error)
+	Split(ctx context.Context, id string) (Split, error)
+	CreateSplit(ctx context.Context, actor audit.Actor, f SplitFields) (Split, error)
+	UpdateSplit(ctx context.Context, actor audit.Actor, id string, expected int64, f SplitFields) (Split, error)
+	DeleteSplit(ctx context.Context, actor audit.Actor, id string, expected int64) error
 
 	// StoredDays returns every stored day with its recorded arrivals; Counts is
 	// true for each confirmed one.

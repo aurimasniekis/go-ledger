@@ -50,6 +50,7 @@
     "expected_income_arrivals",
     "expected_income_days",
     "expected_income_dismissals",
+    "expected_income_splits",
     "expected_incomes",
     "fx_rates",
     "job_run_lines",
