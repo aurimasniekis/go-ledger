@@ -221,7 +221,7 @@ func TestSplitPayerAndPurge(t *testing.T) {
 	}
 	plan, err := storetest.PurgeConnection(e.ctx, e.db, e.conn.ID, e.now.Add(time.Hour))
 	e.must(err)
-	if plan.IncomeArrivals != 1 || plan.IncomesWithoutAccount != 2 {
+	if plan.IncomeArrivals != 1 || plan.IncomesWithoutAccount != 1 {
 		t.Errorf("plan %+v", plan)
 	}
 	got, err = e.s.Split(e.ctx, s.ID)
@@ -230,6 +230,23 @@ func TestSplitPayerAndPurge(t *testing.T) {
 		t.Errorf("after the purge: %+v", got)
 	}
 	e.want("after the purge", "01-12 1000.00 [confirmed user 1000.00 01-11 counts=true]")
+}
+
+// What the deletion says loses its account counts a salary paid in parts once.
+func TestPurgeCountsASplitSalaryOnce(t *testing.T) {
+	e := newEnv(t)
+	s := e.createSplit(e.twice("2500.00", 12, 28))
+	single := e.create(e.fields(5, "10.00"))
+	plan, err := storetest.PurgeConnection(e.ctx, e.db, e.conn.ID, e.now.Add(time.Hour))
+	e.must(err)
+	if plan.IncomesWithoutAccount != 2 {
+		t.Errorf("counted %d, want 2", plan.IncomesWithoutAccount)
+	}
+	for _, id := range []string{s.Parts[0].IncomeID, s.Parts[1].IncomeID, single.ID} {
+		if got := e.get(id); got.AccountID != "" {
+			t.Errorf("%s kept its account", id)
+		}
+	}
 }
 
 // The person ends an income and adds the same salary in parts from the next

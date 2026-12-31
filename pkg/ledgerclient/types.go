@@ -818,7 +818,7 @@ type BankPurgeChanged struct {
 	SuggestionsSuperseded int `json:"suggestions_superseded"`
 	AlertsResolved        int `json:"alerts_resolved"`
 	// IncomeArrivals keep their amount and date; IncomesWithoutAccount are the
-	// expected incomes that lose their account.
+	// expected incomes that lose their account, a salary paid in parts once.
 	IncomeArrivals        int `json:"income_arrivals"`
 	IncomesWithoutAccount int `json:"incomes_without_account"`
 }
