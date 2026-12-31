@@ -36,7 +36,7 @@ Ledger lists what it does not do and what is undecided, rather than hiding it. T
 ## Delivery
 
 - Releases 0.1.0 to 0.1.8 are published on GitHub (archives, checksums and SBOMs) and as container images on Docker Hub; 0.1.8 is the current published release; 0.1.9 is being prepared and is not published yet. Releases 0.1.0 to 0.1.8 are **not signed or attested**. The Terraform provider has a **signed** v0.1.3 GitHub release, but its listing on the Terraform Registry is **not done yet**, so `terraform init` cannot fetch it from the Registry.
-- The Terraform provider cannot manage bank connections, matches, merchant merges, sessions or two-factor set-up. Each of these exceptions has its reason in the provider's coverage inventory. It cannot manage expected income or which salary pays what either: it has no resource for them yet.
+- The Terraform provider cannot manage bank connections, matches, merchant merges, sessions or two-factor set-up. Each of these exceptions has its reason in the provider's coverage inventory. The Terraform provider up to 0.1.3 cannot manage expected income or which salary pays what; the next version will.
 - The presets named in the original brief were available as titles only. Whether the build meets their original texts is unknown.
 - Still-open product decisions: whether Ledger stays single-person in practice, retention and split transactions, currencies and rounding, the rate provider, and the detailed requirements behind some named presets.
 

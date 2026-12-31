@@ -6,7 +6,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
-## [0.1.9] - 2026-12-31
+## [0.1.9] - 2027-01-01
 
 Ledger 0.1.9 adds expected income and an estimate that goes from one salary to the next. Migrations 53 and 54 run at the first start and an older version cannot open the database afterwards, so back up first. Details are in [the release notes](docs/release-notes/v0.1.9.md).
 

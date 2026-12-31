@@ -225,7 +225,7 @@ async function seed(page) {
   await expectIncome(page, headers, make, next)
 }
 
-// Records what is expected: a salary paid in two parts, whose first part Ledger links to the payment of two days ago, and a
+// Records what is expected: a salary paid in two parts, whose first part Ledger links to the payment of the same day, and a
 // pension-like second income. Two bills of the next month give the stretches between them something to pay.
 async function expectIncome(page, headers, make, next) {
   const monthly = (day) => ({ version: 1, frequency: 'monthly', interval: 1, day })
