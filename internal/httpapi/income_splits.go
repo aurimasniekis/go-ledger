@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -17,6 +18,9 @@ import (
 
 // ExpectedIncomeSplitsPath serves salaries paid in parts (ADR-0126 point 10).
 const ExpectedIncomeSplitsPath = APIPrefix + "/expected-income-splits"
+
+// percentForm is the pattern of a percentage in openapi.yaml.
+var percentForm = regexp.MustCompile(`^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$`)
 
 // incomeSplitRefJSON is the place of an income in a salary paid in parts.
 type incomeSplitRefJSON struct {
@@ -188,7 +192,8 @@ func decodeParts(raw json.RawMessage, terms bool, e *incomeErrors) []income.Part
 		case given("amount"):
 			p.Amount = decodeMoney(at+".amount", m["amount"], func(_, field, msg string) { e.fail(at, field, msg) })
 		case given("percent"):
-			if json.Unmarshal(m["percent"], &p.Percent) != nil {
+			var v string
+			if json.Unmarshal(m["percent"], &v) != nil || !percentForm.MatchString(v) || json.Unmarshal(m["percent"], &p.Percent) != nil {
 				wrong("percent", `must be a decimal string such as "40" or "33.33"`)
 			}
 		}

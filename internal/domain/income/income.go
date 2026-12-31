@@ -195,9 +195,9 @@ type Day struct {
 	StartsStretch bool
 	// Split is the place of the income in a salary paid in parts, or nil.
 	Split *PartOf
-	// Void is set on a stored day a changed salary needs no more ([Split.Fit]).
-	// It is shown nowhere.
-	Void bool
+	// Planned is what a stored day of a salary paid in parts was planned with,
+	// where that is not what the income says now.
+	Planned Planned
 	// Version is 0 while the day is not stored; Made is the day it was stored.
 	Version int64
 	Made    calendar.Date
