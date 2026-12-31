@@ -40,9 +40,11 @@ must be paid. Two salaries a month are common, from one payer or from two.
     for every part but the last, its day and an amount or a percentage; the last part is the rest. The server
     calculates the parts, rounded to the currency's smallest unit, so they always add up to the whole. Every rule above
     applies to a part as to any income; only its terms belong to the salary, which is added, changed and deleted as one. A
-    part taken away ends and keeps its past. After a change in the middle of a month, the days still open come to at most
-    the whole less what the days that stay were expected with, whatever arrived for them; a day left with nothing is
-    not expected. Two to four monthly payments of one payer are offered as one such salary.
+    part taken away ends and keeps its past. After a change in the middle of a month, the open days the change gave new terms,
+    also those it placed on today or in the days of waiting, come to at most the whole less what the days that were
+    there before stand for: what they were expected with, whatever arrived for them, and nothing once they are late. This
+    is worked out when read, so it does not matter when the salary was last saved. A day left with nothing is not
+    expected. Two to four monthly payments of one payer are offered as one such salary.
 
 ## Why
 

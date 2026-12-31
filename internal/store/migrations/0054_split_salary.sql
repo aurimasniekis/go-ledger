@@ -26,10 +26,15 @@ ALTER TABLE expected_incomes ADD COLUMN percent TEXT
 
 CREATE UNIQUE INDEX expected_incomes_part ON expected_incomes (split_id, part);
 
--- A day the salary needs no more: after a change in the middle of a month, the
--- days that stay come to the whole already. It keeps its place, so the schedule
--- does not expect it again, and is shown nowhere.
-ALTER TABLE expected_income_days ADD COLUMN void INTEGER NOT NULL DEFAULT 0 CHECK (void IN (0, 1) AND (void = 0 OR decision IS NULL));
+-- What a day of a part was planned with, when that is not what the income says
+-- now: before the day was answered (part_amount), or before the salary was changed
+-- (all three). What a day is expected with is worked out from it when read.
+ALTER TABLE expected_income_days ADD COLUMN part_amount TEXT
+    CHECK (part_amount IS NULL OR (length(part_amount) BETWEEN 1 AND 62 AND part_amount GLOB '[0-9]*' AND part_amount NOT GLOB '*[^0-9.]*' AND part_amount NOT GLOB '*.*.*' AND part_amount NOT GLOB '*.'));
+ALTER TABLE expected_income_days ADD COLUMN whole TEXT
+    CHECK (whole IS NULL OR (part_amount IS NOT NULL AND length(whole) BETWEEN 1 AND 62 AND whole GLOB '[0-9]*' AND whole NOT GLOB '*[^0-9.]*' AND whole NOT GLOB '*.*.*' AND whole NOT GLOB '*.'));
+ALTER TABLE expected_income_days ADD COLUMN terms_at TEXT
+    CHECK ((terms_at IS NULL) = (whole IS NULL) AND (terms_at IS NULL OR (length(terms_at) = 30 AND terms_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z')));
 
 -- A part goes only with its salary: deleting the salary has already removed its
 -- row when it reaches the parts.

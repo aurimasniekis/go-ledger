@@ -185,6 +185,24 @@ func (s *Store) UpdateSplit(ctx context.Context, actor audit.Actor, id string, e
 		if len(errs) > 0 {
 			return &commitments.ValidationError{Errors: errs}
 		}
+		// What was there before the change, with the days that are near.
+		for _, i := range incomes {
+			if i.Split.SplitID != id {
+				continue
+			}
+			stored, err := s.storedDays(ctx, tx, i.ID)
+			if err != nil {
+				return err
+			}
+			if err := s.storeDays(ctx, tx, i, stored, shift(i.Since, 1), today, now); err != nil {
+				return err
+			}
+		}
+		before, had, err := s.partDays(ctx, tx, incomes, id)
+		if err != nil {
+			return err
+		}
+		nothing := income.Nothing(before, had, today)
 		// The places are given anew: two parts may have changed theirs.
 		if _, err := tx.ExecContext(ctx, "UPDATE expected_incomes SET part = NULL, share = NULL, percent = NULL WHERE split_id = ?", id); err != nil {
 			return err
@@ -211,6 +229,14 @@ func (s *Store) UpdateSplit(ctx context.Context, actor audit.Actor, id string, e
 		}
 		for _, p := range old.Parts {
 			if !kept[p.IncomeID] {
+				// A day the salary did not need does not come back without its part.
+				for _, d := range had[p.IncomeID] {
+					if nothing(p.IncomeID, d.Scheduled) {
+						if _, err := tx.ExecContext(ctx, "DELETE FROM expected_income_days WHERE income_id = ? AND scheduled_date = ?", p.IncomeID, sqlvalue.Date{Date: d.Scheduled}); err != nil {
+							return err
+						}
+					}
+				}
 				if err := s.endPart(ctx, tx, incomes[p.IncomeID], today, now); err != nil {
 					return err
 				}
@@ -219,37 +245,51 @@ func (s *Store) UpdateSplit(ctx context.Context, actor audit.Actor, id string, e
 		if out, incomes, err = s.split(ctx, tx, id); err != nil {
 			return err
 		}
-		if err := s.fit(ctx, tx, out, incomes, today, now); err != nil {
-			return err
+		if changedTerms(old, out) {
+			if err := s.replan(ctx, tx, before, had, incomes, id, today); err != nil {
+				return err
+			}
 		}
 		return s.event(ctx, tx, audit.ExpectedIncomeSplitUpdated, actor, income.SplitTargetType, id, now, map[string]string{"fields": changedSplit(old, out)})
 	})
 	return out, err
 }
 
-// fit applies [income.Split.Fit] to the days of a changed salary.
-func (s *Store) fit(ctx context.Context, tx *sql.Tx, sp income.Split, incomes map[string]income.Income, today calendar.Date, now time.Time) error {
-	of, stored := map[string]income.Income{}, map[string][]income.Day{}
-	for id, i := range incomes {
-		if i.Split == nil || i.Split.SplitID != sp.ID {
+// partDays returns the present and former parts of a salary with their stored
+// days.
+func (s *Store) partDays(ctx context.Context, tx *sql.Tx, incomes map[string]income.Income, id string) ([]income.Income, map[string][]income.Day, error) {
+	var parts []income.Income
+	stored := map[string][]income.Day{}
+	for _, i := range incomes {
+		if i.Split.SplitID != id {
 			continue
 		}
-		days, err := s.storedDays(ctx, tx, id)
+		days, err := s.storedDays(ctx, tx, i.ID)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
-		of[id], stored[id] = i, days
+		parts, stored[i.ID] = append(parts, i), days
 	}
-	for _, d := range sp.Fit(of, stored, today) {
-		if _, err := s.insertDay(ctx, tx, of[d.IncomeID], d.Scheduled, now); err != nil {
-			return err
+	return parts, stored, nil
+}
+
+// replan applies [income.Replanned] to the days of a changed salary.
+func (s *Store) replan(ctx context.Context, tx *sql.Tx, before []income.Income, had map[string][]income.Day, incomes map[string]income.Income, id string, today calendar.Date) error {
+	_, stored, err := s.partDays(ctx, tx, incomes, id)
+	if err != nil {
+		return err
+	}
+	for _, r := range income.Replanned(before, had, stored, today) {
+		day := sqlvalue.Date{Date: r.Scheduled}
+		if r.Anew {
+			i := incomes[r.IncomeID]
+			_, err = tx.ExecContext(ctx, "UPDATE expected_income_days SET amount = ?, currency = ?, amount_kind = ?, part_amount = NULL, whole = NULL, terms_at = NULL WHERE income_id = ? AND scheduled_date = ?",
+				sqlvalue.Amount{Decimal: i.Amount.Amount()}, i.Amount.Currency().Code(), i.Kind, r.IncomeID, day)
+		} else {
+			_, err = tx.ExecContext(ctx, "UPDATE expected_income_days SET part_amount = ?, whole = ?, terms_at = ? WHERE income_id = ? AND scheduled_date = ?",
+				sqlvalue.Amount{Decimal: r.Planned.Part.Amount()}, sqlvalue.Amount{Decimal: r.Planned.Whole.Amount()}, store.Timestamp{Time: r.Planned.At}, r.IncomeID, day)
 		}
-		// A day that is not needed keeps the amount of its part.
-		set, args := "void = 1", []any{store.Timestamp{Time: now}, d.IncomeID, sqlvalue.Date{Date: d.Scheduled.Scheduled}}
-		if d.Amount.Sign() > 0 {
-			set, args = "amount = ?4", append(args, sqlvalue.Amount{Decimal: d.Amount.Amount()})
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE expected_income_days SET "+set+", updated_at = ?1, version = version + 1 WHERE income_id = ?2 AND scheduled_date = ?3", args...); err != nil {
+		if err != nil {
 			return err
 		}
 	}
@@ -285,12 +325,20 @@ func (s *Store) endPart(ctx context.Context, tx *sql.Tx, i income.Income, today 
 	return err
 }
 
-func changedSplit(a, b income.Split) string {
-	out := changedFields(a.Fields, b.Fields)
-	same := slices.EqualFunc(a.Parts, b.Parts, func(x, y income.Part) bool {
+// changedTerms reports whether a change can touch what days are expected with.
+func changedTerms(a, b income.Split) bool {
+	return !a.Amount.Identical(b.Amount) || a.Kind != b.Kind || a.Start != b.Start || a.End != b.End || !sameParts(a, b)
+}
+
+func sameParts(a, b income.Split) bool {
+	return slices.EqualFunc(a.Parts, b.Parts, func(x, y income.Part) bool {
 		return x.IncomeID == y.IncomeID && x.Share == y.Share && x.Percent.Equal(y.Percent) && x.Schedule == y.Schedule && x.Amount.Equal(y.Amount)
 	})
-	if same {
+}
+
+func changedSplit(a, b income.Split) string {
+	out := changedFields(a.Fields, b.Fields)
+	if sameParts(a, b) {
 		return out
 	}
 	return strings.TrimPrefix(out+",parts", ",")

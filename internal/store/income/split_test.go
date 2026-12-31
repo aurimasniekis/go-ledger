@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/income"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
@@ -270,28 +272,37 @@ func TestFromOneIncomeToASplitOne(t *testing.T) {
 	}))
 }
 
-// expected lists what the person sees of January and the 28th of February.
-func (e *env) expected() string {
+// seen returns the days of January and February 2027 as the person sees them.
+func (e *env) seen() []income.Day {
 	e.t.Helper()
 	all, err := e.s.List(e.ctx)
 	e.must(err)
 	stored, err := e.s.StoredDays(e.ctx)
 	e.must(err)
+	of := map[string][]income.Day{}
+	for _, d := range stored {
+		of[d.IncomeID] = append(of[d.IncomeID], d)
+	}
+	n := e.now
+	return income.AllDays(all, of, date("2027-01-01"), date("2027-02-28"), date(n.Format(time.DateOnly)))
+}
+
+func (e *env) expected() string { return e.list(false) }
+
+// list leaves out the late days on request: they stand for nothing, and which of
+// them a change replaces depends on when the income was last saved (point 3).
+func (e *env) list(noLate bool) string {
+	e.t.Helper()
 	var out []string
-	for _, i := range all {
-		var mine []income.Day
-		for _, d := range stored {
-			if d.IncomeID == i.ID {
-				mine = append(mine, d)
-			}
+	for _, d := range e.seen() {
+		if noLate && !d.HasArrival() && d.Expected.DaysUntil(date(e.now.Format(time.DateOnly))) > income.WaitDays {
+			continue
 		}
-		for _, d := range income.DaysOf(i, mine, date("2027-01-01"), date("2027-02-28")) {
-			s := d.Expected.String()[5:] + " " + d.Amount.Amount().String()
-			if d.HasArrival() {
-				s += " here"
-			}
-			out = append(out, s)
+		s := d.Expected.String()[5:] + " " + d.Amount.Amount().String()
+		if d.HasArrival() {
+			s += " here"
 		}
+		out = append(out, s)
 	}
 	slices.Sort(out)
 	return strings.Join(out, ", ")
@@ -394,5 +405,274 @@ func TestSplitDayNotNeeded(t *testing.T) {
 	}
 	if n, err := e.s.LinkCertain(e.ctx, []income.Link{{IncomeID: last, Scheduled: day, TransactionID: more}}); err != nil || n != 0 {
 		t.Errorf("linked by the job: %d %v", n, err)
+	}
+}
+
+func part(v string, day int) income.Part {
+	return income.Part{Share: income.ShareAmount, Amount: money.MustParse(v, "EUR"), Schedule: on(day)}
+}
+
+func rest(day int) income.Part { return income.Part{Share: income.ShareRest, Schedule: on(day)} }
+
+// parts creates a salary on the 11th of January and lets the days with a payment
+// arrive on their day.
+func (e *env) parts(whole string, came map[int]string, parts ...income.Part) income.Split {
+	e.t.Helper()
+	f := e.twice(whole, 12, 28)
+	f.Parts = parts
+	s := e.createSplit(f)
+	for _, p := range s.Parts {
+		if v := came[p.Schedule.Day]; v != "" {
+			day := fmt.Sprintf("2027-01-%02d", p.Schedule.Day)
+			e.at(day)
+			e.must(e.s.Prepare(e.ctx))
+			e.pay(p.IncomeID, day, v)
+		}
+	}
+	return s
+}
+
+// pay links a new payment of today to a day.
+func (e *env) pay(id, day, v string) {
+	e.t.Helper()
+	e.paid++
+	tx := e.tx(fmt.Sprint("p", e.paid), e.now.Format(time.DateOnly), v, "EUR", banking.StatusBooked)
+	e.must(e.s.SetArrival(e.ctx, alice, id, date(day), e.version(id, day), tx, income.Confirmed, ""))
+}
+
+// to changes the salary to a whole and parts, without naming them.
+func (e *env) to(s income.Split, whole string, parts ...income.Part) income.Split {
+	e.t.Helper()
+	got, err := e.s.Split(e.ctx, s.ID)
+	e.must(err)
+	f := got.SplitFields
+	f.Amount, f.Parts = money.MustParse(whole, "EUR"), parts
+	return e.updateSplit(got, f)
+}
+
+func (e *env) sees(what, want string) {
+	e.t.Helper()
+	if got := e.expected(); !strings.HasPrefix(got, want+", 02-") {
+		e.t.Errorf("%s:\n got %s\nwant %s", what, got, want)
+	}
+}
+
+// A part moved to today or into the days of waiting is lowered like a later one.
+func TestSplitPartMovedToToday(t *testing.T) {
+	for day, on := range map[int]string{18: "01-18", 20: "01-20", 21: "01-21"} {
+		e := newEnv(t)
+		s := e.parts("2500.00", map[int]string{12: "1000.00", 14: "500.00"}, part("1000.00", 12), part("500.00", 14), rest(28))
+		e.at("2027-01-20")
+		e.to(s, "2500.00", part("1000.00", 12), rest(day))
+		e.sees("the rest moved", "01-12 1000.00 here, 01-14 500.00 here, "+on+" 1000.00")
+	}
+	e := newEnv(t)
+	s := e.parts("2500.00", map[int]string{12: "1000.00"}, part("1000.00", 12), rest(28))
+	e.at("2027-01-20")
+	e.to(s, "1200.00", part("400.00", 12), rest(20))
+	e.sees("less, and moved", "01-12 1000.00 here, 01-20 200.00")
+}
+
+// What a day stood for is expected of the others once it is late, without a
+// save or the job, and a payment then fits.
+func TestSplitAfterAWaitingDayIsLate(t *testing.T) {
+	e := newEnv(t)
+	s := e.parts("2500.00", map[int]string{12: "1000.00"}, part("1000.00", 12), part("500.00", 14), rest(26))
+	e.at("2027-01-15")
+	s = e.to(s, "2500.00", part("1000.00", 12), rest(26))
+	for _, day := range []string{"2027-01-15", "2027-01-17"} {
+		e.at(day)
+		e.sees(day, "01-12 1000.00 here, 01-14 500.00, 01-26 1000.00")
+	}
+	e.at("2027-01-18")
+	e.sees("late", "01-12 1000.00 here, 01-14 500.00, 01-26 1500.00")
+	e.at("2027-01-26")
+	e.must(e.s.Prepare(e.ctx))
+	last := s.Parts[1].IncomeID
+	tx := e.tx("rest", "2027-01-26", "1500.00", "EUR", banking.StatusBooked)
+	if n, err := e.s.LinkCertain(e.ctx, []income.Link{{IncomeID: last, Scheduled: date("2027-01-26"), TransactionID: tx}}); err != nil || n != 1 {
+		t.Fatalf("linked %d %v", n, err)
+	}
+	const all = "01-12 1000.00 here, 01-14 500.00, 01-26 1500.00 here"
+	e.sees("came", all)
+	// A day that came keeps what it was expected with, also when the late one
+	// comes after all.
+	e.pay(s.Former[0], "2027-01-14", "500.00")
+	e.sees("the late one came", "01-12 1000.00 here, 01-14 500.00 here, 01-26 1500.00 here")
+
+	// A payment while the other day still waits: it was expected with less.
+	e = newEnv(t)
+	s = e.parts("2500.00", map[int]string{12: "1000.00"}, part("1000.00", 12), part("500.00", 14), rest(16))
+	e.at("2027-01-15")
+	s = e.to(s, "2500.00", part("1000.00", 12), rest(16))
+	e.pay(s.Parts[1].IncomeID, "2027-01-16", "1000.00")
+	e.at("2027-01-25")
+	e.sees("it keeps what it was expected with", "01-12 1000.00 here, 01-14 500.00, 01-16 1000.00 here")
+}
+
+// Sending the parts of before brings back a day that was left with nothing,
+// also on its day and in its days of waiting.
+func TestSplitUndoOnTheDay(t *testing.T) {
+	for _, day := range []string{"2027-01-27", "2027-01-28", "2027-01-29", "2027-01-31"} {
+		e := newEnv(t)
+		s := e.parts("2500.00", map[int]string{12: "1000.00"}, part("1000.00", 12), rest(28))
+		e.at("2027-01-13")
+		e.to(s, "900.00", part("400.00", 12), rest(28))
+		e.sees("nothing left", "01-12 1000.00 here")
+		e.at(day)
+		e.must(e.s.Prepare(e.ctx))
+		s = e.to(s, "2500.00", part("1000.00", 12), rest(28))
+		e.sees("back on "+day, "01-12 1000.00 here, 01-28 1500.00")
+		e.pay(s.Parts[1].IncomeID, "2027-01-28", "1500.00")
+	}
+}
+
+// Random changes, arrivals and passing days: on every day, what is expected and
+// what days that were there already stand for is at most the whole, nothing is
+// lost, and it does not matter when the salary was last saved or the job ran.
+func TestSplitRandomChanges(t *testing.T) {
+	for seed := range uint64(8) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			r := rand.New(rand.NewPCG(seed, 7))
+			random := func() (string, []income.Part) {
+				days, n := r.Perm(28), 2+r.IntN(3)
+				var parts []income.Part
+				sum := 0
+				for i := range n - 1 {
+					v := 100 * (1 + r.IntN(10))
+					sum += v
+					parts = append(parts, part(fmt.Sprintf("%d.00", v), 1+days[i]))
+				}
+				return fmt.Sprintf("%d.00", sum+100*(1+r.IntN(15))), append(parts, rest(1+days[n-1]))
+			}
+			// b is saved and prepared every day, a only when something changes.
+			a, b := newEnv(t), newEnv(t)
+			whole, parts := random()
+			sa, sb := a.parts(whole, nil, parts...), b.parts(whole, nil, parts...)
+			twin := map[string]string{}
+			pair := func() {
+				for i := range sa.Parts {
+					twin[sa.Parts[i].IncomeID] = sb.Parts[i].IncomeID
+				}
+			}
+			pair()
+			type key struct {
+				id string
+				on calendar.Date
+			}
+			// kept are the open days that were there before the last change.
+			kept := map[key]bool{}
+			var story []string
+			for n := range 48 {
+				now := time.Date(2027, 1, 11+n, 9, 0, 0, 0, time.UTC)
+				a.now, b.now = now, now
+				today := date(now.Format(time.DateOnly))
+				before := map[key]calendar.Date{}
+				for _, d := range a.seen() {
+					before[key{d.IncomeID, d.Scheduled}] = d.Expected
+				}
+				if r.IntN(7) == 0 {
+					whole, parts := random()
+					if r.IntN(2) == 0 {
+						// One part goes or moves, the others stay.
+						at := r.IntN(len(sa.Parts))
+						parts, whole = nil, sa.Amount.Amount().String()
+						for i, p := range sa.Parts {
+							if i == at && i < len(sa.Parts)-1 && len(sa.Parts) > 2 {
+								continue
+							}
+							if i == at {
+								p.Schedule = on(1 + r.IntN(28))
+							}
+							p.IncomeID = ""
+							parts = append(parts, p)
+						}
+					}
+					f := sa.SplitFields
+					f.Amount, f.Parts = money.MustParse(whole, "EUR"), parts
+					if len(f.Validate()) == 0 {
+						story = append(story, fmt.Sprintf("%s: %s", today, show(income.Split{SplitFields: f})))
+						sa, sb = a.to(sa, whole, parts...), b.to(sb, whole, parts...)
+						pair()
+						kept = map[key]bool{}
+						for _, d := range a.seen() {
+							k := key{d.IncomeID, d.Scheduled}
+							if was, ok := before[k]; ok && was == d.Expected && !d.Expected.After(today) {
+								kept[k] = true
+							}
+						}
+					}
+				}
+				if seen := a.seen(); r.IntN(4) == 0 && len(seen) > 0 {
+					d := seen[r.IntN(len(seen))]
+					if gap := d.Expected.DaysUntil(today); !d.HasArrival() && gap >= -6 && gap <= 8 && slices.ContainsFunc(b.seen(), func(o income.Day) bool { return o.IncomeID == twin[d.IncomeID] && o.Scheduled == d.Scheduled }) {
+						v := d.Amount.Amount().String()
+						if r.IntN(3) == 0 {
+							v = "123.00"
+						}
+						story = append(story, fmt.Sprintf("%s: %s came for %s", today, v, d.Scheduled))
+						for e, id := range map[*env]string{a: d.IncomeID, b: twin[d.IncomeID]} {
+							e.must(e.s.Prepare(e.ctx))
+							e.pay(id, d.Scheduled.String(), v)
+						}
+					}
+				}
+				b.must(b.s.Prepare(b.ctx))
+				got, err := b.s.Split(b.ctx, sb.ID)
+				b.must(err)
+				f := got.SplitFields
+				f.Notes = fmt.Sprint(n)
+				sb = b.updateSplit(got, f)
+				if x, y := a.list(true), b.list(true); x != y {
+					t.Fatalf("%s: saved daily it differs\n a %s\n b %s\n%s", today, x, y, strings.Join(story, "\n"))
+				}
+
+				whole := sa.Amount.Amount()
+				zero := whole.Sub(whole)
+				amount := map[string]money.Decimal{}
+				for _, p := range sa.Parts {
+					amount[p.IncomeID] = p.Amount.Amount()
+				}
+				type month struct {
+					stands, open money.Decimal
+					lowered      bool
+				}
+				months := map[calendar.YearMonth]*month{}
+				of := func(d calendar.Date) *month {
+					m := d.YearMonth()
+					if months[m] == nil {
+						months[m] = &month{stands: zero, open: zero}
+					}
+					return months[m]
+				}
+				visible := map[key]bool{}
+				for _, d := range a.seen() {
+					k, m := key{d.IncomeID, d.Scheduled}, of(d.Scheduled)
+					visible[k] = true
+					late := d.Expected.DaysUntil(today) > income.WaitDays
+					switch {
+					case d.HasArrival(), !late && kept[k]:
+						m.stands = m.stands.Add(d.Amount.Amount())
+					case !late:
+						m.open = m.open.Add(d.Amount.Amount())
+						m.lowered = m.lowered || d.Amount.Amount().Cmp(amount[d.IncomeID]) < 0
+					}
+				}
+				stored, err := a.s.StoredDays(a.ctx)
+				a.must(err)
+				for _, d := range stored {
+					k := key{d.IncomeID, d.Scheduled}
+					if _, now := amount[d.IncomeID]; now && !visible[k] && !kept[k] && d.Expected.DaysUntil(today) <= income.WaitDays && d.Scheduled.Compare(date("2027-02-28")) <= 0 {
+						of(d.Scheduled).lowered = true
+					}
+				}
+				for m, v := range months {
+					sum := v.stands.Add(v.open)
+					if v.open.Sign() > 0 && sum.Cmp(whole) > 0 || v.lowered && sum.Cmp(whole) < 0 {
+						t.Fatalf("%s: %s expects %s beside %s, of %s: %s\n%s", today, m, v.open, v.stands, whole, a.expected(), strings.Join(story, "\n"))
+					}
+				}
+			}
+		})
 	}
 }

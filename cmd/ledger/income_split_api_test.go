@@ -66,6 +66,8 @@ func TestSplitSalaryAPI(t *testing.T) {
 	for _, bad := range []struct{ old, new, field string }{
 		{`"percent":"40"`, `"percent":"100"`, "parts[0].percent"},
 		{`"percent":"40"`, `"percent":40`, "parts[0].percent"},
+		{`"percent":"40"`, `"percent":"040"`, "parts[0].percent"},
+		{`"percent":"40"`, `"percent":"+40"`, "parts[0].percent"},
 		{`"percent":"40"`, `"percent":"40","amount":{"amount":"1000.00","currency":"EUR"}`, "parts[0].amount"},
 		{`"share":"percent","percent":"40"`, `"share":"amount","amount":{"amount":"2500.00","currency":"EUR"}`, "nothing for the rest"},
 		{`"share":"percent","percent":"40"`, `"share":"amount"`, "parts[0].amount"},
@@ -235,4 +237,66 @@ func TestSplitSalaryAPI(t *testing.T) {
 	if got := r.rows(); got != "0/0 0/0 0/0 0/0 0/0 0/0 " || splits(r.f.db) != 0 {
 		t.Errorf("left after the delete: %s", got)
 	}
+}
+
+// TestSplitSalaryChangedAPI reads the estimate on the days after a change in the
+// middle of a month: no money is counted twice, and none is lost once the day of
+// a removed part is late. The job does not run in between.
+func TestSplitSalaryChangedAPI(t *testing.T) {
+	r := newIncomeRig(t, time.Date(2027, 1, 12, 12, 0, 0, 0, time.UTC))
+	to := func(day int) {
+		r.f.now = time.Date(2027, 1, day, 12, 0, 0, 0, time.UTC)
+		r.admin.hdr = r.f.signIn(t, "alice")
+	}
+	fixed := func(amount string, day int) string {
+		return fmt.Sprintf(`{"share":"amount","amount":{"amount":"%s","currency":"EUR"},"schedule":{"kind":"day_of_month","every":1,"day":%d,"weekend":"same"}}`, amount, day)
+	}
+	rest := func(day int) string {
+		return fmt.Sprintf(`{"share":"rest","schedule":{"kind":"day_of_month","every":1,"day":%d,"weekend":"same"}}`, day)
+	}
+	income := func() string {
+		t.Helper()
+		for _, c := range asList(t, r.ok(200, "GET", "/estimate?until=2027-01-31", "")["currencies"]) {
+			if m := asMap(t, c); m["currency"] == "EUR" {
+				return amountOf(t, m["income"])
+			}
+		}
+		return ""
+	}
+	want := func(what, amount string) {
+		t.Helper()
+		if got := income(); got != amount+" EUR" {
+			t.Errorf("%s: the estimate has %s of income, want %s", what, got, amount)
+		}
+	}
+	patch := []string{"Content-Type", "application/merge-patch+json"}
+
+	account := string(r.bank.tx(t, "STREAMING SERVICE").AccountID)
+	item := "/expected-income-splits/" + r.ok(201, "POST", "/expected-income-splits", `{"name":"Salary","amount":{"amount":"2500.00","currency":"EUR"},"amount_kind":"exact","account_id":"`+account+`","start_date":"2027-01-01","parts":[`+
+		fixed("1000.00", 12)+","+fixed("500.00", 14)+","+rest(26)+`]}`)["id"].(string)
+	change := func(parts string) {
+		t.Helper()
+		r.ok(200, "PATCH", item, `{"parts":[`+parts+`]}`, append([]string{"If-Match", r.splitVersion(item)}, patch...)...)
+	}
+	want("before anything came", "2500.00")
+	r.books("Juniper Labs", "1000.00", "2027-01-12")
+	if n := r.link(); n != 1 {
+		t.Fatalf("linked %d", n)
+	}
+	want("the first part came", "1500.00")
+
+	to(15)
+	change(fixed("1000.00", 12) + "," + rest(15))
+	want("the middle part is gone and the rest moved to today", "1500.00")
+	change(fixed("1000.00", 12) + "," + rest(26))
+	want("the rest moved back", "1500.00")
+	to(18)
+	want("the day of the removed part is late", "1500.00")
+	to(26)
+	want("on the day", "1500.00")
+	r.books("Juniper Labs", "1500.00", "2027-01-26")
+	if n := r.link(); n != 1 {
+		t.Errorf("the whole rest is not recognised: linked %d", n)
+	}
+	want("all came", "0.00")
 }

@@ -103,7 +103,7 @@ func shift(d calendar.Date, n int) calendar.Date {
 func DaysOf(i Income, stored []Day, from, to calendar.Date) []Day {
 	var out []Day
 	for _, d := range stored {
-		if d.Void || d.Expected.Before(from) || d.Expected.After(to) ||
+		if d.Expected.Before(from) || d.Expected.After(to) ||
 			!i.End.IsZero() && d.Scheduled.After(i.End) && d.Decision == "" && len(d.Arrivals) == 0 {
 			continue
 		}
@@ -146,8 +146,8 @@ func (s Service) Snapshot(ctx context.Context, from, to calendar.Date) (Snapshot
 	var days []Day
 	for _, i := range incomes {
 		out.Incomes[i.ID] = i
-		days = append(days, DaysOf(i, of[i.ID], shift(from, -margin), shift(to, margin))...)
 	}
+	days = append(days, AllDays(incomes, of, shift(from, -margin), shift(to, margin), today)...)
 	last := shift(to, margin)
 	if soon := shift(today, margin); last.After(soon) {
 		last = soon

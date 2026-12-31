@@ -39,7 +39,7 @@ func (s *Store) changeDay(ctx context.Context, id string, scheduled calendar.Dat
 		}
 		c := change{income: i}
 		var version int64
-		err = tx.QueryRowContext(ctx, "SELECT id, coalesce(decision, ''), version FROM expected_income_days WHERE income_id = ? AND scheduled_date = ? AND void = 0", id, sqlvalue.Date{Date: scheduled}).Scan(&c.day, &c.decision, &version)
+		err = tx.QueryRowContext(ctx, "SELECT id, coalesce(decision, ''), version FROM expected_income_days WHERE income_id = ? AND scheduled_date = ?", id, sqlvalue.Date{Date: scheduled}).Scan(&c.day, &c.decision, &version)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			d, err := s.day(ctx, tx, i, scheduled)
@@ -66,8 +66,51 @@ func (s *Store) changeDay(ctx context.Context, id string, scheduled calendar.Dat
 				return err
 			}
 		}
+		if ok, err := s.settle(ctx, tx, i, c.day, scheduled, now); err != nil {
+			return err
+		} else if !ok {
+			return income.ErrNoDay
+		}
 		return do(ctx, tx, c, now)
 	})
+}
+
+// settle writes what a day of a split salary is expected with today, before it
+// arrives or is answered: from then on it keeps that. It reports false for a day
+// the salary does not need.
+func (s *Store) settle(ctx context.Context, tx *sql.Tx, i income.Income, id string, scheduled calendar.Date, now time.Time) (bool, error) {
+	d, err := s.expectedDay(ctx, tx, i, scheduled, now)
+	if err != nil || d == nil {
+		return i.Split == nil && err == nil, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE expected_income_days SET part_amount = coalesce(part_amount, amount), amount = ?1 WHERE id = ?2 AND amount <> ?1", sqlvalue.Amount{Decimal: d.Amount.Amount()}, id)
+	return true, err
+}
+
+// expectedDay is a day of a split salary as it is expected today, or nil: always
+// for an income that is no part.
+func (s *Store) expectedDay(ctx context.Context, tx *sql.Tx, i income.Income, scheduled calendar.Date, now time.Time) (*income.Day, error) {
+	if i.Split == nil {
+		return nil, nil
+	}
+	today, err := s.dateOf(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	_, incomes, err := s.split(ctx, tx, i.Split.SplitID)
+	if err != nil {
+		return nil, err
+	}
+	parts, stored, err := s.partDays(ctx, tx, incomes, i.Split.SplitID)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range income.AllDays(parts, stored, shift(scheduled, -2), shift(scheduled, 2), today) {
+		if d.IncomeID == i.ID && d.Scheduled == scheduled {
+			return &d, nil
+		}
+	}
+	return nil, nil
 }
 
 // Decide implements [income.Store].
@@ -279,7 +322,7 @@ func (s *Store) LinkCertain(ctx context.Context, links []income.Link) (int, erro
 func (s *Store) linkCertain(ctx context.Context, tx *sql.Tx, l income.Link, now time.Time) (bool, error) {
 	var day string
 	var cur sqlvalue.Currency
-	err := tx.QueryRowContext(ctx, "SELECT d.id, d.currency FROM expected_income_days d WHERE d.income_id = ?1 AND d.scheduled_date = ?2 AND d.decision IS NULL AND d.void = 0"+
+	err := tx.QueryRowContext(ctx, "SELECT d.id, d.currency FROM expected_income_days d WHERE d.income_id = ?1 AND d.scheduled_date = ?2 AND d.decision IS NULL"+
 		" AND NOT EXISTS (SELECT 1 FROM expected_income_arrivals a WHERE a.day_id = d.id AND a.transaction_id = ?3)", l.IncomeID, sqlvalue.Date{Date: l.Scheduled}, l.TransactionID).Scan(&day, &cur)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -300,6 +343,13 @@ func (s *Store) linkCertain(ctx context.Context, tx *sql.Tx, l income.Link, now 
 	// The person may have linked something to the day since: whether more of it
 	// came is then theirs to say.
 	if has, err := arrived(ctx, tx, day); err != nil || has {
+		return false, err
+	}
+	i, err := s.get(ctx, tx, l.IncomeID)
+	if err != nil {
+		return false, err
+	}
+	if ok, err := s.settle(ctx, tx, i, day, l.Scheduled, now); err != nil || !ok {
 		return false, err
 	}
 	ts := store.Timestamp{Time: now}
@@ -432,11 +482,18 @@ func (s *Store) tryOccurrence(ctx context.Context, tx *sql.Tx, occurrenceID, inc
 		return out, err
 	}
 	var stored bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM expected_income_days WHERE income_id = ? AND scheduled_date = ? AND void = 0)", incomeID, sqlvalue.Date{Date: scheduled}).Scan(&stored); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM expected_income_days WHERE income_id = ? AND scheduled_date = ?)", incomeID, sqlvalue.Date{Date: scheduled}).Scan(&stored); err != nil {
 		return out, err
 	}
 	if !stored {
 		if d, err := s.day(ctx, tx, i, scheduled); err != nil {
+			return out, err
+		} else if d == nil {
+			return out, income.ErrNoDay
+		}
+	}
+	if i.Split != nil {
+		if d, err := s.expectedDay(ctx, tx, i, scheduled, s.now().UTC()); err != nil {
 			return out, err
 		} else if d == nil {
 			return out, income.ErrNoDay
