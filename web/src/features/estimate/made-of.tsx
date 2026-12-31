@@ -14,7 +14,7 @@ import { kindIcon } from '@/features/commitments/kind-icon'
 import { isZeroAmount, monthLabel } from '@/features/month/month'
 import type { OutlookCurrency } from '@/features/outlook/types'
 import { About, BankChip, EstimateChip, OldBankChip } from './chips'
-import { countedIncomes, hasFee, notCountedText, paymentsOf, plural, shortDay } from './model'
+import { countedIncomes, hasFee, notCountedText, paymentsOf, plural, shortDay, shown } from './model'
 import { DayBlock, SumRow, Together } from './open-row'
 import type { EstimateCurrency, EstimateIncome, EstimatePayment, Money as MoneyT, OutlookItem, OutlookItems } from './types'
 
@@ -300,6 +300,36 @@ function PlanList({ payments, fees, asOf, total, words }: { payments: EstimatePa
   )
 }
 
+/** What the bank booked for days still to come: the days of the estimate that have some, each leading to its transactions. */
+function AheadList({ c, side, asOf, total }: { c: EstimateCurrency; side: 'in' | 'out'; asOf: string; total: MoneyT }) {
+  const of = (d: EstimateCurrency['days'][number]) => shown(side === 'in' ? d.booked_ahead_in : d.booked_ahead_out)
+  const days = c.days.filter(of)
+  return (
+    <>
+      <ul>
+        {days.map((d) => (
+          <Row
+            key={d.date}
+            date={d.date}
+            icon={<IconBox icon={Landmark} size="md" className="bg-surface text-muted-foreground" />}
+            name={
+              <Link to="/transactions" search={{ from: d.date, to: d.date, direction: side }} className={NAME}>
+                Transactions of {shortDay(d.date, asOf)}
+              </Link>
+            }
+            facts={<p className={FACT}>Already booked, dated after today</p>}
+            figure={<Money amount={of(d)!.amount} currency={c.currency} className="text-sm" fit alignEnd />}
+            state={<BankChip />}
+          />
+        ))}
+      </ul>
+      <Together words={plural(days.length, 'day') + ' together'}>
+        <Whole m={total} />
+      </Together>
+    </>
+  )
+}
+
 /**
  * What a currency's figures are made of (ADR-0127): the balance now, what goes out, what comes in and what stands
  * afterwards. Every total opens to the list behind it, and the list ends in the server's total. Without an estimate (no
@@ -326,6 +356,8 @@ export function MadeOf({
   const p = l.planned_outflows
   const later = p && !isZeroAmount(p.deferred_beyond.amount) ? p.deferred_beyond : undefined
   const fees = p && !isZeroAmount(p.adjustments.amount) ? p.adjustments : undefined
+  const aheadIn = shown(c?.booked_ahead_in)
+  const aheadOut = shown(c?.booked_ahead_out)
   const shared = { asOf, until, items, onPaidFrom, payments, currency: l.currency }
   const added = s && [
     ['Booked since, in', s.booked_in, '+'],
@@ -390,6 +422,11 @@ export function MadeOf({
           {c && paymentsOf(c).some(hasFee) ? <PlanList fees payments={paymentsOf(c).filter(hasFee)} asOf={asOf} total={fees} words={plural(paymentsOf(c).filter(hasFee).length, 'fee') + ' together'} /> : undefined}
         </SumRow>
       )}
+      {c && aheadOut && (
+        <SumRow testId="sum-ahead-out" sign="−" title="Booked ahead, out" words="Booked by the bank with a date after today" figure={<Sum m={aheadOut} />}>
+          <AheadList c={c} side="out" asOf={asOf} total={aheadOut} />
+        </SumRow>
+      )}
       {c && (
         <SumRow
           testId="sum-income"
@@ -410,6 +447,11 @@ export function MadeOf({
               </Together>
             </>
           )}
+        </SumRow>
+      )}
+      {c && aheadIn && (
+        <SumRow testId="sum-ahead-in" sign="+" title="Booked ahead, in" words="Booked by the bank with a date after today" figure={<Sum m={aheadIn} />}>
+          <AheadList c={c} side="in" asOf={asOf} total={aheadIn} />
         </SumRow>
       )}
       {s && (

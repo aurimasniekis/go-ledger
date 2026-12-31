@@ -6,7 +6,7 @@ import { formatAmount, namedAmount } from '@/lib/format'
 import { useGhost } from '@/lib/ghost'
 import { isZeroAmount } from '@/features/month/month'
 import { BankChip, EstimateChip, OldBankChip } from './chips'
-import { countedIncomes, dateOfDay, dayNumber, outgoing, paymentsOf, roundScale, shortDay, type ChartPoint } from './model'
+import { countedIncomes, dateOfDay, dayNumber, outgoing, paymentsOf, roundScale, shortDay, shown, type ChartPoint } from './model'
 import type { EstimateCurrency } from './types'
 
 const HATCH = { backgroundImage: 'repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 8px)' }
@@ -92,6 +92,8 @@ export function EstimateChart({ c, asOf, until, history, name, compact = false, 
     const parts = [d.date + ':' + (d.about ? ' about ' : ' ') + (d.end ? namedAmount(d.end.amount) : '') + ' ' + c.currency]
     if (!isZeroAmount(d.income.amount)) parts.push('in ' + namedAmount(d.income.amount))
     if (!isZeroAmount(d.payments.amount)) parts.push('out ' + namedAmount(d.payments.amount))
+    const ahead = [['in', shown(d.booked_ahead_in)], ['out', shown(d.booked_ahead_out)]] as const
+    for (const [side, m] of ahead) if (m) parts.push('booked ahead ' + side + ' ' + namedAmount(m.amount))
     return parts.join(', ')
   }
   const chosen = active === null ? undefined : c.days[active]

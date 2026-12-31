@@ -1,7 +1,7 @@
 import { formatCount, MONTH_NAMES } from '@/lib/format'
 import { isZeroAmount } from '@/features/month/month'
 import type { BalanceSnapshot } from '@/features/bank-data/types'
-import type { EstimateCurrency, EstimateIncome, EstimatePayment, NotCounted, StretchIncome } from './types'
+import type { EstimateCurrency, EstimateIncome, EstimatePayment, Money, NotCounted, StretchIncome } from './types'
 
 const DAY = 86_400_000
 /** Days since 1970 of a calendar date, for distances on the chart and between dates. */
@@ -56,6 +56,9 @@ export function notCountedText(i: Pick<EstimateIncome, 'not_counted' | 'checked_
   }
   return i.not_counted ? words[i.not_counted] : ''
 }
+
+/** An amount to show, or undefined for none, for zero and where the balance may not be seen. */
+export const shown = (m: Money | null | undefined): Money | undefined => (m && !isZeroAmount(m.amount) ? m : undefined)
 
 export const paymentsOf = (c: EstimateCurrency): EstimatePayment[] => c.stretches.flatMap((s) => s.items)
 export const countedIncomes = (c: EstimateCurrency) => c.incomes.filter((i) => i.counts_on !== null)

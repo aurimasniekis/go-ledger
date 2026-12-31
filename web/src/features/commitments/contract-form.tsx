@@ -41,7 +41,8 @@ type Ends = 'date' | 'open'
 
 /**
  * Adds or changes a contract. When it ends is a fact of the commitment, so a changed end is saved there first and the
- * contract after it. When only the first is saved, the form says so, and trying again sends the contract alone.
+ * contract after it. When only the first is saved, the form says so, and trying again sends the contract alone. Taking the
+ * end from a fixed term goes the other way round: the server refuses that while the contract is still one.
  */
 export function ContractForm({ commitment, contract, onDone }: { commitment: Commitment; contract: Contract | null; onDone: () => void }) {
   const qc = useQueryClient()
@@ -68,6 +69,8 @@ export function ContractForm({ commitment, contract, onDone }: { commitment: Com
   const [removing, setRemoving] = useState(false)
   /** The end date this form saved, once it did. */
   const [saved, setSaved] = useState<{ end: string | null }>()
+  /** The contract was saved before the end date could be taken away. */
+  const [contractSaved, setContractSaved] = useState(false)
   const [failed, setFailed] = useState<'end' | 'contract'>('contract')
   const [unanswered] = useState(() => new Unanswered())
   const formRef = useRef<HTMLFormElement>(null)
@@ -82,9 +85,25 @@ export function ContractForm({ commitment, contract, onDone }: { commitment: Com
     await invalidate(contractKey(commitment.id), recurringPrefix)
     onDone()
   }
+  const saveContract = async () => {
+    setFailed('contract')
+    const now = await setContract(commitment.id, contract?.version, {
+      kind: v.kind,
+      signed_on: v.signed_on || undefined,
+      paid_before_count: v.count.trim() ? Number(v.count) : undefined,
+      ...Object.fromEntries(AMOUNTS.map(([k]) => [k, v[k].trim() ? { amount: v[k].trim(), currency } : undefined])),
+    })
+    // A next try needs its version. A contract just added stays out of the page's data until the form is done with it.
+    if (contract) qc.setQueryData(contractKey(commitment.id), now)
+  }
   const save = useSave<void>({
     what: 'The contract',
     mutationFn: async () => {
+      const contractFirst = end === null && !!commitment.end_date && contract?.kind === 'fixed_term'
+      if (contractFirst) {
+        await saveContract()
+        setContractSaved(true)
+      }
       if (end !== commitment.end_date) {
         setFailed('end')
         const now = await unanswered.save(
@@ -96,13 +115,7 @@ export function ContractForm({ commitment, contract, onDone }: { commitment: Com
         setSaved({ end })
         void invalidateCommitments()
       }
-      setFailed('contract')
-      await setContract(commitment.id, contract?.version, {
-        kind: v.kind,
-        signed_on: v.signed_on || undefined,
-        paid_before_count: v.count.trim() ? Number(v.count) : undefined,
-        ...Object.fromEntries(AMOUNTS.map(([k]) => [k, v[k].trim() ? { amount: v[k].trim(), currency } : undefined])),
-      })
+      if (!contractFirst) await saveContract()
     },
     onSuccess: async () => {
       announce('Contract saved.')
@@ -114,7 +127,9 @@ export function ContractForm({ commitment, contract, onDone }: { commitment: Com
       else if (failed === 'end') void invalidateCommitments()
     },
   })
-  const half = save.isError && failed === 'contract' && !!saved
+  const onlyEnd = save.isError && failed === 'contract' && !!saved
+  const onlyContract = save.isError && failed === 'end' && contractSaved
+  const half = onlyEnd || onlyContract
   const dirty = !save.isSuccess && ((Object.keys(v) as (keyof typeof v)[]).some((k) => v[k] !== start[k]) || save.isPending || save.isError)
   const leave = useLeaveGuard(dirty, () => kindOfUnsaved([save.tracked]), save.tracked.drop)
   useEffect(() => {
@@ -165,16 +180,31 @@ export function ContractForm({ commitment, contract, onDone }: { commitment: Com
             <TriangleAlert className="size-4" />
           </span>
           <div className="min-w-0">
-            <h2 className="text-heading font-semibold">{lost ? 'The end date is saved, the contract is not confirmed' : 'The end date is saved, the contract is not'}</h2>
+            <h2 className="text-heading font-semibold">
+              {onlyEnd ? 'The end date is saved, the contract is not' + (lost ? ' confirmed' : '') : 'The contract is saved, the end date is ' + (lost ? 'not confirmed' : 'still there')}
+            </h2>
             <p className="mt-1 text-small text-muted-foreground">
-              {saved.end ? (
+              {onlyContract ? (
                 <>
-                  The commitment now ends on <DateText value={saved.end} />.{' '}
+                  {!lost && commitment.end_date && (
+                    <>
+                      The commitment still ends on <DateText value={commitment.end_date} />.{' '}
+                    </>
+                  )}
+                  {lost ? 'The server did not answer when the end date was taken away.' : (errors.form ?? errors.fields.end_date)} Your entries are still here: try again to take the end date away.
                 </>
               ) : (
-                'The commitment now has no end date. '
+                <>
+                  {saved?.end ? (
+                    <>
+                      The commitment now ends on <DateText value={saved.end} />.{' '}
+                    </>
+                  ) : (
+                    'The commitment now has no end date. '
+                  )}
+                  {lost ? 'The server did not answer when the contract was saved.' : (errors.form ?? 'The contract was refused: see the marked fields.')} Your entries are still here, and trying again saves only the contract.
+                </>
               )}
-              {lost ? 'The server did not answer when the contract was saved.' : (errors.form ?? 'The contract was refused: see the marked fields.')} Your entries are still here, and trying again saves only the contract.
             </p>
           </div>
         </div>
@@ -286,7 +316,7 @@ export function ContractForm({ commitment, contract, onDone }: { commitment: Com
           {!online && <p className="text-small text-status-stale">You are offline: this cannot be saved now. What you entered stays here.</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy || !online}>
-              {busy ? 'Saving…' : half ? 'Try the contract again' : 'Save contract'}
+              {busy ? 'Saving…' : onlyEnd ? 'Try the contract again' : onlyContract ? 'Try again' : 'Save contract'}
             </Button>
             <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
               Cancel

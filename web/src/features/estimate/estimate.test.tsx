@@ -57,6 +57,31 @@ describe('the estimate on the outlook', () => {
     expect(row.getByTestId('together')).toHaveTextContent(/2.500\.00 EUR/)
   })
 
+  it('shows what the bank booked ahead as lines that open to its days, on the card and on the stretch', async () => {
+    const cur = estimateCurrency()
+    cur.stretches[0]!.booked_ahead_in = eur('60.00')
+    cur.stretches[0]!.booked_ahead_out = eur('20.00')
+    cur.days[1]!.booked_ahead_in = eur('60.00')
+    cur.days[1]!.booked_ahead_out = eur('20.00')
+    const { card, user } = await open({ 'GET /api/v1/estimate': ok(estimate({ ...cur, booked_ahead_in: eur('60.00'), booked_ahead_out: eur('20.00') })) })
+    const row = within(card.getByTestId('sum-ahead-in'))
+    await user.click(row.getByRole('button'))
+    expect(row.getByRole('link', { name: 'Transactions of 13 Jan' })).toHaveAttribute('href', '/transactions?from=2027-01-13&to=2027-01-13&direction=in')
+    expect(row.getByTestId('together')).toHaveTextContent('1 day together')
+    expect(row.getByTestId('together')).toHaveTextContent('60.00 EUR')
+    expect(card.getByTestId('sum-ahead-out')).toHaveTextContent('20.00 EUR')
+    const first = screen.getAllByTestId('stretch')[0]!
+    expect(first).toHaveTextContent('Booked ahead, in')
+    expect(first).toHaveTextContent('Booked ahead, out')
+    expect(screen.getAllByTestId('stretch')[1]).not.toHaveTextContent('Booked ahead')
+  })
+
+  it('says nothing of money booked ahead when there is none', async () => {
+    const { card } = await open()
+    expect(card.queryByTestId('sum-ahead-in')).toBeNull()
+    expect(card.queryByTestId('sum-ahead-out')).toBeNull()
+  })
+
   it('gives payments planned after the window and planned fees rows of their own', async () => {
     const later = payment('gym', { planned_date: '2027-02-10', date: '2027-02-10' })
     const cur = estimateCurrency()

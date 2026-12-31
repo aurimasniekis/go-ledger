@@ -30,14 +30,14 @@ export const payment = (id: string, over: Partial<EstimatePayment> = {}): Estima
 }
 const starts = (id: string, name: string, date: string) => ({ income_id: id, name, scheduled_date: date, date, name_with_date: false })
 const stretch = (from: string, to: string, income: string, payments: string, after: string, low: string, items: string[], over: Partial<Stretch> = {}): Stretch => ({
-  from, to, starts_with: [], income: eur(income), payments: eur(payments), after_payments: eur(after), in_bank: null, lowest: { date: low, amount: eur(after), about: false }, about: false, items: items.map((i) => payment(i)), ...over,
+  from, to, starts_with: [], income: eur(income), payments: eur(payments), booked_ahead_in: eur('0.00'), booked_ahead_out: eur('0.00'), after_payments: eur(after), in_bank: null, lowest: { date: low, amount: eur(after), about: false }, about: false, items: items.map((i) => payment(i)), ...over,
 })
 export const estimateIncome = (over: Partial<EstimateIncome> = {}): EstimateIncome => ({
   income_id: 'inc-a', name: 'Salary A', scheduled_date: '2027-01-15', expected_date: '2027-01-15', amount: eur('1100.00'), amount_kind: 'exact', arrived: eur('0.00'), in_question: eur('0.00'),
   counted: eur('1100.00'), counts_on: '2027-01-15', not_counted: null, checked_at: '2027-01-11T06:30:00Z', account_id: everyday.id, account: everyday, ...over,
 })
 export const salaryB = estimateIncome({ income_id: 'inc-b', name: 'Salary B', scheduled_date: '2027-01-29', expected_date: '2027-01-29', amount: eur('1400.00'), amount_kind: 'about', counted: eur('1400.00'), counts_on: '2027-01-29' })
-const day = (date: string, income: string, payments: string, end: string, about = false) => ({ date, income: eur(income), payments: eur(payments), end: eur(end), about })
+const day = (date: string, income: string, payments: string, end: string, about = false) => ({ date, income: eur(income), payments: eur(payments), booked_ahead_in: eur('0.00'), booked_ahead_out: eur('0.00'), end: eur(end), about })
 
 export function estimateCurrency(over: Partial<EstimateCurrency> = {}): EstimateCurrency {
   return {
@@ -46,7 +46,7 @@ export function estimateCurrency(over: Partial<EstimateCurrency> = {}): Estimate
       balance: eur('640.00'), balance_from: TODAY, balance_to: TODAY, booked_in: eur('0.00'), booked_out: eur('0.00'), recorded_payments: eur('0.00'), start: eur('640.00'),
       end: { date: '2027-01-31', amount: eur('1970.00'), about: true }, lowest: { date: '2027-01-13', amount: eur('520.00'), about: false }, payments_first: null, stale: false,
     },
-    income: eur('2500.00'), payments: eur('1170.00'), about: true,
+    income: eur('2500.00'), payments: eur('1170.00'), booked_ahead_in: eur('0.00'), booked_ahead_out: eur('0.00'), about: true,
     days: [
       day(TODAY, '0.00', '30.00', '610.00'), day('2027-01-13', '0.00', '90.00', '520.00'), day('2027-01-15', '1100.00', '0.00', '1620.00'), day('2027-01-18', '0.00', '850.00', '770.00'),
       day('2027-01-25', '0.00', '35.00', '735.00'), day('2027-01-29', '1400.00', '0.00', '2135.00', true), day('2027-01-30', '0.00', '45.00', '2090.00', true), day('2027-01-31', '0.00', '120.00', '1970.00', true),
@@ -107,7 +107,7 @@ export function estimateMonth(over: Partial<MonthIncome> = {}): MonthSummary {
           {
             currency: 'EUR', expected: eur('2500.00'), arrived: eur('0.00'), to_come: eur('2500.00'), late: eur('0.00'), not_checked: eur('0.00'),
             stretches: [
-              { past: true, from: '2027-01-01', to: '2027-01-10', starts_with: [], income: eur('0.00'), payments: eur('0.00'), after_payments: null, in_bank: null, lowest: null, about: false, occurrence_ids: [] },
+              { past: true, from: '2027-01-01', to: '2027-01-10', starts_with: [], income: eur('0.00'), payments: eur('0.00'), booked_ahead_in: null, booked_ahead_out: null, after_payments: null, in_bank: null, lowest: null, about: false, occurrence_ids: [] },
               ...c.stretches.map(({ items, ...s }) => ({ ...s, past: false, occurrence_ids: items.map((i) => i.occurrence_id) })),
             ],
           },

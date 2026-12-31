@@ -122,7 +122,7 @@ test('expected income, the estimate and the salary that pays', async ({ page }) 
       await page.goto('/outlook?through=' + until)
       const card = page.getByTestId('made-of-EUR')
       const totals: Record<string, number> = {}
-      for (const id of ['sum-upcoming', 'sum-income']) {
+      for (const id of ['sum-upcoming', 'sum-ahead-out', 'sum-income']) {
         const line = card.getByTestId(id)
         const head = line.getByRole('button').first()
         totals[id] = await figure(head)
@@ -138,7 +138,7 @@ test('expected income, the estimate and the salary that pays', async ({ page }) 
       }
       const now = await figure(card.getByTestId('sum-now'))
       const overdue = await figure(card.getByTestId('sum-overdue'))
-      expect(now - overdue - totals['sum-upcoming']! + totals['sum-income']!, 'now, less what goes out, and what comes in').toBe(await figure(card.getByTestId('sum-afterwards')))
+      expect(now - overdue - totals['sum-upcoming']! - totals['sum-ahead-out']! + totals['sum-income']!, 'now, less what goes out and is booked ahead, and what comes in').toBe(await figure(card.getByTestId('sum-afterwards')))
     }
     await page.setViewportSize({ width: 1440, height: 900 })
     await check(page, 'outlook-open')

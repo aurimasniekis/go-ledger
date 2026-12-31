@@ -180,7 +180,7 @@ export const stillWrong = (p: Problems, edit: Partial<IncomeValues>): Problems =
 const whole = (s: string, max: number) => /^\d{1,2}$/.test(s.trim()) && Number(s) >= 1 && Number(s) <= max
 
 const isAmount = (s: string) => /^\d+(\.\d+)?$/.test(s.trim()) && !/^0+(\.0+)?$/.test(s.trim())
-const isPercent = (s: string) => /^\d{1,2}(\.\d{1,2})?$/.test(s.trim()) && !/^0+(\.0+)?$/.test(s.trim())
+const isPercent = (s: string) => /^(0|[1-9]\d?)(\.\d{1,2})?$/.test(s.trim()) && !/^0+(\.0+)?$/.test(s.trim())
 const figureOk = (p: PartValues) => p.share === 'rest' || (p.share === 'percent' ? isPercent(p.figure) : isAmount(p.figure))
 
 /** What the server needs to work the parts out, once every share is typed; undefined before that. */

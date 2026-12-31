@@ -125,6 +125,15 @@ describe('a salary paid in parts', () => {
     expect(within(await screen.findByTestId('income-parts')).getAllByRole('listitem')).toHaveLength(2)
     expect(screen.getByText(/40 % of the whole/)).toBeInTheDocument()
     expect(await screen.findByText(/part 1 of 2/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Alerts' })).toBeNull()
+  })
+
+  it('shows the two alerts of income once the server has them, and no card before that', async () => {
+    const kind = (k: string, title: string, unit: string, value: number, enabled: boolean) => ({ kind: k, group: 'commitments', title, raised: title, template: title, cleared: '', unit, value, amount: null, currency: null, enabled, pulse: false, available: true, last_checked_at: null, next_check_at: null, open: 0 })
+    setup('/commitments/income/part-1', { 'GET /api/v1/alert-kinds': ok({ items: [kind('income_late', 'Salary is late', 'days', 3, true), kind('income_different', 'Income differs', 'percent', 10, false)] }) })
+    expect(await screen.findByText('Salary is late')).toBeInTheDocument()
+    expect(screen.getByText('more than 3 days')).toBeInTheDocument()
+    expect(screen.getByText('more than 10 %')).toBeInTheDocument()
   })
 
   it('is changed as one: the whole list of parts goes with their ids, and nothing else', async () => {

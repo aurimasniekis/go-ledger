@@ -55,6 +55,8 @@ export interface Stretch {
   starts_with: StretchIncome[]
   income: Money
   payments: Money
+  booked_ahead_in: Money | null
+  booked_ahead_out: Money | null
   after_payments: Money | null
   in_bank: Point | null
   lowest: Point | null
@@ -112,6 +114,9 @@ export interface EstimateDay {
   date: string
   income: Money
   payments: Money
+  booked_ahead_in: Money | null
+  booked_ahead_out: Money | null
+  /** The day before + income - payments + booked ahead in - booked ahead out. */
   end: Money | null
   about: boolean
 }
@@ -122,6 +127,9 @@ export interface EstimateCurrency {
   standing: Standing | null
   income: Money
   payments: Money
+  /** What the bank already booked with a date after today: neither expected income nor a payment still due. Null without a standing. */
+  booked_ahead_in: Money | null
+  booked_ahead_out: Money | null
   about: boolean
   days: EstimateDay[]
   stretches: Stretch[]
@@ -181,6 +189,8 @@ export interface MonthStretch {
   starts_with: StretchIncome[]
   income: Money
   payments: Money
+  booked_ahead_in: Money | null
+  booked_ahead_out: Money | null
   after_payments: Money | null
   in_bank: Point | null
   lowest: Point | null

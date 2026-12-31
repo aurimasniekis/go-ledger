@@ -7,7 +7,7 @@ import { Money } from '@/components/money'
 import { cn } from '@/lib/utils'
 import { isZeroAmount } from '@/features/month/month'
 import { About, EstimateChip } from './chips'
-import { hasFee, outgoing, plural, rangeStart, shortDay, stretchName } from './model'
+import { hasFee, outgoing, plural, rangeStart, shortDay, shown, stretchName } from './model'
 import { PaidFromButton, type ListProps } from './made-of'
 import type { EstimateCurrency, EstimatePayment, Money as MoneyT, Stretch } from './types'
 
@@ -51,6 +51,8 @@ function MiniRow({ p, asOf, onPaidFrom }: { p: EstimatePayment; asOf: string; on
 function StretchCard({ s, before, title, asOf, first, onPaidFrom }: { s: Stretch; before: MoneyT | null; title: string; asOf: string; first: boolean; onPaidFrom?: ListProps['onPaidFrom'] }) {
   const [open, setOpen] = useState(false)
   const id = useId()
+  const aheadIn = shown(s.booked_ahead_in)
+  const aheadOut = shown(s.booked_ahead_out)
   const overdue = s.items.filter((p) => p.state === 'overdue').length
   const chosen = s.items.filter((p) => p.placed_by === 'commitment' || p.placed_by === 'occurrence').length
   return (
@@ -82,6 +84,16 @@ function StretchCard({ s, before, title, asOf, first, onPaidFrom }: { s: Stretch
             )}
           </Line>
           <Line k="Goes out">{isZeroAmount(s.payments.amount) ? 'nothing' : <Signed m={{ ...s.payments, amount: outgoing(s.payments.amount) }} />}</Line>
+          {aheadIn && (
+            <Line k="Booked ahead, in">
+              <Signed m={aheadIn} sign="+" />
+            </Line>
+          )}
+          {aheadOut && (
+            <Line k="Booked ahead, out">
+              <Signed m={{ ...aheadOut, amount: outgoing(aheadOut.amount) }} />
+            </Line>
+          )}
         </dl>
         {s.items.length > 0 ? (
           <>

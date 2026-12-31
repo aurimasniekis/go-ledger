@@ -95,6 +95,27 @@ describe('the contract of a commitment without an end date', () => {
     expect(saved().map(([, what]) => what)).toEqual(['commitment'])
   })
 
+  it('takes the end from a fixed term only after the contract is another kind, and says when just that is saved', async () => {
+    let broken = true
+    const { user, saved } = setup(
+      { ['PATCH ' + COMMITMENT]: (r) => (broken ? refused(400, 'validation_failed', 'Not possible now.') : ok({ ...commitment({ id: ID }), ...(r.body as object), version: 4 })) },
+      { end: '2027-06-10', contract: contract({ kind: 'fixed_term' }) },
+    )
+    renderApp('/commitments/' + ID + '/contract')
+    await user.click(await screen.findByRole('button', { name: /^(Change|Edit)/ }))
+    await user.click(screen.getByRole('button', { name: 'No end yet' }))
+    await user.selectOptions(screen.getByLabelText('Kind'), 'loan')
+    await user.click(screen.getByRole('button', { name: 'Save contract' }))
+    const notice = await screen.findByTestId('contract-half-saved')
+    expect(notice).toHaveTextContent('The contract is saved, the end date is still there')
+    expect(notice).toHaveTextContent('Not possible now.')
+    expect(saved().map(([m, what]) => m + ' ' + what)).toEqual(['PUT contract', 'PATCH commitment'])
+    broken = false
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(saved()[3]?.[1]).toBe('contract'))
+    expect(saved()[2]).toEqual(['PATCH', 'commitment', { version: 3, end_date: null }])
+  })
+
   it('asks before an end date in the past removes unpaid due dates', async () => {
     const { user, saved } = setup()
     renderApp('/commitments/' + ID + '/contract')

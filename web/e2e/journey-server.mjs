@@ -131,6 +131,8 @@ const incomeTransactions = () => {
     booked('income-harbour', today, '900.00', 'Harbour College', 'SALARY', { credit: true }),
     booked('income-workshop-1', day(-1), '350.00', 'Workshop Collective', 'FEE 1 OF 2', { credit: true }),
     booked('income-workshop-2', today, '350.00', 'Workshop Collective', 'FEE 2 OF 2', { credit: true }),
+    // Booked with tomorrow's date, as banks do: neither in the balance's past nor an expected payment.
+    booked('income-ahead', day(1), '12.34', 'Night Train', 'TICKET'),
     booked('income-shop', day(-2), '23.17', 'Corner Grocer', 'CARD PURCHASE'),
   ]
 }
