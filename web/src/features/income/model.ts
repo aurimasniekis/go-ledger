@@ -1,0 +1,196 @@
+import { MONTH_NAMES, isIsoDate } from '@/lib/format'
+import { dateOfDay, dayNumber, monthEnd } from '@/features/estimate/model'
+import type { ExpectedIncome, IncomeDay, IncomeDraft, IncomeSchedule, Money, Weekend } from './types'
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
+/** 1970-01-01 was a Thursday. */
+const weekday = (iso: string) => (((dayNumber(iso) + 4) % 7) + 7) % 7
+export const weekdayName = (iso: string) => WEEKDAYS[weekday(iso)]!
+export const ordinal = (n: number) => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th')
+
+const WEEKEND: Record<Weekend, string> = { same: '', before: ', or the Friday before', after: ', or the Monday after' }
+export const WEEKEND_CHOICES: Record<Weekend, string> = { before: 'The Friday before', after: 'The Monday after', same: 'The same day' }
+
+/** When an income comes, in words that start a sentence: "Monthly on the 15th, or the Friday before". */
+export function comes(s: IncomeSchedule, start: string): string {
+  if (s.kind === 'every_weeks') {
+    const day = weekday(start)
+    const on = isIsoDate(start) ? ', on ' + WEEKDAYS[day] : ''
+    return (s.every === 1 ? 'Every week' : 'Every ' + s.every + ' weeks') + on + (day === 0 || day === 6 ? WEEKEND[s.weekend] : '')
+  }
+  const often = s.every === 1 ? 'Monthly' : s.every === 12 ? 'Once a year' : 'Every ' + s.every + ' months'
+  if (s.kind === 'last_working_day') return s.every === 1 ? 'Last working day of the month' : often + ', on the last working day'
+  return often + ' on the ' + (s.day === 31 ? 'last day' : ordinal(s.day ?? 1)) + WEEKEND[s.weekend]
+}
+
+/** The same after an amount: "on the 15th of each month". The weekend rule is left to the days it moves. */
+export function comesOn(s: IncomeSchedule, start: string): string {
+  const words = comes({ ...s, weekend: 'same' }, start)
+  if (s.kind === 'every_weeks' || s.every !== 1) return words.charAt(0).toLowerCase() + words.slice(1)
+  return s.kind === 'last_working_day' ? 'on the last working day of each month' : 'on the ' + (s.day === 31 ? 'last day' : ordinal(s.day ?? 1)) + ' of each month'
+}
+
+/** A day of the schedule and the day after the weekend rule, for the form's "Next times". The server makes the real ones. */
+export interface Time {
+  scheduled: string
+  expected: string
+}
+
+function shifted(iso: string, w: Weekend): string {
+  const day = weekday(iso)
+  if (w === 'same' || (day !== 0 && day !== 6)) return iso
+  const move = w === 'before' ? (day === 6 ? -1 : -2) : day === 6 ? 2 : 1
+  return dateOfDay(dayNumber(iso) + move)
+}
+
+/** The next `count` times of a schedule from `from` on, by the rules of ADR-0126. */
+export function nextTimes(s: IncomeSchedule, start: string, end: string | null | undefined, from: string, count = 3): Time[] {
+  if (!isIsoDate(start) || s.every < 1) return []
+  const out: Time[] = []
+  for (let i = 0; i < 1200 && out.length < count; i++) {
+    let scheduled: string
+    let expected: string
+    if (s.kind === 'every_weeks') {
+      scheduled = dateOfDay(dayNumber(start) + i * 7 * s.every)
+      expected = shifted(scheduled, s.weekend)
+    } else {
+      const m = Number(start.slice(0, 4)) * 12 + Number(start.slice(5, 7)) - 1 + i * s.every
+      const month = String(Math.floor(m / 12)).padStart(4, '0') + '-' + String((m % 12) + 1).padStart(2, '0')
+      const last = monthEnd(month)
+      if (s.kind === 'last_working_day') scheduled = expected = shifted(last, 'before')
+      else {
+        scheduled = month + '-' + String(Math.min(s.day ?? 1, Number(last.slice(8)))).padStart(2, '0')
+        expected = shifted(scheduled, s.weekend)
+      }
+    }
+    if (end && scheduled > end) break
+    if (scheduled >= start && expected >= from) out.push({ scheduled, expected })
+  }
+  return out
+}
+
+/** Why a day is not the one the schedule names: "the 15th is a Saturday". */
+export function movedBecause(s: IncomeSchedule, t: Time): string {
+  const named = s.kind === 'last_working_day' ? monthEnd(t.expected.slice(0, 7)) : t.scheduled
+  return named === t.expected ? '' : 'the ' + ordinal(Number(named.slice(8))) + ' is a ' + weekdayName(named)
+}
+
+// ---------- the form ----------
+export interface IncomeValues {
+  name: string
+  amount: string
+  currency: string
+  amount_kind: 'exact' | 'about'
+  account_id: string
+  kind: IncomeSchedule['kind']
+  day: string
+  every: string
+  weekend: Weekend
+  start_date: string
+  end_date: string
+  starts_stretch: boolean
+  notes: string
+}
+
+export function valuesOf(d?: IncomeDraft | ExpectedIncome, currency = ''): IncomeValues {
+  return {
+    name: d?.name ?? '',
+    amount: d?.amount.amount ?? '',
+    currency: d?.amount.currency ?? currency,
+    amount_kind: d?.amount_kind ?? 'exact',
+    account_id: d?.account_id ?? '',
+    kind: d?.schedule.kind ?? 'day_of_month',
+    day: d?.schedule.day ? String(d.schedule.day) : d ? '1' : '',
+    every: String(d?.schedule.every ?? 1),
+    weekend: d?.schedule.weekend ?? 'before',
+    start_date: d?.start_date ?? '',
+    end_date: d?.end_date ?? '',
+    starts_stretch: d?.starts_stretch ?? true,
+    notes: d?.notes ?? '',
+  }
+}
+
+export const scheduleOf = (v: IncomeValues): IncomeSchedule => ({
+  kind: v.kind,
+  every: Number(v.every),
+  day: v.kind === 'day_of_month' ? Number(v.day) : null,
+  weekend: v.kind === 'last_working_day' ? 'same' : v.weekend,
+})
+
+export type Problems = Partial<Record<keyof IncomeValues, string>>
+const whole = (s: string, max: number) => /^\d{1,2}$/.test(s.trim()) && Number(s) >= 1 && Number(s) <= max
+
+export function check(v: IncomeValues): Problems {
+  const p: Problems = {}
+  if (!v.name.trim()) p.name = 'Enter a name.'
+  if (!/^\d+(\.\d+)?$/.test(v.amount.trim()) || /^0+(\.0+)?$/.test(v.amount.trim())) p.amount = 'Enter an amount above zero, such as 1100.00.'
+  if (!/^[A-Z]{3}$/.test(v.currency.trim())) p.currency = 'Use three capital letters.'
+  if (v.kind === 'day_of_month' && !whole(v.day, 31)) p.day = 'Enter a day from 1 to 31.'
+  if (v.kind === 'every_weeks' ? !whole(v.every, 52) : !whole(v.every, 12)) p.every = v.kind === 'every_weeks' ? 'Enter 1 to 52 weeks.' : 'Enter 1 to 12 months.'
+  if (!isIsoDate(v.start_date)) p.start_date = 'Enter the first day as YYYY-MM-DD.'
+  if (v.end_date && !isIsoDate(v.end_date)) p.end_date = 'Enter the last day as YYYY-MM-DD, or leave it empty.'
+  else if (v.end_date && v.end_date < v.start_date) p.end_date = 'The last time cannot be before the first.'
+  return p
+}
+
+export const draftOf = (v: IncomeValues, payerKey: string | null): IncomeDraft => ({
+  name: v.name.trim(),
+  amount: { amount: v.amount.trim(), currency: v.currency.trim() },
+  amount_kind: v.amount_kind,
+  account_id: v.account_id || null,
+  schedule: scheduleOf(v),
+  start_date: v.start_date,
+  end_date: v.end_date || null,
+  payer_key: payerKey,
+  starts_stretch: v.starts_stretch,
+  notes: v.notes.trim() || null,
+})
+
+/** The merge patch of what differs from the stored income. */
+export function patchOf(i: ExpectedIncome, v: IncomeValues): Partial<IncomeDraft> {
+  const next = draftOf(v, i.payer_key)
+  const p: Record<string, unknown> = {}
+  for (const k of Object.keys(next) as (keyof IncomeDraft)[]) {
+    const same = k === 'schedule' ? (['kind', 'every', 'day', 'weekend'] as const).every((m) => next.schedule[m] === i.schedule[m] || (m === 'weekend' && next.schedule.kind === 'last_working_day' && i.schedule.kind === 'last_working_day')) : k === 'amount' ? compareAmounts(next.amount, i.amount) === 0 : next[k] === i[k]
+    if (!same) p[k] = next[k]
+  }
+  return p as Partial<IncomeDraft>
+}
+
+/** The server's field names as the form's. */
+export function fieldOf(field: string): keyof IncomeValues | undefined {
+  const map: Record<string, keyof IncomeValues> = { 'amount.amount': 'amount', 'amount.currency': 'currency', schedule: 'kind', 'schedule.kind': 'kind', 'schedule.day': 'day', 'schedule.every': 'every', 'schedule.weekend': 'weekend' }
+  return map[field] ?? (field in valuesOf() ? (field as keyof IncomeValues) : undefined)
+}
+
+// ---------- days ----------
+/** Which of two amounts is larger, exactly and in whole digits: -1, 0 or 1; undefined for two currencies. Nothing calculated here is shown. */
+export function compareAmounts(a: Money, b: Money): -1 | 0 | 1 | undefined {
+  if (a.currency !== b.currency) return undefined
+  const [x, y] = scaled(a.amount, b.amount)
+  return x === y ? 0 : x < y ? -1 : 1
+}
+function scaled(a: string, b: string): [bigint, bigint] {
+  const places = Math.max(...[a, b].map((s) => (s.split('.')[1] ?? '').length))
+  const digits = (s: string) => BigInt(s.split('.')[0] + (s.split('.')[1] ?? '').padEnd(places, '0'))
+  return [digits(a), digits(b)]
+}
+
+/** Whether an arrived day is further from what was expected than the person wants to pass over: 10 % for "about", any difference for "exact". */
+export function differs(d: IncomeDay): 'less' | 'more' | null {
+  if (d.state !== 'arrived') return null
+  const side = compareAmounts(d.arrived, d.amount)
+  if (!side) return null
+  const [got, usual] = scaled(d.arrived.amount, d.amount.amount)
+  const off = got < usual ? usual - got : got - usual
+  if (d.amount_kind === 'about' && off * 10n <= usual) return null
+  return side < 0 ? 'less' : 'more'
+}
+
+export const isPartial = (d: IncomeDay) => d.state !== 'arrived' && d.state !== 'skipped' && d.arrivals.some((a) => a.counts)
+
+const RANK = (d: IncomeDay) => (d.questions.length > 0 ? 0 : d.state === 'late' ? 1 : d.state === 'not_checked' ? 2 : d.state === 'expected' ? 3 : d.state === 'arrived' ? 4 : 5)
+/** The day of a month that says most about it: a question or a late one before one that went well. */
+export const dayOfMonth = (days: IncomeDay[], id: string, month: string) => days.filter((d) => d.income_id === id && d.expected_date.startsWith(month)).sort((a, b) => RANK(a) - RANK(b))[0]
+
+export const monthName = (iso: string) => MONTH_NAMES[Number(iso.slice(5, 7)) - 1]!

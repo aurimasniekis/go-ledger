@@ -377,7 +377,7 @@ export function axisScale(values: number[]): { top: number; ticks: number[] } {
 }
 
 /** One tab stop over n things: the arrow keys, Home, End and Escape move through them; hover shows one. */
-function useReadOut(n: number, name: string) {
+export function useReadOut(n: number, name: string) {
   const [active, setActive] = useState<number | null>(null)
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     const step = (d: number) => (active === null ? n - 1 : Math.min(n - 1, Math.max(0, active + d)))
@@ -405,9 +405,9 @@ function useReadOut(n: number, name: string) {
   }
 }
 
-const FRAME = 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring'
+export const FRAME = 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring'
 
-function ReadOut({ children }: { children: ReactNode }) {
+export function ReadOut({ children }: { children: ReactNode }) {
   return (
     <p aria-live="polite" data-readout className="mt-2 min-h-5 text-small text-muted-foreground tabular-nums">
       {children}

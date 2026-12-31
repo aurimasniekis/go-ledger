@@ -14,8 +14,8 @@ export const bankDataKey = ['bank-data'] as const
 const accountsPath = '/api/v1/bank-accounts'
 
 /** Every imported account (a personal-sized set): loaded page after page, so the freshness shown covers all of them. */
-export function useBankAccounts() {
-  const q = usePagedList<BankAccountEntry>([...bankDataKey, 'accounts'], accountsPath)
+export function useBankAccounts(enabled = true) {
+  const q = usePagedList<BankAccountEntry>([...bankDataKey, 'accounts'], accountsPath, undefined, { enabled })
   useLoadAll(q)
   return q
 }

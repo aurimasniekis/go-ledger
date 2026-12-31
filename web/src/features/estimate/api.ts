@@ -1,0 +1,47 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/api'
+import { incomePrefix } from '@/features/income/api'
+import type { MonthItem } from '@/features/month/types'
+import type { Estimate, OutlookItems, PaidFrom, Pick } from './types'
+
+const enc = encodeURIComponent
+
+export const estimatePrefix = ['estimate'] as const
+
+/** The estimate until a day; without one the server takes the end of next month. */
+export function useEstimate(until?: string, currency?: string, enabled = true) {
+  const q = new URLSearchParams({ ...(until ? { until } : {}), ...(currency ? { currency } : {}) }).toString()
+  return useQuery({
+    queryKey: [...estimatePrefix, q],
+    enabled,
+    queryFn: ({ signal }) => apiFetch<Estimate>('/api/v1/estimate' + (q ? '?' + q : ''), { signal }),
+  })
+}
+
+/** The items behind the outlook's overdue and upcoming totals, for the same months and bucket. Under the outlook's key, so what refetches the totals refetches them. */
+export function useOutlookItems(through: string | undefined, bucket: string | undefined, enabled = true) {
+  const q = new URLSearchParams({ ...(through ? { through } : {}), ...(bucket ? { bucket } : {}) }).toString()
+  return useQuery({
+    queryKey: ['outlook', 'items', q],
+    enabled,
+    queryFn: ({ signal }) => apiFetch<OutlookItems>('/api/v1/outlook/items' + (q ? '?' + q : ''), { signal }),
+  })
+}
+
+export const getOccurrence = (id: string) => apiFetch<MonthItem>(`/api/v1/occurrences/${enc(id)}`)
+
+const everyTime = (commitmentId: string) => `/api/v1/commitments/${enc(commitmentId)}/paid-from`
+const once = (occurrenceId: string) => `/api/v1/occurrences/${enc(occurrenceId)}/paid-from`
+
+/** The salary chosen for every time. A grouping only: it changes no due date and no status, and the last write wins. */
+export const payEveryTime = (commitmentId: string, body: { income_id: string; pick: Pick }) => apiFetch<PaidFrom>(everyTime(commitmentId), { method: 'PUT', json: body })
+export const clearEveryTime = (commitmentId: string) => apiFetch<void>(everyTime(commitmentId), { method: 'DELETE' })
+/** The salary chosen for this payment only; both null: by its date, although the commitment has a salary for every time. */
+export const payOnce = (occurrenceId: string, body: { income_id: string | null; scheduled_date: string | null }) => apiFetch<PaidFrom>(once(occurrenceId), { method: 'PUT', json: body })
+export const clearOnce = (occurrenceId: string) => apiFetch<void>(once(occurrenceId), { method: 'DELETE' })
+
+/** What a chosen salary or a change to a payment makes stale. */
+export function useInvalidateEstimate() {
+  const qc = useQueryClient()
+  return () => Promise.all([estimatePrefix, ['outlook'], ['occurrences', 'summary'], incomePrefix].map((queryKey) => qc.invalidateQueries({ queryKey })))
+}

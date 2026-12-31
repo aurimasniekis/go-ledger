@@ -1,0 +1,108 @@
+import { formatCount, MONTH_NAMES } from '@/lib/format'
+import { isZeroAmount } from '@/features/month/month'
+import type { BalanceSnapshot } from '@/features/bank-data/types'
+import type { EstimateCurrency, EstimateIncome, EstimatePayment, NotCounted, StretchIncome } from './types'
+
+const DAY = 86_400_000
+/** Days since 1970 of a calendar date, for distances on the chart and between dates. */
+export const dayNumber = (iso: string) => Math.round(Date.parse(iso + 'T00:00:00Z') / DAY)
+export const dateOfDay = (n: number) => new Date(n * DAY).toISOString().slice(0, 10)
+export const daysBetween = (a: string, b: string) => dayNumber(b) - dayNumber(a)
+
+/** "15 Jan", and "15 Jan 2028" where the day is far enough from `from` that the month alone could be last year's or the next. */
+export function shortDay(iso: string, from?: string): string {
+  const text = Number(iso.slice(8)) + ' ' + MONTH_NAMES[Number(iso.slice(5, 7)) - 1]!.slice(0, 3)
+  return from && Math.abs(daysBetween(from, iso)) > 330 ? text + ' ' + iso.slice(0, 4) : text
+}
+
+/** The last day of a month (YYYY-MM). */
+export const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10)
+
+/** An amount that goes out, with its sign. Text only: nothing is calculated. */
+export const outgoing = (amount: string) => (isZeroAmount(amount) ? amount : amount.startsWith('-') ? amount.slice(1) : '-' + amount)
+
+/** "Salary A", with its day when the payer has more than one in the window. */
+export const salaryName = (s: Pick<StretchIncome, 'name' | 'name_with_date' | 'date'>, asOf: string) => (s.name_with_date ? s.name + ', ' + shortDay(s.date, asOf) : s.name)
+
+const joined = (names: string[]) => names.join(', ').replace(/, ([^,]*)$/, ' and $1')
+
+/** What a stretch is called: "From Salary A", or "Until Salary A" for the days before the first one. */
+export function stretchName(starts: StretchIncome[], next: StretchIncome[] | undefined, to: string, asOf: string): string {
+  if (starts.length > 0) return 'From ' + list(starts, asOf)
+  return 'Until ' + (next && next.length > 0 ? list(next, asOf) : shortDay(to, asOf))
+}
+const list = (s: StretchIncome[], asOf: string) => (s.length === 1 ? salaryName(s[0]!, asOf) : joined(s.map((x) => salaryName({ ...x, name_with_date: false }, asOf))) + (s.some((x) => x.name_with_date) ? ', ' + shortDay(s[0]!.date, asOf) : ''))
+
+/** Why an income is not in the estimate, in words. */
+export function notCountedText(i: Pick<EstimateIncome, 'not_counted' | 'checked_at'>): string {
+  const since = i.checked_at?.slice(0, 10)
+  const words: Record<NotCounted, string> = {
+    late: 'Late, not counted',
+    not_checked: since ? 'Not checked since ' + since : 'Not checked yet: the bank was never read',
+    in_question: 'Not counted while a payment waits for your answer',
+    no_account: 'Not counted: it names no account',
+    account_not_counted: 'Not counted: its account is not in the balance',
+    disconnected: 'Not counted: the bank is disconnected',
+    no_balance: 'Not counted: its account has no balance',
+  }
+  return i.not_counted ? words[i.not_counted] : ''
+}
+
+export const paymentsOf = (c: EstimateCurrency): EstimatePayment[] => c.stretches.flatMap((s) => s.items)
+export const countedIncomes = (c: EstimateCurrency) => c.incomes.filter((i) => i.counts_on !== null)
+export const leftOutIncomes = (c: EstimateCurrency) => c.incomes.filter((i) => i.not_counted !== null)
+/** Whether a deferral or a fee of the window is in the figures. */
+export const hasFee = (p: EstimatePayment) => !isZeroAmount(p.planned_fees.amount)
+
+export const plural = (n: number, one: string, many = one + 's') => formatCount(n) + ' ' + (n === 1 ? one : many)
+
+/** How the lowest day stands to the money that comes next: "2 days before Salary A", or that it is below zero. */
+export function lowestWords(c: EstimateCurrency, asOf: string): string {
+  const low = c.standing?.lowest
+  if (!low) return ''
+  if (low.amount.amount.startsWith('-') && !isZeroAmount(low.amount.amount)) return 'below zero on ' + shortDay(low.date, asOf)
+  const next = countedIncomes(c)
+    .filter((i) => i.counts_on! > low.date)
+    .sort((a, b) => (a.counts_on! < b.counts_on! ? -1 : 1))[0]
+  if (!next) return low.date === asOf ? 'today' : 'at the end of the day'
+  const n = daysBetween(low.date, next.counts_on!)
+  return (n === 1 ? 'the day' : plural(n, 'day')) + ' before ' + next.name
+}
+
+// ---------- geometry of the chart: numbers for drawing, never shown ----------
+export type ChartPoint = [day: string, value: number]
+
+/**
+ * The balances the banks reported, one figure a day for the counted accounts together, from the first day each of them
+ * has one. For drawing only: the figures beside the chart are the server's.
+ */
+export function historyPoints(series: BalanceSnapshot[][], currency: string, from: string, to: string): ChartPoint[] {
+  const perAccount = series.map((s) => {
+    const byDay = new Map<string, number>()
+    for (const b of s) if (b.amount.currency === currency) byDay.set(b.reference_date ?? b.obtained_at.slice(0, 10), Number(b.amount.amount))
+    return [...byDay].sort((a, b) => (a[0] < b[0] ? -1 : 1))
+  })
+  if (perAccount.length === 0 || perAccount.some((s) => s.length === 0)) return []
+  const first = perAccount.map((s) => s[0]![0]).reduce((a, b) => (a > b ? a : b))
+  const start = first > from ? first : from
+  const days = [...new Set([start, ...perAccount.flatMap((s) => s.map(([d]) => d))])].filter((d) => d >= start && d <= to).sort()
+  return days.map((d) => [d, perAccount.reduce((sum, s) => sum + s.filter(([x]) => x <= d).at(-1)![1], 0)])
+}
+
+export interface Scale {
+  lo: number
+  hi: number
+  ticks: number[]
+}
+/** A scale with round steps that holds every value and zero. */
+export function roundScale(values: number[]): Scale {
+  const lo = Math.min(0, ...values)
+  const hi = Math.max(0, ...values) * 1.06
+  const raw = (hi - lo || 1) / 4
+  const p = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw * 0.999)!
+  const first = Math.floor(lo / step)
+  const last = Math.max(first + 1, Math.ceil(hi / step - 1e-9))
+  const ticks = Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step)
+  return { lo: ticks[0]!, hi: ticks.at(-1)!, ticks }
+}
