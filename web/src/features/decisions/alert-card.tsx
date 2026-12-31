@@ -34,6 +34,8 @@ export const KIND: Record<AlertKind, string> = {
   low_balance: 'Low balance',
   charged_twice: 'Charged twice',
   job_failing: 'A job keeps failing',
+  income_late: 'Salary is late',
+  income_different: 'Income differs',
 }
 
 /** Each kind's icon and tone (spec v2 6.8): the icon and the title say what it is, never the colour alone. */
@@ -47,6 +49,8 @@ const TONE: Record<AlertKind, { Icon: LucideIcon; tone: string }> = {
   income_different: { Icon: Banknote, tone: 'bg-status-stale-bg text-status-stale' },
   budget_over: { Icon: TrendingUp, tone: 'bg-status-overdue-bg text-status-overdue' },
   job_failing: { Icon: CircleAlert, tone: 'bg-status-overdue-bg text-status-overdue' },
+  income_late: { Icon: CalendarClock, tone: 'bg-status-overdue-bg text-status-overdue' },
+  income_different: { Icon: Banknote, tone: 'bg-status-upcoming-bg text-status-upcoming' },
 }
 
 /** A cost that became a commitment is still paid, so its alert does not say that it stopped being true. */

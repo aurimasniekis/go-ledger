@@ -1747,6 +1747,52 @@ alerts:
       # through the Management API unless a configuration layer sets it.
       times: 3
 
+    income_late:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_INCOME_LATE_ENABLED  Flag: --alerts.kinds.income_late.enabled
+      # Runtime setting (group alert_kinds.income_late): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_INCOME_LATE_PULSE  Flag: --alerts.kinds.income_late.pulse
+      # Runtime setting (group alert_kinds.income_late): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # How many days past its day before an expected income is reported (1 to
+      # 30).
+      # Environment: LEDGER_ALERTS_KINDS_INCOME_LATE_DAYS  Flag: --alerts.kinds.income_late.days
+      # Runtime setting (group alert_kinds.income_late): also changeable
+      # through the Management API unless a configuration layer sets it.
+      days: 3
+
+    income_different:
+
+      # Raise this alert. Switching it off resolves the open ones at the next
+      # check.
+      # Environment: LEDGER_ALERTS_KINDS_INCOME_DIFFERENT_ENABLED  Flag: --alerts.kinds.income_different.enabled
+      # Runtime setting (group alert_kinds.income_different): also changeable
+      # through the Management API unless a configuration layer sets it.
+      enabled: true
+
+      # Also send it to Pulse: on, off, or default (on when alerts.channels
+      # lists pulse). Needs events.pulse.enabled.
+      # Environment: LEDGER_ALERTS_KINDS_INCOME_DIFFERENT_PULSE  Flag: --alerts.kinds.income_different.pulse
+      # Runtime setting (group alert_kinds.income_different): also changeable
+      # through the Management API unless a configuration layer sets it.
+      pulse: "default"
+
+      # By how many percent, either way, an income must differ from the
+      # expected amount (1 to 100).
+      # Environment: LEDGER_ALERTS_KINDS_INCOME_DIFFERENT_PERCENT  Flag: --alerts.kinds.income_different.percent
+      # Runtime setting (group alert_kinds.income_different): also changeable
+      # through the Management API unless a configuration layer sets it.
+      percent: 10
+
   # Channels that also receive a newly raised alert (a list in YAML, comma
   # separated in the variable). Empty (the default) keeps alerts in the app
   # only: nothing leaves this machine. The only channel is pulse, which

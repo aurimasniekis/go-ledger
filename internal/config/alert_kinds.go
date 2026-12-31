@@ -19,6 +19,8 @@ type AlertKinds struct {
 	LowBalance         AlertLowBalance         `cfg:"low_balance"`
 	ChargedTwice       AlertChargedTwice       `cfg:"charged_twice"`
 	JobFailing         AlertJobFailing         `cfg:"job_failing"`
+	IncomeLate         AlertIncomeLate         `cfg:"income_late"`
+	IncomeDifferent    AlertIncomeDifferent    `cfg:"income_different"`
 }
 
 // Values of an alert kind's pulse member.
@@ -121,4 +123,18 @@ type AlertJobFailing struct {
 	Enabled bool   `cfg:"enabled" default:"true" desc:"Raise this alert. Switching it off resolves the open ones at the next check."`
 	Pulse   string `cfg:"pulse" default:"default" desc:"Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled."`
 	Times   int    `cfg:"times" default:"3" desc:"How many failed runs in a row (1 to 20)."`
+}
+
+// AlertIncomeLate configures the income_late alert.
+type AlertIncomeLate struct {
+	Enabled bool   `cfg:"enabled" default:"true" desc:"Raise this alert. Switching it off resolves the open ones at the next check."`
+	Pulse   string `cfg:"pulse" default:"default" desc:"Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled."`
+	Days    int    `cfg:"days" default:"3" desc:"How many days past its day before an expected income is reported (1 to 30)."`
+}
+
+// AlertIncomeDifferent configures the income_different alert.
+type AlertIncomeDifferent struct {
+	Enabled bool   `cfg:"enabled" default:"true" desc:"Raise this alert. Switching it off resolves the open ones at the next check."`
+	Pulse   string `cfg:"pulse" default:"default" desc:"Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled."`
+	Percent int    `cfg:"percent" default:"10" desc:"By how many percent, either way, an income must differ from the expected amount (1 to 100)."`
 }
