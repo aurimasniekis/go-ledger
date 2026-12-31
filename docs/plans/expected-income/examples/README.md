@@ -15,6 +15,12 @@ One file per answer of the routes of the [plan](../README.md). The figures are i
 | `expected-income-days.json` | `GET /expected-income-days?from=2026-12-01&to=2027-01-31` |
 | `expected-income-day-late.json`, `expected-income-day-question.json` | One day: also the answer of `PUT` and `DELETE …/decision` and `…/arrivals/{transaction_id}` |
 | `expected-income-offers.json` | `GET /expected-income-offers`; the dismissal routes answer 204 |
+| `expected-income-split-new.json` | The body of `POST /expected-income-splits`: 2,500.00, 40 % on the 15th, the rest on the last working day |
+| `expected-income-split.json` | `POST` (201), `GET` and `PATCH /expected-income-splits/{id}`; `DELETE` answers 204 |
+| `expected-income-splits.json` | `GET /expected-income-splits` |
+| `expected-income-split-amounts.json` | `POST /expected-income-splits/amounts` with `{"amount": …, "parts": [{"share": "percent", "percent": "40"}, {"share": "rest"}]}` |
+| `expected-income-part.json` | `GET /expected-incomes/{id}` of its first part: `split` is there only for a part, also on a day |
+| `expected-income-offers-split.json` | `GET /expected-income-offers` when one payer pays twice a month |
 | `paid-from-every-time.json` | `GET` and `PUT /commitments/{id}/paid-from`; `DELETE` answers 204 |
 | `paid-from-once.json` | `PUT /occurrences/{id}/paid-from`; `DELETE` answers 204 |
 

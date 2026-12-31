@@ -66,8 +66,51 @@ func (s *Store) changeDay(ctx context.Context, id string, scheduled calendar.Dat
 				return err
 			}
 		}
+		if ok, err := s.settle(ctx, tx, i, c.day, scheduled, now); err != nil {
+			return err
+		} else if !ok {
+			return income.ErrNoDay
+		}
 		return do(ctx, tx, c, now)
 	})
+}
+
+// settle writes what a day of a split salary is expected with today, before it
+// arrives or is answered: from then on it keeps that. It reports false for a day
+// the salary does not need.
+func (s *Store) settle(ctx context.Context, tx *sql.Tx, i income.Income, id string, scheduled calendar.Date, now time.Time) (bool, error) {
+	d, err := s.expectedDay(ctx, tx, i, scheduled, now)
+	if err != nil || d == nil {
+		return i.Split == nil && err == nil, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE expected_income_days SET part_amount = coalesce(part_amount, amount), part_currency = coalesce(part_currency, currency), amount = ?1 WHERE id = ?2 AND amount <> ?1", sqlvalue.Amount{Decimal: d.Amount.Amount()}, id)
+	return true, err
+}
+
+// expectedDay is a day of a split salary as it is expected today, or nil: always
+// for an income that is no part.
+func (s *Store) expectedDay(ctx context.Context, tx *sql.Tx, i income.Income, scheduled calendar.Date, now time.Time) (*income.Day, error) {
+	if i.Split == nil {
+		return nil, nil
+	}
+	today, err := s.dateOf(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	_, incomes, err := s.split(ctx, tx, i.Split.SplitID)
+	if err != nil {
+		return nil, err
+	}
+	parts, stored, err := s.partDays(ctx, tx, incomes, i.Split.SplitID)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range income.AllDays(parts, stored, shift(scheduled, -2), shift(scheduled, 2), today) {
+		if d.IncomeID == i.ID && d.Scheduled == scheduled {
+			return &d, nil
+		}
+	}
+	return nil, nil
 }
 
 // Decide implements [income.Store].
@@ -193,6 +236,15 @@ func (s *Store) SetArrival(ctx context.Context, actor audit.Actor, id string, sc
 				if _, err := tx.ExecContext(ctx, "UPDATE expected_incomes SET payer_key = ?, version = version + 1 WHERE id = ?", payerKey, id); err != nil {
 					return err
 				}
+				if of := c.income.Split; of != nil {
+					// One salary has one payer.
+					if _, err := tx.ExecContext(ctx, "UPDATE expected_incomes SET payer_key = ?, version = version + 1 WHERE split_id = ? AND payer_key IS NULL", payerKey, of.SplitID); err != nil {
+						return err
+					}
+					if _, err := tx.ExecContext(ctx, "UPDATE expected_income_splits SET version = version + 1 WHERE id = ?", of.SplitID); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		return s.event(ctx, tx, action, actor, income.TargetType, id, now, map[string]string{"day": scheduled.String(), "transaction_id": string(transaction), "origin": string(income.User)})
@@ -291,6 +343,13 @@ func (s *Store) linkCertain(ctx context.Context, tx *sql.Tx, l income.Link, now 
 	// The person may have linked something to the day since: whether more of it
 	// came is then theirs to say.
 	if has, err := arrived(ctx, tx, day); err != nil || has {
+		return false, err
+	}
+	i, err := s.get(ctx, tx, l.IncomeID)
+	if err != nil {
+		return false, err
+	}
+	if ok, err := s.settle(ctx, tx, i, day, l.Scheduled, now); err != nil || !ok {
 		return false, err
 	}
 	ts := store.Timestamp{Time: now}
@@ -428,6 +487,13 @@ func (s *Store) tryOccurrence(ctx context.Context, tx *sql.Tx, occurrenceID, inc
 	}
 	if !stored {
 		if d, err := s.day(ctx, tx, i, scheduled); err != nil {
+			return out, err
+		} else if d == nil {
+			return out, income.ErrNoDay
+		}
+	}
+	if i.Split != nil {
+		if d, err := s.expectedDay(ctx, tx, i, scheduled, s.now().UTC()); err != nil {
 			return out, err
 		} else if d == nil {
 			return out, income.ErrNoDay

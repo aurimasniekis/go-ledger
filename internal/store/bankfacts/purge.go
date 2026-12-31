@@ -318,6 +318,7 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 			{"income arrivals", "UPDATE expected_income_arrivals AS a SET transaction_id = NULL, purged_amount = t.source_amount, purged_currency = t.source_currency," +
 				" purged_date = coalesce(t.booking_date, t.value_date, t.transaction_date), version = a.version + 1, updated_at = ?2" +
 				" FROM bank_transactions t WHERE t.id = a.transaction_id AND t.account_id IN (" + purgeAccounts + ")", []any{id, at}, p.IncomeArrivals, false},
+			{"accounts of split salaries", "UPDATE expected_income_splits SET version = version + 1 WHERE id IN (SELECT split_id FROM expected_incomes WHERE account_id IN (" + purgeAccounts + "))", []any{id}, -1, false},
 			// updated_at stays: it says since when days are worked out from the terms.
 			{"income accounts", "UPDATE expected_incomes SET account_id = NULL, version = version + 1 WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.IncomesWithoutAccount, false},
 			{"superseded links", "UPDATE bank_transactions SET superseded_by = NULL WHERE superseded_by IS NOT NULL AND account_id IN (" + purgeAccounts + ")", []any{id}, -1, false},

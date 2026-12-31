@@ -1,0 +1,12 @@
+{
+  "amounts": [
+    {
+      "amount": "1000.00",
+      "currency": "EUR"
+    },
+    {
+      "amount": "1500.00",
+      "currency": "EUR"
+    }
+  ]
+}

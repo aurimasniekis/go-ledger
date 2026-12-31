@@ -36,6 +36,15 @@ must be paid. Two salaries a month are common, from one payer or from two.
    Nothing is created without the person. The search is bounded: the latest 200 payments of a payer, at most 4 offers.
 9. **A new grant**, `income:read` and `income:write`, for administrators only, like balances. An existing token with
    `commitments:read` does not begin to show salaries.
+10. **A salary paid in parts** (added 2026-12-31) is 2 to 4 expected incomes held together. The person gives the whole and,
+    for every part but the last, its day and an amount or a percentage; the last part is the rest. The server
+    calculates the parts, rounded to the currency's smallest unit, so they always add up to the whole. Every rule above
+    applies to a part as to any income; only its terms belong to the salary, which is added, changed and deleted as one. A
+    part taken away ends and keeps its past. After a change in the middle of a month, the open days the change gave new terms,
+    also those it placed on today or in the days of waiting, come to at most the whole less what the days that were
+    there before stand for: what they were expected with, whatever arrived for them, and nothing once they are late. This
+    is worked out when read, so it does not matter when the salary was last saved. A day left with nothing is not
+    expected. Two to four monthly payments of one payer are offered as one such salary.
 
 ## Why
 
@@ -46,6 +55,9 @@ must be paid. Two salaries a month are common, from one payer or from two.
 - **What is reused**: calendar and money types, the rule for which transactions count and which are own transfers
   (`internal/domain/cashflow`), the payer key and series search of proposals, the safeguards of automatic matching,
   alerts, audit, and the evidence snapshot kept when a bank's data is deleted (ADR-0082).
+- **Parts are incomes, not lines of one.** A day with two dates and two amounts would need its own matching, lateness, estimate
+  and choices. As incomes they have them already, and nothing is counted twice because nothing else is counted: the salary
+  has no days and no stored total of its own.
 - **Payer as an extra condition.** A name never proves a payment. Here it only makes the test stricter.
 
 ## Consequences

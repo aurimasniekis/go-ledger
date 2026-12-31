@@ -37,6 +37,8 @@ func date(s string) calendar.Date {
 }
 
 type env struct {
+	// paid counts the payments of the split tests.
+	paid    int
 	t       *testing.T
 	ctx     context.Context
 	db      *store.DB

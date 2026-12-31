@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
@@ -92,12 +93,13 @@ type incomeDayRefJSON struct {
 type incomeJSON struct {
 	ID string `json:"id"`
 	incomeFieldsJSON
-	Account   *incomeAccountJSON `json:"account"`
-	PayerName *string            `json:"payer_name"`
-	Next      *incomeDayRefJSON  `json:"next"`
-	Version   int64              `json:"version"`
-	CreatedAt time.Time          `json:"created_at"`
-	UpdatedAt time.Time          `json:"updated_at"`
+	Account   *incomeAccountJSON  `json:"account"`
+	PayerName *string             `json:"payer_name"`
+	Next      *incomeDayRefJSON   `json:"next"`
+	Version   int64               `json:"version"`
+	CreatedAt time.Time           `json:"created_at"`
+	UpdatedAt time.Time           `json:"updated_at"`
+	Split     *incomeSplitRefJSON `json:"split,omitempty"`
 }
 
 type incomeArrivalJSON struct {
@@ -137,6 +139,7 @@ type incomeDayJSON struct {
 	Arrivals   []incomeArrivalJSON  `json:"arrivals"`
 	Questions  []incomeQuestionJSON `json:"questions"`
 	Version    int64                `json:"version"`
+	Split      *incomeSplitRefJSON  `json:"split,omitempty"`
 }
 
 type incomeDaysJSON struct {
@@ -158,7 +161,8 @@ type incomeOfferJSON struct {
 	Account   *incomeAccountJSON       `json:"account"`
 	Payments  []incomeOfferPaymentJSON `json:"payments"`
 	NextDate  calendar.Date            `json:"next_date"`
-	Draft     incomeFieldsJSON         `json:"draft"`
+	Draft     *incomeFieldsJSON        `json:"draft"`
+	Split     *incomeSplitDraftJSON    `json:"split_draft,omitempty"`
 }
 
 type incomeOffersJSON struct {
@@ -216,10 +220,14 @@ func accountPtr(id banking.AccountID) *banking.AccountID {
 
 func toIncomeFieldsJSON(f income.Fields) incomeFieldsJSON {
 	out := incomeFieldsJSON{Name: f.Name, Amount: f.Amount, AmountKind: f.Kind, AccountID: accountPtr(f.AccountID), StartDate: f.Start, EndDate: datePtr(f.End),
-		Schedule: incomeScheduleJSON{Kind: f.Schedule.Kind, Every: f.Schedule.Every, Weekend: f.Schedule.Weekend},
-		PayerKey: strPtr(f.PayerKey), StartsStretch: f.StartsStretch, Notes: strPtr(f.Notes)}
-	if f.Schedule.Day != 0 {
-		out.Schedule.Day = &f.Schedule.Day
+		Schedule: toIncomeScheduleJSON(f.Schedule), PayerKey: strPtr(f.PayerKey), StartsStretch: f.StartsStretch, Notes: strPtr(f.Notes)}
+	return out
+}
+
+func toIncomeScheduleJSON(s income.Schedule) incomeScheduleJSON {
+	out := incomeScheduleJSON{Kind: s.Kind, Every: s.Every, Weekend: s.Weekend}
+	if s.Day != 0 {
+		out.Day = &s.Day
 	}
 	return out
 }
@@ -227,7 +235,7 @@ func toIncomeFieldsJSON(f income.Fields) incomeFieldsJSON {
 func toIncomeDayJSON(snap income.Snapshot, d income.Day, see sees) incomeDayJSON {
 	out := incomeDayJSON{IncomeID: d.IncomeID, Name: d.Name, Scheduled: d.Scheduled, Expected: d.Expected, Amount: d.Amount, AmountKind: d.Kind,
 		AccountID: accountPtr(d.AccountID), Account: see.account(snap.Accounts, d.AccountID), State: snap.State(d), DaysLate: d.DaysLate(snap.Today),
-		Arrived: d.Arrived(), Remaining: d.Remaining(), Difference: d.Difference(), Arrivals: make([]incomeArrivalJSON, len(d.Arrivals)), Questions: make([]incomeQuestionJSON, len(d.Questions)), Version: d.Version}
+		Arrived: d.Arrived(), Remaining: d.Remaining(), Difference: d.Difference(), Arrivals: make([]incomeArrivalJSON, len(d.Arrivals)), Questions: make([]incomeQuestionJSON, len(d.Questions)), Version: d.Version, Split: toSplitRef(d.Split)}
 	if d.Decision != "" {
 		out.Decision = &d.Decision
 	}
@@ -261,21 +269,50 @@ func incomeError(err error) error {
 		return Validation("transaction_id", income.ErrOwnTransfer.Error())
 	case errors.Is(err, income.ErrLinkedElsewhere):
 		return Conflict(income.ErrLinkedElsewhere.Error())
+	case errors.Is(err, income.ErrPart):
+		return Conflict(income.ErrPart.Error())
 	}
 	return err
 }
 
 var incomeMembers = []string{"name", "amount", "amount_kind", "account_id", "schedule", "start_date", "end_date", "payer_key", "starts_stretch", "notes"}
 
+// incomeErrors collects what is wrong with a body.
+type incomeErrors struct {
+	errs []commitments.FieldError
+	bad  map[string]bool
+}
+
+func (e *incomeErrors) fail(member, field, msg string) {
+	if e.bad == nil {
+		e.bad = map[string]bool{}
+	}
+	e.bad[member] = true
+	e.errs = append(e.errs, commitments.FieldError{Field: field, Message: msg})
+}
+
+// check adds what a validation found about members that could be read.
+func (e *incomeErrors) check(found []commitments.FieldError) []commitments.FieldError {
+	for _, f := range found {
+		if !e.bad[topMember(f.Field)] {
+			e.errs = append(e.errs, f)
+		}
+	}
+	return e.errs
+}
+
 // decodeIncome writes the members of doc over f. With create, the required
 // ones must be there.
 func decodeIncome(doc map[string]json.RawMessage, f income.Fields, create bool) (income.Fields, []commitments.FieldError) {
-	var errs []commitments.FieldError
-	bad := map[string]bool{}
-	fail := func(member, field, msg string) {
-		bad[member] = true
-		errs = append(errs, commitments.FieldError{Field: field, Message: msg})
-	}
+	var e incomeErrors
+	f = decodeTerms(doc, f, create, true, &e)
+	return f, e.check(f.Validate())
+}
+
+// decodeTerms reads the terms of an income, or without schedule those the parts
+// of a salary share.
+func decodeTerms(doc map[string]json.RawMessage, f income.Fields, create, schedule bool, e *incomeErrors) income.Fields {
+	bad, fail := func(m string) bool { return e.bad[m] }, e.fail
 	// value returns a member that is there and not null; null clears an
 	// optional one.
 	value := func(m string, required bool, clear func()) json.RawMessage {
@@ -299,7 +336,7 @@ func decodeIncome(doc map[string]json.RawMessage, f income.Fields, create bool) 
 	}
 	date := func(m string, raw json.RawMessage) calendar.Date {
 		d, err := calendar.ParseDate(str(m, raw))
-		if err != nil && !bad[m] {
+		if err != nil && !bad(m) {
 			fail(m, m, m+" must be a date YYYY-MM-DD")
 		}
 		return d
@@ -316,8 +353,10 @@ func decodeIncome(doc map[string]json.RawMessage, f income.Fields, create bool) 
 	if raw := value("account_id", false, func() { f.AccountID = "" }); raw != nil {
 		f.AccountID = banking.AccountID(str("account_id", raw))
 	}
-	if raw := value("schedule", true, nil); raw != nil {
-		f.Schedule = decodeIncomeSchedule(raw, fail)
+	if schedule {
+		if raw := value("schedule", true, nil); raw != nil {
+			f.Schedule = decodeIncomeSchedule("schedule", raw, fail)
+		}
 	}
 	if raw := value("start_date", true, nil); raw != nil {
 		f.Start = date("start_date", raw)
@@ -334,12 +373,7 @@ func decodeIncome(doc map[string]json.RawMessage, f income.Fields, create bool) 
 	if raw := value("notes", false, func() { f.Notes = "" }); raw != nil {
 		f.Notes = str("notes", raw)
 	}
-	for _, e := range f.Validate() {
-		if top := topMember(e.Field); !bad[top] {
-			errs = append(errs, e)
-		}
-	}
-	return f, errs
+	return f
 }
 
 func topMember(field string) string {
@@ -351,10 +385,13 @@ func topMember(field string) string {
 	return field
 }
 
-func decodeIncomeSchedule(raw json.RawMessage, fail func(member, field, msg string)) income.Schedule {
+// decodeIncomeSchedule reads the schedule named at; the errors belong to the
+// member at is part of.
+func decodeIncomeSchedule(at string, raw json.RawMessage, fail func(member, field, msg string)) income.Schedule {
+	member := topMember(at)
 	var m map[string]json.RawMessage
 	if json.Unmarshal(raw, &m) != nil || m == nil {
-		fail("schedule", "schedule", `schedule must be an object such as {"kind":"last_working_day","every":1,"weekend":"same"}`)
+		fail(member, at, at+` must be an object such as {"kind":"last_working_day","every":1,"weekend":"same"}`)
 		return income.Schedule{}
 	}
 	var out income.Schedule
@@ -362,13 +399,13 @@ func decodeIncomeSchedule(raw json.RawMessage, fail func(member, field, msg stri
 		v, ok := m[k]
 		delete(m, k)
 		if (!ok || isJSONNull(v)) && k != "day" {
-			fail("schedule", "schedule."+k, "schedule."+k+" is required")
+			fail(member, at+"."+k, at+"."+k+" is required")
 		} else if ok && json.Unmarshal(v, into) != nil {
-			fail("schedule", "schedule."+k, "schedule."+k+" has the wrong type")
+			fail(member, at+"."+k, at+"."+k+" has the wrong type")
 		}
 	}
 	for k := range m {
-		fail("schedule", "schedule."+k, "unknown field schedule."+k)
+		fail(member, at+"."+k, "unknown field "+at+"."+k)
 	}
 	return out
 }
@@ -384,46 +421,62 @@ func nextDays(snap income.Snapshot) map[string]*incomeDayRefJSON {
 	return out
 }
 
+// incomeContext is what an answer says about incomes beside their terms.
+type incomeContext struct {
+	accounts map[banking.AccountID]income.AccountInfo
+	next     map[string]*incomeDayRefJSON
+	names    map[string]string
+	see      sees
+}
+
+func (x incomes) context(r *http.Request, svc income.Service, payers []string) (incomeContext, error) {
+	t, err := svc.Today()
+	if err != nil {
+		return incomeContext{}, err
+	}
+	// The longest schedule is a year.
+	last, err := t.AddDays(incomeRangeDays + 2)
+	if err != nil {
+		return incomeContext{}, err
+	}
+	snap, err := svc.Snapshot(r.Context(), t, last)
+	if err != nil {
+		return incomeContext{}, err
+	}
+	out := incomeContext{accounts: snap.Accounts, next: nextDays(snap), see: seesOf(r)}
+	if out.see.bankText {
+		payers = slices.DeleteFunc(slices.Clone(payers), func(k string) bool { return k == "" })
+		out.names, err = svc.PayerNames(r.Context(), payers)
+	}
+	return out, err
+}
+
+// terms describes the terms of an income: its payer is made of bank text.
+func (c incomeContext) terms(f income.Fields) incomeFieldsJSON {
+	out := toIncomeFieldsJSON(f)
+	if !c.see.bankText {
+		out.PayerKey = nil
+	}
+	return out
+}
+
 // show describes incomes for the caller.
 func (x incomes) show(r *http.Request, svc income.Service, list []income.Income) ([]incomeJSON, error) {
 	out := make([]incomeJSON, 0, len(list))
 	if len(list) == 0 {
 		return out, nil
 	}
-	t, err := svc.Today()
+	payers := make([]string, len(list))
+	for n, i := range list {
+		payers[n] = i.PayerKey
+	}
+	c, err := x.context(r, svc, payers)
 	if err != nil {
 		return nil, err
-	}
-	// The longest schedule is a year.
-	last, err := t.AddDays(incomeRangeDays + 2)
-	if err != nil {
-		return nil, err
-	}
-	snap, err := svc.Snapshot(r.Context(), t, last)
-	if err != nil {
-		return nil, err
-	}
-	next, see := nextDays(snap), seesOf(r)
-	var names map[string]string
-	if see.bankText {
-		var keys []string
-		for _, i := range list {
-			if i.PayerKey != "" {
-				keys = append(keys, i.PayerKey)
-			}
-		}
-		if names, err = svc.PayerNames(r.Context(), keys); err != nil {
-			return nil, err
-		}
 	}
 	for _, i := range list {
-		j := incomeJSON{ID: i.ID, incomeFieldsJSON: toIncomeFieldsJSON(i.Fields), Account: see.account(snap.Accounts, i.AccountID), Next: next[i.ID],
-			Version: i.Version, CreatedAt: i.CreatedAt.UTC(), UpdatedAt: i.UpdatedAt.UTC()}
-		if !see.bankText {
-			j.PayerKey = nil // it is made of bank text
-		}
-		j.PayerName = strPtr(names[i.PayerKey])
-		out = append(out, j)
+		out = append(out, incomeJSON{ID: i.ID, incomeFieldsJSON: c.terms(i.Fields), Account: c.see.account(c.accounts, i.AccountID), PayerName: strPtr(c.names[i.PayerKey]),
+			Next: c.next[i.ID], Version: i.Version, CreatedAt: i.CreatedAt.UTC(), UpdatedAt: i.UpdatedAt.UTC(), Split: toSplitRef(i.Split)})
 	}
 	return out, nil
 }
@@ -555,18 +608,7 @@ func registerIncome(s *Server, x incomes) {
 	})
 
 	handle("PATCH "+item, Requires(grantIncomeWrite), func(w http.ResponseWriter, r *http.Request, svc income.Service) error {
-		patch, err := DecodeMergePatch(r, append([]string{"version"}, incomeMembers...)...)
-		if err != nil {
-			return err
-		}
-		var version *int64
-		if patch.Has("version") {
-			if patch.IsNull("version") || patch.Decode("version", &version) != nil {
-				return Validation("version", "version must be a positive integer")
-			}
-			delete(patch, "version")
-		}
-		expected, err := ExpectedVersion(r, version)
+		patch, expected, err := decodeIncomePatch(r, incomeMembers)
 		if err != nil {
 			return err
 		}
@@ -604,8 +646,26 @@ func registerIncome(s *Server, x incomes) {
 	})
 
 	registerIncomeDays(x, handle)
+	registerIncomeSplits(x, handle)
 	registerIncomeOffers(handle)
 	registerPaidFrom(handle)
+}
+
+// decodeIncomePatch reads a merge patch and the version it is based on.
+func decodeIncomePatch(r *http.Request, members []string) (MergePatch, int64, error) {
+	patch, err := DecodeMergePatch(r, append([]string{"version"}, members...)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	var version *int64
+	if patch.Has("version") {
+		if patch.IsNull("version") || patch.Decode("version", &version) != nil {
+			return nil, 0, Validation("version", "version must be a positive integer")
+		}
+		delete(patch, "version")
+	}
+	expected, err := ExpectedVersion(r, version)
+	return patch, expected, err
 }
 
 func knownMembers(doc map[string]json.RawMessage, known []string) error {
@@ -815,7 +875,14 @@ func registerIncomeOffers(handle incomeHandle) {
 			}
 		}
 		for _, o := range found {
-			j := incomeOfferJSON{Key: o.Key, PayerName: o.PayerName, Account: see.account(accounts, o.Draft.AccountID), NextDate: o.Next.Expected, Draft: toIncomeFieldsJSON(o.Draft), Payments: []incomeOfferPaymentJSON{}}
+			j := incomeOfferJSON{Key: o.Key, PayerName: o.PayerName, Account: see.account(accounts, o.Draft.AccountID), NextDate: o.Next.Expected, Payments: []incomeOfferPaymentJSON{}}
+			if o.Split != nil {
+				j.Split = toSplitDraft(*o.Split)
+				j.Account = see.account(accounts, o.Split.AccountID)
+			} else {
+				draft := toIncomeFieldsJSON(o.Draft)
+				j.Draft = &draft
+			}
 			for _, p := range o.Payments {
 				j.Payments = append(j.Payments, incomeOfferPaymentJSON{TransactionID: p.ID, Date: p.Date, Amount: p.Amount})
 			}
