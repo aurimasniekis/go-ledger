@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -267,4 +268,131 @@ func TestFromOneIncomeToASplitOne(t *testing.T) {
 		}
 		return nil
 	}))
+}
+
+// expected lists what the person sees of January and the 28th of February.
+func (e *env) expected() string {
+	e.t.Helper()
+	all, err := e.s.List(e.ctx)
+	e.must(err)
+	stored, err := e.s.StoredDays(e.ctx)
+	e.must(err)
+	var out []string
+	for _, i := range all {
+		var mine []income.Day
+		for _, d := range stored {
+			if d.IncomeID == i.ID {
+				mine = append(mine, d)
+			}
+		}
+		for _, d := range income.DaysOf(i, mine, date("2027-01-01"), date("2027-02-28")) {
+			s := d.Expected.String()[5:] + " " + d.Amount.Amount().String()
+			if d.HasArrival() {
+				s += " here"
+			}
+			out = append(out, s)
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
+}
+
+// A change in the middle of a month never expects money again that a kept day
+// stands for (C-INCOME-3 for the parts of a salary).
+func TestSplitChangedInTheMonth(t *testing.T) {
+	amount := func(v string, day int) income.Part {
+		return income.Part{Share: income.ShareAmount, Amount: money.MustParse(v, "EUR"), Schedule: on(day)}
+	}
+	rest := func(day int) income.Part { return income.Part{Share: income.ShareRest, Schedule: on(day)} }
+	type step struct {
+		whole string
+		parts []income.Part
+		want  string
+	}
+	two := []income.Part{amount("1000.00", 12), rest(28)}
+	three := []income.Part{amount("1000.00", 12), amount("500.00", 14), rest(28)}
+	for _, tt := range []struct {
+		name  string
+		parts []income.Part
+		// pay is what comes for the day of January with the number, on the day of the change.
+		pay   map[int]string
+		today string
+		steps []step
+	}{
+		{"a day not here yet moves", two, nil, "2027-01-13", []step{
+			{"2500.00", []income.Part{amount("1000.00", 15), rest(28)}, "01-15 1000.00, 01-28 1500.00, 02-15 1000.00, 02-28 1500.00"},
+			{"2500.00", two, "01-12 1000.00, 01-28 1500.00, 02-12 1000.00, 02-28 1500.00"}}},
+		{"a day that arrived moves", two, map[int]string{12: "1000.00"}, "2027-01-13", []step{
+			{"2500.00", []income.Part{amount("1000.00", 16), rest(28)}, "01-12 1000.00 here, 01-28 1500.00, 02-16 1000.00, 02-28 1500.00"}}},
+		{"the rest came early and moves", two, map[int]string{28: "1500.00"}, "2027-01-26", []step{
+			{"2500.00", []income.Part{amount("1000.00", 12), rest(30)}, "01-12 1000.00, 01-28 1500.00 here, 02-12 1000.00, 02-28 1500.00"}}},
+		{"three parts to two, and back", three, map[int]string{12: "1000.00", 14: "500.00"}, "2027-01-14", []step{
+			{"2500.00", two, "01-12 1000.00 here, 01-14 500.00 here, 01-28 1000.00, 02-12 1000.00, 02-28 1500.00"},
+			{"2500.00", three, "01-12 1000.00 here, 01-14 500.00 here, 01-28 1000.00, 02-12 1000.00, 02-14 500.00, 02-28 1000.00"}}},
+		{"two parts to three", two, map[int]string{12: "1000.00"}, "2027-01-13", []step{
+			{"2500.00", []income.Part{amount("600.00", 12), amount("700.00", 20), rest(28)}, "01-12 1000.00 here, 01-20 700.00, 01-28 800.00, 02-12 600.00, 02-20 700.00, 02-28 1200.00"}}},
+		{"what was expected counts, not what came", three, map[int]string{12: "1200.00", 14: "300.00"}, "2027-01-14", []step{
+			{"2500.00", two, "01-12 1000.00 here, 01-14 500.00 here, 01-28 1000.00, 02-12 1000.00, 02-28 1500.00"}}},
+		{"a raise reaches the open part", two, map[int]string{12: "1000.00"}, "2027-01-13", []step{
+			{"3000.00", two, "01-12 1000.00 here, 01-28 2000.00, 02-12 1000.00, 02-28 2000.00"}}},
+		{"less, then nothing left, then as before", two, map[int]string{12: "1000.00"}, "2027-01-13", []step{
+			{"1200.00", []income.Part{amount("400.00", 12), rest(28)}, "01-12 1000.00 here, 01-28 200.00, 02-12 400.00, 02-28 800.00"},
+			{"900.00", []income.Part{amount("400.00", 12), rest(28)}, "01-12 1000.00 here, 02-12 400.00, 02-28 500.00"},
+			{"2500.00", two, "01-12 1000.00 here, 01-28 1500.00, 02-12 1000.00, 02-28 1500.00"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			f := e.twice("2500.00", 12, 28)
+			f.Parts = tt.parts
+			s := e.createSplit(f)
+			e.at(tt.today)
+			e.must(e.s.Prepare(e.ctx))
+			for n, p := range s.Parts {
+				if v := tt.pay[p.Schedule.Day]; v != "" {
+					day := fmt.Sprintf("2027-01-%d", p.Schedule.Day)
+					pay := e.tx(fmt.Sprint(n), tt.today, v, "EUR", banking.StatusBooked)
+					e.must(e.s.SetArrival(e.ctx, alice, p.IncomeID, date(day), e.version(p.IncomeID, day), pay, income.Confirmed, ""))
+				}
+			}
+			for _, st := range tt.steps {
+				got, err := e.s.Split(e.ctx, s.ID)
+				e.must(err)
+				f.Amount, f.Parts = money.MustParse(st.whole, "EUR"), st.parts
+				got = e.updateSplit(got, f)
+				if have := e.expected(); have != st.want {
+					t.Errorf("%s:\n got %s\nwant %s", show(got), have, st.want)
+				}
+				// Reading the days near again changes nothing.
+				e.must(e.s.Prepare(e.ctx))
+				if have := e.expected(); have != st.want {
+					t.Errorf("prepared %s:\n got %s\nwant %s", show(got), have, st.want)
+				}
+			}
+		})
+	}
+}
+
+// A day the salary needs no more cannot be answered or paid from.
+func TestSplitDayNotNeeded(t *testing.T) {
+	e := newEnv(t)
+	s := e.createSplit(e.twice("2500.00", 12, 28))
+	e.at("2027-01-22")
+	e.must(e.s.Prepare(e.ctx))
+	first, last := s.Parts[0].IncomeID, s.Parts[1].IncomeID
+	pay := e.tx("1", "2027-01-12", "1000.00", "EUR", banking.StatusBooked)
+	e.must(e.s.SetArrival(e.ctx, alice, first, date("2027-01-12"), e.version(first, "2027-01-12"), pay, income.Confirmed, ""))
+	f := s.SplitFields
+	f.Amount = money.MustParse("900.00", "EUR")
+	e.updateSplit(s, f)
+	more := e.tx("2", "2027-01-22", "540.00", "EUR", banking.StatusBooked)
+	day := date("2027-01-28")
+	if err := e.s.Decide(e.ctx, alice, last, day, e.version(last, "2027-01-28"), income.Skipped); !errors.Is(err, income.ErrNoDay) {
+		t.Errorf("decided: %v", err)
+	}
+	if err := e.s.SetArrival(e.ctx, alice, last, day, e.version(last, "2027-01-28"), more, income.Confirmed, ""); !errors.Is(err, income.ErrNoDay) {
+		t.Errorf("linked: %v", err)
+	}
+	if n, err := e.s.LinkCertain(e.ctx, []income.Link{{IncomeID: last, Scheduled: day, TransactionID: more}}); err != nil || n != 0 {
+		t.Errorf("linked by the job: %d %v", n, err)
+	}
 }

@@ -103,7 +103,7 @@ func shift(d calendar.Date, n int) calendar.Date {
 func DaysOf(i Income, stored []Day, from, to calendar.Date) []Day {
 	var out []Day
 	for _, d := range stored {
-		if d.Expected.Before(from) || d.Expected.After(to) ||
+		if d.Void || d.Expected.Before(from) || d.Expected.After(to) ||
 			!i.End.IsZero() && d.Scheduled.After(i.End) && d.Decision == "" && len(d.Arrivals) == 0 {
 			continue
 		}

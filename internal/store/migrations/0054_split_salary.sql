@@ -26,6 +26,11 @@ ALTER TABLE expected_incomes ADD COLUMN percent TEXT
 
 CREATE UNIQUE INDEX expected_incomes_part ON expected_incomes (split_id, part);
 
+-- A day the salary needs no more: after a change in the middle of a month, the
+-- days that stay come to the whole already. It keeps its place, so the schedule
+-- does not expect it again, and is shown nowhere.
+ALTER TABLE expected_income_days ADD COLUMN void INTEGER NOT NULL DEFAULT 0 CHECK (void IN (0, 1) AND (void = 0 OR decision IS NULL));
+
 -- A part goes only with its salary: deleting the salary has already removed its
 -- row when it reaches the parts.
 CREATE TRIGGER expected_incomes_part_stays

@@ -2,6 +2,7 @@ package income
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -121,8 +122,13 @@ func TestValidateSplit(t *testing.T) {
 }
 
 func TestPlace(t *testing.T) {
-	s := Split{SplitFields: SplitFields{Parts: []Part{{IncomeID: "a"}, {IncomeID: "b"}}}, Former: []string{"old"}}
+	s := Split{SplitFields: SplitFields{Parts: []Part{{IncomeID: "a", Schedule: Schedule{Day: 10}}, {IncomeID: "b", Schedule: Schedule{Day: 20}}}}, Former: []string{"old"}}
+	// A name, or the day of a part without one.
 	for in, want := range map[string]string{
+		"20 _":    "b _",
+		"5 20":    "a b",
+		"20 10":   "b a",
+		"a 20 5":  "a b _",
 		"_ _":     "a b",
 		"_ _ _":   "a b _",
 		"a _ b":   "a _ b",
@@ -135,7 +141,11 @@ func TestPlace(t *testing.T) {
 	} {
 		var parts []Part
 		for _, id := range strings.Fields(in) {
-			parts = append(parts, Part{IncomeID: strings.Trim(id, "_")})
+			p := Part{IncomeID: strings.Trim(id, "_")}
+			if day, err := strconv.Atoi(id); err == nil {
+				p = Part{Schedule: Schedule{Day: day}}
+			}
+			parts = append(parts, p)
 		}
 		got, errs := s.Place(parts)
 		var out []string
