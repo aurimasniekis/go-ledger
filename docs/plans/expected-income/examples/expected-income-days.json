@@ -1,0 +1,113 @@
+{
+  "as_of": "2027-01-11",
+  "from": "2026-12-01",
+  "to": "2027-01-31",
+  "items": [
+    {
+      "income_id": "01JZEX00000000000000000012",
+      "name": "Salary B",
+      "scheduled_date": "2026-12-31",
+      "expected_date": "2026-12-31",
+      "amount": {
+        "amount": "1400.00",
+        "currency": "EUR"
+      },
+      "amount_kind": "about",
+      "account_id": "01JZEX00000000000000000001",
+      "account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      },
+      "state": "arrived",
+      "days_late": 0,
+      "decision": null,
+      "arrived": {
+        "amount": "1380.00",
+        "currency": "EUR"
+      },
+      "remaining": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "arrivals": [
+        {
+          "transaction_id": "01JZEX00000000000000000401",
+          "state": "confirmed",
+          "origin": "user",
+          "amount": {
+            "amount": "1380.00",
+            "currency": "EUR"
+          },
+          "date": "2026-12-31",
+          "text": "JUNIPER LABS",
+          "counts": true
+        }
+      ],
+      "questions": [],
+      "version": 2
+    },
+    {
+      "income_id": "01JZEX00000000000000000011",
+      "name": "Salary A",
+      "scheduled_date": "2027-01-15",
+      "expected_date": "2027-01-15",
+      "amount": {
+        "amount": "1100.00",
+        "currency": "EUR"
+      },
+      "amount_kind": "exact",
+      "account_id": "01JZEX00000000000000000001",
+      "account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      },
+      "state": "expected",
+      "days_late": 0,
+      "decision": null,
+      "arrived": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "remaining": {
+        "amount": "1100.00",
+        "currency": "EUR"
+      },
+      "arrivals": [],
+      "questions": [],
+      "version": 1
+    },
+    {
+      "income_id": "01JZEX00000000000000000012",
+      "name": "Salary B",
+      "scheduled_date": "2027-01-29",
+      "expected_date": "2027-01-29",
+      "amount": {
+        "amount": "1400.00",
+        "currency": "EUR"
+      },
+      "amount_kind": "about",
+      "account_id": "01JZEX00000000000000000001",
+      "account": {
+        "id": "01JZEX00000000000000000001",
+        "name": "Everyday",
+        "institution": "Example Bank"
+      },
+      "state": "expected",
+      "days_late": 0,
+      "decision": null,
+      "arrived": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "remaining": {
+        "amount": "1400.00",
+        "currency": "EUR"
+      },
+      "arrivals": [],
+      "questions": [],
+      "version": 0
+    }
+  ]
+}

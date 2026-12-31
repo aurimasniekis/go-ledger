@@ -381,6 +381,36 @@ var fixtureChecks = map[string]func(t *testing.T, db *DB){
 			t.Fatal(err)
 		}
 	},
+	// Migration 0053 adds expected income: tables only, all empty, and every
+	// row there was stays.
+	"0052_budget_notify.sql": func(t *testing.T, db *DB) {
+		script, err := os.ReadFile(filepath.Join("testdata", "fixtures", "0052_budget_notify.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := rawDB(t, tempPath(t))
+		mustExec(t, before, string(script))
+		err = db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			for _, table := range []string{"bank_accounts", "bank_transactions", "commitments", "commitment_occurrences", "payment_matches", "budgets", "commitment_contracts", "audit_log", "alerts"} {
+				var want int
+				if err := before.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&want); err != nil {
+					return err
+				}
+				if got := queryInt(t, tx, "SELECT count(*) FROM "+table); got != want || want == 0 {
+					t.Errorf("%s: %d rows after the migration, %d before; want the same and some", table, got, want)
+				}
+			}
+			for _, table := range []string{"expected_incomes", "expected_income_days", "expected_income_arrivals", "expected_income_dismissals", "commitment_paid_from", "occurrence_paid_from"} {
+				if n := queryInt(t, tx, "SELECT count(*) FROM "+table); n != 0 {
+					t.Errorf("%s: %d rows, want none", table, n)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 }
 
 func TestMigrationHarness(t *testing.T) {

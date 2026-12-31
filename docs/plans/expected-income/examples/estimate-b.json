@@ -1,0 +1,520 @@
+{
+  "as_of": "2027-01-11",
+  "until": "2027-01-31",
+  "notice": "An estimate from recorded income and commitments. Everyday spending is not in it, and it is not money that is safe to spend.",
+  "balances_shown": true,
+  "currencies": [
+    {
+      "currency": "EUR",
+      "standing": {
+        "balance": {
+          "amount": "640.00",
+          "currency": "EUR"
+        },
+        "balance_from": "2027-01-11",
+        "balance_to": "2027-01-11",
+        "booked_in": {
+          "amount": "0.00",
+          "currency": "EUR"
+        },
+        "booked_out": {
+          "amount": "0.00",
+          "currency": "EUR"
+        },
+        "recorded_payments": {
+          "amount": "0.00",
+          "currency": "EUR"
+        },
+        "start": {
+          "amount": "640.00",
+          "currency": "EUR"
+        },
+        "end": {
+          "date": "2027-01-31",
+          "amount": {
+            "amount": "1970.00",
+            "currency": "EUR"
+          },
+          "about": true
+        },
+        "lowest": {
+          "date": "2027-01-13",
+          "amount": {
+            "amount": "520.00",
+            "currency": "EUR"
+          },
+          "about": false
+        },
+        "payments_first": null,
+        "stale": false
+      },
+      "income": {
+        "amount": "2500.00",
+        "currency": "EUR"
+      },
+      "payments": {
+        "amount": "1170.00",
+        "currency": "EUR"
+      },
+      "about": true,
+      "days": [
+        {
+          "date": "2027-01-11",
+          "income": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "30.00",
+            "currency": "EUR"
+          },
+          "end": {
+            "amount": "610.00",
+            "currency": "EUR"
+          },
+          "about": false
+        },
+        {
+          "date": "2027-01-13",
+          "income": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "90.00",
+            "currency": "EUR"
+          },
+          "end": {
+            "amount": "520.00",
+            "currency": "EUR"
+          },
+          "about": false
+        },
+        {
+          "date": "2027-01-15",
+          "income": {
+            "amount": "1100.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "end": {
+            "amount": "1620.00",
+            "currency": "EUR"
+          },
+          "about": false
+        },
+        {
+          "date": "2027-01-18",
+          "income": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "850.00",
+            "currency": "EUR"
+          },
+          "end": {
+            "amount": "770.00",
+            "currency": "EUR"
+          },
+          "about": false
+        },
+        {
+          "date": "2027-01-25",
+          "income": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "35.00",
+            "currency": "EUR"
+          },
+          "end": {
+            "amount": "735.00",
+            "currency": "EUR"
+          },
+          "about": false
+        },
+        {
+          "date": "2027-01-29",
+          "income": {
+            "amount": "1400.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "end": {
+            "amount": "2135.00",
+            "currency": "EUR"
+          },
+          "about": true
+        },
+        {
+          "date": "2027-01-30",
+          "income": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "45.00",
+            "currency": "EUR"
+          },
+          "end": {
+            "amount": "2090.00",
+            "currency": "EUR"
+          },
+          "about": true
+        },
+        {
+          "date": "2027-01-31",
+          "income": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "120.00",
+            "currency": "EUR"
+          },
+          "end": {
+            "amount": "1970.00",
+            "currency": "EUR"
+          },
+          "about": true
+        }
+      ],
+      "stretches": [
+        {
+          "from": "2027-01-11",
+          "to": "2027-01-14",
+          "starts_with": [],
+          "income": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "120.00",
+            "currency": "EUR"
+          },
+          "after_payments": {
+            "amount": "520.00",
+            "currency": "EUR"
+          },
+          "in_bank": null,
+          "lowest": {
+            "date": "2027-01-13",
+            "amount": {
+              "amount": "520.00",
+              "currency": "EUR"
+            },
+            "about": false
+          },
+          "about": false,
+          "items": [
+            {
+              "occurrence_id": "01JZEX00000000000000000200",
+              "commitment_id": "01JZEX00000000000000000100",
+              "name": "Phone",
+              "state": "overdue",
+              "due_date": "2027-01-08",
+              "planned_date": null,
+              "date": "2027-01-11",
+              "amount": {
+                "amount": "30.00",
+                "currency": "EUR"
+              },
+              "planned_fees": {
+                "amount": "0.00",
+                "currency": "EUR"
+              },
+              "placed_by": "overdue",
+              "paid_from": null,
+              "salary_date": null,
+              "payment_waits": false
+            },
+            {
+              "occurrence_id": "01JZEX00000000000000000201",
+              "commitment_id": "01JZEX00000000000000000101",
+              "name": "Electricity",
+              "state": "upcoming",
+              "due_date": "2027-01-13",
+              "planned_date": null,
+              "date": "2027-01-13",
+              "amount": {
+                "amount": "90.00",
+                "currency": "EUR"
+              },
+              "planned_fees": {
+                "amount": "0.00",
+                "currency": "EUR"
+              },
+              "placed_by": "due_date",
+              "paid_from": null,
+              "salary_date": null,
+              "payment_waits": true
+            }
+          ]
+        },
+        {
+          "from": "2027-01-15",
+          "to": "2027-01-28",
+          "starts_with": [
+            {
+              "income_id": "01JZEX00000000000000000011",
+              "name": "Salary A",
+              "scheduled_date": "2027-01-15",
+              "date": "2027-01-15",
+              "name_with_date": false
+            }
+          ],
+          "income": {
+            "amount": "1100.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "1005.00",
+            "currency": "EUR"
+          },
+          "after_payments": {
+            "amount": "615.00",
+            "currency": "EUR"
+          },
+          "in_bank": {
+            "date": "2027-01-28",
+            "amount": {
+              "amount": "735.00",
+              "currency": "EUR"
+            },
+            "about": false
+          },
+          "lowest": null,
+          "about": false,
+          "items": [
+            {
+              "occurrence_id": "01JZEX00000000000000000202",
+              "commitment_id": "01JZEX00000000000000000102",
+              "name": "Rent",
+              "state": "upcoming",
+              "due_date": "2027-01-18",
+              "planned_date": null,
+              "date": "2027-01-18",
+              "amount": {
+                "amount": "850.00",
+                "currency": "EUR"
+              },
+              "planned_fees": {
+                "amount": "0.00",
+                "currency": "EUR"
+              },
+              "placed_by": "due_date",
+              "paid_from": null,
+              "salary_date": null,
+              "payment_waits": false
+            },
+            {
+              "occurrence_id": "01JZEX00000000000000000203",
+              "commitment_id": "01JZEX00000000000000000103",
+              "name": "Internet",
+              "state": "upcoming",
+              "due_date": "2027-01-25",
+              "planned_date": null,
+              "date": "2027-01-25",
+              "amount": {
+                "amount": "35.00",
+                "currency": "EUR"
+              },
+              "planned_fees": {
+                "amount": "0.00",
+                "currency": "EUR"
+              },
+              "placed_by": "due_date",
+              "paid_from": null,
+              "salary_date": null,
+              "payment_waits": false
+            },
+            {
+              "occurrence_id": "01JZEX00000000000000000205",
+              "commitment_id": "01JZEX00000000000000000105",
+              "name": "Insurance",
+              "state": "upcoming",
+              "due_date": "2027-01-31",
+              "planned_date": null,
+              "date": "2027-01-31",
+              "amount": {
+                "amount": "120.00",
+                "currency": "EUR"
+              },
+              "planned_fees": {
+                "amount": "0.00",
+                "currency": "EUR"
+              },
+              "placed_by": "commitment",
+              "paid_from": {
+                "scope": "every_time",
+                "income_id": "01JZEX00000000000000000011",
+                "income_name": "Salary A",
+                "pick": "on_or_before",
+                "scheduled_date": null
+              },
+              "salary_date": "2027-01-15",
+              "payment_waits": false
+            }
+          ]
+        },
+        {
+          "from": "2027-01-29",
+          "to": "2027-01-31",
+          "starts_with": [
+            {
+              "income_id": "01JZEX00000000000000000012",
+              "name": "Salary B",
+              "scheduled_date": "2027-01-29",
+              "date": "2027-01-29",
+              "name_with_date": false
+            }
+          ],
+          "income": {
+            "amount": "1400.00",
+            "currency": "EUR"
+          },
+          "payments": {
+            "amount": "45.00",
+            "currency": "EUR"
+          },
+          "after_payments": {
+            "amount": "1970.00",
+            "currency": "EUR"
+          },
+          "in_bank": null,
+          "lowest": {
+            "date": "2027-01-31",
+            "amount": {
+              "amount": "1970.00",
+              "currency": "EUR"
+            },
+            "about": true
+          },
+          "about": true,
+          "items": [
+            {
+              "occurrence_id": "01JZEX00000000000000000204",
+              "commitment_id": "01JZEX00000000000000000104",
+              "name": "Gym",
+              "state": "upcoming",
+              "due_date": "2027-01-30",
+              "planned_date": null,
+              "date": "2027-01-30",
+              "amount": {
+                "amount": "45.00",
+                "currency": "EUR"
+              },
+              "planned_fees": {
+                "amount": "0.00",
+                "currency": "EUR"
+              },
+              "placed_by": "due_date",
+              "paid_from": null,
+              "salary_date": null,
+              "payment_waits": false
+            }
+          ]
+        }
+      ],
+      "incomes": [
+        {
+          "income_id": "01JZEX00000000000000000011",
+          "name": "Salary A",
+          "scheduled_date": "2027-01-15",
+          "expected_date": "2027-01-15",
+          "amount": {
+            "amount": "1100.00",
+            "currency": "EUR"
+          },
+          "amount_kind": "exact",
+          "arrived": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "in_question": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "counted": {
+            "amount": "1100.00",
+            "currency": "EUR"
+          },
+          "counts_on": "2027-01-15",
+          "not_counted": null,
+          "checked_at": "2027-01-11T06:30:00Z",
+          "account_id": "01JZEX00000000000000000001",
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        },
+        {
+          "income_id": "01JZEX00000000000000000012",
+          "name": "Salary B",
+          "scheduled_date": "2027-01-29",
+          "expected_date": "2027-01-29",
+          "amount": {
+            "amount": "1400.00",
+            "currency": "EUR"
+          },
+          "amount_kind": "about",
+          "arrived": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "in_question": {
+            "amount": "0.00",
+            "currency": "EUR"
+          },
+          "counted": {
+            "amount": "1400.00",
+            "currency": "EUR"
+          },
+          "counts_on": "2027-01-29",
+          "not_counted": null,
+          "checked_at": "2027-01-11T06:30:00Z",
+          "account_id": "01JZEX00000000000000000001",
+          "account": {
+            "id": "01JZEX00000000000000000001",
+            "name": "Everyday",
+            "institution": "Example Bank"
+          }
+        }
+      ],
+      "planned_later": {
+        "total": {
+          "amount": "0.00",
+          "currency": "EUR"
+        },
+        "items": []
+      },
+      "accounts": [
+        {
+          "id": "01JZEX00000000000000000001",
+          "name": "Everyday",
+          "institution": "Example Bank",
+          "purpose": "day_to_day",
+          "balance": {
+            "amount": "640.00",
+            "currency": "EUR"
+          },
+          "balance_date": "2027-01-11",
+          "counted": true,
+          "not_counted_reason": null,
+          "state": "fresh",
+          "checked_at": "2027-01-11T06:30:00Z"
+        }
+      ]
+    }
+  ],
+  "converted": null
+}

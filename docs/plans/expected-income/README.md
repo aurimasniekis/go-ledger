@@ -102,8 +102,10 @@ A chosen day already past means the first stretch; one after the window means th
 deleted or differently dated income falls back to the next rule. The income must have the commitment's currency.
 
 Each stretch gives: in, out, **after its payments** (previous + in − out), the lowest end of day within its dates, and
-**in the bank on its last day** when that differs. All "out" together, plus what is planned after the window, equal still
-due plus planned fees.
+**in the bank on its last day** when that differs. When it differs, the lowest day is not shown: a lowest figure above the
+main one reads like a mistake, and "in the bank" already says it. A stretch is named by its salaries ("From Salary A");
+when one payer has more than one salary in the window, the name also carries the date. All "out" together, plus what is
+planned after the window, equal still due plus planned fees.
 
 ### Worked examples (these become tests)
 
@@ -206,11 +208,13 @@ One audit event per write. Versions as in ADR-0011; a day carries its own.
 | `GET /expected-income-days?from=&to=&income_id=`: days with state, arrivals, questions | income:read |
 | `PUT, DELETE /expected-incomes/{id}/days/{scheduled_date}/decision`: `complete` or `skipped` | income:write |
 | `PUT, DELETE /expected-incomes/{id}/days/{scheduled_date}/arrivals/{transaction_id}`: `confirmed` or `rejected` | income:write |
-| `GET /expected-income-offers`, `PUT, DELETE /expected-income-offers/{key}/dismissal` | income:read, income:write |
+| `GET /expected-income-offers`, `PUT, DELETE /expected-income-offers/{key}/dismissal` | income:read (the list also banking:read: it is bank text), income:write |
 | `GET /estimate?until=&currency=`: per currency start and its parts, days, lowest, stretches with their items, not counted and why, balance dates; `until` defaults to the end of next month | income:read and commitments:read; without connections:read all standings are null |
 | `GET /outlook/items?through=&currency=&state=overdue\|upcoming&bucket=` | commitments:read |
-| `PUT, DELETE /commitments/{id}/paid-from`: income and `on_or_before` or `after` | commitments:write and income:read |
+| `GET, PUT, DELETE /commitments/{id}/paid-from`: income and `on_or_before` or `after` | commitments:read or commitments:write, and income:read |
 | `PUT, DELETE /occurrences/{id}/paid-from`: income and day, or null for "by its date" | commitments:write and income:read |
+
+Example answers of every route: [`examples/`](examples/README.md).
 
 An **outlook item**: occurrence, commitment, name, kind, due date, planned date, planned fees, amount, paid, outstanding, state,
 its payments (linked or suggested: date, amount, account), the last 3 payments of the commitment, and the account of the
@@ -254,7 +258,8 @@ One alert per day. Both need income:read for the name and the amounts. A partly 
 - **"Add a contract"** is always a button on a commitment. The form asks when it ends: a date, or "No end yet". With a date it
   says that no payment is expected after it, and saving writes the end date, then the contract; if the second fails, the
   form says the end date is saved and tries only the contract again. With "No end yet" what is left is not shown, and the
-  page says why. For that, task 1 drops one check in `internal/domain/contracts` (`Validate`); `figures` is already null
+  page says why. A contract without an end is never called "Fixed term": that kind needs an end date, and the form does not
+  offer it with "No end yet". For that, task 1 drops one check in `internal/domain/contracts` (`Validate`); `figures` is already null
   without an end.
 - **Ghost mode** hides every new amount, also on axes, in tooltips and in spoken text; dates stay.
 
