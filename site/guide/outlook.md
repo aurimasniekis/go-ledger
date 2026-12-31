@@ -12,7 +12,7 @@ The amount still due is subtracted from a balance that is as of a past date, so 
 
 ## What the total is made of
 
-Each currency has a card that goes from the balance down: **Now**, **Overdue**, **Upcoming** and, when you have recorded income, **Expected income** and what stands **Afterwards**. Every total opens to the list behind it, and the list ends in the same total. Payments you deferred past the last day, and fees you planned, have lines of their own. **Until** sets the last day, always the end of a month.
+Each currency has a card that goes from the balance down: **Now**, **Overdue**, **Upcoming** and, when you have recorded income, **Expected income** and what stands **Afterwards**. Every total opens to the list behind it, and the list ends in the same total. Payments you deferred past the last day, and fees you planned, have lines of their own. So does money your bank already booked with a date after today (**Booked ahead**): it counts on that date. **Until** sets the last day, always the end of a month.
 
 What it shows, and how to read it:
 
