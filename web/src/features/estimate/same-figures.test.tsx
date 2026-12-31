@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { admin, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
 import { homeAttention } from '@/features/home/fixtures'
-import { estimate, estimateIncome, estimateMonth, estimateOutlook, eur, INCOME_GRANTS, incomeDay, NOTICE, outlookItems, salaryB, TODAY } from './fixtures'
+import { estimate, estimateIncome, estimateMonth, estimateOutlook, eur, INCOME_GRANTS, incomeDay, lowestToday, NOTICE, outlookItems, salaryB, TODAY } from './fixtures'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -110,6 +110,13 @@ describe('Home without an estimate', () => {
     expect(await screen.findByText(/Outlook/, { selector: 'h2' })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('How it goes on')).toBeNull())
     expect(screen.queryByTestId('home-stretches')).toBeNull()
+  })
+  it('says that today is lowest before the income of today comes', async () => {
+    open('/', { 'GET /api/v1/estimate': ok(lowestToday(['Workshops'])) })
+    const card = await screen.findByTestId('home-estimate')
+    expect(card).toHaveTextContent('Lowest, today')
+    expect(card).toHaveTextContent('before Workshops comes')
+    expect(screen.getByTestId('home-estimate-lowest')).toHaveTextContent('640.00 EUR')
   })
   it('says so when it does not load', async () => {
     open('/', { 'GET /api/v1/estimate': { status: 400, json: { code: 'invalid', message: 'boom', request_id: 'r' } } })

@@ -23,7 +23,7 @@ import { cn } from '@/lib/utils'
 import { useAlertKinds } from '@/features/alerts/api'
 import { useEstimate } from '@/features/estimate/api'
 import { About, BankChip, EstimateChip } from '@/features/estimate/chips'
-import { dateOfDay, dayNumber, daysBetween, plural, shortDay } from '@/features/estimate/model'
+import { dateOfDay, dayNumber, dayOrToday, daysBetween, plural, shortDay } from '@/features/estimate/model'
 import { DayBlock } from '@/features/estimate/open-row'
 import type { EstimateCurrency } from '@/features/estimate/types'
 import { patchIncome, useIncome, useIncomeDays, useInvalidateIncome, useSplit } from './api'
@@ -282,7 +282,7 @@ function Pressing({ day: d, income: i, estimate: c, today, canWrite, onOpen }: {
         </p>
         {low && (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Box label={'Lowest without it, ' + shortDay(low.date, today)} chip={<EstimateChip />} dashed>
+            <Box label={'Lowest without it, ' + dayOrToday(low.date, today)} chip={<EstimateChip />} dashed>
               <Figure m={low.amount} about={low.about} />
             </Box>
             <Box label="It would bring" chip={<CorrectionChip>Entered by you</CorrectionChip>}>

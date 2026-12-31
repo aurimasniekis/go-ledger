@@ -2,9 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { admin, installApi, none, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
-import { estimate, estimateCurrency, estimateIncome, estimateOutlook, eur, income, INCOME_GRANTS, NOTICE, outlookItems, payment, salaryB, TODAY } from './fixtures'
+import { estimate, estimateCurrency, estimateIncome, estimateOutlook, eur, income, INCOME_GRANTS, lowestToday, NOTICE, outlookItems, payment, salaryB, TODAY } from './fixtures'
 import { moves } from './paid-from'
-import { estimateMonth, rangeStart, stretchName } from './model'
+import { estimateMonth, lowestNow, lowestWords, rangeStart, stretchName } from './model'
 import type { Estimate, PaidFrom } from './types'
 
 // The notice's swipe asks the element about its pointer, which jsdom does not know.
@@ -45,6 +45,29 @@ describe('the estimate on the outlook', () => {
     expect(card.getByTestId('sum-afterwards')).toHaveTextContent(/Lowest on the way: 520\.00.*on 13 Jan/)
     // What it is not is said beside it, in the server's words.
     expect(screen.getAllByText(NOTICE).length).toBeGreaterThan(0)
+  })
+
+  it.each([
+    [['Workshops'], 'before Workshops comes'],
+    [['Workshops', 'Salary A'], 'before what comes today'],
+  ])('says that today is lowest before %j comes, with the mark on the start', async (names, words) => {
+    const { card } = await open({ 'GET /api/v1/estimate': ok(lowestToday(names)) })
+    const figures = screen.getByTestId('estimate-figures-EUR')
+    expect(figures).toHaveTextContent('Lowest, today')
+    expect(figures).toHaveTextContent(words)
+    expect(card.getByTestId('sum-afterwards')).toHaveTextContent('today, ' + words)
+    const [dot, mark] = ['.rounded-full.bg-chart-1', '[data-mark="lowest"]'].map((s) => document.querySelector<HTMLElement>('[data-chart="estimate"] ' + s)!.style)
+    expect([mark!.left, mark!.top]).toEqual([dot!.left, dot!.top])
+  })
+
+  it('does not say "before" when the end of today is the lowest, after its payments', () => {
+    const c = lowestToday(['Workshops']).currencies[0]!
+    c.standing!.lowest = { date: TODAY, amount: eur('610.00'), about: false }
+    expect([lowestNow(c, TODAY), lowestWords(c, TODAY)]).toEqual(['', '18 days before Salary B'])
+    c.standing!.lowest = { date: TODAY, amount: eur('-20.00'), about: false }
+    expect(lowestWords(c, TODAY)).toBe('below zero today')
+    c.standing!.start = eur('-20.00')
+    expect(lowestWords(c, TODAY)).toBe('below zero before Workshops comes')
   })
 
   it('opens the income to its payments, which end in the same total', async () => {

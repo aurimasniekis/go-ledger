@@ -14,7 +14,7 @@ import { kindIcon } from '@/features/commitments/kind-icon'
 import { isZeroAmount, monthLabel } from '@/features/month/month'
 import type { OutlookCurrency } from '@/features/outlook/types'
 import { About, BankChip, EstimateChip, OldBankChip } from './chips'
-import { countedIncomes, hasFee, notCountedText, paymentsOf, plural, shortDay, shown } from './model'
+import { countedIncomes, hasFee, lowestNow, notCountedText, paymentsOf, plural, shortDay, shown } from './model'
 import { DayBlock, SumRow, Together } from './open-row'
 import type { EstimateCurrency, EstimateIncome, EstimatePayment, Money as MoneyT, OutlookItem, OutlookItems } from './types'
 
@@ -465,7 +465,7 @@ export function MadeOf({
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             Lowest on the way: {s.lowest.about && 'about '}
-            <Amount amount={s.lowest.amount.amount} currency={s.lowest.amount.currency} /> on {shortDay(s.lowest.date, asOf)}
+            <Amount amount={s.lowest.amount.amount} currency={s.lowest.amount.currency} /> {s.lowest.date === asOf ? ['today', lowestNow(c!, asOf)].filter(Boolean).join(', ') : 'on ' + shortDay(s.lowest.date, asOf)}
           </p>
           {s.payments_first && <PaymentsFirst c={c!} asOf={asOf} className="mt-1" />}
         </div>

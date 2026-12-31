@@ -16,7 +16,7 @@ import { useOnline } from '@/lib/connection'
 import { cn } from '@/lib/utils'
 import { PlanForm } from '@/features/deferrals/plan-form'
 import { clearEveryTime, clearOnce, getEveryTime, getOccurrence, payEveryTime, payOnce, useInvalidateEstimate, useTriedEstimate, type Try } from './api'
-import { shortDay, stretchName } from './model'
+import { dayOrToday, shortDay, stretchName } from './model'
 import type { EstimateCurrency, EstimateIncome, EstimatePayment, PaidFrom, Pick } from './types'
 
 type Often = 'once' | 'every_time'
@@ -96,7 +96,7 @@ export function moves(now: EstimateCurrency, then: EstimateCurrency, asOf: strin
   })
   if (bank) out.push(bank)
   const [a, b] = [now.standing?.lowest, then.standing?.lowest]
-  if (a && b) out.push({ name: 'Lowest, ' + shortDay(b.date, asOf), from: a.amount.amount, to: b.amount.amount })
+  if (a && b) out.push({ name: 'Lowest, ' + dayOrToday(b.date, asOf), from: a.amount.amount, to: b.amount.amount })
   return out
 }
 

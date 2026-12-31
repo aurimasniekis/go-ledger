@@ -68,15 +68,29 @@ export const hasFee = (p: EstimatePayment) => !isZeroAmount(p.planned_fees.amoun
 
 export const plural = (n: number, one: string, many = one + 's') => formatCount(n) + ' ' + (n === 1 ? one : many)
 
+/** A day of the estimate in words: "today", or "13 Jan". */
+export const dayOrToday = (iso: string, asOf: string) => (iso === asOf ? 'today' : shortDay(iso, asOf))
+
+/** When today is lowest as it starts, before the income counted today: "before Salary A comes". Empty otherwise. */
+export function lowestNow(c: EstimateCurrency, asOf: string): string {
+  const s = c.standing
+  // The end of today can be the lowest too. Only the start stands before today's income.
+  if (!s || s.lowest.date !== asOf || s.lowest.amount.amount !== s.start.amount) return ''
+  const names = [...new Set(countedIncomes(c).filter((i) => i.counts_on === asOf).map((i) => i.name))]
+  return names.length === 0 ? '' : names.length === 1 ? 'before ' + names[0] + ' comes' : 'before what comes today'
+}
+
 /** How the lowest day stands to the money that comes next: "2 days before Salary A", or that it is below zero. */
 export function lowestWords(c: EstimateCurrency, asOf: string): string {
   const low = c.standing?.lowest
   if (!low) return ''
-  if (low.amount.amount.startsWith('-') && !isZeroAmount(low.amount.amount)) return 'below zero on ' + shortDay(low.date, asOf)
+  const now = lowestNow(c, asOf)
+  if (low.amount.amount.startsWith('-') && !isZeroAmount(low.amount.amount)) return 'below zero ' + (now || (low.date === asOf ? 'today' : 'on ' + shortDay(low.date, asOf)))
+  if (now) return now
   const next = countedIncomes(c)
     .filter((i) => i.counts_on! > low.date)
     .sort((a, b) => (a.counts_on! < b.counts_on! ? -1 : 1))[0]
-  if (!next) return low.date === asOf ? 'today' : 'at the end of the day'
+  if (!next) return 'at the end of the day'
   const n = daysBetween(low.date, next.counts_on!)
   return (n === 1 ? 'the day' : plural(n, 'day')) + ' before ' + next.name
 }

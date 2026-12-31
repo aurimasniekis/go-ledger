@@ -33,7 +33,7 @@ It is an estimate from what you recorded, and it is marked as one wherever it ap
 - **"About" stays "about".** When an income's amount varies, every figure that rests on it says "about".
 - **Late income stops counting.** Income more than three days late is listed under **Income not counted** instead. When the bank was not read since the day, Ledger says "not checked since", not "late".
 - **Arrived income is not added twice.** Once it is linked to a bank payment it is in the balance already.
-- **The order of a day.** Income of a day counts before the payments of that day. When paying first would take the balance lower, that lower figure is given as well.
+- **The order of a day.** Income of a day counts before the payments of that day. When paying first would take the balance lower, that lower figure is given as well. The balance today starts with is one of the days too: when it is the lowest, Ledger says "Lowest, today".
 - **Each currency has its own.** With a reporting currency there is also one converted figure for the last day, with the rates. It has no lowest day, because money in one currency does not pay for the other.
 - **What else is left out** is named beside it: savings and accounts that are not counted, what is owed on cards and loans, disconnected banks, and income without an account.
 - **No estimate for a bucket.** Income has no buckets, so a slice shows only the comparison.

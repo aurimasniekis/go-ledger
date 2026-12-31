@@ -11,7 +11,7 @@ import { FailedState } from '@/components/state-panels'
 import { About, EstimateChip, OldBankChip } from '@/features/estimate/chips'
 import { EstimateChart } from '@/features/estimate/estimate-chart'
 import { useHistory } from '@/features/estimate/estimate-view'
-import { countedIncomes, daysBetween, leftOutIncomes, notCountedText, rangeStart, shortDay, stretchName } from '@/features/estimate/model'
+import { countedIncomes, daysBetween, dayOrToday, leftOutIncomes, lowestNow, notCountedText, rangeStart, shortDay, stretchName } from '@/features/estimate/model'
 import type { Estimate, EstimateCurrency, EstimateIncome } from '@/features/estimate/types'
 import { isZeroAmount } from '@/features/month/month'
 import { plural } from './home-model'
@@ -57,6 +57,7 @@ function GoesOn({ e, c, className }: { e: Estimate; c: EstimateCurrency; classNa
   const history = useHistory(c, e.as_of)
   const s = c.standing
   if (!s) return null
+  const now = lowestNow(c, e.as_of)
   return (
     <Section
       icon={ChartSpline}
@@ -75,13 +76,14 @@ function GoesOn({ e, c, className }: { e: Estimate; c: EstimateCurrency; classNa
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(8.5rem,100%),1fr))] gap-x-4 gap-y-3 sm:flex sm:flex-col sm:gap-4">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">
-              Lowest, {shortDay(s.lowest.date, e.as_of)}
+              Lowest, {dayOrToday(s.lowest.date, e.as_of)}
               {s.lowest.about && <span className="sm:hidden">, about</span>}
             </p>
             <div className="@container mt-0.5" data-testid="home-estimate-lowest">
               {s.lowest.about && <About wide />}
               <Money amount={s.lowest.amount.amount} currency={s.lowest.amount.currency} size="stat" />
             </div>
+            {now && <p className="mt-0.5 text-xs text-muted-foreground">{now}</p>}
           </div>
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">

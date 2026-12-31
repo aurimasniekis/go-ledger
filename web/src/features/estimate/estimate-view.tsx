@@ -17,7 +17,7 @@ import { About, BankChip, EstimateChip, OldBankChip } from './chips'
 import { EstimateChart } from './estimate-chart'
 import { DayBlock } from './open-row'
 import { IncomeState, MadeOf, PaymentsFirst, type ListProps } from './made-of'
-import { countedIncomes, daysBetween, dateOfDay, dayNumber, historyPoints, leftOutIncomes, lowestWords, notCountedText, paymentsOf, plural, shortDay, shown } from './model'
+import { countedIncomes, daysBetween, dateOfDay, dayNumber, dayOrToday, historyPoints, leftOutIncomes, lowestWords, notCountedText, paymentsOf, plural, shortDay, shown } from './model'
 import { PaidFromSheet } from './paid-from'
 import { Stretches } from './stretches'
 import type { Estimate, EstimateAccount, EstimateConverted, EstimateCurrency, EstimatePayment, Money as MoneyT } from './types'
@@ -70,7 +70,7 @@ function Figures({ c, asOf, bank, narrow }: { c: EstimateCurrency; asOf: string;
         <Figure
           className={edge}
           narrow={narrow}
-          label={'Lowest, ' + shortDay(s.lowest.date, asOf)}
+          label={'Lowest, ' + dayOrToday(s.lowest.date, asOf)}
           tag={<EstimateChip />}
           money={s.lowest.amount}
           about={s.lowest.about}

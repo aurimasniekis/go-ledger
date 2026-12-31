@@ -64,6 +64,14 @@ export function estimateCurrency(over: Partial<EstimateCurrency> = {}): Estimate
 }
 export const estimate = (over: Partial<EstimateCurrency> = {}, top: Partial<Estimate> = {}): Estimate => ({ as_of: TODAY, until: '2027-01-31', notice: NOTICE, balances_shown: true, currencies: [estimateCurrency(over)], converted: null, ...top })
 
+/** Income counts today, and nothing later is lower than how today starts. */
+export function lowestToday(names: string[]): Estimate {
+  const c = estimateCurrency()
+  c.standing!.lowest = { date: TODAY, amount: c.standing!.start, about: false }
+  c.incomes = [...names.map((name, i) => estimateIncome({ income_id: 'inc-t' + i, name, scheduled_date: TODAY, expected_date: TODAY, counts_on: TODAY })), salaryB]
+  return { ...estimate(), currencies: [c] }
+}
+
 const outlookItem = ([id, name, due, amount, state]: (typeof DUE)[number]): OutlookItem => ({
   occurrence_id: 'o-' + id, commitment_id: 'c-' + id, name, kind: 'service', due_date: due, state, planned_date: null, plan_missed: false, planned_fees: eur('0.00'), amount: eur(amount), paid: eur('0.00'), outstanding: eur(amount),
   payments: [], last_payments: [], last_account: null,
