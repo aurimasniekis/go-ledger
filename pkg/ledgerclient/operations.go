@@ -209,7 +209,7 @@ var (
 	opListIncomeOffers    = operation{ID: "listExpectedIncomeOffers", Method: http.MethodGet, Path: "/expected-income-offers"}
 	opDismissIncomeOffer  = operation{ID: "dismissExpectedIncomeOffer", Method: http.MethodPut, Path: "/expected-income-offers/{key}/dismissal"}
 	opRestoreIncomeOffer  = operation{ID: "restoreExpectedIncomeOffer", Method: http.MethodDelete, Path: "/expected-income-offers/{key}/dismissal"}
-	opGetEstimate         = operation{ID: "getEstimate", Method: http.MethodGet, Path: "/estimate", Query: []string{"until", "currency"}}
+	opGetEstimate         = operation{ID: "getEstimate", Method: http.MethodGet, Path: "/estimate", Query: []string{"until", "currency", "try_occurrence", "try_commitment", "try_income", "try_day", "try_pick"}}
 	opListOutlookItems    = operation{ID: "listOutlookItems", Method: http.MethodGet, Path: "/outlook/items", Query: []string{"through", "currency", "state", "bucket"}}
 	opGetPaidFrom         = operation{ID: "getCommitmentPaidFrom", Method: http.MethodGet, Path: "/commitments/{id}/paid-from"}
 	opSetPaidFrom         = operation{ID: "setCommitmentPaidFrom", Method: http.MethodPut, Path: "/commitments/{id}/paid-from"}

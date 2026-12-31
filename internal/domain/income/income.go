@@ -250,6 +250,16 @@ func (d Day) Remaining() money.Money {
 	return rest
 }
 
+// Difference is what arrived less what was expected; nil while nothing
+// arrived. It is final only when the day is done.
+func (d Day) Difference() *money.Money {
+	if !d.HasArrival() {
+		return nil
+	}
+	v, _ := d.Arrived().Sub(d.Amount)
+	return &v
+}
+
 // InQuestion is what of the rest is only asked about. Pending transactions
 // are part of it only when pending says so.
 func (d Day) InQuestion(pending bool) money.Money {
@@ -412,6 +422,11 @@ type Store interface {
 	// ChooseForOccurrence with an empty incomeID says "by its date".
 	ChooseForOccurrence(ctx context.Context, actor audit.Actor, occurrenceID, incomeID string, day calendar.Date) (Choice, error)
 	ClearOccurrence(ctx context.Context, actor audit.Actor, occurrenceID string) error
+	// TryForCommitment and TryForOccurrence return the choice that would be
+	// saved, or the error saving it would give. They write nothing. An empty
+	// incomeID is no salary: the payment is placed by its date.
+	TryForCommitment(ctx context.Context, commitmentID, incomeID string, p Pick) (Choice, error)
+	TryForOccurrence(ctx context.Context, occurrenceID, incomeID string, day calendar.Date) (Choice, error)
 }
 
 func times(m money.Money, n int64) money.Decimal { return m.Amount().Mul(money.NewDecimal(n, 0)) }

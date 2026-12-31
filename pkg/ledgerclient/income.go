@@ -77,19 +77,22 @@ type IncomeQuestion struct {
 
 // IncomeDay is one day an income is expected on. Version is 0 while nothing is stored for it.
 type IncomeDay struct {
-	IncomeID   string           `json:"income_id"`
-	Name       string           `json:"name"`
-	Scheduled  string           `json:"scheduled_date"`
-	Expected   string           `json:"expected_date"`
-	Amount     Money            `json:"amount"`
-	AmountKind string           `json:"amount_kind"`
-	AccountID  *string          `json:"account_id"`
-	Account    *IncomeAccount   `json:"account"`
-	State      string           `json:"state"`
-	DaysLate   int              `json:"days_late"`
-	Decision   *string          `json:"decision"`
-	Arrived    Money            `json:"arrived"`
-	Remaining  Money            `json:"remaining"`
+	IncomeID   string         `json:"income_id"`
+	Name       string         `json:"name"`
+	Scheduled  string         `json:"scheduled_date"`
+	Expected   string         `json:"expected_date"`
+	Amount     Money          `json:"amount"`
+	AmountKind string         `json:"amount_kind"`
+	AccountID  *string        `json:"account_id"`
+	Account    *IncomeAccount `json:"account"`
+	State      string         `json:"state"`
+	DaysLate   int            `json:"days_late"`
+	Decision   *string        `json:"decision"`
+	Arrived    Money          `json:"arrived"`
+	Remaining  Money          `json:"remaining"`
+	// Difference is Arrived less Amount, nil while nothing arrived; final only
+	// when the day is arrived.
+	Difference *Money           `json:"difference"`
 	Arrivals   []IncomeArrival  `json:"arrivals"`
 	Questions  []IncomeQuestion `json:"questions"`
 	Version    int64            `json:"version"`
@@ -355,10 +358,14 @@ type MonthStretch struct {
 
 // MonthIncomeCurrency is a month's income in one currency.
 type MonthIncomeCurrency struct {
-	Currency  string         `json:"currency"`
-	Expected  Money          `json:"expected"`
-	Arrived   Money          `json:"arrived"`
-	Stretches []MonthStretch `json:"stretches"`
+	Currency string `json:"currency"`
+	Expected Money  `json:"expected"`
+	Arrived  Money  `json:"arrived"`
+	// ToCome, Late and NotChecked are what is still missing, by its day's state.
+	ToCome     Money          `json:"to_come"`
+	Late       Money          `json:"late"`
+	NotChecked Money          `json:"not_checked"`
+	Stretches  []MonthStretch `json:"stretches"`
 }
 
 // MonthIncome is the expected income of a month.
@@ -469,12 +476,26 @@ func (c *Client) RestoreExpectedIncomeOffer(ctx context.Context, key string) err
 	return c.do(ctx, request{op: opRestoreIncomeOffer, params: map[string]string{"key": key}}, nil)
 }
 
-// GetEstimate returns the estimate through until (YYYY-MM-DD; empty for the
-// server's default), converted to currency (empty for the reporting currency).
-func (c *Client) GetEstimate(ctx context.Context, until, currency string) (*Estimate, error) {
+// EstimateRequest says what to estimate. Until is a date (empty for the
+// server's default) and Currency the one to convert to (empty for the reporting
+// currency). The Try members answer as if a "Paid from" choice were saved, and
+// save nothing: TryOccurrence with TryIncome and TryDay, or TryCommitment with
+// TryIncome and TryPick; without a TryIncome the payment is placed by its date.
+type EstimateRequest struct {
+	Until, Currency                                          string
+	TryOccurrence, TryCommitment, TryIncome, TryDay, TryPick string
+}
+
+// GetEstimate returns the estimate from salary to salary.
+func (c *Client) GetEstimate(ctx context.Context, r EstimateRequest) (*Estimate, error) {
 	q := url.Values{}
-	setIf(q, "until", until)
-	setIf(q, "currency", currency)
+	setIf(q, "until", r.Until)
+	setIf(q, "currency", r.Currency)
+	setIf(q, "try_occurrence", r.TryOccurrence)
+	setIf(q, "try_commitment", r.TryCommitment)
+	setIf(q, "try_income", r.TryIncome)
+	setIf(q, "try_day", r.TryDay)
+	setIf(q, "try_pick", r.TryPick)
 	return answer[Estimate](ctx, c, request{op: opGetEstimate, query: q})
 }
 

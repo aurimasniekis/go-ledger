@@ -30,6 +30,10 @@
         "amount": "0.00",
         "currency": "EUR"
       },
+      "difference": {
+        "amount": "-20.00",
+        "currency": "EUR"
+      },
       "arrivals": [
         {
           "transaction_id": "01JZEX00000000000000000401",
@@ -74,6 +78,7 @@
         "amount": "1100.00",
         "currency": "EUR"
       },
+      "difference": null,
       "arrivals": [],
       "questions": [],
       "version": 1
@@ -105,6 +110,7 @@
         "amount": "1400.00",
         "currency": "EUR"
       },
+      "difference": null,
       "arrivals": [],
       "questions": [],
       "version": 0

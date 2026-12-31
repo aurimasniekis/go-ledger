@@ -260,13 +260,45 @@ func (s Service) merchant(ctx context.Context, id string) (string, error) {
 	return e.DisplayName, err
 }
 
-// PayerName is what to call the payer known for an income, "" for none.
-func (s Service) PayerName(ctx context.Context, key string) (string, error) {
-	if !resource.ValidID(key) {
-		return key, nil
+// PayerNames says what to call the payers known by keys: a merchant's name,
+// or how the bank wrote it last. A payer with no payment left is its key.
+func (s Service) PayerNames(ctx context.Context, keys []string) (map[string]string, error) {
+	out := map[string]string{}
+	written := false
+	for _, k := range keys {
+		if !resource.ValidID(k) {
+			out[k], written = k, true
+			continue
+		}
+		name, err := s.merchant(ctx, k)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = name
 	}
-	return s.merchant(ctx, key)
+	if !written {
+		return out, nil
+	}
+	today, err := s.Today()
+	if err != nil {
+		return nil, err
+	}
+	payments, _, err := s.incoming(ctx, shift(today, -nameBack), today)
+	if err != nil {
+		return nil, err
+	}
+	last := map[string]calendar.Date{}
+	for _, t := range payments {
+		k, ok := merchants.AliasKey(t.Text)
+		if _, asked := out[k]; ok && asked && !t.Date.Before(last[k]) {
+			out[k], last[k] = t.Text, t.Date
+		}
+	}
+	return out, nil
 }
+
+// nameBack is how many days back a payer's name is looked for.
+const nameBack = 400
 
 // Run stores the days that are near and the certain links. It returns how many
 // links it made.

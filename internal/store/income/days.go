@@ -346,16 +346,57 @@ func (s *Store) payer(ctx context.Context, tx *sql.Tx, table, id, incomeID strin
 	return i, err
 }
 
+// tryCommitment checks a choice for every time and returns it.
+func (s *Store) tryCommitment(ctx context.Context, tx *sql.Tx, commitmentID, incomeID string, p income.Pick) (income.Choice, error) {
+	i, err := s.payer(ctx, tx, "commitments", commitmentID, incomeID)
+	return income.Choice{IncomeID: i.ID, IncomeName: i.Name, Pick: p}, err
+}
+
+// tryOccurrence checks a choice for one occurrence and returns it.
+func (s *Store) tryOccurrence(ctx context.Context, tx *sql.Tx, occurrenceID, incomeID string, scheduled calendar.Date) (income.Choice, error) {
+	out := income.Choice{Once: true}
+	i, err := s.payer(ctx, tx, "commitment_occurrences", occurrenceID, incomeID)
+	if err != nil || incomeID == "" {
+		return out, err
+	}
+	var stored bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM expected_income_days WHERE income_id = ? AND scheduled_date = ?)", incomeID, sqlvalue.Date{Date: scheduled}).Scan(&stored); err != nil {
+		return out, err
+	}
+	if d := day(i, scheduled); !stored && (d == nil || !d.Expected.After(i.Since)) {
+		return out, income.ErrNoDay
+	}
+	out.IncomeID, out.IncomeName, out.Scheduled = i.ID, i.Name, scheduled
+	return out, nil
+}
+
+// TryForCommitment implements [income.Store].
+func (s *Store) TryForCommitment(ctx context.Context, commitmentID, incomeID string, p income.Pick) (out income.Choice, err error) {
+	err = s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		out, err = s.tryCommitment(ctx, tx, commitmentID, incomeID, p)
+		return err
+	})
+	return out, err
+}
+
+// TryForOccurrence implements [income.Store].
+func (s *Store) TryForOccurrence(ctx context.Context, occurrenceID, incomeID string, scheduled calendar.Date) (out income.Choice, err error) {
+	err = s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		out, err = s.tryOccurrence(ctx, tx, occurrenceID, incomeID, scheduled)
+		return err
+	})
+	return out, err
+}
+
 // ChooseForCommitment implements [income.Store].
 func (s *Store) ChooseForCommitment(ctx context.Context, actor audit.Actor, commitmentID, incomeID string, p income.Pick) (income.Choice, error) {
 	now := s.now().UTC()
 	var out income.Choice
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		i, err := s.payer(ctx, tx, "commitments", commitmentID, incomeID)
-		if err != nil {
+		var err error
+		if out, err = s.tryCommitment(ctx, tx, commitmentID, incomeID, p); err != nil {
 			return err
 		}
-		out = income.Choice{IncomeID: i.ID, IncomeName: i.Name, Pick: p}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO commitment_paid_from (commitment_id, income_id, pick, created_at) VALUES (?1, ?2, ?3, ?4)"+
 			" ON CONFLICT (commitment_id) DO UPDATE SET income_id = ?2, pick = ?3, created_at = ?4", commitmentID, incomeID, p, store.Timestamp{Time: now}); err != nil {
 			return err
@@ -379,22 +420,14 @@ func (s *Store) ClearCommitment(ctx context.Context, actor audit.Actor, commitme
 // ChooseForOccurrence implements [income.Store].
 func (s *Store) ChooseForOccurrence(ctx context.Context, actor audit.Actor, occurrenceID, incomeID string, scheduled calendar.Date) (income.Choice, error) {
 	now := s.now().UTC()
-	out := income.Choice{Once: true}
+	var out income.Choice
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		i, err := s.payer(ctx, tx, "commitment_occurrences", occurrenceID, incomeID)
-		if err != nil {
+		var err error
+		if out, err = s.tryOccurrence(ctx, tx, occurrenceID, incomeID, scheduled); err != nil {
 			return err
 		}
 		details := map[string]string{}
 		if incomeID != "" {
-			var stored bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM expected_income_days WHERE income_id = ? AND scheduled_date = ?)", incomeID, sqlvalue.Date{Date: scheduled}).Scan(&stored); err != nil {
-				return err
-			}
-			if d := day(i, scheduled); !stored && (d == nil || !d.Expected.After(i.Since)) {
-				return income.ErrNoDay
-			}
-			out.IncomeID, out.IncomeName, out.Scheduled = i.ID, i.Name, scheduled
 			details = map[string]string{"income_id": incomeID, "day": scheduled.String()}
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO occurrence_paid_from (occurrence_id, income_id, scheduled_date, created_at) VALUES (?1, ?2, ?3, ?4)"+

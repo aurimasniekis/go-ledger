@@ -5,6 +5,8 @@ One file per answer of the routes of the [plan](../README.md). The figures are i
 | File | Route |
 | - | - |
 | `estimate-a.json`, `estimate-b.json`, `estimate-c.json` | `GET /estimate?until=2027-01-31`, examples A, B and C |
+| `estimate-b.json` | Also the preview of B: `GET /estimate?until=2027-01-31&try_occurrence=…&try_income=…&try_day=2027-01-15`; the answer is the same before and after saving |
+| `estimate-c.json` | Also the preview of C: `GET /estimate?until=2027-01-31&try_commitment=…&try_income=…&try_pick=after` |
 | `estimate-waiting.json`, `estimate-late.json` | The same, example E on the 14th (the salary counts on the 15th) and on the 16th (late, not counted) |
 | `outlook-items-a.json` | `GET /outlook/items?through=2027-01`, example A |
 | `month-income-a.json` | The `income` member of `GET /occurrences/summary?month=2027-01`, example A |

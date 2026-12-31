@@ -21,21 +21,25 @@ type MonthStretch struct {
 
 // MonthLine is a currency of a month's income.
 type MonthLine struct {
-	Currency  money.Currency
-	Expected  money.Money
-	Arrived   money.Money
-	Stretches []MonthStretch
+	Currency money.Currency
+	Expected money.Money
+	Arrived  money.Money
+	// ToCome, Late and NotChecked are what is still missing, by the state of
+	// its day. Of NotChecked nobody can say whether it is to come or late.
+	ToCome, Late, NotChecked money.Money
+	Stretches                []MonthStretch
 }
 
 // Month groups a month from salary to salary. days are the income days around
 // it. est is the estimate until the month's last day, nil for a month that is
 // over or too far ahead: today and later are its stretches, the days before
-// today are split by what arrived.
-func Month(month calendar.YearMonth, today calendar.Date, sum monthview.Summary, days []income.Day, est *Estimate) []MonthLine {
+// today are split by what arrived. state tells where a day stands.
+func Month(month calendar.YearMonth, today calendar.Date, sum monthview.Summary, days []income.Day, state func(income.Day) income.State, est *Estimate) []MonthLine {
 	by := map[money.Currency]*MonthLine{}
 	of := func(c money.Currency) *MonthLine {
 		if by[c] == nil {
-			by[c] = &MonthLine{Currency: c, Expected: zeroOf(c), Arrived: zeroOf(c)}
+			z := zeroOf(c)
+			by[c] = &MonthLine{Currency: c, Expected: z, Arrived: z, ToCome: z, Late: z, NotChecked: z}
 		}
 		return by[c]
 	}
@@ -52,6 +56,14 @@ func Month(month calendar.YearMonth, today calendar.Date, sum monthview.Summary,
 			l.Expected = add(l.Expected, d.Amount)
 		}
 		l.Arrived = add(l.Arrived, d.Arrived())
+		switch state(d) {
+		case income.StateExpected:
+			l.ToCome = add(l.ToCome, d.Remaining())
+		case income.StateLate:
+			l.Late = add(l.Late, d.Remaining())
+		case income.StateNotChecked:
+			l.NotChecked = add(l.NotChecked, d.Remaining())
+		}
 	}
 	last := month.Last()
 	if !last.Before(today) {

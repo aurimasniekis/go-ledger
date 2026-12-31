@@ -133,6 +133,7 @@ type incomeDayJSON struct {
 	Decision   *income.Decision     `json:"decision"`
 	Arrived    money.Money          `json:"arrived"`
 	Remaining  money.Money          `json:"remaining"`
+	Difference *money.Money         `json:"difference"`
 	Arrivals   []incomeArrivalJSON  `json:"arrivals"`
 	Questions  []incomeQuestionJSON `json:"questions"`
 	Version    int64                `json:"version"`
@@ -226,7 +227,7 @@ func toIncomeFieldsJSON(f income.Fields) incomeFieldsJSON {
 func toIncomeDayJSON(snap income.Snapshot, d income.Day, see sees) incomeDayJSON {
 	out := incomeDayJSON{IncomeID: d.IncomeID, Name: d.Name, Scheduled: d.Scheduled, Expected: d.Expected, Amount: d.Amount, AmountKind: d.Kind,
 		AccountID: accountPtr(d.AccountID), Account: see.account(snap.Accounts, d.AccountID), State: snap.State(d), DaysLate: d.DaysLate(snap.Today),
-		Arrived: d.Arrived(), Remaining: d.Remaining(), Arrivals: make([]incomeArrivalJSON, len(d.Arrivals)), Questions: make([]incomeQuestionJSON, len(d.Questions)), Version: d.Version}
+		Arrived: d.Arrived(), Remaining: d.Remaining(), Difference: d.Difference(), Arrivals: make([]incomeArrivalJSON, len(d.Arrivals)), Questions: make([]incomeQuestionJSON, len(d.Questions)), Version: d.Version}
 	if d.Decision != "" {
 		out.Decision = &d.Decision
 	}
@@ -401,16 +402,25 @@ func (x incomes) show(r *http.Request, svc income.Service, list []income.Income)
 		return nil, err
 	}
 	next, see := nextDays(snap), seesOf(r)
+	var names map[string]string
+	if see.bankText {
+		var keys []string
+		for _, i := range list {
+			if i.PayerKey != "" {
+				keys = append(keys, i.PayerKey)
+			}
+		}
+		if names, err = svc.PayerNames(r.Context(), keys); err != nil {
+			return nil, err
+		}
+	}
 	for _, i := range list {
 		j := incomeJSON{ID: i.ID, incomeFieldsJSON: toIncomeFieldsJSON(i.Fields), Account: see.account(snap.Accounts, i.AccountID), Next: next[i.ID],
 			Version: i.Version, CreatedAt: i.CreatedAt.UTC(), UpdatedAt: i.UpdatedAt.UTC()}
-		if i.PayerKey != "" && see.bankText {
-			name, err := svc.PayerName(r.Context(), i.PayerKey)
-			if err != nil {
-				return nil, err
-			}
-			j.PayerName = strPtr(name)
+		if !see.bankText {
+			j.PayerKey = nil // it is made of bank text
 		}
+		j.PayerName = strPtr(names[i.PayerKey])
 		out = append(out, j)
 	}
 	return out, nil

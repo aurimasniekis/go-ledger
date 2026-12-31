@@ -342,6 +342,95 @@ func queryCurrency(r *http.Request) (money.Currency, error) {
 	return c, nil
 }
 
+// tried returns the saved choices of "Paid from" with the one the request asks
+// to try, checked as saving it would be. Nothing is written.
+//
+//   - try_occurrence with try_income and try_day: for this occurrence.
+//   - try_occurrence alone: this occurrence by its date.
+//   - try_commitment with try_income and try_pick: every time.
+//   - try_commitment alone: no salary, every time.
+//   - both: the commitment's as above, and the occurrence's own taken back.
+func tried(r *http.Request, st income.Store) (func(context.Context) (income.Choices, error), error) {
+	q := r.URL.Query()
+	val := map[string]string{}
+	for _, k := range []string{"try_occurrence", "try_commitment", "try_income", "try_day", "try_pick"} {
+		raw, ok := q[k]
+		if !ok {
+			continue
+		}
+		if len(raw) != 1 || raw[0] == "" {
+			return nil, Validation(k, k+" must be given once")
+		}
+		if (k == "try_occurrence" || k == "try_commitment" || k == "try_income") && !resource.ValidID(raw[0]) {
+			return nil, Validation(k, k+" must be an identifier")
+		}
+		val[k] = raw[0]
+	}
+	occurrence, commitment, incomeID := val["try_occurrence"], val["try_commitment"], val["try_income"]
+	if len(val) == 0 {
+		return st.Choices, nil
+	}
+	if occurrence == "" && commitment == "" {
+		return nil, Validation("try_occurrence", "try_occurrence or try_commitment says what to try a salary for")
+	}
+	with, without := "try_day", "try_pick"
+	if commitment != "" {
+		with, without = without, with
+	}
+	if val[without] != "" {
+		return nil, Validation(without, "try_day goes with an occurrence, try_pick with a commitment")
+	}
+	if (incomeID == "") != (val[with] == "") {
+		return nil, Validation(with, "try_income and "+with+" go together")
+	}
+	var c income.Choice
+	var err error
+	if commitment != "" {
+		pick := income.Pick(val["try_pick"])
+		if incomeID != "" && !pick.Valid() {
+			return nil, Validation("try_pick", "try_pick must be on_or_before or after")
+		}
+		c, err = st.TryForCommitment(r.Context(), commitment, incomeID, pick)
+	} else {
+		var day calendar.Date
+		if incomeID != "" {
+			if day, err = calendar.ParseDate(val["try_day"]); err != nil {
+				return nil, Validation("try_day", "try_day must be a date YYYY-MM-DD")
+			}
+		}
+		c, err = st.TryForOccurrence(r.Context(), occurrence, incomeID, day)
+	}
+	switch {
+	case errors.Is(err, resource.ErrNotFound) && commitment != "":
+		return nil, Validation("try_commitment", "no such commitment")
+	case errors.Is(err, resource.ErrNotFound):
+		return nil, Validation("try_occurrence", "no such occurrence")
+	case errors.Is(err, income.ErrUnknownIncome), errors.Is(err, income.ErrCurrency):
+		return nil, Validation("try_income", err.Error())
+	case errors.Is(err, income.ErrNoDay):
+		return nil, Validation("try_day", err.Error())
+	case err != nil:
+		return nil, err
+	}
+	return func(ctx context.Context) (income.Choices, error) {
+		all, err := st.Choices(ctx)
+		if err != nil {
+			return all, err
+		}
+		if commitment == "" {
+			all.Occurrences[occurrence] = c
+			return all, nil
+		}
+		delete(all.Occurrences, occurrence)
+		if incomeID == "" {
+			delete(all.Commitments, commitment)
+		} else {
+			all.Commitments[commitment] = c
+		}
+		return all, nil
+	}, nil
+}
+
 func registerEstimate(s *Server, x incomes) {
 	s.HandleAPI("GET "+EstimatePath, Requires(grantIncomeRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !requireAlso(w, r, grantCommitmentsRead) {
@@ -351,7 +440,7 @@ func registerEstimate(s *Server, x incomes) {
 			WriteError(w, r, Unavailable("expected income is not available", nil))
 			return
 		}
-		if err := onlyParameters(r, "until", "currency"); err != nil {
+		if err := onlyParameters(r, "until", "currency", "try_occurrence", "try_commitment", "try_income", "try_day", "try_pick"); err != nil {
 			WriteError(w, r, err)
 			return
 		}
@@ -368,7 +457,12 @@ func registerEstimate(s *Server, x incomes) {
 		if cur.IsZero() && x.d.ReportingCurrency != nil {
 			cur = x.d.ReportingCurrency()
 		}
-		e, err := x.estimate(r.Context()).Build(r.Context(), estimate.Request{Until: until, Currency: cur, Balances: principalAllows(r, grantConnectionsRead)})
+		svc := x.estimate(r.Context())
+		if svc.Choices, err = tried(r, x.d.Income.Store); err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		e, err := svc.Build(r.Context(), estimate.Request{Until: until, Currency: cur, Balances: principalAllows(r, grantConnectionsRead)})
 		if errors.Is(err, estimate.ErrUntil) {
 			err = Validation("until", estimate.ErrUntil.Error())
 		}
@@ -606,10 +700,13 @@ type monthStretchJSON struct {
 }
 
 type monthIncomeCurrencyJSON struct {
-	Currency  money.Currency     `json:"currency"`
-	Expected  money.Money        `json:"expected"`
-	Arrived   money.Money        `json:"arrived"`
-	Stretches []monthStretchJSON `json:"stretches"`
+	Currency   money.Currency     `json:"currency"`
+	Expected   money.Money        `json:"expected"`
+	Arrived    money.Money        `json:"arrived"`
+	ToCome     money.Money        `json:"to_come"`
+	Late       money.Money        `json:"late"`
+	NotChecked money.Money        `json:"not_checked"`
+	Stretches  []monthStretchJSON `json:"stretches"`
 }
 
 type monthIncomeJSON struct {
@@ -653,8 +750,8 @@ func (x incomes) month(r *http.Request, sum monthview.Summary, today calendar.Da
 		}
 		est = &e
 	}
-	for _, l := range estimate.Month(month, today, sum, snap.Days, est) {
-		c := monthIncomeCurrencyJSON{Currency: l.Currency, Expected: l.Expected, Arrived: l.Arrived, Stretches: make([]monthStretchJSON, len(l.Stretches))}
+	for _, l := range estimate.Month(month, today, sum, snap.Days, snap.State, est) {
+		c := monthIncomeCurrencyJSON{Currency: l.Currency, Expected: l.Expected, Arrived: l.Arrived, ToCome: l.ToCome, Late: l.Late, NotChecked: l.NotChecked, Stretches: make([]monthStretchJSON, len(l.Stretches))}
 		for i, s := range l.Stretches {
 			c.Stretches[i] = monthStretchJSON{Past: s.Past, stretchJSON: toStretchJSON(s.Stretch), OccurrenceIDs: append([]string{}, s.Occurrences...)}
 		}
