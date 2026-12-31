@@ -152,9 +152,9 @@ function ContractCard({ id, canWrite }: { id: string; canWrite: boolean }) {
   const contract = q.data
   if (contract === undefined && !q.isError)
     return (
-      <Card className="mb-4 flex items-start gap-3 p-4 sm:p-5" aria-hidden>
+      <Card className="mb-4 flex flex-wrap items-start gap-3 p-4 sm:p-5" aria-hidden>
         <Skeleton className="size-9" />
-        <div className="flex-1 space-y-2">
+        <div className="min-w-[min(10rem,100%)] flex-1 space-y-2">
           <Skeleton className="h-4 w-2/5" />
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-9 w-36" />
@@ -169,9 +169,9 @@ function ContractCard({ id, canWrite }: { id: string; canWrite: boolean }) {
         ? ['No contract yet', 'Signed something for this? Add it to keep its facts and see what was paid so far. It needs no end date.']
         : ['Contract', CONTRACT_KINDS[contract.kind] + (contract.figures ? `, ${contract.figures.paid_count} of ${contract.figures.count} payments paid.` : ', no end yet.')]
   return (
-    <Card role="region" aria-label={title} data-testid="commitment-contract" className="mb-4 flex items-start gap-3 p-4 sm:p-5">
+    <Card role="region" aria-label={title} data-testid="commitment-contract" className="mb-4 flex flex-wrap items-start gap-3 p-4 sm:p-5">
       <IconBox icon={FileText} size="md" />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[min(10rem,100%)] flex-1 [overflow-wrap:anywhere]">
         <h2 className="text-heading font-semibold">{title}</h2>
         <p className="mt-1 text-small text-muted-foreground">{words}</p>
         {contract === undefined ? (

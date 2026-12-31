@@ -73,9 +73,9 @@ export function ContractPage({ id }: { id: string }) {
 /** A contract without an end: nothing is worked out from it, and the page says why. */
 function NoEnd({ onEdit }: { onEdit?: () => void }) {
   return (
-    <Card className="flex items-start gap-3 p-4 sm:p-5" data-testid="contract-no-end">
+    <Card className="flex flex-wrap items-start gap-3 p-4 sm:p-5" data-testid="contract-no-end">
       <IconBox icon={CalendarOff} size="md" />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[min(10rem,100%)] flex-1">
         <h2 className="text-heading font-semibold">No end yet</h2>
         <p className="mt-1 max-w-[60ch] text-small text-muted-foreground">What is still to pay is not shown, because the contract has no end. It runs on until you end it.</p>
         {onEdit && (

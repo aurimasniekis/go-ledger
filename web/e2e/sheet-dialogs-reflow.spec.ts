@@ -219,6 +219,22 @@ for (const theme of reflowThemes) {
         await expectDialogFits(page, 'the Filters sheet, ' + width + ' px')
       })
 
+      test('the contract card of a commitment fits the screen in each of its states', async ({ page }) => {
+        const contract = { commitment_id: 'c1', kind: 'lease', signed_on: null, paid_before_count: null, total: null, deposit: null, final: null, paid_before: null, version: 1, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', figures: null }
+        const refused = (status: number, code: string) => ({ status, json: { code, message: 'No.', request_id: 'r' } })
+        for (const [state, answer, words] of [
+          ['none', refused(404, 'not_found'), 'No contract yet'],
+          ['one', { json: contract }, 'See the contract'],
+          ['not read', refused(403, 'forbidden'), 'Whether there is one could not be read.'],
+        ] as const) {
+          await page.route('**/api/v1/commitments/c1/contract', (r) => r.fulfill(answer))
+          await page.goto('/commitments/c1')
+          await expect(page.getByTestId('commitment-contract')).toContainText(words)
+          await expectNoSideways(page, 'the contract card, ' + state + ', ' + width + ' px')
+          await expectControlsOnScreen(page, 'the contract card, ' + state + ', ' + width + ' px')
+        }
+      })
+
       test('the commitment edit page and its delete confirmation fit the screen', async ({ page }) => {
         await page.goto('/commitments/c1')
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
