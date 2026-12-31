@@ -27,6 +27,7 @@ function setup(path: string, over: Record<string, Handler> = {}, grants = INCOME
     'GET /api/v1/me': ok({ ...admin(grants), reporting: { timezone: 'UTC', currency: 'EUR', today: TODAY } }),
     'GET /api/v1/expected-incomes': page([income()]),
     'GET /api/v1/expected-incomes/inc-a': ok(income()),
+    'GET /api/v1/expected-income-splits': page([]),
     'GET /api/v1/expected-income-days': days(incomeDay()),
     'GET /api/v1/expected-income-offers': ok({ items: [] }),
     'GET /api/v1/estimate': ok(estimate()),
@@ -106,7 +107,7 @@ describe('a day that is not a working day', () => {
     const { user } = setup('/commitments/income/new')
     expect(await box()).toBeChecked()
     expect(screen.getByText(/Working days are Monday to Friday\. Public holidays are not known to Ledger\./)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Last working day' }))
+    await user.click(screen.getByRole('button', { name: 'The last working day' }))
     expect(screen.queryByRole('checkbox', { name: /working day/ })).toBeNull()
   })
 

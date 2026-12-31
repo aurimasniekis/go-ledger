@@ -79,6 +79,7 @@ describe('copy lint', () => {
       'GET /api/v1/estimate': ok(estimate()),
       'GET /api/v1/occurrences/summary': ok(estimateMonth()),
       'GET /api/v1/expected-incomes': ok({ items: [income()], next_cursor: null }),
+      'GET /api/v1/expected-income-splits': ok({ items: [], next_cursor: null }),
       'GET /api/v1/expected-incomes/inc-a': ok(income()),
       'GET /api/v1/expected-income-days': ok({ as_of: JANUARY, from: '2027-01-01', to: '2027-01-31', items: [incomeDay()] }),
       'GET /api/v1/expected-income-offers': ok({ items: [] }),

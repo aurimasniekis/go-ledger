@@ -322,10 +322,11 @@ const incomeRoute = createRoute({ getParentRoute: () => appRoute, path: '/commit
 const incomeNewRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/commitments/income/new',
-  validateSearch: (s: Record<string, unknown>): { offer?: string } => (typeof s.offer === 'string' && s.offer ? { offer: s.offer } : {}),
+  // ?parts_of adds an income that exists again as a salary paid in parts.
+  validateSearch: (s: Record<string, unknown>): { offer?: string; parts_of?: string } => (typeof s.offer === 'string' && s.offer ? { offer: s.offer } : typeof s.parts_of === 'string' && s.parts_of ? { parts_of: s.parts_of } : {}),
   component: function IncomeNewRoute() {
-    const { offer } = incomeNewRoute.useSearch()
-    return <IncomeNewPage key={offer ?? ''} offer={offer} />
+    const { offer, parts_of: one } = incomeNewRoute.useSearch()
+    return <IncomeNewPage key={(offer ?? '') + (one ?? '')} offer={offer} partsOf={one} />
   },
 })
 const incomeDetailRoute = createRoute({

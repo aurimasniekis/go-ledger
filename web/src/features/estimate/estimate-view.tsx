@@ -103,7 +103,7 @@ export function Comparison({ l, title, bare, notes }: { l: OutlookCurrency; titl
   if (!l.balance || !l.balance_less_still_due) return null
   const body = (
     <div data-testid={'comparison-' + l.currency}>
-      <dl className="space-y-1.5 text-small">
+      <dl className="@container space-y-1.5 text-small">
         <div className="flex flex-wrap justify-between gap-x-3">
           <dt className="text-muted-foreground">Balance</dt>
           <dd>
@@ -121,7 +121,7 @@ export function Comparison({ l, title, bare, notes }: { l: OutlookCurrency; titl
           <dt className="min-w-0 font-medium" data-row="difference">
             Balance minus commitments still due
           </dt>
-          <dd className="ml-auto">
+          <dd className="ml-auto max-w-full text-right">
             <Money amount={l.balance_less_still_due.amount} currency={l.balance_less_still_due.currency} fit alignEnd />
           </dd>
         </div>
@@ -182,14 +182,14 @@ function IncomeLeftOut({ estimate }: { estimate: Estimate }) {
         {list.map((i) => (
           <li key={i.income_id + i.scheduled_date} className="flex items-start gap-3 py-2.5 first:pt-0">
             <DayBlock date={i.expected_date} />
-            <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1">
+            <div className="@container flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1">
               <div className="min-w-[min(8rem,100%)] flex-1">
                 <Link to="/commitments/income/$id" params={{ id: i.income_id }} className="rounded-sm text-small leading-5 font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                   {i.name}
                 </Link>
                 <p className="text-xs text-muted-foreground">{notCountedText(i)}</p>
               </div>
-              <div className="ml-auto flex flex-col items-end gap-1 text-small">
+              <div className="ml-auto flex max-w-full flex-col items-end gap-1 text-right text-small">
                 <span>
                   {i.amount_kind === 'about' && <About />}
                   <Money amount={i.amount.amount} currency={i.amount.currency} fit alignEnd />

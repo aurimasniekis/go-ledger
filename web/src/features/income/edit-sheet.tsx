@@ -8,14 +8,16 @@ import { useOnline } from '@/lib/connection'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { useSave, type Sent } from '@/lib/saves'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
-import { incomeKey, patchIncome, useInvalidateIncome } from './api'
+import { Link } from '@tanstack/react-router'
+import { incomeKey, patchIncome, patchSplit, splitKey, useInvalidateIncome } from './api'
 import { IncomeFields } from './income-fields'
 import { serverProblems } from './income-new-page'
-import { check, patchOf, valuesOf, WEEKEND_CHOICES, type IncomeValues, type Problems } from './model'
-import type { ExpectedIncome, IncomeDraft } from './types'
+import { check, isSplit, partDay, partsOf, patchOf, sameParts, splitPatchOf, stillWrong, valuesOf, WEEKEND_CHOICES, type IncomeValues, type Problems } from './model'
+import type { IncomeDraft, IncomeEntry, SplitDraft } from './types'
 
+const LINK = 'rounded-sm font-medium text-link underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const KIND = { day_of_month: 'on a day of the month', last_working_day: 'last working day', every_weeks: 'every few weeks' } as const
-const MEMBERS: FormMembers<ExpectedIncome, IncomeValues> = {
+const MEMBERS: FormMembers<IncomeEntry, IncomeValues> = {
   name: { label: 'Name' },
   amount: { label: 'Usual amount' },
   currency: { label: 'Currency' },
@@ -29,34 +31,38 @@ const MEMBERS: FormMembers<ExpectedIncome, IncomeValues> = {
   end_date: { label: 'Last time', show: (d) => d || 'goes on' },
   starts_stretch: { label: 'Starts a new stretch' },
   notes: { label: 'Notes' },
+  split: { label: 'How often' },
+  // The days in words; what each part is of the whole is in the form.
+  parts: { label: 'Parts', same: sameParts, show: (p) => partsOf({ parts: p, currency: '' }).map((x) => partDay(x.schedule)).join(', ') },
   // No member of the income: only which dates are typed in part.
   unread: { label: 'Dates' },
 }
 
 /** Changes an income. Days that are past keep what was expected of them; the change counts from now on. */
-export function EditIncomeSheet({ income: latest, focusBack, onClose }: { income: ExpectedIncome; focusBack: () => boolean; onClose: () => void }) {
+export function EditIncomeSheet({ income: latest, focusBack, onClose, onEnd }: { income: IncomeEntry; focusBack: () => boolean; onClose: () => void; /** Asks whether it no longer comes; absent once it has ended. */ onEnd?: () => void }) {
   const qc = useQueryClient()
   const toast = useToast()
   const online = useOnline()
   const refresh = useInvalidateIncome()
+  const key = isSplit(latest) ? splitKey(latest.id) : incomeKey(latest.id)
   const [local, setLocal] = useState<Problems>({})
-  const m = useSave<ExpectedIncome, { on: ExpectedIncome; body: Partial<IncomeDraft> }>({
+  const m = useSave<IncomeEntry, { on: IncomeEntry; body: Partial<IncomeDraft> | Partial<SplitDraft> }>({
     what: 'The expected income',
     sends: ({ on, body }): Sent => ({ version: on.version, values: body as Record<string, unknown> }),
-    mutationFn: ({ on, body }) => patchIncome(on.id, on.version, body),
+    mutationFn: ({ on, body }): Promise<IncomeEntry> => (isSplit(on) ? patchSplit(on.id, on.version, body) : patchIncome(on.id, on.version, body)),
     onSuccess: async (i) => {
-      qc.setQueryData(incomeKey(i.id), i)
+      qc.setQueryData(key, i)
       await refresh()
       f.saved(i.name + ' saved.')
       toast({ title: i.name + ' saved', description: 'Days that are past keep what was expected of them.' })
     },
     onError: (e) => {
-      if (isVersionConflict(e)) void qc.invalidateQueries({ queryKey: incomeKey(latest.id) })
+      if (isVersionConflict(e)) void qc.invalidateQueries({ queryKey: key })
     },
   })
-  const f = useSheetForm<ExpectedIncome, IncomeValues>({ latest, draftOf: (i) => valuesOf(i), members: MEMBERS, error: m.error, pending: m.isPending, save: m.tracked, onClose })
+  const f = useSheetForm<IncomeEntry, IncomeValues>({ latest, draftOf: (i) => valuesOf(i), members: MEMBERS, error: m.error, pending: m.isPending, save: m.tracked, onClose })
   const on = f.s!
-  const body = patchOf(on, f.v)
+  const body = isSplit(on) ? splitPatchOf(on, f.v) : patchOf(on, f.v)
   const nothing = Object.keys(body).length === 0
   const server = serverProblems(m.error)
   const submit = () => {
@@ -97,10 +103,30 @@ export function EditIncomeSheet({ income: latest, focusBack, onClose }: { income
           {!online && <p className="text-small text-status-stale">You are offline: this cannot be saved now.</p>}
           <IncomeFields
             bare
+            kept
+            note={
+              !isSplit(on) &&
+              on.schedule.kind !== 'every_weeks' && (
+                <p className="text-xs text-muted-foreground">
+                  A salary paid in parts is added as a new one, and this one is ended.{' '}
+                  <Link to="/commitments/income/new" search={{ parts_of: on.id }} className={LINK}>
+                    Add it in parts
+                  </Link>
+                  {onEnd && (
+                    <>
+                      {' · '}
+                      <button type="button" onClick={onEnd} className={LINK}>
+                        End this one…
+                      </button>
+                    </>
+                  )}
+                </p>
+              )
+            }
             v={f.v}
             set={(e) => {
               f.set(e)
-              setLocal((l) => Object.fromEntries(Object.entries(l).filter(([k]) => !(k in e))))
+              setLocal((l) => stillWrong(l, e))
             }}
             errors={{ ...server.fields, ...local }}
             disabled={m.isPending}

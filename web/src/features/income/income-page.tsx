@@ -15,17 +15,17 @@ import { holds, useMe } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 import { About } from '@/features/estimate/chips'
 import { monthEnd } from '@/features/estimate/model'
-import { useIncomeDays, useIncomes } from './api'
+import { useIncomeDays, useIncomeEntries } from './api'
 import { DayState } from './day-state'
-import { DeleteIncomeDialog } from './end-income'
+import { DeleteIncomeDialog, EndIncomeDialog } from './end-income'
 import { EditIncomeSheet } from './edit-sheet'
 import { CommitmentsSwitch } from './income-switch'
-import { comes, dayOfMonth, monthName } from './model'
+import { dayOfMonth, entryComes, incomeIds, isSplit, monthName } from './model'
 import { Offers } from './offers'
-import type { ExpectedIncome, IncomeDay } from './types'
+import type { IncomeEntry, IncomeDay } from './types'
 import { WhichOneSheet } from './which-one'
 
-type Open = { what: 'edit' | 'delete'; income: ExpectedIncome; trigger: HTMLElement | null } | { what: 'which'; day: IncomeDay; trigger: HTMLElement | null }
+type Open = { what: 'edit' | 'end' | 'delete'; income: IncomeEntry; trigger: HTMLElement | null } | { what: 'which'; day: IncomeDay; trigger: HTMLElement | null }
 
 const COLS = 'lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_7rem_9.5rem_10.5rem_2rem]'
 
@@ -37,7 +37,7 @@ export function IncomePage() {
   const canWrite = holds(grants, 'income:write')
   const today = me.data?.reporting?.today
   const month = today?.slice(0, 7)
-  const q = useIncomes(canRead)
+  const q = useIncomeEntries(canRead)
   const days = useIncomeDays(month ? { from: month + '-01', to: monthEnd(month) } : {}, canRead && !!month)
   const [open, setOpen] = useState<Open | null>(null)
   const close = () => setOpen(null)
@@ -101,14 +101,15 @@ export function IncomePage() {
           </QueryState>
         </div>
       )}
-      {open?.what === 'edit' && <EditIncomeSheet income={open.income} focusBack={backTo(open.trigger)} onClose={close} />}
+      {open?.what === 'edit' && <EditIncomeSheet income={open.income} focusBack={backTo(open.trigger)} onClose={close} onEnd={today && !open.income.end_date ? () => setOpen({ ...open, what: 'end' }) : undefined} />}
       {open?.what === 'which' && <WhichOneSheet day={open.day} focusBack={backTo(open.trigger)} onClose={close} />}
+      {open?.what === 'end' && today && <EndIncomeDialog income={open.income} today={today} open onClose={close} />}
       <DeleteIncomeDialog income={open?.what === 'delete' ? open.income : undefined} onClose={close} />
     </section>
   )
 }
 
-function List({ items, days, pending, failed, month, today, canWrite, onOpen }: { items: ExpectedIncome[]; days?: IncomeDay[]; pending: boolean; failed: boolean; month?: string; today?: string; canWrite: boolean; onOpen: (o: Open) => void }) {
+function List({ items, days, pending, failed, month, today, canWrite, onOpen }: { items: IncomeEntry[]; days?: IncomeDay[]; pending: boolean; failed: boolean; month?: string; today?: string; canWrite: boolean; onOpen: (o: Open) => void }) {
   const far = '9999'
   const sorted = [...items].sort((a, b) => ((a.next?.expected_date ?? far) < (b.next?.expected_date ?? far) ? -1 : 1))
   return (
@@ -123,7 +124,7 @@ function List({ items, days, pending, failed, month, today, canWrite, onOpen }: 
       </div>
       <ul aria-label="Expected income" data-testid="income-list" className="divide-y divide-border">
         {sorted.map((i) => {
-          const day = days && month ? dayOfMonth(days, i.id, month) : undefined
+          const day = days && month ? dayOfMonth(days, incomeIds(i), month) : undefined
           const ended = !!i.end_date && !!today && i.end_date < today
           const state: ReactNode = day ? (
             day.questions.length > 0 && canWrite ? (
@@ -150,13 +151,15 @@ function List({ items, days, pending, failed, month, today, canWrite, onOpen }: 
           ) : (
             'Nothing more'
           )
-          const when = comes(i.schedule, i.start_date)
+          const when = entryComes(i)
+          // A salary in parts opens under the first of them.
+          const page = { id: isSplit(i) ? i.parts[0]!.income_id : i.id }
           return (
             <li key={i.id} data-income={i.id} className={cn('flex items-start gap-3 px-4 py-3 lg:grid lg:items-center lg:gap-4 lg:px-5', COLS)}>
               <div className="flex min-w-0 flex-1 items-start gap-3 lg:items-center">
                 <IconBox icon={Banknote} size="md" className="bg-status-paid-bg text-status-paid max-[22rem]:hidden" />
                 <div className="min-w-0">
-                  <Link to="/commitments/income/$id" params={{ id: i.id }} className="block rounded-sm text-sm leading-5 font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                  <Link to="/commitments/income/$id" params={page} className="block rounded-sm text-sm leading-5 font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                     {i.name}
                   </Link>
                   <p className="text-xs text-muted-foreground">{i.account ? i.account.name : i.account_id ? 'An account' : 'No account, not counted'}</p>
@@ -180,7 +183,7 @@ function List({ items, days, pending, failed, month, today, canWrite, onOpen }: 
                 name={i.name}
                 className="-my-2 max-lg:-mr-2 lg:my-0"
                 actions={[
-                  { key: 'open', label: 'Open', link: <Link to="/commitments/income/$id" params={{ id: i.id }}>Open</Link> },
+                  { key: 'open', label: 'Open', link: <Link to="/commitments/income/$id" params={page}>Open</Link> },
                   ...(canWrite
                     ? [
                         { key: 'edit', label: 'Change', onSelect: (trigger: HTMLElement | null) => onOpen({ what: 'edit', income: i, trigger }) },

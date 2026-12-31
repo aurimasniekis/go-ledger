@@ -35,10 +35,61 @@ export interface ExpectedIncome {
   notes: string | null
   account: IncomeAccount | null
   payer_name: string | null
-  next: { income_id: string; scheduled_date: string; expected_date: string } | null
+  next: DayRef | null
   version: number
   created_at: string
   updated_at: string
+  /** Only on a part of a salary paid in parts. */
+  split?: SplitRef
+}
+
+/** The place of an income in a salary paid in parts; `part` is null for one the salary no longer has. */
+export interface SplitRef {
+  id: string
+  part: number | null
+  parts: number
+}
+
+export interface DayRef {
+  income_id: string
+  scheduled_date: string
+  expected_date: string
+}
+
+/** The last part, and only it, is the rest. */
+export type Share = 'amount' | 'percent' | 'rest'
+
+export interface SplitPart {
+  /** The expected income the part is. */
+  income_id: string
+  share: Share
+  /** What it comes to, worked out by the server. */
+  amount: Money
+  percent: string | null
+  schedule: IncomeSchedule
+  next: DayRef | null
+}
+
+/** A salary paid in 2 to 4 parts of a month. `amount` is the whole. */
+export interface IncomeSplit extends Omit<ExpectedIncome, 'schedule' | 'split'> {
+  parts: SplitPart[]
+  former_income_ids: string[]
+}
+
+/** A line of the list: one income, or a salary with all its parts. */
+export type IncomeEntry = ExpectedIncome | IncomeSplit
+
+export interface ShareInput {
+  share: Share
+  amount?: Money | null
+  percent?: string | null
+}
+export interface SplitPartInput extends ShareInput {
+  income_id?: string | null
+  schedule: IncomeSchedule
+}
+export interface SplitDraft extends Omit<IncomeDraft, 'schedule'> {
+  parts: SplitPartInput[]
 }
 
 export type IncomeDayState = 'expected' | 'late' | 'not_checked' | 'arrived' | 'skipped'
@@ -85,6 +136,7 @@ export interface IncomeDay {
   questions: IncomeQuestion[]
   /** 0 while nothing about the day is stored: then no If-Match is sent. */
   version: number
+  split?: SplitRef
 }
 
 export interface IncomeDays {
@@ -114,5 +166,7 @@ export interface IncomeOffer {
   account: IncomeAccount | null
   payments: { transaction_id: string; date: string; amount: Money }[]
   next_date: string
-  draft: IncomeDraft
+  /** Null on an offer of a salary paid in parts, which has `split_draft`. */
+  draft: IncomeDraft | null
+  split_draft?: SplitDraft
 }

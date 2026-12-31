@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Sparkles } from 'lucide-react'
@@ -10,7 +11,7 @@ import { useOnline } from '@/lib/connection'
 import { actionProblem, useSave } from '@/lib/saves'
 import { shortDay } from '@/features/estimate/model'
 import { dismissOffer, incomePrefix, restoreOffer, useIncomeOffers } from './api'
-import { comesOn, compareAmounts } from './model'
+import { comesOn, compareAmounts, partDay } from './model'
 import type { IncomeOffer } from './types'
 
 const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
@@ -36,7 +37,10 @@ function OfferCard({ offer: o, canWrite, today }: { offer: IncomeOffer; canWrite
     },
   })
   const payments = [...o.payments].sort((a, b) => (a.date < b.date ? -1 : 1))
-  const side = compareAmounts(payments.at(-1)!.amount, o.draft.amount)
+  const terms = o.split_draft ?? o.draft
+  if (!terms) return null
+  // The payments of a split salary differ by their part, so no one amount is usual.
+  const side = o.draft && compareAmounts(payments.at(-1)!.amount, o.draft.amount)
   const id = 'offer-' + o.payments[0]!.transaction_id
   return (
     <li aria-labelledby={id} data-offer className="flex items-start gap-3 rounded-card border border-dashed border-primary bg-surface p-4 shadow-card sm:p-5">
@@ -44,9 +48,20 @@ function OfferCard({ offer: o, canWrite, today }: { offer: IncomeOffer; canWrite
       <div className="@container min-w-0 flex-1">
         <p className="text-xs font-semibold text-status-upcoming">Found in your transactions</p>
         <h3 id={id} className="mt-0.5 text-heading font-semibold [overflow-wrap:anywhere]">
-          {o.payer_name} pays you {o.draft.amount_kind === 'about' && 'about '}
-          <Amount amount={o.draft.amount.amount} currency={o.draft.amount.currency} /> {comesOn(o.draft.schedule, o.next_date)}
+          {o.payer_name} pays you {terms.amount_kind === 'about' && 'about '}
+          <Amount amount={terms.amount.amount} currency={terms.amount.currency} /> {o.split_draft ? 'each month, in ' + o.split_draft.parts.length + ' parts' : comesOn(o.draft!.schedule, o.next_date)}
         </h3>
+        {o.split_draft && (
+          <p className="mt-1 text-small" data-testid="offer-parts">
+            {o.split_draft.parts.map((p, i) => (
+              <Fragment key={i}>
+                {i > 0 && (i === o.split_draft!.parts.length - 1 ? ' and ' : ', ')}
+                {p.share === 'amount' && p.amount ? <Amount amount={p.amount.amount} currency={p.amount.currency} /> : p.share === 'percent' ? p.percent + ' %' : 'the rest'} on {partDay(p.schedule)}
+              </Fragment>
+            ))}
+            .
+          </p>
+        )}
         <p className="mt-1 mb-3 text-small text-muted-foreground">
           {COUNT[payments.length] ?? payments.length} payments fit.{side ? ' The newest was ' + (side < 0 ? 'lower' : 'higher') + '.' : ''} Is this income you expect? Nothing is added until you say so.
         </p>

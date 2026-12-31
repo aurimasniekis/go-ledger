@@ -26,12 +26,12 @@ import { About, BankChip, EstimateChip } from '@/features/estimate/chips'
 import { dateOfDay, dayNumber, daysBetween, plural, shortDay } from '@/features/estimate/model'
 import { DayBlock } from '@/features/estimate/open-row'
 import type { EstimateCurrency } from '@/features/estimate/types'
-import { patchIncome, useIncome, useIncomeDays, useInvalidateIncome } from './api'
+import { patchIncome, useIncome, useIncomeDays, useInvalidateIncome, useSplit } from './api'
 import { DayState, DifferentChip } from './day-state'
 import { EditIncomeSheet } from './edit-sheet'
 import { DeleteIncomeDialog, EndIncomeDialog } from './end-income'
-import { comes, differs, isPartial, monthName, WEEKEND_CHOICES } from './model'
-import type { ExpectedIncome, IncomeArrival, IncomeDay, Money as MoneyT } from './types'
+import { differs, entryComes, incomeIds, isPartial, isSplit, monthName, partDay, WEEKEND_CHOICES } from './model'
+import type { IncomeArrival, IncomeDay, IncomeEntry, IncomeSplit, Money as MoneyT } from './types'
 import { useDayAnswer, type DayAnswer } from './use-day'
 import { WhichOneSheet } from './which-one'
 
@@ -56,10 +56,14 @@ function pressing(days: IncomeDay[]): IncomeDay | undefined {
 export function IncomeDetailPage({ id }: { id: string }) {
   const me = useMe()
   const grants = me.data?.grants
-  const q = useIncome(id)
+  const one = useIncome(id)
+  // A part of a split salary shows the whole salary: it is entered, changed and ended as one.
+  const splitId = one.data?.split?.id
+  const whole = useSplit(splitId)
+  const q = splitId ? whole : one
   const nav = useNavigate()
   const today = me.data?.reporting?.today
-  const days = useIncomeDays(today ? { income_id: id, from: dateOfDay(dayNumber(today) - 320), to: dateOfDay(dayNumber(today) + 45) } : {}, !!today && holds(grants, 'income:read'))
+  const days = useIncomeDays(today ? { ...(splitId ? {} : { income_id: id }), from: dateOfDay(dayNumber(today) - 320), to: dateOfDay(dayNumber(today) + 45) } : {}, !!today && !!one.data && holds(grants, 'income:read'))
   const estimate = useEstimate(undefined, undefined, holds(grants, 'income:read') && holds(grants, 'commitments:read'))
   const [open, setOpen] = useState<Open | null>(null)
   if (!q.data) {
@@ -89,11 +93,13 @@ export function IncomeDetailPage({ id }: { id: string }) {
       </PageState>
     )
   }
-  const i = q.data
+  const i: IncomeEntry = q.data
+  const ids = incomeIds(i)
+  const items = days.data?.items.filter((d) => ids.includes(d.income_id))
   const canWrite = holds(grants, 'income:write')
   const c = estimate.data?.currencies.find((x) => x.currency === i.amount.currency)
-  const hot = days.data && pressing(days.data.items)
-  const when = comes(i.schedule, i.start_date)
+  const hot = items && pressing(items)
+  const when = entryComes(i)
   const ended = !!i.end_date && !!today && i.end_date < today
   const onOpen = (o: Open) => setOpen(o)
   const close = () => setOpen(null)
@@ -144,10 +150,10 @@ export function IncomeDetailPage({ id }: { id: string }) {
             It names no account, so no outlook counts it.{canWrite && ' Choose one with Change.'}
           </p>
         )}
-        {hot && today && <Pressing key={hot.scheduled_date + hot.version} day={hot} income={i} estimate={c} today={today} canWrite={canWrite} onOpen={onOpen} />}
+        {hot && today && <Pressing key={hot.income_id + hot.scheduled_date + hot.version} day={hot} income={i} estimate={c} today={today} canWrite={canWrite} onOpen={onOpen} />}
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
           <div className="grid min-w-0 grid-cols-1 gap-4 lg:col-span-8">
-            {!days.data ? (
+            {!days.data || !items ? (
               days.isError ? (
                 <FailedState title="Could not load its days" error={days.error} onRetry={() => void days.refetch()} />
               ) : (
@@ -155,8 +161,8 @@ export function IncomeDetailPage({ id }: { id: string }) {
               )
             ) : (
               <>
-                <LastTimes days={days.data.items} income={i} today={days.data.as_of} />
-                <EachTime days={days.data.items} income={i} today={days.data.as_of} canWrite={canWrite} onOpen={onOpen} />
+                {isSplit(i) ? <Parts i={i} /> : <LastTimes days={items} income={i} today={days.data.as_of} />}
+                <EachTime days={items} income={i} today={days.data.as_of} canWrite={canWrite} onOpen={onOpen} />
               </>
             )}
           </div>
@@ -167,7 +173,7 @@ export function IncomeDetailPage({ id }: { id: string }) {
           </div>
         </div>
       </div>
-      {open?.what === 'edit' && <EditIncomeSheet income={i} focusBack={backTo(open.trigger)} onClose={close} />}
+      {open?.what === 'edit' && <EditIncomeSheet income={i} focusBack={backTo(open.trigger)} onClose={close} onEnd={today && !i.end_date ? () => setOpen({ what: 'end', trigger: open.trigger }) : undefined} />}
       {open?.what === 'which' && <WhichOneSheet day={open.day} search={open.search} focusBack={backTo(open.trigger)} onClose={close} />}
       {today && <EndIncomeDialog income={i} today={today} open={open?.what === 'end'} onClose={close} />}
       <DeleteIncomeDialog income={open?.what === 'delete' ? i : undefined} onClose={close} onDeleted={() => void nav({ to: '/commitments/income' })} />
@@ -197,7 +203,7 @@ const Figure = ({ m, about }: { m: MoneyT; about?: boolean }) => (
 )
 
 /** The one day that needs the person: what happened, what it does to the estimate, and the answers. */
-function Pressing({ day: d, income: i, estimate: c, today, canWrite, onOpen }: { day: IncomeDay; income: ExpectedIncome; estimate?: EstimateCurrency; today: string; canWrite: boolean; onOpen: (o: Open) => void }) {
+function Pressing({ day: d, income: i, estimate: c, today, canWrite, onOpen }: { day: IncomeDay; income: IncomeEntry; estimate?: EstimateCurrency; today: string; canWrite: boolean; onOpen: (o: Open) => void }) {
   const online = useOnline()
   const toast = useToast()
   const refresh = useInvalidateIncome()
@@ -348,7 +354,7 @@ function Pressing({ day: d, income: i, estimate: c, today, canWrite, onOpen }: {
             ? d.state === 'expected'
               ? 'What arrived is in the bank balance. The estimate still counts the rest as on its way. Is that all of it?'
               : 'What arrived is in the bank balance. The rest has not come, and the estimate does not count it. Is that all of it?'
-            : 'It is already in the bank balance, so the estimate does not add it again. Is this the new usual amount?'}
+            : 'It is already in the bank balance, so the estimate does not add it again. ' + (isSplit(i) ? 'The other parts stay as they are.' : 'Is this the new usual amount?')}
         </p>
       </>
     )
@@ -357,12 +363,19 @@ function Pressing({ day: d, income: i, estimate: c, today, canWrite, onOpen }: {
         <Button disabled={busy} onClick={() => send({ day: d, decision: 'complete' })}>
           {part ? 'That is all of it' : 'Only this time'}
         </Button>
-        <Button variant="outline" disabled={busy} onClick={() => usual.mutate()}>
-          <span>
-            Expect {about && 'about '}
-            <Amount amount={d.arrived.amount} currency={d.arrived.currency} /> from now on
-          </span>
-        </Button>
+        {isSplit(i) ? (
+          // A part belongs to its salary: another amount is entered there, where the other parts are seen too.
+          <Button variant="outline" disabled={!online} onClick={(e) => onOpen({ what: 'edit', trigger: e.currentTarget })}>
+            Change the salary…
+          </Button>
+        ) : (
+          <Button variant="outline" disabled={busy} onClick={() => usual.mutate()}>
+            <span>
+              Expect {about && 'about '}
+              <Amount amount={d.arrived.amount} currency={d.arrived.currency} /> from now on
+            </span>
+          </Button>
+        )}
         {linked.length === 1 && (
           <Button variant="ghost" disabled={busy} onClick={() => send({ day: d, refuse: [linked[0]!.transaction_id!] })}>
             Wrong payment
@@ -389,8 +402,54 @@ function Pressing({ day: d, income: i, estimate: c, today, canWrite, onOpen }: {
   )
 }
 
+/** "part 1 of 3" of a split salary, or "a part it no longer has". */
+const partOf = (d: IncomeDay) => (d.split ? (d.split.part ? 'part ' + d.split.part + ' of ' + d.split.parts : 'a part it no longer has') : '')
+
+/** How a salary is split: each part with its day, what it is of the whole and what that comes to. */
+function Parts({ i }: { i: IncomeSplit }) {
+  return (
+    <Section title={'Paid in ' + i.parts.length + ' parts'}>
+      <ol data-testid="income-parts" className="divide-y divide-border">
+        {i.parts.map((p, n) => (
+          <li key={p.income_id} className="@container flex flex-wrap items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
+            <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-small font-semibold text-muted-foreground">
+              {n + 1}
+            </span>
+            <div className="min-w-[min(9rem,100%)] flex-1">
+              <p className="text-small font-semibold">
+                {partDay(p.schedule).charAt(0).toUpperCase() + partDay(p.schedule).slice(1)}
+                {p.schedule.kind === 'day_of_month' && p.schedule.weekend !== 'same' && <span className="font-normal text-muted-foreground">{p.schedule.weekend === 'before' ? ', or the last working day before' : ', or the Monday after'}</span>}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {p.share === 'percent' ? p.percent + ' % of the whole' : p.share === 'rest' ? 'The rest' : 'A set amount'}
+                {p.next && (
+                  <>
+                    {' · next '}
+                    <DateText value={p.next.expected_date} />
+                  </>
+                )}
+              </p>
+            </div>
+            <span className="ml-auto max-w-full text-right text-sm">
+              {i.amount_kind === 'about' && <About />}
+              <Money amount={p.amount.amount} currency={p.amount.currency} fit alignEnd />
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 flex flex-wrap items-baseline justify-between gap-2 border-t border-border-control pt-3 text-small font-semibold">
+        <span>The whole salary</span>
+        <span className="@container ml-auto max-w-full min-w-[min(9rem,100%)] text-right">
+          {i.amount_kind === 'about' && <About />}
+          <Money amount={i.amount.amount} currency={i.amount.currency} size="inline" fit alignEnd />
+        </span>
+      </p>
+    </Section>
+  )
+}
+
 /** The last six times against the usual amount. Heights are for drawing; the figures are in the list below, too. */
-function LastTimes({ days, income: i, today }: { days: IncomeDay[]; income: ExpectedIncome; today: string }) {
+function LastTimes({ days, income: i, today }: { days: IncomeDay[]; income: IncomeEntry; today: string }) {
   const list = days
     .filter((d) => d.expected_date <= today || d.arrivals.some((a) => a.counts))
     .sort((a, b) => (a.expected_date < b.expected_date ? -1 : 1))
@@ -509,7 +568,7 @@ function Arrival({ a, part = false, undo, busy }: { a: IncomeArrival; part?: boo
 }
 
 /** Every time in the last year, newest first, and the next one. Undoing a link, or taking an answer back, starts here. */
-function EachTime({ days, income: i, today, canWrite, onOpen }: { days: IncomeDay[]; income: ExpectedIncome; today: string; canWrite: boolean; onOpen: (o: Open) => void }) {
+function EachTime({ days, income: i, today, canWrite, onOpen }: { days: IncomeDay[]; income: IncomeEntry; today: string; canWrite: boolean; onOpen: (o: Open) => void }) {
   const online = useOnline()
   const answer = useDayAnswer()
   const [all, setAll] = useState(false)
@@ -539,7 +598,7 @@ function EachTime({ days, income: i, today, canWrite, onOpen }: { days: IncomeDa
           {shown.map((d) => {
             const came = d.arrivals.filter((a) => a.state === 'confirmed')
             return (
-              <li key={d.scheduled_date} data-day={d.scheduled_date} className="@container border-t border-border px-4 py-3 sm:px-5">
+              <li key={d.income_id + d.scheduled_date} data-day={d.scheduled_date} className="@container border-t border-border px-4 py-3 sm:px-5">
                 <div className="flex items-start gap-3 @max-[14rem]:flex-wrap sm:items-center">
                   <DayBlock date={d.expected_date} />
                   <div className="flex min-w-0 flex-1 flex-wrap @max-[14rem]:min-w-full items-center gap-x-4 gap-y-1">
@@ -547,6 +606,7 @@ function EachTime({ days, income: i, today, canWrite, onOpen }: { days: IncomeDa
                       <p className="text-small font-semibold">{headline(d)}</p>
                       <p className="text-xs text-muted-foreground">
                         Expected <DateText value={d.expected_date} />
+                        {d.split && ' · ' + partOf(d)}
                         {came.length === 1 && daysBetween(d.expected_date, came[0]!.date) !== 0 && ', came ' + plural(Math.abs(daysBetween(d.expected_date, came[0]!.date)), 'day') + (came[0]!.date > d.expected_date ? ' later' : ' earlier')}
                         {d.decision !== null && ' · you said so'}
                       </p>
@@ -565,7 +625,7 @@ function EachTime({ days, income: i, today, canWrite, onOpen }: { days: IncomeDa
                       </span>
                     </span>
                   </div>
-                  <ActionsMenu id={'income-day-' + d.scheduled_date} name={d.name + ', ' + d.expected_date} actions={actionsOf(d)} className="-my-2 max-sm:-mr-2 @max-[14rem]:my-0 @max-[14rem]:ml-auto" />
+                  <ActionsMenu id={'income-day-' + d.income_id + d.scheduled_date} name={d.name + ', ' + d.expected_date} actions={actionsOf(d)} className="-my-2 max-sm:-mr-2 @max-[14rem]:my-0 @max-[14rem]:ml-auto" />
                 </div>
                 {came.length > 1 && (
                   <ul className="mt-1.5 ml-12 space-y-1 @max-[14rem]:ml-0">
@@ -653,10 +713,10 @@ function GoesOut({ c, today }: { c: EstimateCurrency; today: string }) {
   )
 }
 
-function Entered({ i, when }: { i: ExpectedIncome; when: string }) {
+function Entered({ i, when }: { i: IncomeEntry; when: string }) {
   const rows: [string, ReactNode][] = [
     [
-      'Usual amount',
+      isSplit(i) ? 'The whole salary' : 'Usual amount',
       <>
         {i.amount_kind === 'about' && 'about '}
         <Amount amount={i.amount.amount} currency={i.amount.currency} />
@@ -664,7 +724,7 @@ function Entered({ i, when }: { i: ExpectedIncome; when: string }) {
       </>,
     ],
     ['Comes', when.replace(/, or the (Friday before|Monday after)$/, '')],
-    ...(i.schedule.kind === 'last_working_day' ? [] : ([['Not a working day', WEEKEND_CHOICES[i.schedule.weekend]]] as [string, ReactNode][])),
+    ...(isSplit(i) || i.schedule.kind === 'last_working_day' ? [] : ([['Not a working day', WEEKEND_CHOICES[i.schedule.weekend]]] as [string, ReactNode][])),
     ['Account', i.account ? i.account.name + ', ' + i.account.institution : i.account_id ? 'Not shown to you' : 'None'],
     ['Payer', i.payer_name ?? (i.payer_key ? 'Known' : 'Not known yet')],
     ['Next', i.next ? <DateText value={i.next.expected_date} /> : 'Nothing more'],
