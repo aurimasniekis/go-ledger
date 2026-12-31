@@ -41,7 +41,7 @@ export function usePartAmounts(v: IncomeValues): PartAmounts {
 export function SplitFields({ v, set, errors, disabled }: { v: IncomeValues; set: (e: Partial<IncomeValues>) => void; errors: Problems; disabled: boolean }) {
   const id = useId()
   const { amounts, working, problem } = usePartAmounts(v)
-  const list = useRef<HTMLOListElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const change = (key: string, e: Partial<PartValues>) => set({ parts: v.parts.map((p) => (p.key === key ? { ...p, ...e } : p)) })
   const add = () => {
     const part = newPart({ share: v.parts.at(-2)?.share ?? 'percent' })
@@ -54,14 +54,14 @@ export function SplitFields({ v, set, errors, disabled }: { v: IncomeValues; set
   }
   return (
     <div className="space-y-3">
-      <ol ref={list} className="space-y-3" data-testid="split-parts">
+      <div ref={list} className="space-y-3" data-testid="split-parts">
         {v.parts.map((p, i) => {
           const rest = p.share === 'rest'
           const name = id + '-part-' + i
           const amount = amounts?.[i]
           const wrong = errors[`parts.${i}.figure`]
           return (
-            <li key={p.key} data-part={p.key} role="group" aria-labelledby={name} className="@container rounded-xl border border-border bg-muted/40 p-3 sm:p-4">
+            <div key={p.key} data-part={p.key} role="group" aria-labelledby={name} className="@container rounded-xl border border-border bg-muted/40 p-3 sm:p-4">
               <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
                 <h3 id={name} className="text-sm font-semibold">
                   {rest ? 'The rest' : 'Part ' + (i + 1)}
@@ -134,10 +134,10 @@ export function SplitFields({ v, set, errors, disabled }: { v: IncomeValues; set
                 )}
               </div>
               {p.kind === 'day_of_month' && <WeekendBox value={p.weekend} error={errors[`parts.${i}.weekend`]} disabled={disabled} onChange={(weekend) => change(p.key, { weekend })} className="mt-1 -mb-1.5" />}
-            </li>
+            </div>
           )
         })}
-      </ol>
+      </div>
       {(problem || errors.parts) && (
         <p role="alert" className="text-small font-medium text-status-error">
           {errors.parts ?? problem}

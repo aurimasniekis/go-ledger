@@ -78,5 +78,9 @@ export function incomeDates(now = runStart()) {
   while (at(ahead).getUTCDate() > 28) ahead++
   const next = at(ahead)
   const monthly = [4, 3, 2, 1].map((back) => iso(new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() - back, next.getUTCDate()))))
-  return { today: iso(at(0)), day: (n) => iso(at(n)), monthly, next: iso(next) }
+  // A salary in two parts comes on that day and two weeks away from it, on a day every month has: the last eight of its days.
+  const day = next.getUTCDate()
+  const other = (back) => iso(new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() - back, day > 14 ? day - 14 : day + 14)))
+  const between = (day > 14 ? [3, 2, 1, 0] : [4, 3, 2, 1]).map(other)
+  return { today: iso(at(0)), day: (n) => iso(at(n)), monthly, between, next: iso(next) }
 }

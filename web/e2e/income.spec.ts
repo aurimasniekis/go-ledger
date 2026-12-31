@@ -33,7 +33,10 @@ const cents = (text: string | null) => {
 const figure = async (scope: Locator) => cents(await scope.locator('[data-amount="visual"]').first().textContent())
 
 const axe = async (page: Page, what: string) => {
-  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+  // What lies behind an open dialog is dimmed and inert, so only the dialog is checked then.
+  const builder = new AxeBuilder({ page })
+  if (await page.getByRole('dialog').count()) builder.include('[role="dialog"]')
+  const found = await builder.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
   expect(found.violations.map((v) => v.id + ': ' + v.nodes[0]?.target.join(' ')), what).toEqual([])
 }
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
@@ -100,7 +103,7 @@ test('expected income, the estimate and the salary that pays', async ({ page }) 
 
   await test.step('Ledger offers the monthly payer; nothing is added before the person checks it', async () => {
     await expect(page.getByRole('heading', { name: /^Juniper Labs pays you/ })).toBeVisible()
-    await expect(page.getByText('Nothing is added until you say so.')).toBeVisible()
+    await expect(page.getByText('Nothing is added until you say so.')).toHaveCount(2)
     await check(page, 'income-offer')
     await page.getByRole('link', { name: 'Check and add Juniper Labs' }).click()
     await expect(page.getByLabel('Name')).toHaveValue('Juniper Labs')
@@ -232,6 +235,39 @@ test('expected income, the estimate and the salary that pays', async ({ page }) 
     await expect(dialog).toHaveCount(0)
     await expect(today).toContainText('Arrived')
     await expect(today.locator('[data-amount="visual"]').filter({ hasText: '700.00' }).first()).toBeVisible()
+  })
+
+  await test.step('two regular payments of one payer are offered as one salary, added in parts and changed as one', async () => {
+    await page.goto('/commitments/income')
+    await expect(page.getByRole('heading', { name: /^Meadow School pays you .* each month, in 2 parts$/ })).toBeVisible()
+    await page.getByRole('link', { name: 'Check and add Meadow School' }).click()
+    await page.getByLabel('Name').fill('Salary C')
+    const whole = page.getByLabel('Whole salary of a month')
+    await expect(whole).toHaveValue('2000.00')
+    const one = page.getByRole('group', { name: 'Part 1', exact: true })
+    const amounts = page.getByTestId('part-amount')
+    const cut = async (percent: string, first: string, rest: string) => {
+      await one.getByLabel('Percent').fill(percent)
+      await expect(amounts.first()).toContainText(first)
+      await expect(amounts.last()).toContainText(rest)
+    }
+    await one.getByLabel('Amount in EUR').fill('2000.00')
+    await expect(page.getByTestId('split-parts').locator('xpath=following-sibling::p[@role="alert"]')).toBeVisible()
+    await one.getByRole('button', { name: 'Percent' }).click()
+    await cut('20', '400.00', '600.00')
+    await check(page, 'split-new')
+    await page.getByRole('button', { name: 'Save expected income' }).click()
+    await expect(page).not.toHaveURL(/\/new/)
+    await page.goto('/commitments/income')
+    await expect(page.getByRole('link', { name: 'Salary C' })).toHaveCount(1)
+    await page.getByRole('link', { name: 'Salary C' }).click()
+    await expect(page.getByTestId('income-parts').getByRole('listitem')).toHaveCount(2)
+    await check(page, 'split-detail')
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await cut('33.33', '666.60', '333.40')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByTestId('income-parts')).toContainText('666.60')
   })
 
   await test.step('a contract without an end: added, and what it cannot say is said', async () => {

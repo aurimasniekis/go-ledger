@@ -121,11 +121,13 @@ const homeBank = (d) => {
   ]
 }
 // The income scenario (e2e/income.spec.ts): a monthly payer Ledger can offer as income, a salary that came today, and one
-// that came in two parts.
+// that came in two parts, and one paid in two parts every month.
 const incomeTransactions = () => {
-  const { today, day, monthly } = incomeDates()
+  const { today, day, monthly, between } = incomeDates()
   return [
     ...monthly.map((date, n) => booked('income-juniper-' + n, date, ['1400.00', '1403.20', '1380.00', '1400.00'][n], 'Juniper Labs', 'SALARY', { credit: true })),
+    ...monthly.map((date, n) => booked('income-meadow-a-' + n, date, '400.00', 'Meadow School', 'SALARY', { credit: true })),
+    ...between.map((date, n) => booked('income-meadow-b-' + n, date, '1600.00', 'Meadow School', 'SALARY', { credit: true })),
     booked('income-harbour', today, '900.00', 'Harbour College', 'SALARY', { credit: true }),
     booked('income-workshop-1', day(-1), '350.00', 'Workshop Collective', 'FEE 1 OF 2', { credit: true }),
     booked('income-workshop-2', today, '350.00', 'Workshop Collective', 'FEE 2 OF 2', { credit: true }),
