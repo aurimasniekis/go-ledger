@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -92,9 +93,11 @@ func (r *incomeRig) link() int {
 	return n
 }
 
-// rows prints every income row and how many audit entries there are.
-func (r *incomeRig) rows() string {
-	r.t.Helper()
+// rows counts the rows of every income table, with their versions added up.
+func (r *incomeRig) rows() string { r.t.Helper(); return incomeRows(r.t, r.f.db) }
+
+func incomeRows(t *testing.T, db *store.DB) string {
+	t.Helper()
 	var out strings.Builder
 	for _, q := range []string{
 		"SELECT count(*), coalesce(sum(version), 0) FROM expected_incomes",
@@ -105,8 +108,8 @@ func (r *incomeRig) rows() string {
 		"SELECT count(*), 0 FROM occurrence_paid_from",
 	} {
 		var a, b int
-		if err := r.f.db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error { return tx.QueryRowContext(ctx, q).Scan(&a, &b) }); err != nil {
-			r.t.Fatal(err)
+		if err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error { return tx.QueryRowContext(ctx, q).Scan(&a, &b) }); err != nil {
+			t.Fatal(err)
 		}
 		fmt.Fprintf(&out, "%d/%d ", a, b)
 	}
@@ -306,6 +309,29 @@ func TestIncomeAPI(t *testing.T) {
 	if after := r.rows(); after != before {
 		t.Errorf("reading changed the income rows: %s, then %s", before, after)
 	}
+	// A backup restored elsewhere has every one of them.
+	r.ok(204, "PUT", dismissal, "")
+	r.ok(200, "PUT", once, `{"income_id":null,"scheduled_date":null}`)
+	kept, dir := r.rows(), t.TempDir()
+	if strings.HasPrefix(kept, "0/") || strings.Contains(kept, " 0/") {
+		t.Fatalf("some income tables are empty: %s", kept)
+	}
+	if _, err := store.Backup(context.Background(), r.f.db.Path(), filepath.Join(dir, "backup.db"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Restore(context.Background(), filepath.Join(dir, "backup.db"), filepath.Join(dir, "restored.db"), false, r.f.now); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := store.Open(context.Background(), filepath.Join(dir, "restored.db"), store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = restored.Close() }()
+	if got := incomeRows(t, restored); got != kept {
+		t.Errorf("restored %s, want %s", got, kept)
+	}
+	r.ok(204, "DELETE", once, "")
+
 	e := r.as(narrow, 200, "GET", "/estimate", "")
 	if e["balances_shown"] != false || e["converted"] != nil {
 		t.Errorf("balances without connections:read: %v", e)
@@ -467,13 +493,17 @@ func TestPaidFromPreview(t *testing.T) {
 func TestIncomeStaysHidden(t *testing.T) {
 	r := newIncomeRig(t, time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC))
 	account := string(r.bank.tx(t, "STREAMING SERVICE").AccountID)
-	id := r.ok(201, "POST", "/expected-incomes", `{"name":"Quillfeather","amount":{"amount":"4321.09","currency":"EUR"},"amount_kind":"exact","account_id":"`+account+
-		`","schedule":{"kind":"last_working_day","every":1,"weekend":"same"},"start_date":"2026-11-01"}`)["id"].(string)
 	rent := r.ok(201, "POST", "/commitments", `{"name":"Flat","kind":"service","amount":{"amount":"800.00","currency":"EUR"},`+
 		`"schedule":{"version":1,"frequency":"monthly","interval":1,"day":25},"start_date":"2026-11-25"}`)["id"].(string)
+	outlook := fmt.Sprint(r.ok(200, "GET", "/outlook?through=2026-12", ""))
+	id := r.ok(201, "POST", "/expected-incomes", `{"name":"Quillfeather","amount":{"amount":"4321.09","currency":"EUR"},"amount_kind":"exact","account_id":"`+account+
+		`","schedule":{"kind":"last_working_day","every":1,"weekend":"same"},"start_date":"2026-11-01"}`)["id"].(string)
 	r.ok(200, "PUT", "/commitments/"+rent+"/paid-from", `{"income_id":"`+id+`","pick":"after"}`)
 	r.ok(200, "PUT", "/expected-incomes/"+id+"/days/2026-11-30/decision", `{"decision":"complete"}`)
 	r.link()
+	if now := fmt.Sprint(r.ok(200, "GET", "/outlook?through=2026-12", "")); now != outlook {
+		t.Errorf("an income changed the outlook: %s, then %s", outlook, now)
+	}
 
 	var grants []string
 	for _, ri := range authz.Resources() {
