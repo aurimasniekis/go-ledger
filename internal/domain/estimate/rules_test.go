@@ -271,6 +271,9 @@ func TestLowestCountsTheStart(t *testing.T) {
 		"income today that is not here yet": {at().salary("Salary", "2027-01-11", "597.66", income.About), "640.00 01-11 / - / about 1237.66 01-31"},
 		"payments only":                     {at().pay("Rent", "2027-01-15", "800.00"), "-160.00 01-15 / - / -160.00 01-31"},
 		"nothing at all":                    {at(), "640.00 01-11 / - / 640.00 01-31"},
+		"payments first is above the start": {at().salary("Salary", "2027-01-11", "1000.00", income.Exact).
+			salary("Other", "2027-01-15", "500.00", income.Exact).pay("Rent", "2027-01-15", "300.00"),
+			"640.00 01-11 / - / 1840.00 01-31"},
 		"a day that ends at the start": {at().salary("Salary", "2027-01-15", "100.00", income.Exact).pay("Rent", "2027-01-20", "100.00"),
 			"640.00 01-11 / - / 640.00 01-31"},
 	} {

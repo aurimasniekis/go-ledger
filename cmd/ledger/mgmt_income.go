@@ -255,6 +255,11 @@ func incomesSet(m *mgmt, _ context.Context, args []string) int {
 			}
 			s := i.Schedule
 			if seen["schedule"] && f.schedule != s.Kind {
+				// every counts months or weeks: it does not carry over from one
+				// to the other.
+				if (s.Kind == "every_weeks") != (f.schedule == "every_weeks") {
+					s.Every = 1
+				}
 				s.Kind, s.Day = f.schedule, nil
 			}
 			if seen["every"] {
@@ -529,6 +534,14 @@ func amountOr(m *ledgerclient.Money) string {
 	return m.Amount
 }
 
+// aheadText is a booked-ahead sum of the estimate, one plain "-" without balances.
+func aheadText(sign string, m *ledgerclient.Money, member string) string {
+	if m == nil {
+		return "-"
+	}
+	return sign + m.Amount + " (" + member + ")"
+}
+
 func pointText(p *ledgerclient.EstimatePoint) string {
 	if p == nil {
 		return "-"
@@ -562,7 +575,7 @@ func estimateText(w io.Writer, e *ledgerclient.Estimate) {
 				"paid by hand", s.RecordedPayments.Amount, "start", s.Start.Amount)
 		}
 		kv(w, "income", "+"+c.Income.Amount, "payments", "-"+c.Payments.Amount,
-			"ahead in", "+"+amountOr(c.AheadIn)+" (booked_ahead_in)", "ahead out", "-"+amountOr(c.AheadOut)+" (booked_ahead_out)")
+			"ahead in", aheadText("+", c.AheadIn, "booked_ahead_in"), "ahead out", aheadText("-", c.AheadOut, "booked_ahead_out"))
 		if s != nil {
 			kv(w, "end", pointText(s.End), "lowest", pointText(s.Lowest))
 			if s.PaymentsFirst != nil {

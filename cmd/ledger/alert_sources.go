@@ -131,8 +131,9 @@ func (a alertIncomes) Days(ctx context.Context, from, today calendar.Date) ([]al
 	}
 	out := make([]alerts.IncomeDay, 0, len(snap.Days))
 	for _, d := range snap.Days {
-		end := snap.Incomes[d.IncomeID].End
-		out = append(out, alerts.IncomeDay{IncomeID: d.IncomeID, Scheduled: d.Scheduled, Expected: d.Expected, Amount: d.Amount,
+		of := snap.Incomes[d.IncomeID]
+		end := of.End
+		out = append(out, alerts.IncomeDay{IncomeID: d.IncomeID, Scheduled: d.Scheduled, Expected: d.Expected, Amount: d.Amount, Now: of.Amount,
 			Arrived: d.Arrived(), Missing: d.Remaining(), Done: d.Done(), Skipped: d.Decision == income.Skipped,
 			Question: slices.ContainsFunc(d.Questions, func(q income.Question) bool { return !q.Pending }),
 			Checked:  snap.Checked(d.AccountID), Ended: !end.IsZero() && end.Before(today)})

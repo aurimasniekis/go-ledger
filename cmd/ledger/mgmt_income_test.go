@@ -72,6 +72,14 @@ func TestCLIIncome(t *testing.T) {
 	has(ok("incomes", "set", id, "--weekend", "before", "--notes", "net"), "on day 10, a weekend day moves before", "net")
 	has(ok("incomes", "set", id, "--schedule", "last_working_day", "--clear-notes"), "last working day")
 	has(ok("incomes", "set", id, "--schedule", "day_of_month", "--day", "10"), "on day 10")
+	// A number of weeks is not a number of months, nor the other way round.
+	has(ok("incomes", "set", id, "--schedule", "every_weeks", "--every", "2"), "every 2 week(s)")
+	has(ok("incomes", "set", id, "--schedule", "day_of_month", "--day", "10"), "every 1 month(s) on day 10")
+	has(ok("incomes", "set", id, "--every", "3"), "every 3 month(s)")
+	has(ok("incomes", "set", id, "--schedule", "last_working_day"), "every 3 month(s) on the last working day")
+	has(ok("incomes", "set", id, "--schedule", "every_weeks"), "every 1 week(s)")
+	has(ok("incomes", "set", id, "--schedule", "day_of_month", "--day", "10", "--every", "2"), "every 2 month(s) on day 10")
+	has(ok("incomes", "set", id, "--every", "1"), "every 1 month(s) on day 10")
 	cli("", 2, "incomes", "set", id)
 	cli("", 2, "incomes", "set", id, "--notes", "x", "--clear-notes")
 

@@ -78,7 +78,7 @@ Pure functions in `internal/domain/estimate`; exact decimals; one line per curre
 
 **Lowest point**: the first day with the lowest end-of-day figure. The start counts too: when no day ends below it, the
 lowest point is the start, dated today and not "about". Income of a day is counted before its payments. If taking the
-payments first gives a figure below every end of day, that figure and its day are given too.
+payments first gives a figure below the lowest point, that figure and its day are given too.
 
 **Converted**: only with a reporting currency. Each currency's end-of-day figure is converted at the outlook's rate and
 rounding, then added; a currency without a balance starts at zero; one without a usable rate is excluded and named. There is

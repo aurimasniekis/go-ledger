@@ -16160,7 +16160,7 @@ components:
         incomes_without_account:
           type: integer
           minimum: 0
-          description: Expected incomes that lose their account and are not counted until another is chosen.
+          description: Expected incomes that lose their account and are not counted until another is chosen. A salary paid in parts counts once.
     BankConnectionPurgePreview:
       type: object
       description: What deleting a bank connection would do, as counts (ADR-0111).
@@ -17435,7 +17435,7 @@ components:
         start: { allOf: [{ $ref: "#/components/schemas/SignedMoney" }], description: "balance + booked_in - booked_out - recorded_payments: today, before what is still to come today." }
         end: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The end of the last day." }
         lowest: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The first day with the lowest end of day. The start counts too: when no day ends below it, this is the start, dated as_of and never about." }
-        payments_first: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }], description: "Set when taking the payments of a day before its income gives a figure below every end of day: that figure and its day. When lowest is the start it can be above lowest." }
+        payments_first: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }], description: "Set when taking the payments of a day before its income gives a figure below lowest: that figure and its day." }
         stale: { type: boolean, description: "A counted account has data that is not fresh; accounts says which." }
     EstimateDay:
       type: object

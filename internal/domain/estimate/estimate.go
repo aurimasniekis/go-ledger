@@ -246,8 +246,8 @@ type Line struct {
 	Start *Start
 	End   *Point
 	// Lowest is the first day with the lowest end, or today with the start when
-	// no day ends lower than it. PaymentsFirst is the figure below every end of
-	// day that taking a day's payments before its income gives.
+	// no day ends lower than it. PaymentsFirst is the figure below Lowest that
+	// taking a day's payments before its income gives.
 	Lowest        *Point
 	PaymentsFirst *Point
 	Income        money.Money
@@ -438,13 +438,13 @@ func (l *Line) stand() {
 	}
 	last := l.Days[len(l.Days)-1]
 	l.End = &Point{Date: last.Date, Amount: *last.End, About: last.About}
-	if first != nil && less(first.Amount, l.Lowest.Amount) {
-		l.PaymentsFirst = first
-	}
 	// The start counts too: with a salary expected today, every day can end
 	// above what is there now.
 	if now := l.Start.Amount(); !less(l.Lowest.Amount, now) {
 		l.Lowest = &Point{Date: l.Days[0].Date, Amount: now}
+	}
+	if first != nil && less(first.Amount, l.Lowest.Amount) {
+		l.PaymentsFirst = first
 	}
 	before := l.Start.Amount()
 	for n := range l.Stretches {

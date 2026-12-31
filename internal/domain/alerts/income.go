@@ -36,14 +36,17 @@ func IncomeLate(d IncomeDay, today calendar.Date, days int) (Condition, bool) {
 // IncomeDifferent is the condition for a complete day whose arrivals differ
 // from the expected amount by more than percent, either way. differs is false
 // for a day as expected; ok is false for a day that says nothing (not
-// complete, skipped, or with nothing arrived).
+// complete, skipped, with nothing arrived, or with what the income is now
+// expected with: that day keeps its amount, but its alert goes away).
 func IncomeDifferent(d IncomeDay, percent int) (c Condition, differs, ok bool) {
 	if !d.Done || d.Skipped || d.Arrived.Sign() <= 0 || d.Arrived.Currency() != d.Amount.Currency() {
 		return Condition{}, false, false
 	}
-	off, err := d.Arrived.Sub(d.Amount)
-	if err != nil || off.Abs().Amount().Mul(money.NewDecimal(100, 0)).Cmp(d.Amount.Amount().Mul(money.NewDecimal(int64(percent), 0))) <= 0 {
+	if near(d.Arrived, d.Amount, percent) {
 		return Condition{}, false, true
+	}
+	if near(d.Arrived, d.Now, percent) {
+		return Condition{}, false, false
 	}
 	facts := map[string]string{"scheduled_date": d.Scheduled.String(), "expected_date": d.Expected.String()}
 	moneyFacts("expected_", d.Amount, facts)
@@ -53,6 +56,13 @@ func IncomeDifferent(d IncomeDay, percent int) (c Condition, differs, ok bool) {
 		Key:     "income_different:" + d.IncomeID + ":" + d.Scheduled.String() + ":" + normalised(d.Amount) + ":" + normalised(d.Arrived),
 		Facts:   facts,
 		Message: fmt.Sprintf("Expected %s on %s, and %s came in.", d.Amount, d.Expected, d.Arrived)}, true, true
+}
+
+// near reports whether arrived is within percent of expected, either way.
+// Amounts in two currencies are not compared: they are not near.
+func near(arrived, expected money.Money, percent int) bool {
+	off, err := arrived.Sub(expected)
+	return err == nil && off.Abs().Amount().Mul(money.NewDecimal(100, 0)).Cmp(expected.Amount().Mul(money.NewDecimal(int64(percent), 0))) <= 0
 }
 
 func (d *Detector) incomes(ctx context.Context, today calendar.Date, set Settings, f found) error {
