@@ -83,7 +83,7 @@ func (s *Store) settle(ctx context.Context, tx *sql.Tx, i income.Income, id stri
 	if err != nil || d == nil {
 		return i.Split == nil && err == nil, err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE expected_income_days SET part_amount = coalesce(part_amount, amount), amount = ?1 WHERE id = ?2 AND amount <> ?1", sqlvalue.Amount{Decimal: d.Amount.Amount()}, id)
+	_, err = tx.ExecContext(ctx, "UPDATE expected_income_days SET part_amount = coalesce(part_amount, amount), part_currency = coalesce(part_currency, currency), amount = ?1 WHERE id = ?2 AND amount <> ?1", sqlvalue.Amount{Decimal: d.Amount.Amount()}, id)
 	return true, err
 }
 

@@ -176,7 +176,7 @@ func (s *Store) storedDays(ctx context.Context, tx *sql.Tx, id string) ([]income
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id, income_id, scheduled_date, expected_date, amount, currency, amount_kind, coalesce(decision, ''), part_amount, whole, terms_at, version, created_at FROM expected_income_days"+
+	rows, err := tx.QueryContext(ctx, "SELECT id, income_id, scheduled_date, expected_date, amount, currency, amount_kind, coalesce(decision, ''), part_amount, coalesce(part_currency, currency), whole_amount, coalesce(whole_currency, currency), terms_at, version, created_at FROM expected_income_days"+
 		" WHERE ?1 = '' OR income_id = ?1 ORDER BY expected_date, id", id)
 	if err != nil {
 		return nil, err
@@ -191,17 +191,18 @@ func (s *Store) storedDays(ctx context.Context, tx *sql.Tx, id string) ([]income
 		var cur sqlvalue.Currency
 		var made store.Timestamp
 		var part, whole sql.Null[sqlvalue.Amount]
+		var partCur, wholeCur sqlvalue.Currency
 		var given sql.Null[store.Timestamp]
-		if err := rows.Scan(&id, &d.IncomeID, &scheduled, &expected, &amount, &cur, &d.Kind, &d.Decision, &part, &whole, &given, &d.Version, &made); err != nil {
+		if err := rows.Scan(&id, &d.IncomeID, &scheduled, &expected, &amount, &cur, &d.Kind, &d.Decision, &part, &partCur, &whole, &wholeCur, &given, &d.Version, &made); err != nil {
 			return nil, err
 		}
 		if part.Valid {
-			if d.Planned.Part, err = sqlvalue.Money(part.V, cur); err != nil {
+			if d.Planned.Part, err = sqlvalue.Money(part.V, partCur); err != nil {
 				return nil, fmt.Errorf("income: planned amount of day %s: %w", id, err)
 			}
 		}
 		if whole.Valid {
-			if d.Planned.Whole, err = sqlvalue.Money(whole.V, cur); err != nil {
+			if d.Planned.Whole, err = sqlvalue.Money(whole.V, wholeCur); err != nil {
 				return nil, fmt.Errorf("income: whole salary of day %s: %w", id, err)
 			}
 			d.Planned.At = given.V.Time
