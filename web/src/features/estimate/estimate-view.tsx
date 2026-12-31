@@ -107,14 +107,14 @@ export function Comparison({ l, title, bare, notes }: { l: OutlookCurrency; titl
         <div className="flex flex-wrap justify-between gap-x-3">
           <dt className="text-muted-foreground">Balance</dt>
           <dd>
-            <Money amount={l.balance.amount} currency={l.balance.currency} size="inline" code={false} />
+            <Money amount={l.balance.amount} currency={l.balance.currency} size="inline" code={false} fit />
           </dd>
         </div>
         <div className="flex flex-wrap justify-between gap-x-3">
           <dt className="text-muted-foreground">Commitments still due</dt>
           <dd>
             <span aria-hidden>−</span>
-            <Money amount={l.still_due.amount} currency={l.still_due.currency} size="inline" code={false} />
+            <Money amount={l.still_due.amount} currency={l.still_due.currency} size="inline" code={false} fit />
           </dd>
         </div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-border pt-2">
@@ -122,7 +122,7 @@ export function Comparison({ l, title, bare, notes }: { l: OutlookCurrency; titl
             Balance minus commitments still due
           </dt>
           <dd className="ml-auto">
-            <Money amount={l.balance_less_still_due.amount} currency={l.balance_less_still_due.currency} />
+            <Money amount={l.balance_less_still_due.amount} currency={l.balance_less_still_due.currency} fit alignEnd />
           </dd>
         </div>
       </dl>
@@ -163,7 +163,7 @@ function NotIn({ estimate }: { estimate: Estimate }) {
                   )}
                 </p>
               </div>
-              {a.balance && <Money amount={a.balance.amount} currency={a.balance.currency} className="ml-auto" />}
+              {a.balance && <Money amount={a.balance.amount} currency={a.balance.currency} fit alignEnd className="ml-auto max-w-full text-right" />}
             </div>
           </li>
         ))}
@@ -192,7 +192,7 @@ function IncomeLeftOut({ estimate }: { estimate: Estimate }) {
               <div className="ml-auto flex flex-col items-end gap-1 text-small">
                 <span>
                   {i.amount_kind === 'about' && <About />}
-                  <Money amount={i.amount.amount} currency={i.amount.currency} />
+                  <Money amount={i.amount.amount} currency={i.amount.currency} fit alignEnd />
                 </span>
                 <IncomeState income={i} />
               </div>

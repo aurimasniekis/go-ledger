@@ -9,7 +9,7 @@ export const weekdayName = (iso: string) => WEEKDAYS[weekday(iso)]!
 export const ordinal = (n: number) => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th')
 
 const WEEKEND: Record<Weekend, string> = { same: '', before: ', or the Friday before', after: ', or the Monday after' }
-export const WEEKEND_CHOICES: Record<Weekend, string> = { before: 'The Friday before', after: 'The Monday after', same: 'The same day' }
+export const WEEKEND_CHOICES: Record<Weekend, string> = { before: 'The last working day before', after: 'The Monday after', same: 'The day itself' }
 
 /** When an income comes, in words that start a sentence: "Monthly on the 15th, or the Friday before". */
 export function comes(s: IncomeSchedule, start: string): string {

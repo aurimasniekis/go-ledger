@@ -24,7 +24,7 @@ const MEMBERS: FormMembers<ExpectedIncome, IncomeValues> = {
   kind: { label: 'Repeats', show: (k) => KIND[k] },
   day: { label: 'Day of the month' },
   every: { label: 'Every how many' },
-  weekend: { label: 'When that is a weekend', show: (w) => WEEKEND_CHOICES[w].toLowerCase() },
+  weekend: { label: 'When that is not a working day', show: (w) => WEEKEND_CHOICES[w].toLowerCase() },
   start_date: { label: 'First time' },
   end_date: { label: 'Last time', show: (d) => d || 'goes on' },
   starts_stretch: { label: 'Starts a new stretch' },

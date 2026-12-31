@@ -54,6 +54,7 @@ flowchart LR
 - **Bank data as received**: provider identifiers, source amounts and the time of each fetch are kept as sent, and importing the same data again changes nothing.
 - **Recurring commitments**: services, servers, domains, subscriptions and debt repayments, each with an amount, a currency and a schedule. A late payment can be planned for a later date without losing its original due date.
 - **Monthly view and outlook**: every figure carries its currency and the time it was last refreshed, and unpaid items planned for this month are carried in from their own month.
+- **Expected income and an estimate**: record the salaries you expect and see how each balance goes on until a chosen day, with the lowest day and what each salary pays. Every total opens to its list. Everyday spending is not in it.
 - **Careful matching**: automatic confirmation needs an exact amount (or your tolerance, short only), the same currency, a booked transaction, a date within three days and no competing candidate. Everything else is a suggestion in a review queue, and every decision can be corrected or unconfirmed.
 - **Visible freshness**: stale, disconnected and failed states are shown, and Ledger keeps working from its own stored data when a bank or rate service is down.
 - **Exact money**: decimal amounts, one currency at a time, and conversions that show their rate and date, from locally cached rates.
@@ -62,7 +63,7 @@ flowchart LR
 - **Built for automation**: a Management API with OpenAPI, a CLI client, a Terraform provider, an MCP server and optional Pulse events.
 - **One Go binary**: SQLite, the web UI embedded, metrics, health, and backup and restore.
 
-Ledger is **not a spending forecast**: it knows only what you recorded and what the bank last sent. See the [known limitations](https://aurimasniekis.github.io/go-ledger/development/limitations).
+Ledger is **not a spending forecast**: it knows only what you recorded and what the bank last sent. The estimate leaves out food, fuel and other everyday spending, so the real balance will be lower. See the [known limitations](https://aurimasniekis.github.io/go-ledger/development/limitations).
 
 ## Screenshots
 

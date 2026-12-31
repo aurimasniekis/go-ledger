@@ -95,6 +95,46 @@ describe('expected income', () => {
   })
 })
 
+describe('a day that is not a working day', () => {
+  const box = () => screen.findByRole('checkbox', { name: 'If that is not a working day, the last working day before' })
+  const edit = (weekend: 'same' | 'before' | 'after') => {
+    const i = income({ schedule: { kind: 'day_of_month', every: 1, day: 15, weekend } })
+    return setup('/commitments/income/inc-a', { 'GET /api/v1/expected-incomes/inc-a': ok(i), 'PATCH /api/v1/expected-incomes/inc-a': ok({ ...i, version: i.version + 1 }) })
+  }
+
+  it('is moved to the working day before unless the box is unticked', async () => {
+    const { user } = setup('/commitments/income/new')
+    expect(await box()).toBeChecked()
+    expect(screen.getByText(/Working days are Monday to Friday\. Public holidays are not known to Ledger\./)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Last working day' }))
+    expect(screen.queryByRole('checkbox', { name: /working day/ })).toBeNull()
+  })
+
+  it('stays the day itself when the box is unticked', async () => {
+    const { user, sent } = edit('before')
+    await user.click(await screen.findByRole('button', { name: 'Change' }))
+    await user.click(await box())
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(sent()).toHaveLength(1))
+    expect(sent()[0]![2]).toMatchObject({ schedule: { kind: 'day_of_month', day: 15, weekend: 'same' } })
+  })
+
+  it('keeps "the Monday after" of an income that has it, until somebody chooses otherwise', async () => {
+    const { user, sent } = edit('after')
+    await user.click(await screen.findByRole('button', { name: 'Change' }))
+    expect(await box()).not.toBeChecked()
+    await user.click(await box())
+    await user.click(await box())
+    expect(screen.getByText(/Now it moves to the Monday after\./)).toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'Salary C')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(sent()).toHaveLength(1))
+    expect(sent()[0]![2]).not.toHaveProperty('schedule')
+    expect(sent()[0]![2]).toMatchObject({ name: 'Salary C' })
+  })
+})
+
 describe('one income', () => {
   it('undoes a link Ledger made by itself: the payment is refused, with the version of the day', async () => {
     const linked = incomeDay({ state: 'arrived', arrived: eur('1100.00'), remaining: eur('0.00'), difference: eur('0.00'), arrivals: [arrival()], version: 7 })

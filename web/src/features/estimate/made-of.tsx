@@ -30,13 +30,13 @@ export interface ListProps {
 const Sum = ({ m, about = false }: { m: MoneyT; about?: boolean }) => (
   <>
     {about && <About />}
-    <Money amount={m.amount} currency={m.currency} size="stat" />
+    <Money amount={m.amount} currency={m.currency} size="stat" fit alignEnd />
   </>
 )
 const Whole = ({ m, about = false }: { m: MoneyT; about?: boolean }) => (
-  <span>
+  <span className="ml-auto max-w-full text-right">
     {about && <About />}
-    <Amount amount={m.amount} currency={m.currency} className="tabular-nums" />
+    <Money amount={m.amount} currency={m.currency} size="inline" fit alignEnd />
   </span>
 )
 
@@ -74,12 +74,12 @@ function Row({ date, icon, name, facts, figure, state, children }: { date: strin
           <DayBlock date={date} />
         </div>
         <span className="@max-[34rem]:hidden">{icon}</span>
-        <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1 @max-[10rem]:min-w-full">
+        <div className="@container flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1 @max-[10rem]:min-w-full">
           <div className="min-w-[min(8rem,100%)] flex-1">
             {name}
             {facts}
           </div>
-          <div data-row-figure className="ml-auto flex max-w-full flex-col items-end gap-1">
+          <div data-row-figure className="ml-auto flex max-w-full flex-col items-end gap-1 text-right">
             {figure}
             {state}
           </div>
@@ -103,7 +103,7 @@ function ItemRow({ item: i, payment, asOf, onPaidFrom }: { item: OutlookItem; pa
           {i.name}
         </Link>
       }
-      figure={<Money amount={i.outstanding.amount} currency={i.outstanding.currency} className="text-sm" />}
+      figure={<Money amount={i.outstanding.amount} currency={i.outstanding.currency} className="text-sm" fit alignEnd />}
       state={<StatusPill status={partly ? 'partially_paid' : i.state} timing={partly && i.state === 'overdue' ? 'overdue' : null} />}
       facts={
         <>
@@ -198,7 +198,7 @@ export function IncomeRow({ income: i, asOf, amount }: { income: EstimateIncome;
       figure={
         <span className="text-sm">
           {i.amount_kind === 'about' && <About />}
-          <Money amount={amount.amount} currency={amount.currency} />
+          <Money amount={amount.amount} currency={amount.currency} fit alignEnd />
         </span>
       }
       state={<IncomeState income={i} />}
@@ -288,7 +288,7 @@ function PlanList({ payments, fees, asOf, total, words }: { payments: EstimatePa
                 )}
               </p>
             }
-            figure={<Money amount={(fees ? p.planned_fees : p.amount).amount} currency={p.amount.currency} className="text-sm" />}
+            figure={<Money amount={(fees ? p.planned_fees : p.amount).amount} currency={p.amount.currency} className="text-sm" fit alignEnd />}
             state={<Chip>{fees ? 'Fee' : 'Later, ' + shortDay(p.date, asOf)}</Chip>}
           />
         ))}
@@ -414,10 +414,10 @@ export function MadeOf({
       )}
       {s && (
         <div data-testid="sum-afterwards" className="mt-1 rounded-xl border-2 border-dashed border-border-control p-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="@container flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-sm font-semibold">Afterwards, {shortDay(s.end.date, asOf)}</span>
             <EstimateChip />
-            <span className="ml-auto max-w-full @min-[34rem]:mr-7">
+            <span className="ml-auto max-w-full text-right @min-[32rem]:mr-7">
               <Sum m={s.end.amount} about={s.end.about} />
             </span>
           </div>

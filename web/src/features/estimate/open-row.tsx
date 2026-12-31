@@ -16,7 +16,8 @@ export function SumRow({ sign, title, words, figure, tag, tone, testId, children
       <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-sm font-semibold text-muted-foreground @max-[16rem]:hidden">
         {sign}
       </span>
-      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+      {/* A container of its own: a long figure fits the room beside the sign, not the whole card. */}
+      <span className="@container flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         <span className="min-w-[min(8rem,100%)] flex-1">
           <span className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold', tone)}>
             {title} {tag}
@@ -52,7 +53,7 @@ export function SumRow({ sign, title, words, figure, tag, tone, testId, children
 /** The foot of an open list: how many there are and the server's own total, so that the items can be checked against it. */
 export function Together({ words, children }: { words: string; children: ReactNode }) {
   return (
-    <p data-testid="together" className="flex flex-wrap justify-between gap-2 border-t border-border-control py-2.5 text-small font-semibold">
+    <p data-testid="together" className="@container flex flex-wrap justify-between gap-2 border-t border-border-control py-2.5 text-small font-semibold">
       <span>{words}</span>
       {children}
     </p>

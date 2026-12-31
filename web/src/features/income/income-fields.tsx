@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { AmountInput } from '@/components/amount-input'
 import { Section } from '@/components/card'
 import { Field } from '@/components/field'
@@ -9,8 +9,9 @@ import { Input, Select } from '@/components/ui/input'
 import { holds, useMe } from '@/lib/auth'
 import { useBankAccounts } from '@/features/bank-data/api'
 import { formatCount } from '@/lib/format'
-import { WEEKEND_CHOICES, type IncomeValues, type Problems } from './model'
-import type { IncomeAccount, Weekend } from './types'
+import { cn } from '@/lib/utils'
+import { type IncomeValues, type Problems } from './model'
+import type { IncomeAccount } from './types'
 
 /** The accounts to choose from, or none where the caller may not read them. */
 export function useAccountChoices(known: IncomeAccount | null | undefined): IncomeAccount[] {
@@ -24,6 +25,9 @@ export function useAccountChoices(known: IncomeAccount | null | undefined): Inco
 export function IncomeFields({ v, set, errors, disabled, account, payer, found, bare = false }: { v: IncomeValues; set: (e: Partial<IncomeValues>) => void; errors: Problems; disabled: boolean; account?: IncomeAccount | null; /** Whether the payer is known, so Ledger can link on its own. */ payer: boolean; /** How many payments the form was filled from. */ found?: number; /** In a Sheet: no cards. */ bare?: boolean }) {
   const id = useId()
   const accounts = useAccountChoices(account)
+  // The checkbox has no word for "the working day after". An income that has it (from the API) keeps it until somebody
+  // chooses otherwise, also after ticking and unticking.
+  const [after] = useState(v.weekend === 'after')
   /** A date that is typed in part is not a value yet: it is kept as a mark, so that saving names the field. */
   const entry = (k: 'start_date' | 'end_date', ok: boolean) => {
     if (v.unread.includes(k) === ok) set({ unread: ok ? v.unread.replace(k, '') : v.unread + k })
@@ -99,7 +103,7 @@ export function IncomeFields({ v, set, errors, disabled, account, payer, found, 
           {(p) => <Input {...p} inputMode="numeric" autoComplete="off" maxLength={2} value={v.every} disabled={disabled} onChange={(e) => set({ every: e.target.value })} />}
         </Field>
         <p className="-mt-1 basis-full text-xs text-muted-foreground">
-          {v.kind === 'last_working_day' ? 'Monday to Friday. ' : v.kind === 'every_weeks' ? 'Counted from the first time. ' : ''}Public holidays are not known to Ledger.
+          {v.kind === 'every_weeks' ? 'Counted from the first time. ' : ''}Working days are Monday to Friday. Public holidays are not known to Ledger.
         </p>
       </div>
       <div className="@container">
@@ -110,17 +114,34 @@ export function IncomeFields({ v, set, errors, disabled, account, payer, found, 
             </Field>
           )}
           {v.kind !== 'last_working_day' && (
-            <Field label="When that is a weekend" name="weekend" error={errors.weekend}>
-              {(p) => (
-                <Select {...p} value={v.weekend} disabled={disabled} onChange={(e) => set({ weekend: e.target.value as Weekend })}>
-                  {(Object.keys(WEEKEND_CHOICES) as Weekend[]).map((k) => (
-                    <option key={k} value={k}>
-                      {WEEKEND_CHOICES[k]}
-                    </option>
-                  ))}
-                </Select>
+            <div className={cn('text-sm', v.kind === 'day_of_month' ? '@min-[26rem]:pt-6' : 'col-span-full')}>
+              <label className="flex min-h-9 items-start gap-2.5 py-1.5 max-lg:min-h-11 max-lg:py-2.5">
+                <input
+                  type="checkbox"
+                  name="weekend"
+                  checked={v.weekend === 'before'}
+                  disabled={disabled}
+                  aria-invalid={errors.weekend ? true : undefined}
+                  aria-describedby={errors.weekend || v.weekend === 'after' ? id + '-weekend' : undefined}
+                  onChange={(e) => set({ weekend: e.target.checked ? 'before' : after ? 'after' : 'same' })}
+                  className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                />
+                <span className="min-w-0">If that is not a working day, the last working day before</span>
+              </label>
+              {(errors.weekend || v.weekend === 'after') && (
+                <div id={id + '-weekend'} className="ml-6.5 text-xs">
+                  {errors.weekend && <p className="font-medium text-status-error">{errors.weekend}</p>}
+                  {v.weekend === 'after' && (
+                    <p className="text-muted-foreground">
+                      Now it moves to the Monday after.{' '}
+                      <button type="button" disabled={disabled} onClick={() => set({ weekend: 'same' })} className="rounded-sm font-medium text-link underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                        Keep the day itself
+                      </button>
+                    </p>
+                  )}
+                </div>
               )}
-            </Field>
+            </div>
           )}
           <Field label="First time" name="start_date" error={errors.start_date}>
             {(p) => <DateInput {...p} pickerLabel="Choose the first day" value={v.start_date} disabled={disabled} onChange={(start_date) => set({ start_date })} onEntry={(ok) => entry('start_date', ok)} />}

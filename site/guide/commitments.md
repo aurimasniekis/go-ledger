@@ -18,4 +18,18 @@ The **Preview** beside the form says the schedule in words as you type ("Monthly
 
 Editing is versioned: if the commitment changed elsewhere since you opened it, Ledger refuses to overwrite it and offers the current version, keeping what you typed. Ending a commitment can be undone; deleting is explicit.
 
+## Add a contract
+
+**Add a contract** on a commitment's page records what a lease, a loan, instalments or a fixed term says. The end can be a date, a number of payments, or **No end yet**. Without an end there is no "still to pay" and no end to remind you of, and the page says so; a fixed term needs an end. Ledger does not record a minimum term or a notice period. See [contracts](/guide/spending#contracts).
+
+## Expected income
+
+**Commitments › Expected income** is the other direction: a salary, a pension or anything else that comes regularly. It has a name, an amount (**exact**, or **about** when it varies), the account it arrives in and when it comes: on a day of the month, on the last working day, or every few weeks. When Ledger finds a payer in your bank data that pays you regularly, it offers it. Nothing is added until you say so.
+
+Ledger links a booked bank payment to an expected day on its own only when one payment fits: the same account and currency, at most three days away and the same amount. For an "about" income the amount may be up to 10 % off, and only from the payer you linked before. Anything less certain is asked about, and never counted until you answer. A link can be undone, and one salary can arrive in several parts.
+
+Recorded income is what the [estimate](/guide/outlook#the-estimate) uses. Ledger does not make days from before you recorded it.
+
+## Correct one
+
 Deferring an occurrence and recording a manual payment are done in the monthly view, and a status override through the API: see [correcting an occurrence](/guide/monthly-view#correcting-an-occurrence).

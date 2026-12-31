@@ -664,7 +664,7 @@ function Entered({ i, when }: { i: ExpectedIncome; when: string }) {
       </>,
     ],
     ['Comes', when.replace(/, or the (Friday before|Monday after)$/, '')],
-    ...(i.schedule.kind === 'last_working_day' ? [] : ([['On a weekend', WEEKEND_CHOICES[i.schedule.weekend]]] as [string, ReactNode][])),
+    ...(i.schedule.kind === 'last_working_day' ? [] : ([['Not a working day', WEEKEND_CHOICES[i.schedule.weekend]]] as [string, ReactNode][])),
     ['Account', i.account ? i.account.name + ', ' + i.account.institution : i.account_id ? 'Not shown to you' : 'None'],
     ['Payer', i.payer_name ?? (i.payer_key ? 'Known' : 'Not known yet')],
     ['Next', i.next ? <DateText value={i.next.expected_date} /> : 'Nothing more'],

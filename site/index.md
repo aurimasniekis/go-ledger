@@ -36,7 +36,8 @@ features:
       your override. Unpaid items planned for this month are carried in from their own month.
   - title: An outlook, never a promise
     details: >-
-      The commitments still due, compared with each balance and its date, per currency. It is never a guarantee of
+      The commitments still due, compared with each balance and its date, per currency. Record the income you expect and it
+      also estimates the days until then. Everyday spending is not in it. It is never a guarantee of
       money that is safe to spend.
   - title: Matching you can check and correct
     details: >-
