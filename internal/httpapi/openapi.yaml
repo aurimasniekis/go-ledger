@@ -17158,7 +17158,7 @@ components:
       properties:
         share: { type: string, enum: [amount, percent, rest], description: "How the part is given: an amount, a percentage of the whole, or the rest of it. The last part, and only it, is the rest." }
         amount: { oneOf: [{ $ref: "#/components/schemas/PositiveMoney" }, { type: "null" }], description: "Required with share amount, refused with the others: Ledger calculates them." }
-        percent: { type: ["string", "null"], pattern: '^[0-9]{1,2}(\.[0-9]{1,2})?$', description: "Required with share percent, refused with the others: greater than 0 and less than 100, with at most two decimals, such as 40 or 33.33." }
+        percent: { type: ["string", "null"], pattern: '^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$', description: "Required with share percent, refused with the others: greater than 0 and less than 100, with at most two decimals, such as 40 or 33.33." }
     IncomeSplitPartInput:
       type: object
       additionalProperties: false
@@ -17167,7 +17167,7 @@ components:
         income_id: { oneOf: [{ $ref: "#/components/schemas/ID" }, { type: "null" }], description: "The part this is, when a split salary is changed. Refused when one is added." }
         share: { type: string, enum: [amount, percent, rest], description: "How the part is given: an amount, a percentage of the whole, or the rest of it. The last part, and only it, is the rest." }
         amount: { oneOf: [{ $ref: "#/components/schemas/PositiveMoney" }, { type: "null" }], description: "Required with share amount, refused with the others: Ledger calculates them." }
-        percent: { type: ["string", "null"], pattern: '^[0-9]{1,2}(\.[0-9]{1,2})?$', description: "Required with share percent, refused with the others: greater than 0 and less than 100, with at most two decimals, such as 40 or 33.33." }
+        percent: { type: ["string", "null"], pattern: '^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$', description: "Required with share percent, refused with the others: greater than 0 and less than 100, with at most two decimals, such as 40 or 33.33." }
         schedule: { allOf: [{ $ref: "#/components/schemas/IncomeSchedule" }], description: "Its day of the month: day_of_month or last_working_day, with every 1. No two parts have the same day; the last working day counts as the 31st." }
     IncomeSplitPart:
       type: object
@@ -17178,7 +17178,7 @@ components:
         income_id: { $ref: "#/components/schemas/ID" }
         share: { type: string, enum: [amount, percent, rest], description: "How the part is given: an amount, a percentage of the whole, or the rest of it. The last part, and only it, is the rest." }
         amount: { allOf: [{ $ref: "#/components/schemas/PositiveMoney" }], description: "What the part comes to." }
-        percent: { type: ["string", "null"], pattern: '^[0-9]{1,2}(\.[0-9]{1,2})?$', description: "Only with share percent, else null." }
+        percent: { type: ["string", "null"], pattern: '^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$', description: "Only with share percent, else null." }
         schedule: { $ref: "#/components/schemas/IncomeSchedule" }
         next: { oneOf: [{ $ref: "#/components/schemas/IncomeDayRef" }, { type: "null" }], description: "Its first expected day from today on that is not complete or skipped; null when none is left." }
     NewExpectedIncomeSplit:

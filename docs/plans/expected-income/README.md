@@ -205,6 +205,9 @@ working day) and an amount or a percentage of the whole; the last part is the re
 - **A change** keeps every day up to today, and later days with an arrival or an answer, as they were. A part taken away
   ends and keeps its past; sending the parts of before brings it back, with its "Paid from".
 - **The payer** learned from one part is the payer of all.
+- **From one income to a split one** there is no conversion: the person ends the old income and adds the split one with a start
+  after that end. The old one keeps its past days and their links; a payment linked to one of them is never a payment of the
+  new one, and no month is expected twice.
 
 | Whole | Parts | Amounts |
 | - | - | - |

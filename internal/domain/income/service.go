@@ -109,7 +109,7 @@ func DaysOf(i Income, stored []Day, from, to calendar.Date) []Day {
 			!i.End.IsZero() && d.Scheduled.After(i.End) && d.Decision == "" && len(d.Arrivals) == 0 {
 			continue
 		}
-		d.IncomeID, d.Name, d.AccountID, d.PayerKey, d.StartsStretch = i.ID, i.Name, i.AccountID, i.PayerKey, i.StartsStretch
+		d.IncomeID, d.Name, d.AccountID, d.PayerKey, d.StartsStretch, d.Split = i.ID, i.Name, i.AccountID, i.PayerKey, i.StartsStretch, i.Split
 		out = append(out, d)
 	}
 	if first := shift(i.Since, 1); from.Before(first) {
@@ -118,7 +118,7 @@ func DaysOf(i Income, stored []Day, from, to calendar.Date) []Day {
 	for _, s := range i.Schedule.Days(i.Start, i.End, from, to) {
 		if !have[s.Scheduled] {
 			out = append(out, Day{IncomeID: i.ID, Name: i.Name, AccountID: i.AccountID, PayerKey: i.PayerKey, StartsStretch: i.StartsStretch,
-				Scheduled: s.Scheduled, Expected: s.Expected, Amount: i.Amount, Kind: i.Kind})
+				Scheduled: s.Scheduled, Expected: s.Expected, Amount: i.Amount, Kind: i.Kind, Split: i.Split})
 		}
 	}
 	return out
@@ -400,10 +400,13 @@ func (s Service) Offers(ctx context.Context) ([]Offer, error) {
 			}
 		}
 	}
-	return slices.DeleteFunc(found, func(o Offer) bool {
-		return o.linked(linked) || slices.ContainsFunc(gone, func(k string) bool { return SameSeries(k, o.Key) }) ||
-			slices.ContainsFunc(incomes, func(i Income) bool { return running[i.ID] && covers(i, o) })
-	}), nil
+	dismissed := func(o Offer) bool {
+		return slices.ContainsFunc(gone, func(k string) bool { return SameSeries(k, o.Key) })
+	}
+	found = slices.DeleteFunc(found, func(o Offer) bool {
+		return o.linked(linked) || dismissed(o) || slices.ContainsFunc(incomes, func(i Income) bool { return running[i.ID] && covers(i, o) })
+	})
+	return slices.DeleteFunc(Combine(found), dismissed), nil
 }
 
 func (s Service) kinds(ctx context.Context, from, to calendar.Date) (map[banking.TransactionID]string, error) {
