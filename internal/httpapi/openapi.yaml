@@ -637,6 +637,9 @@ paths:
         end_date, priority and notes are optional (null clears them); name,
         kind, amount, schedule and start_date cannot be null. The merged
         result is validated as a whole and every invalid field is reported.
+        end_date cannot be cleared while the commitment has a fixed_term
+        contract (400 validation_failed, field end_date): change the kind of
+        the contract first.
         Requires the version in If-Match or the body; a stale version is a
         409 version_conflict with reconciliation. An empty patch, or one
         that changes nothing, is a no-op. Audited (commitment.updated with
@@ -9847,7 +9850,10 @@ paths:
       summary: "Change an expected income"
       description: |
         Changes only days after today without an arrival and without a decision; what was
-        expected before stays. An end_date ends it and keeps its past.
+        expected before stays. A changed schedule never expects a salary again that a day
+        already stands for: an open day at most 3 days past is replaced by the new day of its
+        period, and a period whose day arrived or was decided gets no new day. An end_date
+        ends it and keeps its past.
         Audited (expected_income.updated).
       tags: [income]
       parameters:
@@ -10009,7 +10015,8 @@ paths:
       description: |
         confirmed links any booked incoming transaction of the income's currency that is
         still reported; several can be linked to one day and add up. One already linked to
-        another day is refused (409 conflict). The first link the person confirms teaches the
+        another day is refused (409 conflict), and so is a transfer between the person's own
+        accounts (400 validation_failed, field transaction_id). The first link the person confirms teaches the
         payer. rejected undoes a link of Ledger's and keeps it from being made again.
         Audited (expected_income.arrival_confirmed, expected_income.arrival_rejected).
       tags: [income]
@@ -10123,7 +10130,9 @@ paths:
         planned_outflows.total of the outlook through that month. An income up to 3 days late
         counts on the last of the 3 days, later it is not counted. An overdue commitment counts
         today. Income of a day comes before its payments; payments_first tells when the other
-        order would go lower.
+        order would go lower. What the bank already booked with a date after today counts on
+        that date, in or out (booked_ahead_in, booked_ahead_out): it is no longer an expected
+        income or an unpaid commitment.
         
         The try_ parameters answer as if a "Paid from" choice were already saved: the same
         calculation, so the same figures as after saving. They save nothing, and what saving
@@ -17127,14 +17136,16 @@ components:
     EstimateCurrency:
       type: object
       additionalProperties: false
-      required: [currency, standing, income, payments, about, days, stretches, incomes, planned_later, accounts]
+      required: [currency, standing, income, payments, booked_ahead_in, booked_ahead_out, about, days, stretches, incomes, planned_later, accounts]
       properties:
         currency: { $ref: "#/components/schemas/Currency" }
         standing: { oneOf: [{ $ref: "#/components/schemas/EstimateStanding" }, { type: "null" }], description: "Null without a counted balance in the currency and without connections:read; the payments and the income are listed all the same." }
         income: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "All counted income of the window: the income of the stretches added up." }
         payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "All payments of the window with their planned fees: the payments of the stretches added up." }
+        booked_ahead_in: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }], description: "What the bank booked in with a date after today, up to until, own transfers included: money that is neither income still expected nor in the start. Null without a standing." }
+        booked_ahead_out: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }], description: "The same, out." }
         about: { type: boolean, description: "An about income is counted." }
-        days: { type: array, items: { $ref: "#/components/schemas/EstimateDay" }, description: "Today, every day with a counted income or a payment, and the last day." }
+        days: { type: array, items: { $ref: "#/components/schemas/EstimateDay" }, description: "Today, every day with a counted income, a payment or a booking dated after today, and the last day." }
         stretches: { type: array, items: { $ref: "#/components/schemas/EstimateStretch" }, description: "From today to the last day without a gap. Every payment of the window is in exactly one." }
         incomes: { type: array, items: { $ref: "#/components/schemas/EstimateIncome" }, description: "Every income day up to until that has not all arrived, counted or not, by date." }
         planned_later: { type: object, additionalProperties: false, required: [total, items], description: "Payments due by until that a deferral plans for later, with their planned fees. In no stretch.", properties: { total: { $ref: "#/components/schemas/Money" }, items: { type: array, items: { $ref: "#/components/schemas/EstimatePayment" } } } }
@@ -17158,25 +17169,29 @@ components:
     EstimateDay:
       type: object
       additionalProperties: false
-      required: [date, income, payments, end, about]
+      required: [date, income, payments, booked_ahead_in, booked_ahead_out, end, about]
       properties:
         date: { $ref: "#/components/schemas/Date" }
         income: { $ref: "#/components/schemas/Money" }
         payments: { $ref: "#/components/schemas/Money" }
-        end: { oneOf: [{ $ref: "#/components/schemas/SignedMoney" }, { type: "null" }], description: "The end of the day; null without a standing." }
+        booked_ahead_in: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }], description: "Already booked in by the bank for this day, which is after today. Null without a standing." }
+        booked_ahead_out: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }], description: "The same, out." }
+        end: { oneOf: [{ $ref: "#/components/schemas/SignedMoney" }, { type: "null" }], description: "The end of the day: the day before + income - payments + booked_ahead_in - booked_ahead_out; null without a standing." }
         about: { type: boolean, description: "An about amount is part of end." }
     EstimateStretch:
       type: object
       description: "The time from one salary to the next. Its payments can be due on another day when the person chose a salary for them: that groups them and moves no day."
       additionalProperties: false
-      required: [from, to, starts_with, income, payments, after_payments, in_bank, lowest, about, items]
+      required: [from, to, starts_with, income, payments, booked_ahead_in, booked_ahead_out, after_payments, in_bank, lowest, about, items]
       properties:
         from: { $ref: "#/components/schemas/Date" }
         to: { $ref: "#/components/schemas/Date" }
         starts_with: { type: array, items: { type: object, additionalProperties: false, required: [income_id, name, scheduled_date, date, name_with_date], properties: { income_id: { $ref: "#/components/schemas/ID" }, name: { type: string }, scheduled_date: { $ref: "#/components/schemas/Date" }, date: { allOf: [{ $ref: "#/components/schemas/Date" }], description: "The day it counts on: the first day of the stretch." }, name_with_date: { type: boolean, description: "More than one salary of this payer is in the window, so a name of the stretch also carries the date." } } }, description: "The income that starts it; empty for one that starts today." }
         income: { $ref: "#/components/schemas/Money" }
         payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "With planned fees." }
-        after_payments: { oneOf: [{ $ref: "#/components/schemas/SignedMoney" }, { type: "null" }], description: "The one before + income - payments; null without a standing." }
+        booked_ahead_in: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }], description: "Already booked in by the bank for days of this stretch after today. Null without a standing." }
+        booked_ahead_out: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }], description: "The same, out." }
+        after_payments: { oneOf: [{ $ref: "#/components/schemas/SignedMoney" }, { type: "null" }], description: "The one before + income - payments + booked_ahead_in - booked_ahead_out; null without a standing." }
         in_bank: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }], description: "In the bank on its last day; only when that differs from after_payments." }
         lowest: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }], description: "The lowest end of day within its dates. Null when in_bank is set, and without a standing." }
         about: { type: boolean, description: "An about income is part of after_payments." }
@@ -17337,7 +17352,7 @@ components:
       type: object
       description: "A stretch that touches the month. One that is past says what came and what went, and no standing. The others are those of the estimate until the last day of the month."
       additionalProperties: false
-      required: [past, from, to, starts_with, income, payments, after_payments, in_bank, lowest, about, occurrence_ids]
+      required: [past, from, to, starts_with, income, payments, booked_ahead_in, booked_ahead_out, after_payments, in_bank, lowest, about, occurrence_ids]
       properties:
         past: { type: boolean }
         from: { $ref: "#/components/schemas/Date" }
@@ -17345,6 +17360,8 @@ components:
         starts_with: { type: array, items: { type: object, additionalProperties: false, required: [income_id, name, scheduled_date, date, name_with_date], properties: { income_id: { $ref: "#/components/schemas/ID" }, name: { type: string }, scheduled_date: { $ref: "#/components/schemas/Date" }, date: { $ref: "#/components/schemas/Date" }, name_with_date: { type: boolean } } } }
         income: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "What came when past, else what is counted." }
         payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "What was paid when past, else what is still owed, with planned fees." }
+        booked_ahead_in: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }], description: "Already booked in by the bank for days after today; null when past and without a standing." }
+        booked_ahead_out: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }], description: "The same, out." }
         after_payments: { oneOf: [{ $ref: "#/components/schemas/SignedMoney" }, { type: "null" }] }
         in_bank: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }] }
         lowest: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }] }

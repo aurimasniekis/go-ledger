@@ -91,7 +91,10 @@ func (s *Store) scan(ctx context.Context, row scanner) (income.Income, error) {
 		return i, fmt.Errorf("income: amount of %s: %w", i.ID, err)
 	}
 	i.Start, i.End, i.CreatedAt, i.UpdatedAt = start.Date, end.V.Date, created.Time, updated.Time
-	i.Since, err = s.dateOf(ctx, updated.Time)
+	if i.Since, err = s.dateOf(ctx, updated.Time); err != nil {
+		return i, err
+	}
+	i.Recorded, err = s.dateOf(ctx, created.Time)
 	return i, err
 }
 
@@ -149,38 +152,51 @@ var arrivalColumns = "coalesce(a.transaction_id, ''), a.state, a.origin, coalesc
 // StoredDays implements [income.Store].
 func (s *Store) StoredDays(ctx context.Context) ([]income.Day, error) {
 	var out []income.Day
-	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		arrivals, err := arrivals(ctx, tx)
-		if err != nil {
-			return err
-		}
-		rows, err := tx.QueryContext(ctx, "SELECT id, income_id, scheduled_date, expected_date, amount, currency, amount_kind, coalesce(decision, ''), version FROM expected_income_days ORDER BY expected_date, id")
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var id string
-			var d income.Day
-			var scheduled, expected sqlvalue.Date
-			var amount sqlvalue.Amount
-			var cur sqlvalue.Currency
-			if err := rows.Scan(&id, &d.IncomeID, &scheduled, &expected, &amount, &cur, &d.Kind, &d.Decision, &d.Version); err != nil {
-				return err
-			}
-			if d.Amount, err = sqlvalue.Money(amount, cur); err != nil {
-				return fmt.Errorf("income: amount of day %s: %w", id, err)
-			}
-			d.Scheduled, d.Expected, d.Arrivals = scheduled.Date, expected.Date, arrivals[id]
-			out = append(out, d)
-		}
-		return rows.Err()
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
+		out, err = s.storedDays(ctx, tx, "")
+		return err
 	})
 	return out, err
 }
 
-func arrivals(ctx context.Context, tx *sql.Tx) (map[string][]income.Arrival, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT a.day_id, "+arrivalColumns+" FROM expected_income_arrivals a LEFT JOIN bank_transactions t ON t.id = a.transaction_id ORDER BY a.id")
+// storedDays reads the stored days of an income, or of all when id is "".
+func (s *Store) storedDays(ctx context.Context, tx *sql.Tx, id string) ([]income.Day, error) {
+	arrivals, err := arrivals(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, income_id, scheduled_date, expected_date, amount, currency, amount_kind, coalesce(decision, ''), version, created_at FROM expected_income_days"+
+		" WHERE ?1 = '' OR income_id = ?1 ORDER BY expected_date, id", id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []income.Day
+	for rows.Next() {
+		var id string
+		var d income.Day
+		var scheduled, expected sqlvalue.Date
+		var amount sqlvalue.Amount
+		var cur sqlvalue.Currency
+		var made store.Timestamp
+		if err := rows.Scan(&id, &d.IncomeID, &scheduled, &expected, &amount, &cur, &d.Kind, &d.Decision, &d.Version, &made); err != nil {
+			return nil, err
+		}
+		if d.Amount, err = sqlvalue.Money(amount, cur); err != nil {
+			return nil, fmt.Errorf("income: amount of day %s: %w", id, err)
+		}
+		if d.Made, err = s.dateOf(ctx, made.Time); err != nil {
+			return nil, err
+		}
+		d.Scheduled, d.Expected, d.Arrivals = scheduled.Date, expected.Date, arrivals[id]
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func arrivals(ctx context.Context, tx *sql.Tx, id string) (map[string][]income.Arrival, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT a.day_id, "+arrivalColumns+" FROM expected_income_arrivals a JOIN expected_income_days d ON d.id = a.day_id"+
+		" LEFT JOIN bank_transactions t ON t.id = a.transaction_id WHERE ?1 = '' OR d.income_id = ?1 ORDER BY a.id", id)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +266,7 @@ func (s *Store) Create(ctx context.Context, actor audit.Actor, f income.Fields) 
 		if out, err = s.get(ctx, tx, id); err != nil {
 			return err
 		}
-		if err := s.storeDays(ctx, tx, out, out.Since, out.Since, now); err != nil {
+		if err := s.storeDays(ctx, tx, out, nil, out.Since, out.Since, now); err != nil {
 			return err
 		}
 		return s.event(ctx, tx, audit.ExpectedIncomeCreated, actor, income.TargetType, id, now, map[string]string{"currency": f.Amount.Currency().Code()})
@@ -266,9 +282,9 @@ func shift(d calendar.Date, n int) calendar.Date {
 }
 
 // storeDays stores the days expected from from until [income.StoreDays] after
-// today that are not stored yet.
-func (s *Store) storeDays(ctx context.Context, tx *sql.Tx, i income.Income, from, today calendar.Date, now time.Time) error {
-	for _, d := range i.Schedule.Days(i.Start, i.End, from, shift(today, income.StoreDays)) {
+// today that are not among the stored ones yet.
+func (s *Store) storeDays(ctx context.Context, tx *sql.Tx, i income.Income, stored []income.Day, from, today calendar.Date, now time.Time) error {
+	for _, d := range income.Upcoming(i, stored, from, shift(today, income.StoreDays)) {
 		if _, err := s.insertDay(ctx, tx, i, d, now); err != nil {
 			return err
 		}
@@ -295,8 +311,16 @@ func (s *Store) Prepare(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		stored, err := s.storedDays(ctx, tx, "")
+		if err != nil {
+			return err
+		}
+		of := map[string][]income.Day{}
+		for _, d := range stored {
+			of[d.IncomeID] = append(of[d.IncomeID], d)
+		}
 		for _, i := range all {
-			if err := s.storeDays(ctx, tx, i, shift(i.Since, 1), today, now); err != nil {
+			if err := s.storeDays(ctx, tx, i, of[i.ID], shift(i.Since, 1), today, now); err != nil {
 				return err
 			}
 		}
@@ -326,7 +350,8 @@ func changedFields(a, b income.Fields) string {
 
 // Update implements [income.Store]. Days through today, and later ones with an
 // arrival or a decision, stay as they were expected; the others follow the new
-// terms.
+// terms. A new schedule also moves a day in its days of waiting
+// ([income.MoveDays]).
 func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expected int64, f income.Fields) (income.Income, error) {
 	now := s.now().UTC()
 	today, err := s.dateOf(ctx, now)
@@ -342,7 +367,11 @@ func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expect
 		if err := check(ctx, tx, f); err != nil {
 			return err
 		}
-		if err := s.storeDays(ctx, tx, old, shift(old.Since, 1), today, now); err != nil {
+		stored, err := s.storedDays(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := s.storeDays(ctx, tx, old, stored, shift(old.Since, 1), today, now); err != nil {
 			return err
 		}
 		if _, err := store.UpdateVersioned(ctx, tx, "expected_incomes", "name = ?, amount = ?, currency = ?, amount_kind = ?, account_id = ?, schedule = ?, every = ?, day = ?, weekend = ?, start_date = ?, end_date = ?, payer_key = ?, starts_stretch = ?, notes = ?, updated_at = ?",
@@ -352,7 +381,12 @@ func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expect
 		if out, err = s.get(ctx, tx, id); err != nil {
 			return err
 		}
-		if err := s.reschedule(ctx, tx, out, today, now); err != nil {
+		if old.Schedule != out.Schedule || old.Start != out.Start || old.End != out.End {
+			if err := s.move(ctx, tx, old, out, today, now); err != nil {
+				return err
+			}
+		}
+		if err := s.newTerms(ctx, tx, out, today, now); err != nil {
 			return err
 		}
 		return s.event(ctx, tx, audit.ExpectedIncomeUpdated, actor, income.TargetType, id, now, map[string]string{"fields": changedFields(old.Fields, f)})
@@ -360,56 +394,105 @@ func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expect
 	return out, err
 }
 
-// reschedule brings the stored days after today that nothing was said about to
-// the income's present terms.
-func (s *Store) reschedule(ctx context.Context, tx *sql.Tx, i income.Income, today calendar.Date, now time.Time) error {
-	type open struct {
-		id        string
-		scheduled sqlvalue.Date
-	}
-	rows, err := tx.QueryContext(ctx, "SELECT d.id, d.scheduled_date FROM expected_income_days d WHERE d.income_id = ? AND d.expected_date > ? AND d.decision IS NULL"+
-		" AND NOT EXISTS (SELECT 1 FROM expected_income_arrivals a WHERE a.day_id = d.id AND a.state = 'confirmed')", i.ID, sqlvalue.Date{Date: today})
+// move applies [income.MoveDays] to the stored days. What the person said about
+// a transaction and a day goes along with the day.
+func (s *Store) move(ctx context.Context, tx *sql.Tx, old, changed income.Income, today calendar.Date, now time.Time) error {
+	stored, err := s.storedDays(ctx, tx, changed.ID)
 	if err != nil {
 		return err
 	}
-	var days []open
-	for rows.Next() {
-		var d open
-		if err := rows.Scan(&d.id, &d.scheduled); err != nil {
-			_ = rows.Close()
+	m := income.MoveDays(old, changed, stored, today)
+	for _, d := range m.Store {
+		if _, err := s.insertDay(ctx, tx, changed, d, now); err != nil {
 			return err
 		}
-		days = append(days, d)
 	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
+	ts := store.Timestamp{Time: now}
+	for _, d := range m.Moved {
+		if _, err := tx.ExecContext(ctx, "UPDATE expected_income_days SET expected_date = ?, updated_at = ?, version = version + 1 WHERE income_id = ? AND scheduled_date = ?",
+			sqlvalue.Date{Date: d.Expected}, ts, changed.ID, sqlvalue.Date{Date: d.Scheduled}); err != nil {
+			return err
+		}
 	}
-	for _, d := range days {
-		on := day(i, d.scheduled.Date)
-		if on == nil {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM expected_income_days WHERE id = ?", d.id); err != nil {
-				return err
-			}
+	// Read first: a day can take the place of one and leave for another.
+	type said struct {
+		id string
+		to calendar.Date
+	}
+	var all []said
+	for from, to := range m.Gone {
+		if to.IsZero() {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE expected_income_days SET expected_date = ?1, amount = ?2, currency = ?3, amount_kind = ?4, updated_at = ?5, version = version + 1 WHERE id = ?6"+
-			" AND (expected_date <> ?1 OR amount <> ?2 OR currency <> ?3 OR amount_kind <> ?4)",
-			sqlvalue.Date{Date: on.Expected}, sqlvalue.Amount{Decimal: i.Amount.Amount()}, i.Amount.Currency().Code(), i.Kind, store.Timestamp{Time: now}, d.id); err != nil {
+		ids, err := arrivalIDs(ctx, tx, changed.ID, from)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			all = append(all, said{id, to})
+		}
+	}
+	for _, a := range all {
+		if _, err := tx.ExecContext(ctx, "UPDATE OR IGNORE expected_income_arrivals SET updated_at = ?1, version = version + 1,"+
+			" day_id = (SELECT id FROM expected_income_days WHERE income_id = ?2 AND scheduled_date = ?3) WHERE id = ?4", ts, changed.ID, sqlvalue.Date{Date: a.to}, a.id); err != nil {
 			return err
 		}
 	}
-	return s.storeDays(ctx, tx, i, shift(today, 1), today, now)
-}
-
-// day is the day of the income's schedule named by scheduled, or nil.
-func day(i income.Income, scheduled calendar.Date) *income.ScheduledDay {
-	// The weekend rule moves a day by at most two.
-	for _, d := range i.Schedule.Days(i.Start, i.End, shift(scheduled, -2), shift(scheduled, 2)) {
-		if d.Scheduled == scheduled {
-			return &d
+	for from := range m.Gone {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM expected_income_days WHERE income_id = ? AND scheduled_date = ?", changed.ID, sqlvalue.Date{Date: from}); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func arrivalIDs(ctx context.Context, tx *sql.Tx, incomeID string, scheduled calendar.Date) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT a.id FROM expected_income_arrivals a JOIN expected_income_days d ON d.id = a.day_id WHERE d.income_id = ? AND d.scheduled_date = ?", incomeID, sqlvalue.Date{Date: scheduled})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// newTerms gives the stored days after today that nothing was said about the
+// income's present amount, and stores the days that are near.
+func (s *Store) newTerms(ctx context.Context, tx *sql.Tx, i income.Income, today calendar.Date, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, "UPDATE expected_income_days AS d SET amount = ?1, currency = ?2, amount_kind = ?3, updated_at = ?4, version = version + 1"+
+		" WHERE d.income_id = ?5 AND d.expected_date > ?6 AND d.decision IS NULL AND (d.amount <> ?1 OR d.currency <> ?2 OR d.amount_kind <> ?3)"+
+		" AND NOT EXISTS (SELECT 1 FROM expected_income_arrivals a WHERE a.day_id = d.id AND a.state = 'confirmed')",
+		sqlvalue.Amount{Decimal: i.Amount.Amount()}, i.Amount.Currency().Code(), i.Kind, store.Timestamp{Time: now}, i.ID, sqlvalue.Date{Date: today}); err != nil {
+		return err
+	}
+	stored, err := s.storedDays(ctx, tx, i.ID)
+	if err != nil {
+		return err
+	}
+	return s.storeDays(ctx, tx, i, stored, shift(today, 1), today, now)
+}
+
+// day is the day of the income's schedule named by scheduled that is not
+// stored, or nil.
+func (s *Store) day(ctx context.Context, tx *sql.Tx, i income.Income, scheduled calendar.Date) (*income.ScheduledDay, error) {
+	stored, err := s.storedDays(ctx, tx, i.ID)
+	if err != nil {
+		return nil, err
+	}
+	// The weekend rule moves a day by at most two.
+	for _, d := range income.Upcoming(i, stored, shift(scheduled, -2), shift(scheduled, 2)) {
+		if d.Scheduled == scheduled && d.Expected.After(i.Since) {
+			return &d, nil
+		}
+	}
+	return nil, nil
 }
 
 // Delete implements [income.Store].

@@ -102,9 +102,7 @@ func shift(d calendar.Date, n int) calendar.Date {
 // after the income's end is left out unless something was said about it.
 func DaysOf(i Income, stored []Day, from, to calendar.Date) []Day {
 	var out []Day
-	have := map[calendar.Date]bool{}
 	for _, d := range stored {
-		have[d.Scheduled] = true
 		if d.Expected.Before(from) || d.Expected.After(to) ||
 			!i.End.IsZero() && d.Scheduled.After(i.End) && d.Decision == "" && len(d.Arrivals) == 0 {
 			continue
@@ -115,11 +113,9 @@ func DaysOf(i Income, stored []Day, from, to calendar.Date) []Day {
 	if first := shift(i.Since, 1); from.Before(first) {
 		from = first
 	}
-	for _, s := range i.Schedule.Days(i.Start, i.End, from, to) {
-		if !have[s.Scheduled] {
-			out = append(out, Day{IncomeID: i.ID, Name: i.Name, AccountID: i.AccountID, PayerKey: i.PayerKey, StartsStretch: i.StartsStretch,
-				Scheduled: s.Scheduled, Expected: s.Expected, Amount: i.Amount, Kind: i.Kind})
-		}
+	for _, s := range Upcoming(i, stored, from, to) {
+		out = append(out, Day{IncomeID: i.ID, Name: i.Name, AccountID: i.AccountID, PayerKey: i.PayerKey, StartsStretch: i.StartsStretch,
+			Scheduled: s.Scheduled, Expected: s.Expected, Amount: i.Amount, Kind: i.Kind})
 	}
 	return out
 }
@@ -140,8 +136,12 @@ func (s Service) Snapshot(ctx context.Context, from, to calendar.Date) (Snapshot
 		return out, err
 	}
 	of := map[string][]Day{}
+	linked := map[banking.TransactionID]bool{}
 	for _, d := range stored {
 		of[d.IncomeID] = append(of[d.IncomeID], d)
+		for _, a := range d.Arrivals {
+			linked[a.TransactionID] = linked[a.TransactionID] || a.State == Confirmed
+		}
 	}
 	var days []Day
 	for _, i := range incomes {
@@ -167,7 +167,8 @@ func (s Service) Snapshot(ctx context.Context, from, to calendar.Date) (Snapshot
 			}
 		}
 	}
-	matched, links := Match(days, txns)
+	// A day outside the range can hold a transaction dated inside it.
+	matched, links := Match(days, slices.DeleteFunc(txns, func(t Transaction) bool { return linked[t.ID] }))
 	out.links = links
 	for _, d := range matched {
 		if !d.Expected.Before(from) && !d.Expected.After(to) {
@@ -372,9 +373,9 @@ func (s Service) Offers(ctx context.Context) ([]Offer, error) {
 		return nil, err
 	}
 	txns = slices.DeleteFunc(txns, func(t Transaction) bool { return t.Doubt || kinds[t.ID] == string(presentation.KindTransfer) })
-	found := Find(txns, today)
-	if len(found) == 0 {
-		return nil, nil
+	found, err := Find(ctx, txns, today)
+	if err != nil || len(found) == 0 {
+		return nil, err
 	}
 	gone, err := s.Store.Dismissals(ctx)
 	if err != nil {

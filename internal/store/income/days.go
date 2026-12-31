@@ -9,6 +9,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/income"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
@@ -16,6 +17,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
+	cashflowstore "github.com/aurimasniekis/go-ledger/internal/store/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/store/sqlvalue"
 )
 
@@ -40,8 +42,11 @@ func (s *Store) changeDay(ctx context.Context, id string, scheduled calendar.Dat
 		err = tx.QueryRowContext(ctx, "SELECT id, coalesce(decision, ''), version FROM expected_income_days WHERE income_id = ? AND scheduled_date = ?", id, sqlvalue.Date{Date: scheduled}).Scan(&c.day, &c.decision, &version)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			d := day(i, scheduled)
-			if d == nil || !d.Expected.After(i.Since) {
+			d, err := s.day(ctx, tx, i, scheduled)
+			if err != nil {
+				return err
+			}
+			if d == nil {
 				return income.ErrNoDay
 			}
 			if expected != nil && *expected != 0 {
@@ -110,6 +115,54 @@ func canBeIncome(ctx context.Context, tx *sql.Tx, id banking.TransactionID, curr
 	return nil
 }
 
+// ownTransfer reports whether the one rule of own transfers leaves the
+// transaction out.
+func ownTransfer(ctx context.Context, tx *sql.Tx, id banking.TransactionID) (bool, error) {
+	var on sqlvalue.Date
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(booking_date, value_date, transaction_date) FROM bank_transactions WHERE id = ?", id).Scan(&on); err != nil {
+		return false, err
+	}
+	span, err := cashflow.PairSpan(cashflow.Span{From: on.Date, To: on.Date})
+	if err != nil {
+		return false, err
+	}
+	rows, err := cashflowstore.Rows(ctx, tx, span.From, span.To)
+	if err != nil {
+		return false, err
+	}
+	return cashflow.FindTransfers(rows).LeftOut[id] != "", nil
+}
+
+// arrived reports whether something that counts arrived for a day.
+func arrived(ctx context.Context, tx *sql.Tx, day string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT coalesce(a.transaction_id, '') FROM expected_income_arrivals a LEFT JOIN bank_transactions t ON t.id = a.transaction_id"+
+		" WHERE a.day_id = ? AND a.state = 'confirmed' AND (a.transaction_id IS NULL OR ("+bankfacts.CountableSQL("t")+"))", day)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []banking.TransactionID
+	for rows.Next() {
+		var id banking.TransactionID
+		if err := rows.Scan(&id); err != nil {
+			return false, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	for _, id := range ids {
+		if id == "" {
+			return true, nil
+		}
+		if own, err := ownTransfer(ctx, tx, id); err != nil || !own {
+			return !own, err
+		}
+	}
+	return false, nil
+}
+
 // taken reports whether the transaction is another day's income.
 func taken(ctx context.Context, tx *sql.Tx, id banking.TransactionID, day string) (bool, error) {
 	var yes bool
@@ -166,6 +219,11 @@ func (s *Store) linkable(ctx context.Context, tx *sql.Tx, c change, transaction 
 		return err
 	} else if used {
 		return income.ErrLinkedElsewhere
+	}
+	if own, err := ownTransfer(ctx, tx, transaction); err != nil {
+		return err
+	} else if own {
+		return income.ErrOwnTransfer
 	}
 	return nil
 }
@@ -228,6 +286,11 @@ func (s *Store) linkCertain(ctx context.Context, tx *sql.Tx, l income.Link, now 
 		return false, err
 	}
 	if used, err := taken(ctx, tx, l.TransactionID, day); err != nil || used {
+		return false, err
+	}
+	// The person may have linked something to the day since: whether more of it
+	// came is then theirs to say.
+	if has, err := arrived(ctx, tx, day); err != nil || has {
 		return false, err
 	}
 	ts := store.Timestamp{Time: now}
@@ -363,8 +426,12 @@ func (s *Store) tryOccurrence(ctx context.Context, tx *sql.Tx, occurrenceID, inc
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM expected_income_days WHERE income_id = ? AND scheduled_date = ?)", incomeID, sqlvalue.Date{Date: scheduled}).Scan(&stored); err != nil {
 		return out, err
 	}
-	if d := day(i, scheduled); !stored && (d == nil || !d.Expected.After(i.Since)) {
-		return out, income.ErrNoDay
+	if !stored {
+		if d, err := s.day(ctx, tx, i, scheduled); err != nil {
+			return out, err
+		} else if d == nil {
+			return out, income.ErrNoDay
+		}
 	}
 	out.IncomeID, out.IncomeName, out.Scheduled = i.ID, i.Name, scheduled
 	return out, nil

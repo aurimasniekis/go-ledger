@@ -15,10 +15,14 @@ must be paid. Two salaries a month are common, from one payer or from two.
    every 1 to 52 weeks from the start date. A day on a weekend stays, moves to the Friday before or to the Monday after.
    Working days are Monday to Friday: Ledger has no calendar of public holidays.
 3. **A day is what was expected.** It is stored once it is at most 7 days ahead or something was said about it, with its
-   amount. An edit changes only days after today that have no arrival and no decision. No day before the income was
-   recorded is ever made. Reads store nothing.
+   amount. An edit changes only days after today that have no arrival and no decision. A changed schedule never expects
+   a salary again that a day already stands for: an open day still in its 3 days of waiting is replaced by the new day
+   of its period, and a period whose day has arrived, also early, or was decided gets no new day. The period is the
+   month, or for weeks at most half a rhythm. If the new day would already be past its days of waiting, the open day
+   stays, so that no salary is lost. No day before the income was recorded is ever made. Reads store nothing.
 4. **An arrival links a day to a booked incoming bank transaction.** The bank's fact is never changed. A day can have
-   several arrivals; a transaction belongs to at most one day.
+   several arrivals; a transaction belongs to at most one day. A transfer between the person's own accounts is refused,
+   with the reason.
 5. **Certain, so linked alone** (all of them): booked, incoming, still reported, not superseded, not an own transfer and
    not a refund; the income's account and currency; at most 3 days from the expected day; the amount equal (`exact`) or
    within 10 % (`about`); the payer the one known for this income (required for `about`; for `exact` only when one is
@@ -29,7 +33,7 @@ must be paid. Two salaries a month are common, from one payer or from two.
    time". Automation never touches a pair the person decided, nor a day they closed. The first link the person confirms
    teaches the payer.
 8. **Offers.** Ledger offers a regular income it sees. The offer is worked out when read; only a dismissal is stored.
-   Nothing is created without the person.
+   Nothing is created without the person. The search is bounded: the latest 200 payments of a payer, at most 4 offers.
 9. **A new grant**, `income:read` and `income:write`, for administrators only, like balances. An existing token with
    `commitments:read` does not begin to show salaries.
 
