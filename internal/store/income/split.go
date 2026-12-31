@@ -148,7 +148,7 @@ func (s *Store) CreateSplit(ctx context.Context, actor audit.Actor, f income.Spl
 			if err := setPart(ctx, tx, i.ID, n+1, f.Parts[n]); err != nil {
 				return err
 			}
-			if err := s.storeDays(ctx, tx, i, i.Since, i.Since, now); err != nil {
+			if err := s.storeDays(ctx, tx, i, nil, i.Since, i.Since, now); err != nil {
 				return err
 			}
 		}
@@ -195,7 +195,7 @@ func (s *Store) UpdateSplit(ctx context.Context, actor audit.Actor, id string, e
 			if p.IncomeID == "" {
 				if i, err = s.insert(ctx, tx, terms[n], id, now); err == nil {
 					// The salary was there before: like every change, from tomorrow on.
-					err = s.storeDays(ctx, tx, i, shift(today, 1), today, now)
+					err = s.storeDays(ctx, tx, i, nil, shift(today, 1), today, now)
 				}
 			} else {
 				was := incomes[p.IncomeID]
@@ -227,7 +227,11 @@ func (s *Store) UpdateSplit(ctx context.Context, actor audit.Actor, id string, e
 // endPart ends an income the salary no longer has with the last day it was
 // expected on through today, so that nothing more is expected of it.
 func (s *Store) endPart(ctx context.Context, tx *sql.Tx, i income.Income, today calendar.Date, now time.Time) error {
-	if err := s.storeDays(ctx, tx, i, shift(i.Since, 1), today, now); err != nil {
+	stored, err := s.storedDays(ctx, tx, i.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.storeDays(ctx, tx, i, stored, shift(i.Since, 1), today, now); err != nil {
 		return err
 	}
 	var last sql.Null[sqlvalue.Date]
@@ -245,7 +249,7 @@ func (s *Store) endPart(ctx context.Context, tx *sql.Tx, i income.Income, today 
 	if f.End.Before(f.Start) {
 		f.Start = f.End
 	}
-	_, err := s.change(ctx, tx, i, i.Version, f, today, now)
+	_, err = s.change(ctx, tx, i, i.Version, f, today, now)
 	return err
 }
 

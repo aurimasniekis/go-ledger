@@ -142,7 +142,7 @@ func (s Service) Build(ctx context.Context, r Request) (Estimate, error) {
 	if err != nil {
 		return Estimate{}, err
 	}
-	starts, err := s.starts(ctx, o, today)
+	starts, ahead, err := s.starts(ctx, o, today, until)
 	if err != nil {
 		return Estimate{}, err
 	}
@@ -151,7 +151,7 @@ func (s Service) Build(ctx context.Context, r Request) (Estimate, error) {
 	in := map[money.Currency]*Input{}
 	of := func(c money.Currency) *Input {
 		if in[c] == nil {
-			in[c] = &Input{Currency: c, Start: starts[c], Incomes: []Income{}}
+			in[c] = &Input{Currency: c, Start: starts[c], Ahead: ahead[c], Incomes: []Income{}}
 		}
 		return in[c]
 	}
@@ -212,11 +212,16 @@ func (e *Estimate) hide() {
 	e.BalancesShown, e.Accounts, e.Converted, e.Checked = false, nil, nil, nil
 	for n := range e.Lines {
 		l := &e.Lines[n]
-		l.Start, l.End, l.Lowest, l.PaymentsFirst = nil, nil, nil, nil
+		l.Start, l.End, l.Lowest, l.PaymentsFirst, l.Ahead = nil, nil, nil, nil, Ahead{}
+		// A day there only for what the bank booked says that it did.
+		l.Days = slices.DeleteFunc(l.Days, func(d Day) bool {
+			return d.Income.Sign() == 0 && d.Payments.Sign() == 0 && d.Date != e.AsOf && d.Date != e.Until
+		})
 		for i := range l.Days {
-			l.Days[i].End = nil
+			l.Days[i].End, l.Days[i].Ahead = nil, Ahead{}
 		}
 		for i := range l.Stretches {
+			l.Stretches[i].Ahead = Ahead{}
 			l.Stretches[i].After, l.Stretches[i].InBank, l.Stretches[i].Lowest = nil, nil, nil
 		}
 	}
@@ -250,8 +255,10 @@ func accountOf(o outlook.Outlook, d income.Day, snap income.Snapshot) Account {
 
 // starts works out where each currency with a counted balance stands today.
 // Every booked transaction after its own account's balance date counts, own
-// transfers included, so that one rule covers a salary, a rent and groceries.
-func (s Service) starts(ctx context.Context, o outlook.Outlook, today calendar.Date) (map[money.Currency]*Start, error) {
+// transfers included, so that one rule covers a salary, a rent and groceries. A
+// bank also books with a date that is still to come (the next working day):
+// those until the last day are returned apart, for their own dates.
+func (s Service) starts(ctx context.Context, o outlook.Outlook, today, until calendar.Date) (map[money.Currency]*Start, map[money.Currency][]Booking, error) {
 	type held struct {
 		account  banking.AccountID
 		currency money.Currency
@@ -286,15 +293,20 @@ func (s Service) starts(ctx context.Context, o outlook.Outlook, today calendar.D
 		}
 	}
 	if len(out) == 0 {
-		return out, nil
+		return out, nil, nil
 	}
-	facts, err := s.Facts.Facts(ctx, oldest, today)
+	ahead := map[money.Currency][]Booking{}
+	facts, err := s.Facts.Facts(ctx, oldest, until)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, r := range facts.Rows {
 		since, ok := asOf[held{r.AccountID, r.Amount.Currency()}]
-		if !ok || r.Status != banking.StatusBooked || r.NoLongerReported || r.Superseded || !r.Date.After(since) || r.Date.After(today) {
+		if !ok || r.Status != banking.StatusBooked || r.NoLongerReported || r.Superseded || !r.Date.After(since) || r.Date.After(until) {
+			continue
+		}
+		if r.Date.After(today) {
+			ahead[r.Amount.Currency()] = append(ahead[r.Amount.Currency()], Booking{Date: r.Date, Amount: r.Amount})
 			continue
 		}
 		st := out[r.Amount.Currency()]
@@ -315,7 +327,7 @@ func (s Service) starts(ctx context.Context, o outlook.Outlook, today calendar.D
 			}
 		}
 	}
-	return out, nil
+	return out, ahead, nil
 }
 
 // convert adds up the ends of the days, each currency at the outlook's rate.
@@ -339,7 +351,7 @@ func convert(lines []Line, o outlook.Converted) *Converted {
 		}
 		at := t.start
 		for _, d := range l.Days {
-			at = sub(add(at, d.Income), d.Payments)
+			at = d.after(at)
 			end := at
 			d.End = &end
 			t.days = append(t.days, d)

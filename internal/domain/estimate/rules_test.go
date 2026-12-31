@@ -195,6 +195,13 @@ func TestEquations(t *testing.T) {
 		}
 		zero := eur(t, "0.00")
 		in, out, dayIn, dayOut, owed := zero, zero, zero, zero, zero
+		// Booked for a day after today: apart from income and payments.
+		booked, dayAhead, stretchAhead := zero, zero, zero
+		for _, f := range s.facts {
+			if f.Date.After(today) {
+				booked = add(booked, f.Amount)
+			}
+		}
 		seen := map[string]int{}
 		next := today
 		for _, st := range l.Stretches {
@@ -202,7 +209,7 @@ func TestEquations(t *testing.T) {
 				t.Fatalf("case %d: a gap before %s", n, st.From)
 			}
 			next, _ = st.To.AddDays(1)
-			in, out = total(in, st.Income), total(out, st.Payments)
+			in, out, stretchAhead = total(in, st.Income), total(out, st.Payments), st.Ahead.to(stretchAhead)
 			items := zero
 			for _, p := range st.Items {
 				seen[p.OccurrenceID]++
@@ -216,7 +223,7 @@ func TestEquations(t *testing.T) {
 			seen[p.OccurrenceID]++
 		}
 		for _, d := range l.Days {
-			dayIn, dayOut = total(dayIn, d.Income), total(dayOut, d.Payments)
+			dayIn, dayOut, dayAhead = total(dayIn, d.Income), total(dayOut, d.Payments), d.Ahead.to(dayAhead)
 		}
 		for _, row := range s.rows {
 			principal, fees := outlook.Owed(row)
@@ -225,11 +232,31 @@ func TestEquations(t *testing.T) {
 				t.Fatalf("case %d: %s is in %d places", n, row.CommitmentName, seen[row.Occurrence.ID])
 			}
 		}
-		end := sub(add(l.Start.Amount(), l.Income), l.Payments)
+		end := l.Ahead.to(sub(add(l.Start.Amount(), l.Income), l.Payments))
 		last := l.Stretches[len(l.Stretches)-1]
-		if !in.Equal(l.Income) || !out.Equal(l.Payments) || !dayIn.Equal(l.Income) || !dayOut.Equal(l.Payments) ||
+		if !l.Ahead.to(zero).Equal(booked) || !dayAhead.Equal(booked) || !stretchAhead.Equal(booked) || !in.Equal(l.Income) || !out.Equal(l.Payments) || !dayIn.Equal(l.Income) || !dayOut.Equal(l.Payments) ||
 			!total(l.Payments, l.LaterTotal).Equal(owed) || !end.Equal(l.End.Amount) || !last.After.Equal(end) || last.To != date(t, until) {
 			t.Fatalf("case %d does not add up: %s\n%s", n, days(l), table(l))
 		}
+	}
+}
+
+// What the bank booked with a date after today counts on that date: the
+// arrival and the match have closed the income and the commitment already.
+func TestBookedAhead(t *testing.T) {
+	s := newScene(t, "2027-01-15").balance("2250.40", "EUR", "2027-01-15").salary("Salary", "2027-01-18", "1000.00", income.Exact).
+		arrived("Salary", "2027-01-18", "1000.00").booked("2027-01-18", "1000.00").booked("2027-01-19", "-800.00").booked("2027-02-01", "-5.00")
+	e := s.estimate("2027-01-31")
+	l := line(t, e, "EUR")
+	same(t, "days", days(l), "15 2250.40, 18 3250.40, 19 2450.40, 31 2450.40")
+	same(t, "apart", fmt.Sprint(sum(l.Ahead.In), " ", sum(l.Ahead.Out), " ", l.Income.Amount(), " ", l.Payments.Amount()), "1000.00 800.00 0.00 0.00")
+	same(t, "stretch", table(l), "15-31  | 0.00 0.00 2450.40 | bank - | low 2250.40 01-15")
+	// In and out on one day: the other order is lower.
+	s.booked("2027-01-18", "-2400.00")
+	same(t, "payments first", point(line(t, s.estimate("2027-01-31"), "EUR").PaymentsFirst), "-149.60 01-18")
+	// Without balances nothing says that the bank booked something.
+	hidden := line(t, s.request(Request{Until: date(t, "2027-01-31")}), "EUR")
+	if hidden.Ahead.In != nil || len(hidden.Days) != 2 || hidden.Days[0].Ahead.In != nil || hidden.Stretches[0].Ahead.Out != nil {
+		t.Errorf("shown without balances: %+v", hidden)
 	}
 }

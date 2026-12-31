@@ -1,9 +1,12 @@
 package income
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
@@ -363,7 +366,11 @@ func TestOffers(t *testing.T) {
 	today := date(t, "2027-01-11")
 	show := func(txns []Transaction) string {
 		var out []string
-		for _, o := range Find(txns, today) {
+		found, err := Find(t.Context(), txns, today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range found {
 			s := o.Draft.Schedule
 			out = append(out, fmt.Sprintf("%s %s %d %d %s %s %s x%d next %s", o.PayerName, s.Kind, s.Every, s.Day, s.Weekend, o.Draft.Amount.Amount(), o.Draft.Kind, len(o.Payments), o.Next.Expected))
 			if !ValidKey(o.Key) || len(o.Draft.Validate()) != 0 {
@@ -402,5 +409,33 @@ func TestOffers(t *testing.T) {
 	a, b := "00112233445566778899aabb-m1-31", "00112233445566778899aabb-m1-2"
 	if !SameSeries(a, b) || SameSeries(a, "00112233445566778899aabb-m1-15") || SameSeries(a, "00112233445566778899aabb-w1-2") || ValidKey("x") {
 		t.Error("the same series of two keys")
+	}
+}
+
+// The search is bounded and stops with its caller: these took from half a
+// minute to minutes.
+func TestOffersAreFoundInTime(t *testing.T) {
+	today := date(t, "2027-01-11")
+	every := func(days, n int) []Transaction {
+		var out []string
+		for i := range n {
+			// No two amounts are the same.
+			out = append(out, fmt.Sprintf("%s %d.%02d", shift(today, -days*(n-1-i)), 20+i%5, (i*37)%100))
+		}
+		return series(t, acme, out...)
+	}
+	for name, txns := range map[string][]Transaction{"150 weekly": every(7, 150), "350 small ones": every(3, 350), "400 daily": every(1, 400)} {
+		began := time.Now()
+		found, err := Find(t.Context(), txns, today)
+		if took := time.Since(began); err != nil || took > 10*time.Second || len(found) == 0 || len(found) > maxOffers {
+			t.Errorf("%s: %d offers in %s, %v", name, len(found), took, err)
+		} else {
+			t.Logf("%s: %d offers in %s", name, len(found), took)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Find(ctx, every(7, 150), today); !errors.Is(err, context.Canceled) {
+		t.Errorf("after the caller left: %v", err)
 	}
 }

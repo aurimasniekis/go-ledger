@@ -159,7 +159,11 @@ func TestCombineOffers(t *testing.T) {
 	twice := []string{"2026-10-15 1000.00", "2026-10-30 1500.00", "2026-11-13 1000.00", "2026-11-30 1500.00", "2026-12-15 1000.00", "2026-12-31 1500.00"}
 	show := func(txns []Transaction) string {
 		var out []string
-		for _, o := range Combine(Find(txns, today)) {
+		found, err := Find(t.Context(), txns, today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range Combine(found) {
 			if !ValidKey(o.Key) {
 				t.Errorf("key %s", o.Key)
 			}

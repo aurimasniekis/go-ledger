@@ -458,3 +458,44 @@ func TestChoices(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The job works out its links before it writes them: by then the person may
+// have linked something to the day.
+func TestTheJobLeavesALinkedDayAlone(t *testing.T) {
+	e := newEnv(t)
+	i := e.create(e.fields(12, "1000.00"))
+	twelve := date("2027-01-12")
+	whole, part := e.tx("1", "2027-01-12", "1000.00", "EUR", banking.StatusBooked), e.tx("2", "2027-01-12", "600.00", "EUR", banking.StatusBooked)
+	link := []income.Link{{IncomeID: i.ID, Scheduled: twelve, TransactionID: whole}}
+	e.must(e.s.SetArrival(e.ctx, alice, i.ID, twelve, e.version(i.ID, "2027-01-12"), part, income.Confirmed, ""))
+	if n, err := e.s.LinkCertain(e.ctx, link); err != nil || n != 0 {
+		t.Errorf("linked %d, %v", n, err)
+	}
+	e.want("only the person's", "01-12 1000.00 [confirmed user 600.00 01-12 counts=true]")
+	// A link that no longer counts does not keep the day from its salary.
+	e.must(e.exec("UPDATE bank_transactions SET no_longer_reported_at = '2027-01-12T09:00:00.000000000Z' WHERE id = ?", part))
+	if n, err := e.s.LinkCertain(e.ctx, link); err != nil || n != 1 {
+		t.Errorf("after the part was withdrawn: linked %d, %v", n, err)
+	}
+}
+
+// What the person refused stays refused when the day moves.
+func TestARefusalMovesWithTheDay(t *testing.T) {
+	e := newEnv(t)
+	i := e.create(e.fields(12, "1000.00"))
+	no := e.tx("1", "2027-01-12", "1000.00", "EUR", banking.StatusBooked)
+	e.now = time.Date(2027, 1, 13, 9, 0, 0, 0, time.UTC)
+	e.must(e.s.SetArrival(e.ctx, alice, i.ID, date("2027-01-12"), e.version(i.ID, "2027-01-12"), no, income.Rejected, ""))
+	f := i.Fields
+	f.Schedule.Day = 14
+	i, err := e.s.Update(e.ctx, alice, i.ID, i.Version, f)
+	e.must(err)
+	e.want("moved", "01-14 1000.00 [rejected user 1000.00 01-12 counts=false]")
+	if n, err := e.s.LinkCertain(e.ctx, []income.Link{{IncomeID: i.ID, Scheduled: date("2027-01-14"), TransactionID: no}}); err != nil || n != 0 {
+		t.Errorf("a refused payment was linked: %d %v", n, err)
+	}
+	f.Schedule.Day = 28
+	_, err = e.s.Update(e.ctx, alice, i.ID, i.Version, f)
+	e.must(err)
+	e.want("moved far", "01-28 1000.00 [rejected user 1000.00 01-12 counts=false]")
+}

@@ -265,6 +265,8 @@ func incomeError(err error) error {
 		return Validation("account_id", income.ErrUnknownAccount.Error())
 	case errors.Is(err, income.ErrNotIncome):
 		return Validation("transaction_id", income.ErrNotIncome.Error())
+	case errors.Is(err, income.ErrOwnTransfer):
+		return Validation("transaction_id", income.ErrOwnTransfer.Error())
 	case errors.Is(err, income.ErrLinkedElsewhere):
 		return Conflict(income.ErrLinkedElsewhere.Error())
 	case errors.Is(err, income.ErrPart):

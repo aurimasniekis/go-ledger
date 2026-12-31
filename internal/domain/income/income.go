@@ -116,6 +116,8 @@ type Income struct {
 	// day of the last change. Every earlier day is stored, so an edit never
 	// rewrites what was expected.
 	Since calendar.Date
+	// Recorded is the day it was entered: no day before it is ever made.
+	Recorded calendar.Date
 	// Split is its place in a salary paid in parts, nil when it is none of one.
 	Split     *PartOf
 	Version   int64
@@ -193,8 +195,9 @@ type Day struct {
 	StartsStretch bool
 	// Split is the place of the income in a salary paid in parts, or nil.
 	Split *PartOf
-	// Version is 0 while the day is not stored.
+	// Version is 0 while the day is not stored; Made is the day it was stored.
 	Version int64
+	Made    calendar.Date
 }
 
 // Question is a transaction that may be a day's income.
@@ -336,6 +339,8 @@ var (
 	ErrLinkedElsewhere = errors.New("the transaction is already linked to another day of expected income")
 	// ErrNotIncome: the transaction cannot be an income.
 	ErrNotIncome = errors.New("only a booked incoming transaction in the income's currency that the bank still reports can be linked")
+	// ErrOwnTransfer: the transaction moved the person's own money.
+	ErrOwnTransfer = errors.New("this is a transfer between your own accounts, so it is not an income: if that is wrong, mark the transaction as not an own transfer first")
 	// ErrUnknownAccount: the account does not exist.
 	ErrUnknownAccount = errors.New("no such account")
 	// ErrUnknownIncome: a choice names an income that does not exist.
