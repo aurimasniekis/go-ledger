@@ -22,8 +22,9 @@ export function estimateLead(e: Estimate | undefined, reporting?: string | null)
   return withIncome.find((c) => c.currency === reporting) ?? withIncome[0]
 }
 
-const toOutlook = (
-  <Link to="/outlook" className={cardLinkClass}>
+/** The Outlook with the same last day, so that both read the same. */
+const toOutlook = (e?: Estimate) => (
+  <Link to="/outlook" search={e && e.until.slice(0, 7) !== e.as_of.slice(0, 7) ? { through: e.until.slice(0, 7) } : {}} className={cardLinkClass}>
     Outlook
     <ChevronRight aria-hidden className="size-3.5" />
   </Link>
@@ -31,7 +32,7 @@ const toOutlook = (
 
 function Waiting({ query, title, className }: { query: UseQueryResult<Estimate>; title: string; className?: string }) {
   return (
-    <Section title={title} action={toOutlook} className={className}>
+    <Section title={title} action={toOutlook()} className={className}>
       {query.isError ? (
         <FailedState bare title="Estimate not loaded" error={query.error} onRetry={() => void query.refetch()} />
       ) : (
@@ -67,7 +68,7 @@ function GoesOn({ e, c, className }: { e: Estimate; c: EstimateCurrency; classNa
           </span>
         </>
       }
-      action={toOutlook}
+      action={toOutlook(e)}
       className={className}
     >
       <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-[11rem_minmax(0,1fr)]" data-testid="home-estimate">
@@ -129,7 +130,7 @@ export function SalariesCard({ query, reporting, className }: { query: UseQueryR
   const next = [...waiting, ...countedIncomes(c).filter((i) => !waiting.includes(i)).sort((a, b) => (a.counts_on! < b.counts_on! ? -1 : 1))].slice(0, 2)
   const more = e.currencies.filter((x) => x !== c && x.incomes.length > 0).length
   return (
-    <Section title="From salary to salary" action={toOutlook} className={className} bodyClassName="space-y-4">
+    <Section title="From salary to salary" action={toOutlook(e)} className={className} bodyClassName="space-y-4">
       <div>
         <h3 className="mb-2 text-label font-semibold tracking-wider text-muted-foreground uppercase">Next income</h3>
         {next.length === 0 ? (

@@ -31,7 +31,7 @@ import { CommitmentsCard } from './commitments-card'
 import { OutlookCard } from './outlook-card'
 import { GoesOnCard, SalariesCard } from './estimate-cards'
 import { useEstimate } from '@/features/estimate/api'
-import { monthEnd } from '@/features/estimate/model'
+import { estimateMonth, monthEnd } from '@/features/estimate/model'
 import { cn } from '@/lib/utils'
 import { LatestTransactions } from './latest-transactions'
 import { SavingsTile } from './savings-tile'
@@ -90,9 +90,8 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
     seenRuns.current = runs
   }, [runs, qc])
   const outlook = useOutlook(undefined, undefined, undefined, canCommitments)
-  // The same days as the Outlook opens with, so both read the same (ADR-0127).
   const canEstimate = canCommitments && holds(grants, 'income:read')
-  const estimate = useEstimate(monthEnd(month), undefined, canEstimate)
+  const estimate = useEstimate(monthEnd(estimateMonth(today)), undefined, canEstimate)
   // Without a recorded income Home is what it was.
   const estimated = canEstimate && (estimate.data ? estimate.data.currencies.some((c) => c.incomes.length > 0) : true)
   const goesOn = estimated && canBank && (estimate.data?.balances_shown ?? true)

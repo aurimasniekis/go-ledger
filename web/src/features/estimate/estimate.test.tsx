@@ -2,9 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { admin, installApi, none, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
-import { estimate, estimateCurrency, estimateIncome, estimateOutlook, eur, INCOME_GRANTS, NOTICE, outlookItems, payment, salaryB, TODAY } from './fixtures'
+import { estimate, estimateCurrency, estimateIncome, estimateOutlook, eur, income, INCOME_GRANTS, NOTICE, outlookItems, payment, salaryB, TODAY } from './fixtures'
 import { moves } from './paid-from'
-import { rangeStart, stretchName } from './model'
+import { estimateMonth, rangeStart, stretchName } from './model'
 import type { Estimate, PaidFrom } from './types'
 
 // The notice's swipe asks the element about its pointer, which jsdom does not know.
@@ -119,6 +119,19 @@ describe('the estimate on the outlook', () => {
     expect(screen.getByTestId('sum-overdue')).toHaveTextContent('30.00 EUR')
   })
 
+  it('keeps the estimate when a recorded income does not come before the last day shown', async () => {
+    const none = { ...estimateCurrency(), incomes: [], income: eur('0.00') }
+    const routesOf = (items: unknown[]) => routes({ 'GET /api/v1/estimate': ok(estimate(none)), 'GET /api/v1/expected-incomes': ok({ items, next_cursor: null }) })
+    installApi(routesOf([income()]))
+    const { unmount } = renderApp('/outlook')
+    expect(await screen.findByTestId('sum-income')).toHaveTextContent('None is counted until 31 Jan')
+    unmount()
+    installApi(routesOf([]))
+    renderApp('/outlook')
+    expect(await screen.findByText('See the days ahead')).toBeInTheDocument()
+    expect(screen.queryByTestId('sum-income')).toBeNull()
+  })
+
   it('estimates nothing for a bucket, which has no balance of its own to go on from', async () => {
     const calls = installApi(routes({ 'GET /api/v1/outlook': ok({ ...estimateOutlook(), slice: { bucket: { id: '01JD3Y4C8V9M2Q7W5R6T0XZB01', name: 'Home', archived: false }, commitment_count: 6, account_count: 1, note: '' } }) }))
     renderApp('/outlook?bucket=01JD3Y4C8V9M2Q7W5R6T0XZB01')
@@ -141,6 +154,10 @@ describe('names of stretches', () => {
   it('carries the date when one payer has more than one salary in the window', () => {
     expect(stretchName([s('Salary A', '2027-01-15')], undefined, '2027-01-31', TODAY)).toBe('From Salary A')
     expect(stretchName([s('Salary A', '2027-01-15', true)], undefined, '2027-01-31', TODAY)).toBe('From Salary A, 15 Jan')
+  })
+  it('looks into the next month in the last week of this one', () => {
+    expect(estimateMonth('2027-01-24')).toBe('2027-01')
+    expect(estimateMonth('2027-01-25')).toBe('2027-02')
   })
   it('names a month once', () => expect(rangeStart('2027-01-01', '2027-01-14', TODAY)).toBe('1'))
 })

@@ -69,17 +69,17 @@ const FACT = 'text-xs text-muted-foreground'
 function Row({ date, icon, name, facts, figure, state, children }: { date: string; icon: ReactNode; name: ReactNode; facts: ReactNode; figure: ReactNode; state: ReactNode; children?: ReactNode }) {
   return (
     <li className={ROW}>
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-3 @max-[10rem]:flex-wrap">
         <div className="pt-0.5">
           <DayBlock date={date} />
         </div>
         <span className="@max-[34rem]:hidden">{icon}</span>
-        <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1 @max-[10rem]:min-w-full">
           <div className="min-w-[min(8rem,100%)] flex-1">
             {name}
             {facts}
           </div>
-          <div className="ml-auto flex max-w-full flex-col items-end gap-1">
+          <div data-row-figure className="ml-auto flex max-w-full flex-col items-end gap-1">
             {figure}
             {state}
           </div>

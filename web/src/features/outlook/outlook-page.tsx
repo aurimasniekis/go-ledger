@@ -32,8 +32,12 @@ import { useEstimate, useOutlookItems } from '@/features/estimate/api'
 import { Comparison, EstimateView, type CurrencyWords } from '@/features/estimate/estimate-view'
 import { MadeOf, type ListProps } from '@/features/estimate/made-of'
 import { monthEnd } from '@/features/estimate/model'
+import { useIncomes } from '@/features/income/api'
 import { sliceBucket, useOutlook } from './api'
 import type { ExchangeRate, FreshnessState, Outlook, OutlookAccount, OutlookConverted, OutlookCurrency } from './types'
+
+/** Tailwind's xl (80rem): from here one currency's card and the accounts it counts sit side by side. */
+const WIDE = '(min-width: 80rem)'
 
 /** The staleness threshold as people say it: "24 h", "90 min", "3 days". */
 function durationLabel(seconds: number): string {
@@ -162,10 +166,14 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
   const month = through ?? me.data?.reporting?.today?.slice(0, 7)
   const estimate = useEstimate(month && monthEnd(month), currency, canEstimate && !!month)
   const items = useOutlookItems(month, bucket, !!month && holds(grants, 'commitments:read'))
-  // Without a recorded income the page reads as the comparison alone: there is nothing to estimate from.
-  const estimated = canEstimate && estimate.data?.currencies.some((c) => c.incomes.length > 0) ? estimate.data : undefined
-  // Both answers together, so that the page is not drawn once without the estimate and once with it.
-  const waiting = canEstimate && estimate.isPending && estimate.fetchStatus !== 'paused' && !estimate.data
+  // Without a recorded income the page reads as the comparison alone: there is nothing to estimate from. That none comes
+  // before the last day shown is another thing, so then the recorded ones are asked for.
+  const inWindow = !!estimate.data?.currencies.some((c) => c.incomes.length > 0)
+  const recorded = useIncomes(canEstimate && !!estimate.data && !inWindow)
+  const expects = inWindow || !!recorded.data?.some((i) => !i.end_date || i.end_date >= estimate.data!.as_of)
+  const estimated = canEstimate && expects ? estimate.data : undefined
+  // All answers together, so that the page is not drawn once without the estimate and once with it.
+  const waiting = [estimate, recorded].some((x) => x.isPending && x.fetchStatus === 'fetching')
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000)
@@ -208,6 +216,8 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
     }
   }
 
+  const wide = useMediaQuery(WIDE)
+  const beside = wide && !!data && !estimated && data.currencies.length === 1 && data.balances.shown && data.accounts.length > 0
   const firstMonth = data?.as_of.slice(0, 7)
   const quick = firstMonth ? ([[firstMonth, 'End of ' + monthLabel(firstMonth).split(' ')[0]], [shiftMonth(firstMonth, 1), 'End of ' + monthLabel(shiftMonth(firstMonth, 1)).split(' ')[0]], [shiftMonth(firstMonth, 2), 'Three months']] as const) : []
   const actions = (
@@ -339,8 +349,16 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
                     </FailedState>
                   </Section>
                 )}
-                <Currencies data={data} sliceName={slice?.bucket.name} reporting={reporting} items={items} words={words(data)} />
-                {canEstimate && !estimate.isError && <AddIncome canWrite={holds(grants, 'income:write')} />}
+                {beside ? (
+                  // One currency on a wide screen: its card and the accounts it counts side by side.
+                  <div className="grid grid-cols-2 items-start gap-4">
+                    <Currencies data={data} sliceName={slice?.bucket.name} reporting={reporting} items={items} words={words(data)} />
+                    <Accounts data={data} sliceName={slice?.bucket.name} compact />
+                  </div>
+                ) : (
+                  <Currencies data={data} sliceName={slice?.bucket.name} reporting={reporting} items={items} words={words(data)} />
+                )}
+                {canEstimate && recorded.isSuccess && <AddIncome canWrite={holds(grants, 'income:write')} />}
               </>
             )}
             {/* Under the cards, so the first card's three rows fit on a phone's first screen. */}
@@ -348,7 +366,7 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
             {data.converted && convertedRelevant(data.converted) && (
               <Converted c={data.converted} accounts={data.accounts} hasLine={data.currencies.some((l) => l.currency === data.converted?.currency)} balancesShown={data.balances.shown} staleAfter={data.balances.stale_after_seconds} canSeeRates={canSeeRates} />
             )}
-            <Accounts data={data} sliceName={slice?.bucket.name} />
+            {!beside && <Accounts data={data} sliceName={slice?.bucket.name} />}
             <About data={data} description={estimated && <Description data={data} dataUpdatedAt={q.dataUpdatedAt} now={now} />} />
           </>
         )}
@@ -747,7 +765,7 @@ function AccountFreshness({ a, bank, wrap = false }: { a: OutlookAccount; bank: 
  * correction beside the bank's type), the two clocks, the balances as the bank reported them and whether the balance
  * above counts it, with the reason when not. A table from lg, one row per account below it.
  */
-function Accounts({ data, sliceName }: { data: Outlook; sliceName?: string }) {
+function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceName?: string; /** Beside a currency's card, where the table has no room. */ compact?: boolean }) {
   const desktop = useMediaQuery(DESKTOP)
   const bank = useApplicationOff()
   if (!data.balances.shown) return null
@@ -760,7 +778,7 @@ function Accounts({ data, sliceName }: { data: Outlook; sliceName?: string }) {
     <Section title={title} count={n > 0 ? counted : undefined} flush={n > 0} bodyClassName={n > 0 ? 'pb-2' : undefined}>
       {n === 0 ? (
         <p className="text-small text-muted-foreground">{sliceName ? 'No bank account is in this bucket, so no balance is compared in this slice.' : 'No bank account is connected, so no balance is compared.'}</p>
-      ) : desktop ? (
+      ) : desktop && !compact ? (
         <SideScroll label={title} cue="Scroll sideways for every column" className="focus-visible:-outline-offset-2" cueClassName="px-5">
           <table className="w-full text-left text-small">
             <thead className="border-y border-border">

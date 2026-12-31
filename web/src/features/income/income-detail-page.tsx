@@ -226,7 +226,7 @@ function Pressing({ day: d, income: i, estimate: c, today, canWrite, onOpen }: {
   const month = monthName(d.expected_date)
   const search = (e: { currentTarget: HTMLElement }) => onOpen({ what: 'which', day: d, search: true, trigger: e.currentTarget })
   const expected = (
-    <Chip icon={CalendarDays}>
+    <Chip icon={CalendarDays} className="h-auto min-h-6 flex-wrap">
       Expected <DateText value={d.expected_date} />
     </Chip>
   )
@@ -539,10 +539,10 @@ function EachTime({ days, income: i, today, canWrite, onOpen }: { days: IncomeDa
           {shown.map((d) => {
             const came = d.arrivals.filter((a) => a.state === 'confirmed')
             return (
-              <li key={d.scheduled_date} data-day={d.scheduled_date} className="border-t border-border px-4 py-3 sm:px-5">
-                <div className="flex items-start gap-3 sm:items-center">
+              <li key={d.scheduled_date} data-day={d.scheduled_date} className="@container border-t border-border px-4 py-3 sm:px-5">
+                <div className="flex items-start gap-3 @max-[14rem]:flex-wrap sm:items-center">
                   <DayBlock date={d.expected_date} />
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+                  <div className="flex min-w-0 flex-1 flex-wrap @max-[14rem]:min-w-full items-center gap-x-4 gap-y-1">
                     <div className="min-w-[min(9rem,100%)] flex-1">
                       <p className="text-small font-semibold">{headline(d)}</p>
                       <p className="text-xs text-muted-foreground">
@@ -565,10 +565,10 @@ function EachTime({ days, income: i, today, canWrite, onOpen }: { days: IncomeDa
                       </span>
                     </span>
                   </div>
-                  <ActionsMenu id={'income-day-' + d.scheduled_date} name={d.name + ', ' + d.expected_date} actions={actionsOf(d)} className="-my-2 max-sm:-mr-2" />
+                  <ActionsMenu id={'income-day-' + d.scheduled_date} name={d.name + ', ' + d.expected_date} actions={actionsOf(d)} className="-my-2 max-sm:-mr-2 @max-[14rem]:my-0 @max-[14rem]:ml-auto" />
                 </div>
                 {came.length > 1 && (
-                  <ul className="mt-1.5 ml-12 space-y-1">
+                  <ul className="mt-1.5 ml-12 space-y-1 @max-[14rem]:ml-0">
                     {came.map((a, n) => (
                       <li key={a.transaction_id ?? n} className="text-xs text-muted-foreground">
                         <Arrival a={a} part undo={undo(d)} busy={!online || answer.isPending} />

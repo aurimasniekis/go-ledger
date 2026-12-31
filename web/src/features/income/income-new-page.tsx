@@ -63,13 +63,13 @@ function Look({ v, today, accountName }: { v: IncomeValues; today: string; accou
       ) : (
         <ul data-testid="next-times" className="divide-y divide-border">
           {times.map((t) => (
-            <li key={t.scheduled} className="flex items-center gap-3 py-2">
+            <li key={t.scheduled} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
               <DayBlock date={t.expected} />
-              <span className="min-w-0 flex-1 text-small">
+              <span className="min-w-[min(6rem,100%)] flex-1 text-small">
                 {weekdayName(t.expected)}
                 {movedBecause(s, t) && <span className="block text-xs text-muted-foreground">{movedBecause(s, t)}</span>}
               </span>
-              <span className="text-right text-small">
+              <span className="ml-auto text-right text-small">
                 {v.amount_kind === 'about' && <About />}
                 <Money amount={v.amount} currency={v.currency} />
               </span>

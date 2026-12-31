@@ -241,10 +241,9 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await expect(page.getByRole('heading', { level: 1, name: 'Outlook' })).toBeVisible()
     await expect(card.getByTestId('outlook-balance-meta-EUR')).toContainText('bank date ' + d.day(1))
     await expect(card).toContainText(/1\s250\.40\sEUR/)
-    await expect(card.locator('dt[data-row="still-due"]')).toHaveText(/^Commitments still due through /)
-    await expect(card.locator('dt[data-row="still-due"] + dd')).toContainText('15.00 EUR')
-    await expect(value(card, 'Upcoming')).toContainText('15.00 EUR')
-    await expect(value(card, 'Overdue (past original due date)')).toContainText('0.00 EUR')
+    await expect(value(card, 'Commitments still due')).toContainText('15.00')
+    await expect(card.getByTestId('sum-upcoming')).toContainText('15.00 EUR')
+    await expect(card.getByTestId('sum-overdue')).toContainText('0.00 EUR')
     await expect(card.getByText('Balance minus commitments still due')).toBeVisible()
     await expect(card).toContainText(/1\s235\.40\sEUR/) // 1 250.40 balance minus 15.00 still due
     // 520.00 corrected rent + 20.00 hosting were recorded as paid after the balance's date.

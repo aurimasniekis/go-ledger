@@ -15,7 +15,7 @@ export const OldBankChip = ({ children = 'Bank, old' }: { children?: string }) =
   </Chip>
 )
 export const EstimateChip = ({ converted = false }: { converted?: boolean }) => (
-  <Chip icon={converted ? ArrowLeftRight : ChartSpline} className="border border-dashed border-foreground bg-surface text-foreground">
+  <Chip icon={converted ? ArrowLeftRight : ChartSpline} className={cn('border border-dashed border-foreground bg-surface text-foreground', converted && 'h-auto min-h-6 whitespace-normal')}>
     {converted ? 'Converted estimate' : 'Estimate'}
   </Chip>
 )

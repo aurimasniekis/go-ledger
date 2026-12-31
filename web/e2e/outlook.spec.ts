@@ -5,9 +5,9 @@ import { expect, test } from './fixtures'
 import { expectAmountsInside, expectChipOutlines, expectMoneyOrder, expectRowsInside } from './reflow'
 
 // The outlook (FX3, FX3c; redesigned in S7, spec v2 6.6) in a real browser against the embedded UI, with the API stubbed
-// in the browser: the caveat in the header, one card per currency with its three figures at equal weight (a computed-
-// style check), the two same-scale bars, the balance date and the note about payments recorded after it, the stale
-// notes, the overdue drill-down into the monthly view, the "Accounts counted" table with purposes and the reasons an
+// in the browser: the caveat in the header, one card per currency with its totals that open to the list
+// behind them, the balance date and the note about payments recorded after it, the stale
+// notes, the way from an overdue item to its month, the "Accounts counted" table with purposes and the reasons an
 // account is not counted, the converted section only when it converts something, the action row at 390 px, reflow at
 // 320 px and 200 % text, and axe in both themes. OUTLOOK_SHOTS_DIR, when set, receives the captures for the side-by-side.
 const now = '2026-11-21T10:00:00Z'
@@ -55,6 +55,20 @@ const outlook = {
 }
 type Body = typeof outlook
 
+// The items behind the totals (GET /outlook/items).
+const item = (id: string, name: string, due_date: string, state: string, amount: ReturnType<typeof eur>) => ({
+  occurrence_id: id, commitment_id: 'c-' + id, name, kind: 'service', due_date, state, planned_date: null, plan_missed: false, planned_fees: { ...amount, amount: '0.00' },
+  amount, paid: { ...amount, amount: '0.00' }, outstanding: amount, payments: [], last_payments: [], last_account: null,
+})
+const items = {
+  as_of: '2026-11-21', through: '2026-11',
+  totals: [{ currency: 'EUR', state: 'overdue', count: 3, amount: eur('335.00') }, { currency: 'EUR', state: 'upcoming', count: 1, amount: eur('1000.00') }, { currency: 'GBP', state: 'upcoming', count: 1, amount: gbp('25.00') }],
+  items: [
+    item('o1', 'Insurance', '2026-09-05', 'overdue', eur('100.00')), item('o2', 'Electricity', '2026-10-08', 'overdue', eur('135.00')), item('o3', 'Phone', '2026-10-20', 'overdue', eur('100.00')),
+    item('o4', 'Rent', '2026-11-28', 'upcoming', eur('1000.00')), item('o5', 'Storage room', '2026-11-25', 'upcoming', gbp('25.00')),
+  ],
+}
+
 // The EUR balance below zero (staff finding: an e2e fixture for the case), and EUR on its own.
 const below: Body = { ...outlook, currencies: outlook.currencies.map((l) => (l.currency === 'EUR' ? { ...l, balance: eur('-150.00'), balance_less_still_due: eur('-1485.00') } : l)) }
 const one: Body = { ...outlook, currencies: [outlook.currencies[0]!], accounts: outlook.accounts.filter((a) => a.currency === 'EUR'), converted: { ...outlook.converted, included: [outlook.converted.included[0]!] } }
@@ -91,6 +105,7 @@ async function stub(page: Page, data: Body = outlook) {
   await page.route('**/api/v1/attention', (r) =>
     r.fulfill(body({ as_of: '2026-11-21', matches: { suggested: 0, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
   await page.route('**/api/v1/outlook*', (r) => r.fulfill(body(data)))
+  await page.route('**/api/v1/outlook/items*', (r) => r.fulfill(body(items)))
   await page.route('**/api/v1/occurrences/summary*', (r) =>
     r.fulfill(body({ month: '2026-10', as_of: '2026-11-21', items: [], totals: [], freshness: { computed_at: now, occurrences_changed_at: null, bank: { available: false, note: '' } } })))
 }
@@ -128,6 +143,8 @@ async function axe(page: Page, label: string) {
   expect(results.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label + ': axe violations').toEqual([])
 }
 
+/** The figure of one line of the sum. */
+const figure = (scope: ReturnType<Page['getByTestId']>, id: string) => scope.getByTestId(id).locator('[data-amount="visual"]').first()
 const value = (scope: ReturnType<Page['getByTestId']>, label: string) => scope.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]')
 
 test.describe('1440x900', () => {
@@ -140,12 +157,12 @@ test.describe('1440x900', () => {
     await expect(header).toContainText(CAVEAT)
     await expect(header.getByTestId('outlook-window')).toHaveText('Everything still owed since your first commitment started (December 2025), through November 2026')
     const card = page.getByTestId('outlook-EUR')
-    await expect(value(card, 'Bank balance, day-to-day accounts').locator('[data-amount="visual"]')).toHaveText(/^3\s295\.38\sEUR$/)
+    await expect(figure(card, 'sum-now')).toHaveText(/^3\s295\.38\sEUR$/)
     await expect(card.getByTestId('outlook-balance-meta-EUR')).toContainText('2 accounts')
     await expect(card.getByTestId('outlook-balance-meta-EUR')).toContainText('oldest bank date 2026-10-31')
-    await expect(value(card, 'Commitments still due through November 2026').locator('[data-amount="visual"]')).toHaveText(/^1\s335\.00\sEUR$/)
-    await expect(value(card, 'Overdue (past original due date)').locator('[data-amount="visual"]')).toHaveText(/^335\.00\sEUR$/)
-    await expect(value(card, 'Upcoming').locator('[data-amount="visual"]')).toHaveText(/^1\s000\.00\sEUR$/)
+    await expect(figure(card, 'sum-overdue')).toHaveText(/^335\.00\sEUR$/)
+    await expect(figure(card, 'sum-upcoming')).toHaveText(/^1\s000\.00\sEUR$/)
+    await expect(value(card, 'Commitments still due').locator('[data-amount="visual"]')).toHaveText(/^1\s335\.00$/)
     await expect(card.locator('dt[data-row="difference"] + dd [data-amount="visual"]')).toHaveText(/^1\s960\.38\sEUR$/)
     await expect(page.getByTestId('outlook-after-EUR')).toHaveText(/^This difference may be too high\. 1 payment \(850\.00\sEUR.*\) recorded as paid after this balance's date is already off "still due" but may not be in the bank balance yet\. The balance is shown as the bank reported it\.$/)
     await expect(page.getByTestId('outlook-after-GBP')).toHaveCount(0)
@@ -160,41 +177,28 @@ test.describe('1440x900', () => {
     await expect(page.getByTestId('outlook-not-recorded')).toContainText('2 occurrences were due before the commitments they belong to were created')
     await expect(page.getByTestId('outlook-notice')).toContainText('does not tell you how much money is safe to spend')
     await shot(page, 'outlook-desktop', true)
-    await card.getByRole('link', { name: 'October 2026' }).click()
+    await card.getByTestId('sum-overdue').getByRole('button').click()
+    await expect(card.getByTestId('sum-overdue').getByTestId('together')).toContainText('3 items together')
+    await card.getByRole('link', { name: 'See October 2026' }).first().click()
     await expect(page).toHaveURL(/\/month\?month=2026-10$/)
   })
 
-  test('"Balance minus commitments still due" has the font size and weight of "Bank balance", and its figure the same size', async ({ page }) => {
+  test('each total opens by keyboard to the list behind it, which ends in the same total', async ({ page }) => {
     await stub(page)
     await open(page)
     const card = page.getByTestId('outlook-EUR')
-    const style = (el: ReturnType<Page['locator']>) => el.evaluate((e) => ({ size: getComputedStyle(e).fontSize, weight: getComputedStyle(e).fontWeight }))
-    const balance = card.getByText('Bank balance, day-to-day accounts', { exact: true })
-    const stillDue = card.getByText('Commitments still due through November 2026', { exact: true })
-    const difference = card.locator('dt[data-row="difference"]')
-    await expect(difference).toContainText('Balance minus commitments still due')
-    const [b, s, d] = await Promise.all([style(balance), style(stillDue), style(difference)])
-    expect(d, 'the difference label has the weight of the balance label').toEqual(b)
-    expect(s, 'the still-due label has the weight of the balance label').toEqual(b)
-    const figure = (row: string) => style(card.locator('dt[data-row="' + row + '"] + dd span.tabular-nums').first())
-    const [fb, fs, fd] = await Promise.all([figure('balance'), figure('still-due'), figure('difference')])
-    expect(fd, 'the difference figure is the size and weight of the balance figure').toEqual(fb)
-    expect(fs).toEqual(fb)
-  })
-
-  test('two bars on one scale, balance against still due, and no remainder bar', async ({ page }) => {
-    await stub(page)
-    await open(page)
-    const chart = page.getByTestId('outlook-EUR').locator('[data-chart="same-scale"]')
-    await expect(chart).toHaveAttribute('role', 'img')
-    await expect(chart.locator('[data-bar]')).toHaveCount(2)
-    const [balance, due] = (await Promise.all(['balance', 'still-due'].map((k) => chart.locator('[data-bar="' + k + '"]').evaluate((e) => e.getBoundingClientRect().width)))) as [number, number]
-    const track = await chart.locator('[data-bar="balance"]').evaluate((e) => e.parentElement!.clientWidth)
-    expect(balance).toBeCloseTo(track, 0)
-    // No track behind the fills: the lane right of the shorter bar has no colour of its own (ADR-0100 point 5).
-    for (const lane of await chart.locator('[data-lane]').all()) expect(await lane.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
-    // Same scale: 1 335.00 against 3 295.38.
-    expect(due / balance).toBeCloseTo(1335 / 3295.38, 2)
+    for (const [id, words, names] of [['sum-overdue', '3 items together', ['Insurance', 'Electricity', 'Phone']], ['sum-upcoming', '1 item together', ['Rent']]] as const) {
+      const line = card.getByTestId(id)
+      const head = line.getByRole('button').first()
+      const total = await figure(card, id).textContent()
+      await head.focus()
+      await page.keyboard.press('Enter')
+      await expect(head).toHaveAttribute('aria-expanded', 'true')
+      for (const name of names) await expect(line.getByRole('link', { name, exact: true })).toBeVisible()
+      await expect(line.getByTestId('together')).toContainText(words)
+      await expect(line.getByTestId('together').locator('[data-amount="visual"]')).toHaveText(total!)
+    }
+    await axe(page, '1440 open lists')
   })
 
   test('Accounts counted: purpose, your change beside the bank type, the two clocks and why an account is not counted', async ({ page }) => {
@@ -236,19 +240,12 @@ test.describe('1440x900', () => {
     await expect(page.getByRole('combobox', { name: 'Convert to' })).toHaveCount(0)
   })
 
-  test('a balance below zero draws no fill, says "below zero" in its empty track, and the label keeps to one line', async ({ page }) => {
+  test('a balance below zero keeps its sign in both places', async ({ page }) => {
     await stub(page, below)
     await open(page)
-    const chart = page.getByTestId('outlook-EUR').locator('[data-chart="same-scale"]')
-    await expect(chart.locator('[data-bar]')).toHaveCount(1)
-    await expect(chart.locator('[data-bar="still-due"]')).toHaveCount(1)
-    await expect(chart.locator('[data-empty="balance"]')).toHaveText('below zero')
-    await expect(chart).toHaveAttribute('aria-label', /^Bank balance −150\.00 and commitments still due 1\s335\.00 EUR, drawn on one scale$/)
-    for (const label of await chart.locator('span.whitespace-nowrap').all()) {
-      const lines = await label.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length })
-      expect(lines, 'the bar label is one line').toBe(1)
-    }
-    await expect(page.getByTestId('outlook-EUR').locator('dt[data-row="difference"] + dd [data-amount="visual"]')).toHaveText(/^−1\s485\.00\sEUR$/)
+    const card = page.getByTestId('outlook-EUR')
+    await expect(figure(card, 'sum-now')).toHaveText(/^−150\.00\sEUR$/)
+    await expect(card.locator('dt[data-row="difference"] + dd [data-amount="visual"]')).toHaveText(/^−1\s485\.00\sEUR$/)
   })
 
   test('one currency: the card and the accounts it counts side by side', async ({ page }) => {
@@ -277,36 +274,33 @@ test.describe('1440x900', () => {
 test.describe('390x844', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('the month choice stays on one row and nothing scrolls sideways', async ({ page }) => {
+  test('one choice of the last day, and nothing scrolls sideways', async ({ page }) => {
     await stub(page)
     await open(page)
-    const group = page.getByRole('group', { name: 'Commitments counted through' })
-    const boxes = await group.locator('button, select').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { mid: Math.round(r.top + r.height / 2), right: r.right } }))
-    expect(boxes.length).toBe(3)
-    expect(Math.max(...boxes.map((b) => b.mid)) - Math.min(...boxes.map((b) => b.mid)), '‹, the select and › share a row').toBeLessThanOrEqual(2)
-    await expect(page.getByRole('combobox', { name: 'Through' })).toHaveValue('2026-11')
+    await expect(page.getByRole('group', { name: 'Until' })).toBeHidden()
+    await expect(page.getByRole('combobox', { name: 'Until' })).toHaveValue('2026-11')
     await noSideways(page)
     // The accounts are a list of rows on a phone, each with its purpose and reason.
     await expect(page.getByTestId('account-a4')).toContainText("Not counted: this account's purpose does not count toward the balance.")
     await expect(page.getByRole('region', { name: /^Accounts counted/ }).getByRole('table')).toHaveCount(0)
   })
 
-  test("the first card's three rows are visible above the tab bar at first view", async ({ page }) => {
+  test("the first card's balance and what goes out are visible above the tab bar at first view", async ({ page }) => {
     await stub(page)
     await open(page)
     const tabTop = await page.evaluate(() => {
       const bar = [...document.querySelectorAll('nav')].find((n) => getComputedStyle(n).position === 'fixed' && n.getBoundingClientRect().bottom >= window.innerHeight - 1)
       return bar ? bar.getBoundingClientRect().top : window.innerHeight
     })
-    const row = await page.getByTestId('outlook-EUR').locator('dt[data-row="difference"] + dd').boundingBox()
-    expect(row!.y + row!.height, 'the difference figure ends above the tab bar').toBeLessThanOrEqual(tabTop)
+    const row = await page.getByTestId('outlook-EUR').getByTestId('sum-overdue').boundingBox()
+    expect(row!.y + row!.height, 'the overdue line ends above the tab bar').toBeLessThanOrEqual(tabTop)
   })
 
   test('one currency: Refresh shares the month row', async ({ page }) => {
     await stub(page, one)
     await open(page)
     const mid = async (l: ReturnType<Page['locator']>) => { const b = (await l.boundingBox())!; return b.y + b.height / 2 }
-    expect(Math.abs((await mid(page.getByRole('button', { name: 'Refresh' }))) - (await mid(page.getByRole('combobox', { name: 'Through' }))))).toBeLessThanOrEqual(2)
+    expect(Math.abs((await mid(page.getByRole('button', { name: 'Refresh' }))) - (await mid(page.getByRole('combobox', { name: 'Until' }))))).toBeLessThanOrEqual(2)
     await noSideways(page)
   })
 
@@ -343,32 +337,21 @@ test.describe('320 px', () => {
   })
 })
 
-// Tab order of the month group follows its visual order: the select, then ‹ and › (the DOM order is the focus order).
-// The whole group is checked at 200 % text, where the select sits above the arrows on a phone, and at 100 % text.
-for (const [width, height, zoom] of [[320, 720, 200], [390, 844, 200], [1440, 900, 200], [390, 844, 100]] as const) {
-  test.describe('focus order of the month group, ' + width + ' px at ' + zoom + ' % text', () => {
-    test.use({ viewport: { width, height } })
-    test('Tab order matches the visual order, and Tab from the select reaches ›', async ({ page }) => {
-      await stub(page)
-      await open(page)
-      if (zoom === 200) await page.addStyleTag({ content: 'html { font-size: 200% }' })
-      const group = page.getByRole('group', { name: 'Commitments counted through' })
-      const order = await group.evaluate((g) => {
-        const els = [...g.querySelectorAll<HTMLElement>('select, button')]
-        const visual = [...els].sort((a, b) => {
-          const ra = a.getBoundingClientRect()
-          const rb = b.getBoundingClientRect()
-          return Math.abs(ra.top - rb.top) > 4 ? ra.top - rb.top : ra.left - rb.left
-        })
-        return { count: els.length, visual: visual.map((e) => els.indexOf(e)) }
-      })
-      expect(order.count).toBe(3)
-      expect(order.visual, 'visual order of select, ‹, › by their DOM index').toEqual([0, 1, 2])
-      // The previous arrow is disabled at the as-of month, so Tab from the select goes to the next-month arrow.
-      await group.getByRole('combobox', { name: 'Through' }).focus()
-      await page.keyboard.press('Tab')
-      await expect(page.getByRole('button', { name: 'Count commitments through December 2026' })).toBeFocused()
-    })
+// Where there is room, the last days asked for most often stand beside the select, and Tab goes from it to the first.
+for (const zoom of [100, 200]) {
+  test('Tab goes from the last day to its short cuts, at ' + zoom + ' % text', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await stub(page)
+    await open(page)
+    if (zoom === 200) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+    await page.getByRole('combobox', { name: 'Until' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'End of November' })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'End of November' })).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'End of December' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/through=2026-12/)
   })
 }
 
@@ -383,7 +366,7 @@ test('a stale balance line shows the bank date and its age', async ({ page }) =>
 // The month select at 200 % text: the whole selected month shows (a select that shrinks truncates it to "N…"), and at
 // 1440 each currency card is only as tall as its own rows.
 const selectRoom = (page: Page) =>
-  page.getByRole('group', { name: 'Commitments counted through' }).getByRole('combobox', { name: 'Through' }).evaluate((el: HTMLSelectElement) => {
+  page.getByRole('combobox', { name: 'Until' }).evaluate((el: HTMLSelectElement) => {
     const s = getComputedStyle(el)
     const ctx = document.createElement('canvas').getContext('2d')!
     ctx.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily
@@ -395,12 +378,12 @@ const selectRoom = (page: Page) =>
 for (const [width, height] of [[320, 720], [390, 844], [1440, 900]] as const) {
   test.describe(width + ' px at 200 % text', () => {
     test.use({ viewport: { width, height } })
-    test('the month select shows the whole month', async ({ page }) => {
+    test('the select shows the whole date', async ({ page }) => {
       await stub(page)
       await open(page)
       await page.addStyleTag({ content: 'html { font-size: 200% }' })
       const room = await selectRoom(page)
-      expect(room.text, 'selected month').toBe('November 2026')
+      expect(room.text, 'selected day').toBe('2026-11-30')
       expect(room.have, 'select width for "' + room.text + '"').toBeGreaterThanOrEqual(Math.ceil(room.need))
       await shot(page, 'outlook-through-' + width + '-200pct')
     })

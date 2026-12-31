@@ -21,6 +21,12 @@ export const rangeStart = (from: string, to: string, asOf?: string) => (from.sli
 /** The last day of a month (YYYY-MM). */
 export const monthEnd = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10)
 
+/**
+ * The month Home's estimate runs to the end of: this one, and in its last week the next, or there would be nothing left
+ * to look ahead to.
+ */
+export const estimateMonth = (today: string) => dateOfDay(dayNumber(today) + 7).slice(0, 7)
+
 /** An amount that goes out, with its sign. Text only: nothing is calculated. */
 export const outgoing = (figure: string) => (isZeroAmount(figure) ? figure : figure.startsWith('-') ? figure.slice(1) : '-' + figure)
 

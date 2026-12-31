@@ -109,7 +109,7 @@ export function EstimateChart({ c, asOf, until, history, name, compact = false, 
         </div>
         <div
           aria-hidden
-          className={cn('relative', bare ? 'h-36' : compact ? 'h-52' : 'h-56 lg:h-64')}
+          className={cn('@container relative', bare ? 'h-36' : compact ? 'h-52' : 'h-56 lg:h-64')}
           onPointerMove={(e) => {
             const box = e.currentTarget.getBoundingClientRect()
             const day = d0 + ((e.clientX - box.left) / box.width) * (d1 - d0)
@@ -139,7 +139,7 @@ export function EstimateChart({ c, asOf, until, history, name, compact = false, 
             </span>
           )}
           {!bare && (
-            <span className="absolute top-1.5 ml-2" style={{ left: today + '%' }}>
+            <span className="absolute top-1.5 ml-2 @max-[10rem]:hidden" style={{ left: today + '%' }}>
               <EstimateChip />
             </span>
           )}
