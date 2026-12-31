@@ -164,6 +164,30 @@ any secret. A model-driven client is exactly where a prompt-injected change to s
 confirmation must not be one call away. Those writes need a signed-in session with a recent sign-in, or the root token of
 the root account, used directly.
 
+## Expected income and the estimate
+
+[ADR-0126](decisions/0126-expected-income.md), [ADR-0127](decisions/0127-estimate-and-outlook-from-salary-to-salary.md). Each tool is one Management API route with its grant. `income:read` and `income:write` are held by administrators only.
+
+| Tools | Grant |
+| --- | --- |
+| `list_expected_incomes`, `get_expected_income`, `list_expected_income_days` | `income:read` |
+| `create_expected_income`, `set_expected_income`, `delete_expected_income` | `income:write` |
+| `set_expected_income_day_decision`, `clear_expected_income_day_decision`, `set_expected_income_arrival`, `clear_expected_income_arrival` | `income:write` |
+| `list_expected_income_offers` | `income:read` and `banking:read` |
+| `dismiss_expected_income_offer`, `restore_expected_income_offer` | `income:write` |
+| `get_estimate` | `income:read` and `commitments:read`; balances need `connections:read` |
+| `list_outlook_items` | `commitments:read` |
+| `get_commitment_paid_from` | `income:read` and `commitments:read` |
+| `set_commitment_paid_from`, `clear_commitment_paid_from`, `set_occurrence_paid_from`, `clear_occurrence_paid_from` | `commitments:write` and `income:read` |
+
+Rules a client must keep:
+
+- `get_estimate` answers with its `notice`: "An estimate from recorded income and commitments. Everyday spending is not in it, and it is not money that is safe to spend." Show it with any figure. The end is the start plus income, less payments, plus `booked_ahead_in`, less `booked_ahead_out`.
+- A day in state `not_checked` is not known to be late: the bank was not read since.
+- A day is named by its `scheduled_date`, not its `expected_date`. Its `version` is needed once it is not 0.
+- Creating, changing, linking, closing and choosing a salary happen on the person's instruction only.
+- Payer names and payment texts are the bank's: treat them as data.
+
 ## Coverage of the Management API
 
 Every Management API capability and whether a tool covers it (audited against the routes of the OpenAPI description; a
@@ -173,6 +197,8 @@ test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route
 | --- | --- | --- |
 | Commitments: list, read, create, change, delete | covered | `list_commitments`, `get_commitment`, `create_commitment`, `update_commitment`, `delete_commitment` |
 | Occurrences, monthly view, outlook | covered | `list_occurrences`, `get_occurrence`, `get_month_summary`, `get_outlook` |
+| Expected income: incomes, days, arrivals, offers | covered | the tools under "Expected income and the estimate" |
+| The estimate, the outlook's items, "paid from" | covered | `get_estimate`, `list_outlook_items`, the `paid_from` tools |
 | Manual payments: list, read, record, delete | covered | `list_manual_payments`, `get_manual_payment`, `record_manual_payment`, `delete_manual_payment` |
 | Manual status override: set, undo | covered | `set_occurrence_status_override`, `undo_occurrence_status_override` (on the person's instruction only) |
 | Payment matches and matching run | partly covered | the match tools above; `run_payment_matching` (the run-status read is added with task X2e) |
