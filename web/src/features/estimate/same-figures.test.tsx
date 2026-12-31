@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { admin, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
 import { homeAttention } from '@/features/home/fixtures'
-import { estimate, estimateIncome, estimateMonth, estimateOutlook, eur, INCOME_GRANTS, incomeDay, lowestToday, NOTICE, outlookItems, salaryB, TODAY } from './fixtures'
+import { afterB, estimate, estimateIncome, estimateMonth, estimateOutlook, eur, INCOME_GRANTS, incomeDay, incomeRoutes, lowestToday, NOTICE, outlookItems, salaryB, TODAY } from './fixtures'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -25,6 +25,7 @@ const open = (path: string, over: Record<string, Handler> = {}) => {
     'GET /api/v1/bank-accounts': none,
     'GET /api/v1/transactions': none,
     'GET /api/v1/payment-matches': none,
+    ...incomeRoutes(),
     ...over,
   })
   renderApp(path)
@@ -66,7 +67,38 @@ describe('one estimate, three pages', () => {
   })
 })
 
+describe('once a salary has come, its days carry its name on every page', () => {
+  const NAME = 'From Salary B, 29 Dec'
+  const UNTIL = 'until Salary A, 15 Jan'
+  it('Outlook', async () => {
+    open('/outlook', afterB())
+    const card = (await screen.findByRole('heading', { name: NAME })).closest('[data-testid="stretch"]')!
+    expect(card).toHaveTextContent(UNTIL)
+    expect(card).toHaveTextContent(/520\.00/)
+    expect(screen.getAllByTestId('stretch').map((x) => within(x).getByRole('heading').textContent)).toEqual([NAME, 'From Salary A', 'From Salary B'])
+  })
+  it('Monthly view', async () => {
+    open('/month?month=2027-01', afterB())
+    const group = (await screen.findByRole('heading', { name: NAME })).closest('[data-testid="salary-group"]')!
+    expect(group).toHaveTextContent(UNTIL)
+    expect(group).toHaveTextContent(/520\.00/)
+  })
+  it('Home', async () => {
+    open('/', afterB())
+    await waitFor(() => expect(within(screen.getByTestId('home-stretches')).getAllByRole('listitem')[0]).toHaveTextContent(NAME + ' ' + UNTIL))
+  })
+})
+
 describe('the month’s income', () => {
+  it('names the payments of another month that a stretch counts', async () => {
+    const m = estimateMonth()
+    open('/month?month=2027-01', { 'GET /api/v1/occurrences/summary': ok({ ...m, items: m.items.filter((i) => i.id !== 'o-phone') }) })
+    const line = await screen.findByTestId('other-months')
+    await waitFor(() => expect(line).toHaveTextContent(/^Also counted here, from another month: Phone, due 8 Jan, overdue, 30\.00 EUR.*\. See the Outlook$/))
+    expect(line.closest('[data-testid="salary-group"]')).toHaveTextContent('Until Salary A')
+    expect(screen.getAllByTestId('other-months')).toHaveLength(1)
+  })
+
   it('stands apart from the commitment totals, with what is late or not checked only when there is any', async () => {
     open('/month?month=2027-01')
     expect(await screen.findByTestId('income-expected')).toHaveTextContent(/2.500\.00/)

@@ -20,7 +20,7 @@ Editing is versioned: if the commitment changed elsewhere since you opened it, L
 
 ## Add a contract
 
-**Add a contract** on a commitment's page records what a lease, a loan, instalments or a fixed term says. The end can be a date, a number of payments, or **No end yet**. Without an end there is no "still to pay" and no end to remind you of, and the page says so; a fixed term needs an end. Ledger does not record a minimum term or a notice period. See [contracts](/guide/spending#contracts).
+**Add a contract** on a commitment's page records what a lease, a loan, instalments or a fixed term says. The end can be a date or **No end yet**. Without an end there is no "still to pay" and no end to remind you of, and the page says so; a fixed term needs an end. Ledger does not record a minimum term or a notice period. See [contracts](/guide/spending#contracts).
 
 ## Expected income
 

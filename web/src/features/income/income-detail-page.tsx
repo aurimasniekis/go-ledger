@@ -21,9 +21,9 @@ import { formatAmount, namedAmount } from '@/lib/format'
 import { isGone, lostAnswer, notConfirmedText, useSave } from '@/lib/saves'
 import { cn } from '@/lib/utils'
 import { useAlertKinds } from '@/features/alerts/api'
-import { useEstimate } from '@/features/estimate/api'
+import { useArrived, useEstimate } from '@/features/estimate/api'
 import { About, BankChip, EstimateChip } from '@/features/estimate/chips'
-import { dateOfDay, dayNumber, dayOrToday, daysBetween, plural, shortDay } from '@/features/estimate/model'
+import { dateOfDay, dayNumber, dayOrToday, daysBetween, groupName, plural, shortDay } from '@/features/estimate/model'
 import { DayBlock } from '@/features/estimate/open-row'
 import type { EstimateCurrency } from '@/features/estimate/types'
 import { patchIncome, useIncome, useIncomeDays, useInvalidateIncome, useSplit } from './api'
@@ -680,22 +680,22 @@ function Alerts({ enabled }: { enabled: boolean }) {
   )
 }
 
-/** What leaves before the next income that is counted: the estimate's own first stretch. */
+/** What goes out of the days from now to the next salary: the estimate's own first group, under the name it has on the Outlook. */
 function GoesOut({ c, today }: { c: EstimateCurrency; today: string }) {
   const [first, second] = c.stretches
-  const next = second?.starts_with[0]
-  const names = second?.starts_with.filter((s) => s.date === next?.date).map((s) => s.name) ?? []
-  if (!first || !next || first.items.length === 0) return null
+  const arrived = useArrived(today)(c.currency)
+  if (!first || !second || first.items.length === 0) return null
+  const name = groupName(first, second.starts_with, today, arrived)
   return (
     <Section
-      title={'Goes out before ' + shortDay(next.date, today)}
+      title={name.title}
       action={
         <Link to="/outlook" className={cardLinkClass}>
           Outlook
         </Link>
       }
     >
-      <p className="-mt-3 mb-2 text-xs text-muted-foreground">Before {[...new Set(names)].join(' and ')} {names.length > 1 ? 'come' : 'comes'}</p>
+      <p className="-mt-3 mb-2 text-xs text-muted-foreground">What goes out {name.until ?? 'of these days, to ' + shortDay(first.to, today)}</p>
       <ul className="divide-y divide-border text-small">
         {first.items.map((p) => (
           <li key={p.occurrence_id} className="flex flex-wrap justify-between gap-x-3 py-2 last:pb-0">
@@ -704,6 +704,7 @@ function GoesOut({ c, today }: { c: EstimateCurrency; today: string }) {
               <span className="text-xs text-muted-foreground">
                 due {shortDay(p.due_date, today)}
                 {p.state === 'overdue' && ', overdue'}
+                {p.paid_from?.income_id && p.salary_date && ', paid from ' + p.paid_from.income_name + ', ' + shortDay(p.salary_date, today)}
               </span>
             </span>
             <Amount amount={p.amount.amount} currency={p.amount.currency} className="font-medium tabular-nums" />

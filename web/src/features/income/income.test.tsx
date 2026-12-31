@@ -2,7 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { admin, installApi, none, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
-import { estimate, eur, income, INCOME_GRANTS, incomeDay, TODAY } from '@/features/estimate/fixtures'
+import { afterB, estimate, eur, income, INCOME_GRANTS, incomeDay, payment, TODAY } from '@/features/estimate/fixtures'
+import type { PaidFrom } from '@/features/estimate/types'
 import type { IncomeArrival, IncomeDay, IncomeOffer, IncomeQuestion } from './types'
 
 beforeAll(() => {
@@ -137,6 +138,17 @@ describe('a day that is not a working day', () => {
 })
 
 describe('one income', () => {
+  it('lists what goes out under the name of its group, also what is due later and paid from the salary that came', async () => {
+    const e = estimate()
+    const every: PaidFrom = { scope: 'every_time', income_id: 'inc-b', income_name: 'Salary B', pick: 'on_or_before', scheduled_date: null }
+    e.currencies[0]!.stretches[0]!.items.push(payment('rent', { paid_from: every, placed_by: 'commitment', salary_date: '2026-12-29' }))
+    setup('/commitments/income/inc-a', { ...afterB(), 'GET /api/v1/estimate': ok(e) })
+    const card = (await screen.findByRole('heading', { name: 'From Salary B, 29 Dec' })).closest('section')!
+    expect(card).toHaveTextContent('What goes out until Salary A, 15 Jan')
+    expect(card).toHaveTextContent('Rent due 18 Jan, paid from Salary B, 29 Dec')
+    expect(document.body.textContent).not.toMatch(/Goes out before/)
+  })
+
   it('undoes a link Ledger made by itself: the payment is refused, with the version of the day', async () => {
     const linked = incomeDay({ state: 'arrived', arrived: eur('1100.00'), remaining: eur('0.00'), difference: eur('0.00'), arrivals: [arrival()], version: 7 })
     let day = linked

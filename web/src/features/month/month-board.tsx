@@ -24,8 +24,9 @@ import type { Money as MoneyT, MonthItem, MonthSummary, MonthTotals } from './ty
 import type { PaymentMatch } from '@/features/matches/types'
 import { kindIcon } from '@/features/commitments/kind-icon'
 import { About, EstimateChip } from '@/features/estimate/chips'
-import { rangeStart, shortDay, stretchName } from '@/features/estimate/model'
-import type { MonthIncome } from '@/features/estimate/types'
+import { useArrived, useEstimate } from '@/features/estimate/api'
+import { dateOfDay, dayNumber, groupName, monthEnd, paymentsOf, plural, rangeStart, shortDay } from '@/features/estimate/model'
+import type { EstimatePayment, MonthIncome, StretchIncome } from '@/features/estimate/types'
 import { MonthFigure, MonthFigures, MonthIncomeCard, MonthIncomeList, MonthOpenLine } from '@/features/income/month-income'
 
 /** The page's one offline sentence: every action that is off while offline points to it (aria-describedby). */
@@ -535,11 +536,7 @@ function Occurrences(p: MonthBoardProps & { rows: MonthRow[]; income: MonthIncom
       )}
       </div>
       {salaries && salaries.length > 0 ? (
-        <div data-testid="month-salaries" className="grid grid-cols-1 gap-4">
-          {salaries.map((g) => (
-            <SalaryCard key={g.key} {...p} g={g} several={(p.income?.currencies.length ?? 0) > 1} />
-          ))}
-        </div>
+        <SalaryCards {...p} groups={salaries} several={(p.income?.currencies.length ?? 0) > 1} />
       ) : (
       <Card className="overflow-hidden py-2">
         {groups.length === 0 ? (
@@ -556,21 +553,71 @@ function Occurrences(p: MonthBoardProps & { rows: MonthRow[]; income: MonthIncom
 }
 
 /**
+ * The stretches of the month. The days before its first salary belong to the one that came before them, and a stretch can
+ * count payments of another month: neither is in the month's own answer, so both are read beside it.
+ */
+function SalaryCards({ groups, ...p }: MonthBoardProps & { groups: SalaryGroup[]; several: boolean; asOf: string }) {
+  const arrived = useArrived(p.asOf)
+  const listed = new Set([...(p.data?.items ?? []), ...(p.data?.carried_in ?? [])].map((i) => i.id))
+  const elsewhere = (g: SalaryGroup) => (g.stretch?.after_payments ? g.stretch.occurrence_ids.filter((id) => !listed.has(id)) : [])
+  const estimate = useEstimate(monthEnd(p.month), undefined, groups.some((g) => elsewhere(g).length > 0))
+  const payments = new Map(estimate.data?.currencies.flatMap(paymentsOf).map((x) => [x.occurrence_id, x]))
+  const before = (g: SalaryGroup) => {
+    const s = g.stretch
+    if (!s || !g.currency || (s.past ? s.starts_with.length > 0 : s.from > p.asOf)) return []
+    return arrived(g.currency, s.past ? dateOfDay(dayNumber(s.from) - 1) : p.asOf)
+  }
+  return (
+    <div data-testid="month-salaries" className="grid grid-cols-1 gap-4">
+      {groups.map((g) => (
+        <SalaryCard key={g.key} {...p} g={g} arrived={before(g)} others={elsewhere(g).map((id) => payments.get(id))} />
+      ))}
+    </div>
+  )
+}
+
+/** The payments of other months that a stretch counts, named: its figure would not agree with its list without them. */
+function OtherMonths({ list, asOf }: { list: (EstimatePayment | undefined)[]; asOf: string }) {
+  const known = list.filter((x) => x !== undefined)
+  return (
+    <p data-testid="other-months" className="border-t border-border px-4 py-3 text-small text-muted-foreground sm:px-5">
+      Also counted here, from another month:{' '}
+      {known.length === list.length && list.length <= 3
+        ? known.map((x, n) => (
+            <Fragment key={x.occurrence_id}>
+              {n > 0 && '; '}
+              {x.name}, due {shortDay(x.due_date, asOf)}
+              {x.state === 'overdue' && ', overdue'}, <Amount amount={x.amount.amount} currency={x.amount.currency} />
+            </Fragment>
+          ))
+        : plural(list.length, 'payment')}
+      .{' '}
+      <Link to="/outlook" className="font-medium text-link underline">
+        See the Outlook
+      </Link>
+    </p>
+  )
+}
+
+/**
  * One stretch from salary to salary with the month's rows in it. A stretch still open says where the estimate stands
  * after its payments; a past one only what came in and what was paid.
  */
-function SalaryCard({ g, several, asOf, ...p }: MonthBoardProps & { g: SalaryGroup; several: boolean; asOf: string }) {
+function SalaryCard({ g, several, asOf, arrived, others, ...p }: MonthBoardProps & { g: SalaryGroup; several: boolean; asOf: string; arrived: StretchIncome[]; others: (EstimatePayment | undefined)[] }) {
   const id = useId()
   const s = g.stretch
+  const name = s && groupName(s, g.next?.starts_with, asOf, arrived)
   return (
     <Card className="overflow-hidden" data-testid="salary-group">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-muted px-4 py-3 sm:px-5">
         <div className="min-w-0 flex-1 basis-52">
           <h3 id={id} className="text-heading font-semibold [overflow-wrap:anywhere]">
-            {s ? stretchName(s.starts_with, g.next?.starts_with, s.to, asOf) + (several ? ', ' + g.currency : '') : 'Outside these days'}
+            {name ? name.title + (several ? ', ' + g.currency : '') : 'Outside these days'}
           </h3>
           <p className="text-xs text-muted-foreground tabular-nums">
-            {s ? (
+            {name?.until ? (
+              name.until
+            ) : s ? (
               <>
                 <time dateTime={s.from}>{rangeStart(s.from, s.to, asOf)}</time> to <time dateTime={s.to}>{shortDay(s.to, asOf)}</time>
               </>
@@ -603,6 +650,7 @@ function SalaryCard({ g, several, asOf, ...p }: MonthBoardProps & { g: SalaryGro
           ))}
         </ul>
       )}
+      {others.length > 0 && <OtherMonths list={others} asOf={asOf} />}
     </Card>
   )
 }

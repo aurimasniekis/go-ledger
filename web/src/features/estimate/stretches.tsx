@@ -7,7 +7,8 @@ import { Money } from '@/components/money'
 import { cn } from '@/lib/utils'
 import { isZeroAmount } from '@/features/month/month'
 import { About, EstimateChip } from './chips'
-import { hasFee, outgoing, plural, rangeStart, shortDay, shown, stretchName } from './model'
+import { useArrived } from './api'
+import { aboutIn, groupName, hasFee, outgoing, plural, rangeStart, shortDay, shown } from './model'
 import { PaidFromButton, type ListProps } from './made-of'
 import type { EstimateCurrency, EstimatePayment, Money as MoneyT, Stretch } from './types'
 
@@ -48,9 +49,10 @@ function MiniRow({ p, asOf, onPaidFrom }: { p: EstimatePayment; asOf: string; on
   )
 }
 
-function StretchCard({ s, before, title, asOf, first, onPaidFrom }: { s: Stretch; before: MoneyT | null; title: string; asOf: string; first: boolean; onPaidFrom?: ListProps['onPaidFrom'] }) {
+function StretchCard({ s, before, title, until, comesAbout, asOf, first, onPaidFrom }: { s: Stretch; before: { m: MoneyT; about: boolean } | null; title: string; until: string | null; /** An income of these days is not exact. */ comesAbout: boolean; asOf: string; first: boolean; onPaidFrom?: ListProps['onPaidFrom'] }) {
   const [open, setOpen] = useState(false)
   const id = useId()
+  const salary = s.starts_with.length > 0 || until !== null
   const aheadIn = shown(s.booked_ahead_in)
   const aheadOut = shown(s.booked_ahead_out)
   const overdue = s.items.filter((p) => p.state === 'overdue').length
@@ -59,18 +61,23 @@ function StretchCard({ s, before, title, asOf, first, onPaidFrom }: { s: Stretch
     <li className="min-w-0">
       <Card data-testid="stretch" className="flex h-full flex-col p-4 sm:p-5">
         <div className="flex items-start gap-3">
-          <IconBox icon={s.starts_with.length ? Banknote : Wallet} size="md" className={s.starts_with.length ? 'bg-status-paid-bg text-status-paid' : 'bg-muted text-muted-foreground'} />
+          <IconBox icon={salary ? Banknote : Wallet} size="md" className={salary ? 'bg-status-paid-bg text-status-paid' : 'bg-muted text-muted-foreground'} />
           <div className="min-w-0 flex-1">
             <h3 className="text-sm font-semibold [overflow-wrap:anywhere]">{title}</h3>
             <p className="text-xs text-muted-foreground tabular-nums">
-              <time dateTime={s.from}>{rangeStart(s.from, s.to, asOf)}</time> to <time dateTime={s.to}>{shortDay(s.to, asOf)}</time>
+              {until ?? (
+                <>
+                  <time dateTime={s.from}>{rangeStart(s.from, s.to, asOf)}</time> to <time dateTime={s.to}>{shortDay(s.to, asOf)}</time>
+                </>
+              )}
             </p>
           </div>
         </div>
         <dl className="mt-4 space-y-1.5 text-small">
           {before && (
             <Line k={first ? 'Balance now' : 'From the stretch before'}>
-              <Signed m={before} />
+              {before.about && <About />}
+              <Signed m={before.m} />
             </Line>
           )}
           <Line k="Comes in">
@@ -78,7 +85,7 @@ function StretchCard({ s, before, title, asOf, first, onPaidFrom }: { s: Stretch
               'nothing'
             ) : (
               <>
-                {s.about && <About />}
+                {comesAbout && <About />}
                 <Signed m={s.income} sign="+" />
               </>
             )}
@@ -163,6 +170,7 @@ function StretchCard({ s, before, title, asOf, first, onPaidFrom }: { s: Stretch
 export function Stretches({ c, asOf, several, onPaidFrom }: { c: EstimateCurrency; asOf: string; /** Other currencies have stretches of their own. */ several?: boolean; onPaidFrom?: ListProps['onPaidFrom'] }) {
   const id = useId()
   const n = c.stretches.length
+  const arrived = useArrived(asOf)(c.currency)
   return (
     <section aria-labelledby={id} data-testid={'stretches-' + c.currency}>
       <div className="mb-3">
@@ -172,9 +180,11 @@ export function Stretches({ c, asOf, several, onPaidFrom }: { c: EstimateCurrenc
         <p className="text-small text-muted-foreground">A payment belongs to the stretch its date falls in, unless you say which salary pays it. {c.currency}.</p>
       </div>
       <ul className={cn('grid grid-cols-1 gap-4', n > 1 && 'md:grid-cols-2', n > 2 && 'xl:grid-cols-3')}>
-        {c.stretches.map((s, i) => (
-          <StretchCard key={s.from} s={s} first={i === 0} before={i === 0 ? (c.standing?.start ?? null) : c.stretches[i - 1]!.after_payments} title={stretchName(s.starts_with, c.stretches[i + 1]?.starts_with, s.to, asOf)} asOf={asOf} onPaidFrom={onPaidFrom} />
-        ))}
+        {c.stretches.map((s, i) => {
+          const last = c.stretches[i - 1]
+          const m = last ? last.after_payments : c.standing?.start
+          return <StretchCard key={s.from} s={s} first={i === 0} before={m ? { m, about: !!last?.about } : null} {...groupName(s, c.stretches[i + 1]?.starts_with, asOf, i === 0 ? arrived : [])} comesAbout={aboutIn(c, s)} asOf={asOf} onPaidFrom={onPaidFrom} />
+        })}
       </ul>
     </section>
   )

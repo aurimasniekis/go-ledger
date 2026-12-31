@@ -99,6 +99,19 @@ export const incomeDay = (over: Partial<IncomeDay> = {}): IncomeDay => ({
   decision: null, arrived: eur('0.00'), remaining: eur('1100.00'), difference: null, arrivals: [], questions: [], version: 0, ...over,
 })
 
+/** The days and the incomes the example goes with: none has come yet. */
+export const incomeRoutes = (days: IncomeDay[] = [incomeDay(), incomeDay({ income_id: 'inc-b', name: 'Salary B', scheduled_date: '2027-01-29', expected_date: '2027-01-29', amount: eur('1400.00'), amount_kind: 'about' })]) => ({
+  'GET /api/v1/expected-income-days': { status: 200, json: { as_of: TODAY, from: '2026-02-25', to: '2027-02-25', items: days } },
+  'GET /api/v1/expected-incomes': { status: 200, json: { items: [income(), income({ id: 'inc-b', name: 'Salary B', amount: eur('1400.00'), amount_kind: 'about' })], next_cursor: null } },
+})
+/** The same, after a Salary B that was expected on 29 Dec and came a day later. */
+export const cameB = (): IncomeDay =>
+  incomeDay({
+    income_id: 'inc-b', name: 'Salary B', scheduled_date: '2026-12-29', expected_date: '2026-12-29', amount: eur('1400.00'), amount_kind: 'about', state: 'arrived', arrived: eur('1390.00'), remaining: eur('0.00'), difference: eur('-10.00'), version: 1,
+    arrivals: [{ transaction_id: 't-b', state: 'confirmed', origin: 'auto', amount: eur('1390.00'), date: '2026-12-30', text: 'SALARY', counts: true }],
+  })
+export const afterB = () => incomeRoutes([cameB(), ...incomeRoutes()['GET /api/v1/expected-income-days'].json.items])
+
 /** The same example as the month's summary holds it. */
 export function estimateMonth(over: Partial<MonthIncome> = {}): MonthSummary {
   const c = estimateCurrency()

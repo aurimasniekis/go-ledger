@@ -2,9 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { admin, installApi, none, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
-import { estimate, estimateCurrency, estimateIncome, estimateOutlook, eur, income, INCOME_GRANTS, lowestToday, NOTICE, outlookItems, payment, salaryB, TODAY } from './fixtures'
+import { afterB, cameB, estimate, estimateCurrency, estimateIncome, estimateOutlook, eur, income, incomeRoutes, INCOME_GRANTS, lowestToday, NOTICE, outlookItems, payment, salaryB, TODAY } from './fixtures'
 import { moves } from './paid-from'
-import { estimateMonth, lowestNow, lowestWords, rangeStart, stretchName } from './model'
+import { estimateMonth, groupName, lastArrived, lowestNow, lowestWords, rangeStart, stretchName } from './model'
 import type { Estimate, PaidFrom } from './types'
 
 // The notice's swipe asks the element about its pointer, which jsdom does not know.
@@ -23,6 +23,7 @@ const routes = (over: Record<string, Handler> = {}) => ({
   'GET /api/v1/outlook/items': ok(outlookItems()),
   'GET /api/v1/estimate': ok(estimate()),
   'GET /api/v1/bank-connections': ok({ items: [], next_cursor: null }),
+  ...incomeRoutes(),
   ...over,
 })
 const open = async (over: Record<string, Handler> = {}) => {
@@ -188,6 +189,18 @@ describe('the estimate on the outlook', () => {
     expect(calls.some((c) => c.path.endsWith('/estimate'))).toBe(false)
   })
 
+  it('says "about" where a figure rests on an income that varies, and not on an exact one', async () => {
+    const c = estimateCurrency()
+    c.incomes = [estimateIncome({ amount_kind: 'about' }), { ...salaryB, amount_kind: 'exact' }]
+    c.stretches[1]!.about = true
+    await open({ 'GET /api/v1/estimate': ok(estimate(c)) })
+    const [, a, b] = screen.getAllByTestId('stretch').map((x) => [...x.querySelectorAll('dl > div')].map((d) => d.textContent!.replace(/\s+/g, ' ')))
+    expect(a![0]).not.toContain('about')
+    expect(a![1]).toMatch(/^Comes inabout /)
+    expect(b![0]).toMatch(/^From the stretch beforeabout /)
+    expect(b![1]).not.toContain('about')
+  })
+
   it('masks every amount in Ghost mode', async () => {
     localStorage.setItem('ledger.ghost', 'on')
     const { card, user } = await open()
@@ -206,6 +219,23 @@ describe('names of stretches', () => {
   it('looks into the next month in the last week of this one', () => {
     expect(estimateMonth('2027-01-24')).toBe('2027-01')
     expect(estimateMonth('2027-01-25')).toBe('2027-02')
+  })
+  it('is named after the salary that came last, and says until when', () => {
+    const both = new Set(['inc-a', 'inc-b'])
+    const next = [s('Salary A', '2027-01-15')]
+    const first = { starts_with: [], to: '2027-01-14' }
+    const came = (...days: Parameters<typeof lastArrived>[0]) => groupName(first, next, TODAY, lastArrived(days, both, 'EUR', TODAY))
+    const a = { ...cameB(), income_id: 'inc-a', name: 'Salary A' }
+    expect(came()).toEqual({ title: 'Until Salary A', until: null })
+    expect(came(cameB())).toEqual({ title: 'From Salary B, 29 Dec', until: 'until Salary A, 15 Jan' })
+    expect(came(cameB(), a).title).toBe('From Salary B and Salary A, 29 Dec')
+    expect(came(cameB(), { ...a, expected_date: '2026-12-30' }).title).toBe('From Salary B, 29 Dec and Salary A, 30 Dec')
+    expect(groupName({ starts_with: [], to: '2027-01-31' }, undefined, TODAY, lastArrived([cameB()], both, 'EUR', TODAY)).until).toBe('until 31 Jan')
+    // Not by one that starts no stretch, is in another currency, came only in part or came long ago.
+    expect(lastArrived([cameB()], new Set(['inc-a']), 'EUR', TODAY)).toEqual([])
+    expect(lastArrived([cameB()], both, 'SEK', TODAY)).toEqual([])
+    expect(lastArrived([{ ...cameB(), state: 'expected' }], both, 'EUR', TODAY)).toEqual([])
+    expect(lastArrived([cameB()], both, 'EUR', '2027-06-01')).toEqual([])
   })
   it('names a month once', () => expect(rangeStart('2027-01-01', '2027-01-14', TODAY)).toBe('1'))
 })
@@ -249,7 +279,8 @@ describe('which salary pays it', () => {
     await user.click(dialog.getByRole('radio', { name: /^Salary B/ }))
     expect(dialog.getByTestId('salary-after-due')).toHaveTextContent('Due 25 Jan, before this salary comes. The payment still counts on 25 Jan. Only its group changes.')
     await waitFor(() => expect(dialog.getByTestId('what-changes')).toHaveTextContent(/735\.00 to 770\.00/))
-    expect(dialog.getByTestId('what-changes')).toHaveTextContent('520.00, the same')
+    expect(dialog.getByTestId('what-changes')).toHaveTextContent('520.00 EUR, the same')
+    expect(dialog.getByTestId('what-changes')).toHaveTextContent('Estimate')
     const tried = calls.filter((c) => c.path.endsWith('/estimate')).at(-1)!.query
     expect(Object.fromEntries([...tried].filter(([k]) => k.startsWith('try_')))).toEqual({ try_occurrence: 'o-net', try_income: 'inc-b', try_day: '2027-01-29' })
     await user.click(dialog.getByRole('button', { name: 'Save' }))
@@ -273,6 +304,60 @@ describe('which salary pays it', () => {
     await user.click(dialog.getByRole('radio', { name: /^By its due date/ }))
     await user.click(dialog.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(sent(calls)).toEqual([['DELETE', 'commitments/c-net/paid-from', undefined]]))
+  })
+
+  /** Broadband paid every time from the last Salary B before it, which has come. */
+  const last: PaidFrom = { scope: 'every_time', income_id: 'inc-b', income_name: 'Salary B', pick: 'on_or_before', scheduled_date: null }
+  const fromB = () => {
+    const e = estimate()
+    const c = e.currencies[0]!
+    c.stretches[1]!.items = c.stretches[1]!.items.filter((p) => p.commitment_id !== 'c-net')
+    c.stretches[0]!.items.push(payment('net', { paid_from: last, placed_by: 'commitment', salary_date: '2026-12-29' }))
+    return ok(e)
+  }
+  const NET = 'commitments/c-net/paid-from'
+
+  it('every time from a salary that has come: shown as chosen, cleared, and Undo puts it back', async () => {
+    const { calls, dialog, user } = await sheet('Broadband', { ...afterB(), 'GET /api/v1/estimate': fromB(), ['DELETE /api/v1/' + NET]: none(), ['PUT /api/v1/' + NET]: ok(last) })
+    const radios = dialog.getAllByRole('radio')
+    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual([expect.stringMatching(/^By its due date/), expect.stringMatching(/^Salary B, 29 Dec arrived 30 Dec/), expect.stringMatching(/^Salary A, 15 Jan/), expect.stringMatching(/^Salary B, 29 Jan/)])
+    expect(radios[1]).toBeChecked()
+    expect(dialog.getByRole('button', { name: 'Every time' })).toHaveAttribute('aria-pressed', 'true')
+    expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await user.click(radios[0]!)
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await user.click(await screen.findByRole('button', { name: /^Undo/ }))
+    await waitFor(() => expect(sent(calls)).toEqual([['DELETE', NET, undefined], ['PUT', NET, { income_id: 'inc-b', pick: 'on_or_before' }]]))
+  })
+
+  it('every time from a salary that has come: changed to another, and Undo puts it back', async () => {
+    const { calls, dialog, user } = await sheet('Broadband', { ...afterB(), 'GET /api/v1/estimate': fromB(), ['PUT /api/v1/' + NET]: ok(last) })
+    await user.click(dialog.getByRole('radio', { name: /^Salary A/ }))
+    expect(dialog.queryByTestId('salary-after-due')).toBeNull()
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await user.click(await screen.findByRole('button', { name: /^Undo/ }))
+    await waitFor(() => expect(sent(calls)).toEqual([['PUT', NET, { income_id: 'inc-a', pick: 'on_or_before' }], ['PUT', NET, { income_id: 'inc-b', pick: 'on_or_before' }]]))
+  })
+
+  it('chooses a salary that has come, for every time and for this time', async () => {
+    const { calls, dialog, user } = await sheet('Broadband', { ...afterB(), ['PUT /api/v1/' + NET]: ok(last) })
+    await user.click(dialog.getByRole('radio', { name: /^Salary B, 29 Dec/ }))
+    expect(dialog.queryByTestId('salary-after-due')).toBeNull()
+    await waitFor(() => expect(calls.some((c) => c.query.get('try_day') === '2026-12-29')).toBe(true))
+    await user.click(dialog.getByRole('button', { name: 'Every time' }))
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(sent(calls)).toEqual([['PUT', NET, { income_id: 'inc-b', pick: 'on_or_before' }]]))
+  })
+
+  it('still shows a stored choice that no day fits, so that it can be taken back', async () => {
+    const { calls, dialog, user } = await sheet('Broadband', { ...incomeRoutes([{ ...cameB(), state: 'skipped', decision: 'skipped' }]), 'GET /api/v1/estimate': fromB(), ['DELETE /api/v1/' + NET]: none() })
+    expect(dialog.getByRole('radio', { name: /^Salary B.*no day of it fits/ })).toBeChecked()
+    expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await user.click(dialog.getByRole('radio', { name: /^By its due date/ }))
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(sent(calls)).toEqual([['DELETE', NET, undefined]]))
   })
 
   it('says a refused save and keeps the choice', async () => {

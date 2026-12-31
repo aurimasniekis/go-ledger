@@ -234,7 +234,7 @@ function OldBalance({ estimate }: { estimate: Estimate }) {
               </>
             )}
           </h2>
-          <p className="mt-1 text-small text-muted-foreground">The estimate starts from that old balance. Payments due since then count as still to pay, and income expected since then does not count. Some of it may have happened already.</p>
+          <p className="mt-1 text-small text-muted-foreground">The estimate starts from that old balance. Payments due since then count as still to pay. Income counts until three days after its day, and not after that. Some of it may have happened already.</p>
           <div className="mt-3">
             <Button asChild variant={banks.some((a) => a.state === 'reconnect_required') ? 'default' : 'outline'}>
               <Link to="/connections">{banks.some((a) => a.state === 'reconnect_required') ? 'Connect the bank again' : 'See the connection'}</Link>

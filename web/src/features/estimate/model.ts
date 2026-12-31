@@ -1,7 +1,8 @@
 import { formatCount, MONTH_NAMES } from '@/lib/format'
 import { isZeroAmount } from '@/features/month/month'
 import type { BalanceSnapshot } from '@/features/bank-data/types'
-import type { EstimateCurrency, EstimateIncome, EstimatePayment, Money, NotCounted, StretchIncome } from './types'
+import type { IncomeDay } from '@/features/income/types'
+import type { EstimateCurrency, EstimateIncome, EstimatePayment, Money, NotCounted, Stretch, StretchIncome } from './types'
 
 const DAY = 86_400_000
 /** Days since 1970 of a calendar date, for distances on the chart and between dates. */
@@ -41,6 +42,38 @@ export function stretchName(starts: StretchIncome[], next: StretchIncome[] | und
   return 'Until ' + (next && next.length > 0 ? list(next, asOf) : shortDay(to, asOf))
 }
 const list = (s: StretchIncome[], asOf: string) => (s.length === 1 ? salaryName(s[0]!, asOf) : joined(s.map((x) => salaryName({ ...x, name_with_date: false }, asOf))) + (s.some((x) => x.name_with_date) ? ', ' + shortDay(s[0]!.date, asOf) : ''))
+
+/** The day the money of an income came: its first payment that counts. */
+export const cameOn = (d: IncomeDay) => d.arrivals.find((a) => a.counts)?.date ?? d.expected_date
+
+/** How far back a salary that came still names the days after it, as far as the server lists one that did not come. */
+const NAMES_FOR = 62
+
+/**
+ * The salary that came last, up to a day: the one the days after it are paid from. Two that came on one day name them
+ * together. It is named by the day it was expected on, as the payments that are paid from it are.
+ */
+export function lastArrived(days: IncomeDay[], starting: Set<string>, currency: string, upTo: string): StretchIncome[] {
+  const came = days.filter((d) => d.state === 'arrived' && starting.has(d.income_id) && d.amount.currency === currency && cameOn(d) <= upTo && daysBetween(cameOn(d), upTo) <= NAMES_FOR)
+  const last = came.map(cameOn).sort().at(-1)
+  return came.filter((d) => cameOn(d) === last).map((d) => ({ income_id: d.income_id, name: d.name, scheduled_date: d.scheduled_date, date: d.expected_date, name_with_date: true }))
+}
+
+/**
+ * What the days before the next salary are called. Once a salary has come they are its days: "From Salary A, 28 Dec",
+ * with "until Salary B, 8 Jan" under it in place of the dates. Before that they are "Until Salary B".
+ */
+export function groupName(s: Pick<Stretch, 'starts_with' | 'to'>, next: StretchIncome[] | undefined, asOf: string, arrived: StretchIncome[] = []): { title: string; until: string | null } {
+  if (arrived.length === 0) return { title: stretchName(s.starts_with, next, s.to, asOf), until: null }
+  const one = arrived.every((a) => a.date === arrived[0]!.date)
+  return {
+    title: 'From ' + (one ? list(arrived, asOf) : arrived.map((a) => salaryName(a, asOf)).join(' and ')),
+    until: 'until ' + (next?.length ? list(next.map((n) => ({ ...n, name_with_date: true })), asOf) : shortDay(s.to, asOf)),
+  }
+}
+
+/** Whether an income that comes in these days has no exact amount. */
+export const aboutIn = (c: EstimateCurrency, s: Pick<Stretch, 'from' | 'to'>) => c.incomes.some((i) => i.amount_kind === 'about' && i.counts_on !== null && i.counts_on >= s.from && i.counts_on <= s.to)
 
 /** Why an income is not in the estimate, in words. */
 export function notCountedText(i: Pick<EstimateIncome, 'not_counted' | 'checked_at'>): string {

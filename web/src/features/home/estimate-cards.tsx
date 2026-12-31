@@ -10,10 +10,12 @@ import { Skeleton } from '@/components/skeleton'
 import { FailedState } from '@/components/state-panels'
 import { About, EstimateChip, OldBankChip } from '@/features/estimate/chips'
 import { EstimateChart } from '@/features/estimate/estimate-chart'
+import { useArrived } from '@/features/estimate/api'
 import { useHistory } from '@/features/estimate/estimate-view'
-import { countedIncomes, daysBetween, dayOrToday, leftOutIncomes, lowestNow, notCountedText, rangeStart, shortDay, stretchName } from '@/features/estimate/model'
+import { countedIncomes, daysBetween, dayOrToday, leftOutIncomes, lowestNow, notCountedText, rangeStart, shortDay, groupName } from '@/features/estimate/model'
 import type { Estimate, EstimateCurrency, EstimateIncome } from '@/features/estimate/types'
 import { isZeroAmount } from '@/features/month/month'
+import { cn } from '@/lib/utils'
 import { plural } from './home-model'
 
 /** The currency Home speaks of: the reporting one when it has an income, else the first that does. */
@@ -125,6 +127,7 @@ function NextState({ i }: { i: EstimateIncome }) {
 /** "From salary to salary": the next two incomes and what stands after the payments of each stretch. */
 export function SalariesCard({ query, reporting, className }: { query: UseQueryResult<Estimate>; reporting?: string | null; className?: string }) {
   const c = estimateLead(query.data, reporting)
+  const arrived = useArrived(query.data?.as_of, !!c)
   if (!query.data || !c) return <Waiting query={query} title="From salary to salary" className={className} />
   const e = query.data
   // What needs an answer comes before what is on its way.
@@ -174,12 +177,14 @@ export function SalariesCard({ query, reporting, className }: { query: UseQueryR
           <EstimateChip />
         </div>
         <ul className="divide-y divide-border" data-testid="home-stretches">
-          {c.stretches.map((s, n) => (
+          {c.stretches.map((s, n) => {
+            const name = groupName(s, c.stretches[n + 1]?.starts_with, e.as_of, n === 0 ? arrived(c.currency) : [])
+            return (
             <li key={s.from} className="flex flex-wrap items-baseline gap-x-3 py-2 text-small">
               <span className="min-w-[min(8rem,100%)] flex-1">
-                <span className="font-medium [overflow-wrap:anywhere]">{stretchName(s.starts_with, c.stretches[n + 1]?.starts_with, s.to, e.as_of)}</span>{' '}
-                <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                  {rangeStart(s.from, s.to, e.as_of)} to {shortDay(s.to, e.as_of)}
+                <span className="font-medium [overflow-wrap:anywhere]">{name.title}</span>{' '}
+                <span className={cn('text-xs text-muted-foreground tabular-nums', name.until ? 'block [overflow-wrap:anywhere]' : 'whitespace-nowrap')}>
+                  {name.until ?? rangeStart(s.from, s.to, e.as_of) + ' to ' + shortDay(s.to, e.as_of)}
                 </span>
               </span>
               <span className="ml-auto text-right">
@@ -195,7 +200,8 @@ export function SalariesCard({ query, reporting, className }: { query: UseQueryR
                 )}
               </span>
             </li>
-          ))}
+            )
+          })}
         </ul>
       </div>
       {!c.standing && <Caveat estimate />}

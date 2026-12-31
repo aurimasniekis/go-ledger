@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { TriangleAlert, Info } from 'lucide-react'
 import { FormError } from '@/components/form-error'
 import { DateText, TextWithAmounts } from '@/components/formatted'
+import { StatusPill } from '@/components/chips'
 import { SheetContent } from '@/components/sheet'
 import { Skeleton } from '@/components/skeleton'
 import { GuardedSheet, SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
@@ -15,18 +16,42 @@ import { lostAnswer, notConfirmedText, useSave } from '@/lib/saves'
 import { useOnline } from '@/lib/connection'
 import { cn } from '@/lib/utils'
 import { PlanForm } from '@/features/deferrals/plan-form'
-import { clearEveryTime, clearOnce, getEveryTime, getOccurrence, payEveryTime, payOnce, useInvalidateEstimate, useTriedEstimate, type Try } from './api'
-import { dayOrToday, shortDay, stretchName } from './model'
-import type { EstimateCurrency, EstimateIncome, EstimatePayment, PaidFrom, Pick } from './types'
+import type { ExpectedIncome, IncomeDay } from '@/features/income/types'
+import { useIncomes } from '@/features/income/api'
+import { clearEveryTime, clearOnce, getEveryTime, getOccurrence, payEveryTime, payOnce, useArrived, useDaysAround, useInvalidateEstimate, useTriedEstimate, type Try } from './api'
+import { About, EstimateChip } from './chips'
+import { cameOn, dayOrToday, groupName, shortDay } from './model'
+import type { EstimateCurrency, EstimatePayment, PaidFrom, Pick, StretchIncome } from './types'
 
 type Often = 'once' | 'every_time'
 
-/** The day "every time" would take for this payment: the income's last day up to the due date, or its first day after it. */
-function pickOf(days: EstimateIncome[], day: EstimateIncome, due: string): Pick | null {
-  const own = days.filter((d) => d.income_id === day.income_id).map((d) => d.scheduled_date).sort()
-  if (own.filter((d) => d <= due).at(-1) === day.scheduled_date) return 'on_or_before'
-  if (own.find((d) => d > due) === day.scheduled_date) return 'after'
-  return null
+/** A day of an income, of the estimate or of the past. */
+interface Day {
+  income_id: string
+  name: string
+  scheduled_date: string
+  expected_date: string
+  /** The day its money came, when all of it has. */
+  came: string | null
+  /** Not this time: it pays nothing, and still is the day "every time" means. */
+  skipped: boolean
+}
+const keyOf = (d: Day) => d.income_id + ' ' + d.scheduled_date
+/** Stands for a stored choice that no day fits, so that it can be seen and taken back. */
+const STORED = 'stored'
+
+/** The day "every time" takes for this payment: the income's last day up to the due date, or its first day after it. */
+function dayOf(days: Day[], incomeId: string, pick: Pick, due: string): Day | undefined {
+  const own = days.filter((d) => d.income_id === incomeId).sort((a, b) => (a.expected_date < b.expected_date ? -1 : 1))
+  return pick === 'after' ? own.find((d) => d.expected_date > due) : own.filter((d) => d.expected_date <= due).at(-1)
+}
+const pickOf = (days: Day[], day: Day, due: string): Pick | null => (['on_or_before', 'after'] as const).find((k) => dayOf(days, day.income_id, k, due) === day) ?? null
+
+/** Every day of the incomes in this currency: the ones around today, arrived or not, and what the estimate lists beyond them. */
+function daysOf(around: IncomeDay[], c: EstimateCurrency): Day[] {
+  const past = around.filter((d) => d.amount.currency === c.currency).map((d): Day => ({ ...d, came: d.state === 'arrived' ? cameOn(d) : null, skipped: d.state === 'skipped' }))
+  const known = new Set(past.map(keyOf))
+  return [...past, ...c.incomes.map((i): Day => ({ ...i, came: null, skipped: false })).filter((d) => !known.has(keyOf(d)))]
 }
 
 /** What was chosen before a save, for this payment and for every time. */
@@ -42,7 +67,7 @@ const before = async (p: EstimatePayment): Promise<Before> => ({
 })
 
 /** Sends the choice: for every time to the commitment, for this time to the payment. "By its due date" takes a choice back. */
-async function save(p: EstimatePayment, had: Before, day: EstimateIncome | null, often: Often, pick: Pick | null) {
+async function save(p: EstimatePayment, had: Before, day: Day | null, often: Often, pick: Pick | null) {
   if (often === 'every_time') {
     if (day) await payEveryTime(p.commitment_id, { income_id: day.income_id, pick: pick! })
     else if (had.every) await clearEveryTime(p.commitment_id)
@@ -66,7 +91,7 @@ async function putBack(p: EstimatePayment, had: Before, often: Often) {
 }
 
 /** What save would do, as the parameters that try it. */
-function tryOf(p: EstimatePayment, day: EstimateIncome | null, often: Often, pick: Pick | null): Try {
+function tryOf(p: EstimatePayment, day: Day | null, often: Often, pick: Pick | null): Try {
   if (often === 'once') return { try_occurrence: p.occurrence_id, ...(day ? { try_income: day.income_id, try_day: day.scheduled_date } : {}) }
   return {
     try_commitment: p.commitment_id,
@@ -79,24 +104,27 @@ interface Move {
   name: string
   from: string
   to: string
+  /** Whether each of the two rests on an income without an exact amount. */
+  about: [from: boolean, to: boolean]
 }
 
 /** The figures of the stretches a choice moves, and the ones it leaves: the bank's balance and the lowest point. */
-export function moves(now: EstimateCurrency, then: EstimateCurrency, asOf: string): Move[] {
+export function moves(now: EstimateCurrency, then: EstimateCurrency, asOf: string, arrived: StretchIncome[] = []): Move[] {
   const out: Move[] = []
   let bank: Move | undefined
   now.stretches.forEach((s, i) => {
     const t = then.stretches[i]
     if (!t) return
-    const name = stretchName(s.starts_with, now.stretches[i + 1]?.starts_with, s.to, asOf)
+    const name = groupName(s, now.stretches[i + 1]?.starts_with, asOf, i === 0 ? arrived : []).title
+    const stands = !!s.after_payments && !!t.after_payments
     const [a, b] = s.after_payments && t.after_payments ? [s.after_payments, t.after_payments] : [s.payments, t.payments]
     if (a.amount === b.amount) return
-    out.push({ name: name + (s.after_payments && t.after_payments ? ', after its payments' : ', its payments'), from: a.amount, to: b.amount })
-    if (!bank && s.in_bank && t.in_bank) bank = { name: 'In the bank on ' + shortDay(s.in_bank.date, asOf), from: s.in_bank.amount.amount, to: t.in_bank.amount.amount }
+    out.push({ name: name + (stands ? ', after its payments' : ', its payments'), from: a.amount, to: b.amount, about: [stands && s.about, stands && t.about] })
+    if (!bank && s.in_bank && t.in_bank) bank = { name: 'In the bank on ' + shortDay(s.in_bank.date, asOf), from: s.in_bank.amount.amount, to: t.in_bank.amount.amount, about: [s.in_bank.about, t.in_bank.about] }
   })
   if (bank) out.push(bank)
   const [a, b] = [now.standing?.lowest, then.standing?.lowest]
-  if (a && b) out.push({ name: 'Lowest, ' + dayOrToday(b.date, asOf), from: a.amount.amount, to: b.amount.amount })
+  if (a && b) out.push({ name: 'Lowest, ' + dayOrToday(b.date, asOf), from: a.amount.amount, to: b.amount.amount, about: [a.about, b.about] })
   return out
 }
 
@@ -106,12 +134,16 @@ function WhatChanges({ c, asOf, until, tried }: { c: EstimateCurrency; asOf: str
   const id = useId()
   const q = useTriedEstimate(until, tried)
   const then = q.data?.currencies.find((x) => x.currency === c.currency)
-  const rows = then && moves(c, then, asOf)
+  const arrived = useArrived(asOf)(c.currency)
+  const rows = then && moves(c, then, asOf, arrived)
   return (
     <section aria-labelledby={id} className="mt-4" data-testid="what-changes">
-      <h3 id={id} className="text-sm font-medium">
-        What changes
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={id} className="text-sm font-medium">
+          What changes
+        </h3>
+        <EstimateChip />
+      </div>
       {q.isError ? (
         <p className="mt-1 text-small text-muted-foreground">
           This could not be worked out just now. You can still save.{' '}
@@ -135,11 +167,14 @@ function WhatChanges({ c, asOf, until, tried }: { c: EstimateCurrency; asOf: str
               <dd className="ml-auto tabular-nums">
                 {r.from === r.to ? (
                   <>
-                    <strong className="font-semibold">{formatAmount(r.to)}</strong>, the same
+                    {r.about[1] && <About />}
+                    <strong className="font-semibold">{formatAmount(r.to)}</strong> {c.currency}, the same
                   </>
                 ) : (
                   <>
-                    <span className="text-muted-foreground">{formatAmount(r.from)}</span> to <strong className="font-semibold">{formatAmount(r.to)}</strong>
+                    {r.about[0] && <About />}
+                    <span className="text-muted-foreground">{formatAmount(r.from)}</span> to {r.about[1] && <About />}
+                    <strong className="font-semibold">{formatAmount(r.to)}</strong> {c.currency}
                   </>
                 )}
               </dd>
@@ -153,12 +188,15 @@ function WhatChanges({ c, asOf, until, tried }: { c: EstimateCurrency; asOf: str
 
 const RADIO = 'flex cursor-pointer items-start gap-3 rounded-xl border p-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring'
 
-function Choice({ name, checked, title, words, onChoose, disabled }: { name: string; checked: boolean; title: string; words: string; onChoose: () => void; disabled?: boolean }) {
+function Choice({ name, checked, title, words, came, onChoose, disabled }: { name: string; checked: boolean; title: string; words: string; /** The day its money came. */ came?: string; onChoose: () => void; disabled?: boolean }) {
   return (
     <label className={cn(RADIO, checked ? 'border-primary bg-secondary' : 'border-border hover:bg-muted/40', disabled && 'opacity-60')}>
       <input type="radio" name={name} checked={checked} disabled={disabled} onChange={onChoose} data-autofocus={checked ? '' : undefined} className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-none" />
-      <span className="min-w-0 [overflow-wrap:anywhere]">
-        <span className="block text-sm font-semibold">{title}</span>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <span className="text-sm font-semibold">{title}</span>{' '}
+          {came && <StatusPill status="paid" timing={null} label={'arrived ' + came} size="xs" />}
+        </span>{' '}
         <span className={cn('block text-xs', checked ? 'text-secondary-foreground' : 'text-muted-foreground')}>{words}</span>
       </span>
     </label>
@@ -182,31 +220,55 @@ export function PaidFromSheet({ payment: p, estimate: c, asOf, until, canPlan, f
         }
         focusInstead={focusBack}
       >
-        {planning ? <PlanInstead id={p.occurrence_id} onClose={onClose} /> : <Form p={p} c={c} asOf={asOf} until={until} onPlan={canPlan ? () => setPlanning(true) : undefined} onClose={onClose} />}
+        {planning ? <PlanInstead id={p.occurrence_id} onClose={onClose} /> : <ChooseForm p={p} c={c} asOf={asOf} until={until} onPlan={canPlan ? () => setPlanning(true) : undefined} onClose={onClose} />}
       </SheetContent>
     </GuardedSheet>
   )
 }
 
-function Form({ p, c, asOf, until, onPlan, onClose }: { p: EstimatePayment; c: EstimateCurrency; asOf: string; until: string; onPlan?: () => void; onClose: () => void }) {
+interface FormProps {
+  p: EstimatePayment
+  c: EstimateCurrency
+  asOf: string
+  until: string
+  onPlan?: () => void
+  onClose: () => void
+}
+
+/** The form needs the days that arrived: one of them can be what is stored. */
+function ChooseForm(props: FormProps) {
+  const days = useDaysAround(props.asOf)
+  const incomes = useIncomes()
+  if (days.data && incomes.data) return <Form {...props} around={days.data.items} incomes={incomes.data} />
+  const failed = [days, incomes].find((q) => q.isError)
+  return failed ? <FailedState title="Could not load the salaries" error={failed.error} onRetry={() => void Promise.all([days, incomes].map((q) => q.isError && q.refetch()))} /> : <LoadingState label="the salaries" />
+}
+
+function Form({ p, c, asOf, until, onPlan, onClose, around, incomes }: FormProps & { around: IncomeDay[]; incomes: ExpectedIncome[] }) {
   const id = useId()
   const online = useOnline()
   const toast = useToast()
   const refresh = useInvalidateEstimate()
-  const days = c.incomes.filter((i) => i.expected_date >= asOf || i.counts_on !== null).sort((a, b) => (a.expected_date < b.expected_date ? -1 : 1))
-  const keyOf = (i: EstimateIncome) => i.income_id + ' ' + i.scheduled_date
   const had = p.paid_from
-  const own = had?.income_id ? days.find((i) => i.income_id === had.income_id && (had.scheduled_date ? i.scheduled_date === had.scheduled_date : i.expected_date === p.salary_date)) : undefined
-  const [opened] = useState({ key: own ? keyOf(own) : '', often: (had?.scope ?? 'once') as Often })
+  const all = daysOf(around, c)
+  const stored = had?.income_id ? (had.scope === 'once' ? all.find((d) => d.income_id === had.income_id && d.scheduled_date === had.scheduled_date) : had.pick ? dayOf(all, had.income_id, had.pick, p.due_date) : undefined) : undefined
+  const own = stored?.skipped ? undefined : stored
+  // What is still to come, the last one of each salary that came before the due date, and the one that is stored.
+  const coming = new Set(c.incomes.filter((i) => i.expected_date >= asOf || i.counts_on !== null).map((i) => i.income_id + ' ' + i.scheduled_date))
+  const running = incomes.filter((i) => !i.end_date || i.end_date >= p.due_date).map((i) => i.id)
+  const came = running.map((id) => dayOf(all.filter((d) => d.came), id, 'on_or_before', p.due_date))
+  const days = all.filter((d) => coming.has(keyOf(d)) || d === own || came.includes(d)).sort((a, b) => (a.expected_date < b.expected_date ? -1 : 1))
+  const [opened] = useState({ key: own ? keyOf(own) : had?.income_id ? STORED : '', often: (had?.scope ?? 'once') as Often })
   const [key, setKey] = useState(opened.key)
   const [often, setOften] = useState<Often>(opened.often)
   const day = days.find((i) => keyOf(i) === key) ?? null
-  const pick = day ? pickOf(days, day, p.due_date) : null
+  const pick = day ? pickOf(all, day, p.due_date) : null
+  const kept = key === STORED
   const everyTime = !day || pick !== null
   const chosen: Often = everyTime ? often : 'once'
   // Without a salary before or after, how often says nothing.
-  const changed = key !== opened.key || (had !== null && chosen !== opened.often)
-  const waits = !!day && day.expected_date > p.due_date
+  const changed = key !== opened.key || (had !== null && !kept && chosen !== opened.often)
+  const waits = !!day && !day.came && day.expected_date > p.due_date
   const m = useSave<Before>({
     what: 'Which salary pays ' + p.name,
     mutationFn: async () => {
@@ -234,7 +296,7 @@ function Form({ p, c, asOf, until, onPlan, onClose }: { p: EstimatePayment; c: E
       key={k}
       type="button"
       aria-pressed={chosen === k}
-      disabled={k === 'every_time' && !everyTime}
+      disabled={kept || (k === 'every_time' && !everyTime)}
       onClick={() => setOften(k)}
       className={cn('min-h-8 rounded-lg px-3 text-small font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11', chosen === k ? 'border border-border-control bg-surface font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}
     >
@@ -253,9 +315,10 @@ function Form({ p, c, asOf, until, onPlan, onClose }: { p: EstimatePayment; c: E
       <fieldset>
         <legend className="sr-only">Salary</legend>
         <div className="grid grid-cols-1 gap-2">
-          <Choice name={id} checked={!day} onChoose={() => setKey('')} title="By its due date" words={'Due ' + shortDay(p.due_date, asOf) + '. This is how Ledger does it on its own.'} />
+          <Choice name={id} checked={key === ''} onChoose={() => setKey('')} title="By its due date" words={'Due ' + shortDay(p.due_date, asOf) + '. This is how Ledger does it on its own.'} />
+          {opened.key === STORED && <Choice name={id} checked={kept} onChoose={() => setKey(STORED)} title={had!.income_name ?? 'The chosen salary'} words="Chosen before, but no day of it fits this payment now. It is grouped by its date." />}
           {days.map((i) => {
-            const pk = pickOf(days, i, p.due_date)
+            const pk = pickOf(all, i, p.due_date)
             return (
               <Choice
                 key={keyOf(i)}
@@ -263,6 +326,7 @@ function Form({ p, c, asOf, until, onPlan, onClose }: { p: EstimatePayment; c: E
                 checked={key === keyOf(i)}
                 onChoose={() => setKey(keyOf(i))}
                 title={i.name + ', ' + shortDay(i.expected_date, asOf)}
+                came={i.came ? shortDay(i.came, asOf) : undefined}
                 words={pk === 'after' ? 'Always the first ' + i.name + ' after the due date, if you choose every time.' : pk === 'on_or_before' ? 'Always the last ' + i.name + ' up to the due date, if you choose every time.' : 'Only for this payment.'}
               />
             )

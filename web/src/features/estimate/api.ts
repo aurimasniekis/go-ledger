@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, isGone } from '@/lib/api'
-import { incomePrefix } from '@/features/income/api'
+import { incomePrefix, useIncomeDays, useIncomes } from '@/features/income/api'
 import type { MonthItem } from '@/features/month/types'
-import type { Estimate, OutlookItems, PaidFrom, Pick } from './types'
+import { dateOfDay, dayNumber, lastArrived } from './model'
+import type { Estimate, OutlookItems, PaidFrom, Pick, StretchIncome } from './types'
 
 const enc = encodeURIComponent
 
@@ -16,6 +17,17 @@ export function useEstimate(until?: string, currency?: string, enabled = true) {
     enabled,
     queryFn: ({ signal }) => apiFetch<Estimate>('/api/v1/estimate' + (q ? '?' + q : ''), { signal }),
   })
+}
+
+/** The income days around today, the arrived ones too: the estimate itself lists only what is still to come. */
+export const useDaysAround = (asOf: string | undefined, enabled = true) => useIncomeDays(asOf ? { from: dateOfDay(dayNumber(asOf) - 320), to: dateOfDay(dayNumber(asOf) + 45) } : {}, enabled && !!asOf)
+
+/** Tells the salary that came last up to a day, in a currency; none while that is not known. */
+export function useArrived(asOf: string | undefined, enabled = true): (currency: string, upTo?: string) => StretchIncome[] {
+  const days = useDaysAround(asOf, enabled).data?.items
+  const incomes = useIncomes(enabled && !!asOf).data
+  const starting = new Set(incomes?.filter((i) => i.starts_stretch).map((i) => i.id))
+  return (currency, upTo = asOf ?? '') => (days && incomes ? lastArrived(days, starting, currency, upTo) : [])
 }
 
 /** A salary tried for a payment without saving it: the parameters of GET /estimate that begin with try_. */
