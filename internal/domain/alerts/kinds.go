@@ -21,6 +21,12 @@ const (
 	KindJobFailing         Kind = "job_failing"
 )
 
+// The kinds about expected income (ADR-0126).
+const (
+	KindIncomeLate      Kind = "income_late"
+	KindIncomeDifferent Kind = "income_different"
+)
+
 // The object types added by ADR-0125. A recurring cost whose merchant is not
 // known is about its proposal.
 const (
@@ -30,11 +36,13 @@ const (
 	ObjectBankAccount ObjectType = "bank_account"
 	ObjectProposal    ObjectType = "commitment_proposal"
 	ObjectJob         ObjectType = "job"
+	// ObjectIncome is an expected income; its alerts are one per day.
+	ObjectIncome ObjectType = "expected_income"
 )
 
 // ObjectTypes lists what an alert can be about.
 func ObjectTypes() []ObjectType {
-	return []ObjectType{ObjectBankConnection, ObjectBankAccount, ObjectCommitment, ObjectOccurrence, ObjectProposal, ObjectBudget, ObjectMerchant, ObjectTransaction, ObjectJob}
+	return []ObjectType{ObjectBankConnection, ObjectBankAccount, ObjectCommitment, ObjectOccurrence, ObjectProposal, ObjectBudget, ObjectMerchant, ObjectTransaction, ObjectJob, ObjectIncome}
 }
 
 // Group is the heading a kind is listed under.
@@ -89,6 +97,10 @@ var infos = []Info{
 		Cleared: "Goes away when the balance is back above it.", Unit: UnitAmount},
 	{Kind: KindChargedTwice, Group: GroupMoney, Title: "Charged twice", Raised: "When the same shop takes the same amount twice within {value}.",
 		Cleared: "Goes away after 30 days or when the bank takes one back.", Unit: UnitDays, Default: 2, Min: 1, Max: 14},
+	{Kind: KindIncomeLate, Group: GroupMoney, Title: "Salary is late", Raised: "When an expected income is more than {value} past its day and the bank, read since, shows it has not come.",
+		Cleared: "Goes away when it arrives, when you skip or close the day, or when the income ends.", Unit: UnitDays, Default: 3, Min: 1, Max: 30, On: true},
+	{Kind: KindIncomeDifferent, Group: GroupMoney, Title: "Income differs", Raised: "When an expected income arrives more than {value} above or below the expected amount.",
+		Cleared: "Goes away when the amount or the link changes, or the next one is as expected.", Unit: UnitPercent, Default: 10, Min: 1, Max: 100, On: true},
 	{Kind: KindUnmatchedOverdue, Group: GroupCommitments, Title: "Overdue, no payment found", Raised: "When a commitment is {value} overdue and no payment was found.",
 		Cleared: "Goes away when a payment is recorded or matched.", Unit: UnitDays, Default: 3, Min: 1, Max: 90, On: true},
 	{Kind: KindDueSoon, Group: GroupCommitments, Title: "Due soon", Raised: "When a commitment is due within {value} and not paid.",

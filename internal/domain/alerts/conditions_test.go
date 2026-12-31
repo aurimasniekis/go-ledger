@@ -156,8 +156,8 @@ func TestEveryKindHasItsSentences(t *testing.T) {
 			t.Errorf("%s: default %d outside %d to %d", i.Kind, i.Default, i.Min, i.Max)
 		}
 	}
-	if len(seen) != 14 {
-		t.Errorf("%d kinds, want 14", len(seen))
+	if len(seen) != 16 {
+		t.Errorf("%d kinds, want 16", len(seen))
 	}
 }
 

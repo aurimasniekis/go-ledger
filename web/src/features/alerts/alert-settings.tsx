@@ -35,6 +35,8 @@ const ICON: Record<string, LucideIcon> = {
   consent_expiring: CalendarClock,
   bank_refresh_failing: RefreshCcwDot,
   job_failing: CircleX,
+  income_late: CalendarClock,
+  income_different: Banknote,
   assistant_stopped: Sparkles,
 }
 
@@ -55,6 +57,8 @@ const CHOICES: Record<string, number[]> = {
   consent_expiring: [3, 7, 14, 30, 60],
   bank_refresh_failing: [12, 24, 48, 72, 168],
   job_failing: [1, 2, 3, 5, 10],
+  income_late: [1, 2, 3, 5, 7, 14, 30],
+  income_different: [1, 5, 10, 20, 25, 50, 100],
 }
 
 const unitWords = (unit: string, n: number) => (unit === 'percent' ? n + ' %' : n + ' ' + (n === 1 ? unit.replace(/s$/, '') : unit))

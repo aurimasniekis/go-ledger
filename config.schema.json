@@ -364,6 +364,84 @@
                 "null"
               ]
             },
+            "income_different": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_INCOME_DIFFERENT_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.income_different.enabled"
+                },
+                "percent": {
+                  "default": 10,
+                  "description": "By how many percent, either way, an income must differ from the expected amount (1 to 100).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_INCOME_DIFFERENT_PERCENT",
+                  "x-ledger-flag": "alerts.kinds.income_different.percent"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_INCOME_DIFFERENT_PULSE",
+                  "x-ledger-flag": "alerts.kinds.income_different.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "income_late": {
+              "additionalProperties": false,
+              "properties": {
+                "days": {
+                  "default": 3,
+                  "description": "How many days past its day before an expected income is reported (1 to 30).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_INCOME_LATE_DAYS",
+                  "x-ledger-flag": "alerts.kinds.income_late.days"
+                },
+                "enabled": {
+                  "default": true,
+                  "description": "Raise this alert. Switching it off resolves the open ones at the next check.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_INCOME_LATE_ENABLED",
+                  "x-ledger-flag": "alerts.kinds.income_late.enabled"
+                },
+                "pulse": {
+                  "default": "default",
+                  "description": "Also send it to Pulse: on, off, or default (on when alerts.channels lists pulse). Needs events.pulse.enabled.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-ledger-env": "LEDGER_ALERTS_KINDS_INCOME_LATE_PULSE",
+                  "x-ledger-flag": "alerts.kinds.income_late.pulse"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
             "job_failing": {
               "additionalProperties": false,
               "properties": {

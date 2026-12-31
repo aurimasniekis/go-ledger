@@ -93,6 +93,15 @@ func (s *alertSubjects) find(ctx context.Context, p authz.Principal, a alerts.Al
 			return nil, nil
 		}
 		return s.shop(ctx, a.Facts["merchant_id"])
+	case alerts.ObjectIncome:
+		if s.d.Income == nil {
+			return nil, nil
+		}
+		i, err := s.d.Income.Store.Get(ctx, a.ObjectID)
+		if err != nil {
+			return nil, err
+		}
+		return &alertSubjectJSON{Name: i.Name}, nil
 	case alerts.ObjectBankConnection:
 		return s.bank(ctx, p, a.ObjectID)
 	case alerts.ObjectBankAccount:
