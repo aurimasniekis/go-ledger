@@ -88,7 +88,7 @@ export async function readPurposeSettings(signal?: AbortSignal): Promise<Purpose
  * outlook (Balance and its by_purpose groups), the connection cards (their accounts carry the purpose) and the attention
  * counts. A save stays pending until they are refetched, so the figures shown are always the server's.
  */
-export const PURPOSE_KEYS: QueryKey[] = [bankDataKey, ['outlook'], connectionsKey, attentionKey]
+export const PURPOSE_KEYS: QueryKey[] = [bankDataKey, ['outlook'], ['estimate'], connectionsKey, attentionKey]
 
 const ifMatch = (v: number | null | undefined): Record<string, string> => (v ? { 'If-Match': `"${v}"` } : {})
 const accountPath = (id: string) => `/api/v1/bank-accounts/${encodeURIComponent(id)}/purpose`

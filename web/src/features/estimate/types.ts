@@ -191,5 +191,14 @@ export interface MonthStretch {
 export interface MonthIncome {
   notice: string
   days: IncomeDay[]
-  currencies: { currency: string; expected: Money; arrived: Money; stretches: MonthStretch[] }[]
+  currencies: {
+    currency: string
+    expected: Money
+    arrived: Money
+    /** What is still open: of the days to come, of the late ones, and of those the bank was not read for since. */
+    to_come?: Money
+    late?: Money
+    not_checked?: Money
+    stretches: MonthStretch[]
+  }[]
 }

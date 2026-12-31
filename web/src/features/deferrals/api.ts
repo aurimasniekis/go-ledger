@@ -6,7 +6,7 @@ const base = '/api/v1/deferral-plans'
 const ifMatch = (version: number) => ({ 'If-Match': `"${version}"` })
 
 /** Every month view (a plan moves an amount between months) and the outlook read plans, so any plan write refreshes them all. */
-export const PLAN_AFFECTED_KEYS = [['occurrences', 'summary'], ['outlook']] as const
+export const PLAN_AFFECTED_KEYS = [['occurrences', 'summary'], ['outlook'], ['estimate']] as const
 
 export function useRefreshAfterPlanChange() {
   const qc = useQueryClient()

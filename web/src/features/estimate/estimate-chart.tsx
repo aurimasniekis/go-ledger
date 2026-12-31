@@ -49,7 +49,7 @@ function placeLabels(marks: (Mark & { x: number; y: number })[], from: number): 
  * in colour alone. Every value is a line for screen readers and is read out with the arrow keys. Ghost mode draws no
  * figure on the axis or beside a mark.
  */
-export function EstimateChart({ c, asOf, until, history, name, compact = false, className }: { c: EstimateCurrency; asOf: string; until: string; history: ChartPoint[]; name: string; /** Without the names beside the marks: a card that shares the row. */ compact?: boolean; className?: string }) {
+export function EstimateChart({ c, asOf, until, history, name, compact = false, bare = false, className }: { c: EstimateCurrency; asOf: string; until: string; history: ChartPoint[]; name: string; /** Without the names beside the marks: a card that shares the row. */ compact?: boolean; /** The line, its marks and the days only: figures and key stand beside it or a click away. */ bare?: boolean; className?: string }) {
   const ghost = useGhost()
   const s = c.standing!
   const { active, setActive, frame } = useReadOut(c.days.length, name)
@@ -81,7 +81,7 @@ export function EstimateChart({ c, asOf, until, history, name, compact = false, 
     byDay.set(d.date, { key: d.date, day: d.date, value: at(d.date), income: false, title: on.length === 1 ? on[0]!.name : on.length + ' payments', sub: shortDay(d.date, asOf) + ' ' + formatAmount(outgoing(d.payments.amount)) })
   }
   const marks = [...byDay.values()].map((m) => ({ ...m, x: x(m.day), y: y(m.value) })).sort((a, b) => a.x - b.x)
-  const labels = compact ? new Map<string, Side>() : placeLabels(marks, today)
+  const labels = compact || bare ? new Map<string, Side>() : placeLabels(marks, today)
   const low = { x: x(s.lowest.date), y: y(Number(s.lowest.amount.amount)) }
 
   const span = d1 - dayNumber(asOf)
@@ -97,9 +97,10 @@ export function EstimateChart({ c, asOf, until, history, name, compact = false, 
   const chosen = active === null ? undefined : c.days[active]
   return (
     <figure data-chart="estimate" className={cn('min-w-0', className)}>
-      <div {...frame} className={cn('grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[2.75rem_minmax(0,1fr)]', FRAME)}>
+      <div {...frame} className={cn('grid gap-x-2', bare ? 'grid-cols-[0_minmax(0,1fr)] gap-x-0' : 'grid-cols-[2.25rem_minmax(0,1fr)] sm:grid-cols-[2.75rem_minmax(0,1fr)]', FRAME)}>
         <div aria-hidden data-axis className="relative text-right text-label text-muted-foreground tabular-nums">
           {!ghost &&
+            !bare &&
             ticks.map((t) => (
               <span key={t} className="absolute right-0 -translate-y-1/2" style={{ top: y(t) + '%' }}>
                 {formatAmount(String(t))}
@@ -108,7 +109,7 @@ export function EstimateChart({ c, asOf, until, history, name, compact = false, 
         </div>
         <div
           aria-hidden
-          className={cn('relative', compact ? 'h-52' : 'h-56 lg:h-64')}
+          className={cn('relative', bare ? 'h-36' : compact ? 'h-52' : 'h-56 lg:h-64')}
           onPointerMove={(e) => {
             const box = e.currentTarget.getBoundingClientRect()
             const day = d0 + ((e.clientX - box.left) / box.width) * (d1 - d0)
@@ -132,14 +133,16 @@ export function EstimateChart({ c, asOf, until, history, name, compact = false, 
             {chosen && <line x1={x(chosen.date)} x2={x(chosen.date)} y1={0} y2={100} stroke="var(--muted-foreground)" vectorEffect="non-scaling-stroke" />}
           </svg>
           <span className="absolute z-10 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-chart-1" style={{ left: x(read) + '%', top: y(Number(s.balance.amount)) + '%' }} />
-          {(read < asOf ? today - x(read) > 12 : today > 12) && (
+          {!bare && (read < asOf ? today - x(read) > 12 : today > 12) && (
             <span className={cn('absolute top-1.5 mr-2 max-sm:hidden')} style={{ right: 100 - today + '%' }}>
               {read < asOf ? <OldBankChip>Not read</OldBankChip> : <BankChip />}
             </span>
           )}
-          <span className="absolute top-1.5 ml-2" style={{ left: today + '%' }}>
-            <EstimateChip />
-          </span>
+          {!bare && (
+            <span className="absolute top-1.5 ml-2" style={{ left: today + '%' }}>
+              <EstimateChip />
+            </span>
+          )}
           {marks.map((m) => {
             const side = labels.get(m.key)
             const Icon = m.income ? ArrowDownLeft : ArrowUpRight
@@ -172,7 +175,7 @@ export function EstimateChart({ c, asOf, until, history, name, compact = false, 
           ))}
         </div>
       </div>
-      <Legend payment={marks.some((m) => !m.income)} income={marks.some((m) => m.income)} notRead={read < asOf} />
+      {!bare && <Legend payment={marks.some((m) => !m.income)} income={marks.some((m) => m.income)} notRead={read < asOf} />}
       <ReadOut>{active === null ? null : readout(active)}</ReadOut>
       <ul className="sr-only">
         {c.days.map((d, i) => (

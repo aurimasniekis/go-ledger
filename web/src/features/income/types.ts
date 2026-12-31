@@ -79,6 +79,8 @@ export interface IncomeDay {
   decision: 'complete' | 'skipped' | null
   arrived: Money
   remaining: Money
+  /** What arrived less what was expected, signed; null while nothing arrived. */
+  difference?: Money | null
   arrivals: IncomeArrival[]
   questions: IncomeQuestion[]
   /** 0 while nothing about the day is stored: then no If-Match is sent. */

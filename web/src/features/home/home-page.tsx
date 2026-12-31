@@ -29,6 +29,10 @@ import { useApplicationOff } from '@/features/banking/application-off'
 import { BalanceTile } from './balance-tile'
 import { CommitmentsCard } from './commitments-card'
 import { OutlookCard } from './outlook-card'
+import { GoesOnCard, SalariesCard } from './estimate-cards'
+import { useEstimate } from '@/features/estimate/api'
+import { monthEnd } from '@/features/estimate/model'
+import { cn } from '@/lib/utils'
 import { LatestTransactions } from './latest-transactions'
 import { SavingsTile } from './savings-tile'
 import { MoneyFlowTile } from './money-flow-tile'
@@ -86,6 +90,12 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
     seenRuns.current = runs
   }, [runs, qc])
   const outlook = useOutlook(undefined, undefined, undefined, canCommitments)
+  // The same days as the Outlook opens with, so both read the same (ADR-0127).
+  const canEstimate = canCommitments && holds(grants, 'income:read')
+  const estimate = useEstimate(monthEnd(month), undefined, canEstimate)
+  // Without a recorded income Home is what it was.
+  const estimated = canEstimate && (estimate.data ? estimate.data.currencies.some((c) => c.incomes.length > 0) : true)
+  const goesOn = estimated && canBank && (estimate.data?.balances_shown ?? true)
   const summary = useMonthSummary(month, {}, canCommitments)
   const range = useDueRange(today, endOfNextMonth(today), canCommitments)
   const latest = useLatestTransactions(canBank)
@@ -211,13 +221,14 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
             Between lg and xl the tiles take two rows of 12 (7 · 5, 6 · 6). Phones use the agreed order: Balance, Savings,
             attention, commitments, money in, money out, outlook, purposes, transactions. */}
         {canBank && canCommitments && (
-          <BalanceTile className="max-lg:order-1 lg:col-span-7 xl:col-span-6" query={outlook} reporting={reporting} canConnect={holds(grants, 'connections:write')} />
+          <BalanceTile className={cn('max-lg:order-1', goesOn ? 'lg:col-span-4 xl:col-span-8' : 'lg:col-span-7 xl:col-span-6')} query={outlook} reporting={reporting} canConnect={holds(grants, 'connections:write')} />
         )}
-        {canBank && canCommitments && <SavingsTile className="max-lg:order-2 lg:col-span-5 xl:col-span-6" query={outlook} reporting={reporting} />}
+        {goesOn && <GoesOnCard className="max-lg:order-3 lg:col-span-8 xl:col-span-16" query={estimate} reporting={reporting} />}
+        {canBank && canCommitments && <SavingsTile className={cn('max-lg:order-2', goesOn ? 'lg:col-span-4 xl:col-span-8' : 'lg:col-span-5 xl:col-span-6')} query={outlook} reporting={reporting} />}
         {canBank && (
           // One grid cell for both flow tiles: on phones they stay next to each other in the agreed order (5, 6).
           // The two figures share one size (MoneyFitRow), so Money in and Money out read as a pair at any text size.
-          <div data-testid="flow-tiles" className="grid grid-cols-1 gap-4 max-lg:order-5 lg:col-span-12 lg:grid-cols-2 xl:col-span-12">
+          <div data-testid="flow-tiles" className={cn('grid grid-cols-1 gap-4 max-lg:order-5 lg:grid-cols-2', goesOn ? 'lg:col-span-8 xl:col-span-16' : 'lg:col-span-12 xl:col-span-12')}>
             <MoneyFitRow amounts={cashFlow.data ? (['in', 'out'] as const).map((k) => flowTileProps(cashFlow.data, k, reporting).lead?.amount.amount) : []}>
               <MoneyFlowTile kind="in" query={cashFlow} reporting={reporting} />
               <MoneyFlowTile kind="out" query={cashFlow} reporting={reporting} />
@@ -226,7 +237,8 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
         )}
         {canCommitments && (
           <CommitmentsCard
-            className="max-lg:order-4 lg:col-span-7 xl:col-span-14"
+            className={cn('max-lg:order-4', estimated ? 'lg:col-span-6 xl:col-span-12' : 'lg:col-span-7 xl:col-span-14')}
+            caveat={estimated}
             month={month}
             summary={summary}
             outlook={outlook}
@@ -238,7 +250,8 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
             onRecord={(item, trigger) => setSheet({ item, chooser: false, trigger })}
           />
         )}
-        {canCommitments && <OutlookCard className="max-lg:order-7 lg:col-span-5 xl:col-span-10" query={outlook} reporting={reporting} showBalances={canBank} />}
+        {estimated && <SalariesCard className="max-lg:order-4 lg:col-span-6 xl:col-span-12" query={estimate} reporting={reporting} />}
+        {canCommitments && !estimated && <OutlookCard className="max-lg:order-7 lg:col-span-5 xl:col-span-10" query={outlook} reporting={reporting} showBalances={canBank} />}
         {canBank && canCommitments && <PurposesCard className="max-lg:order-8 lg:col-span-5 xl:col-span-10" query={outlook} reporting={reporting} />}
         {canBank && <LatestTransactions className="max-lg:order-9 lg:col-span-7 xl:col-span-14" query={latest} outlook={outlook.data} />}
         {canBank && holds(grants, 'organisation:read') && <SpendingTile className="max-lg:order-6 lg:col-span-5 xl:col-span-10" month={month} />}

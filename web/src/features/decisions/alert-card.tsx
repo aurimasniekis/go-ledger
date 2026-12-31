@@ -3,7 +3,7 @@ import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { TextWithAmounts } from '@/components/formatted'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Bell, BellOff, Bot, CalendarClock, CircleAlert, TrendingUp, type LucideIcon } from 'lucide-react'
+import { Banknote, Bell, BellOff, Bot, CalendarClock, CircleAlert, TrendingUp, type LucideIcon } from 'lucide-react'
 import { IconBox } from '@/components/card'
 import { CategoryMark, MerchantMark } from '@/components/marks'
 import { RelativeTime } from '@/components/relative-time'
@@ -22,6 +22,8 @@ export const KIND: Record<AlertKind, string> = {
   commitment_amount_changed: 'Commitment amount changed',
   unmatched_overdue: 'Overdue with no matched payment',
   commitment_due_soon: 'Due soon',
+  income_late: 'Income is late',
+  income_different: 'Income differs',
   bank_refresh_failing: 'Bank refresh fails',
   budget_near: 'Budget nearly used',
   budget_over: 'Budget over',
@@ -41,6 +43,8 @@ const TONE: Record<AlertKind, { Icon: LucideIcon; tone: string }> = {
   unmatched_overdue: { Icon: CircleAlert, tone: 'bg-status-overdue-bg text-status-overdue' },
   commitment_due_soon: { Icon: CalendarClock, tone: 'bg-status-upcoming-bg text-status-upcoming' },
   bank_refresh_failing: { Icon: CircleAlert, tone: 'bg-status-stale-bg text-status-stale' },
+  income_late: { Icon: CalendarClock, tone: 'bg-status-overdue-bg text-status-overdue' },
+  income_different: { Icon: Banknote, tone: 'bg-status-stale-bg text-status-stale' },
   budget_over: { Icon: TrendingUp, tone: 'bg-status-overdue-bg text-status-overdue' },
   job_failing: { Icon: CircleAlert, tone: 'bg-status-overdue-bg text-status-overdue' },
 }
@@ -81,6 +85,12 @@ function Target({ alert: a, className, children, action }: { alert: Alert; class
           {words('Open the commitment')}
         </Link>
       ) : null
+    case 'expected_income':
+      return (
+        <Link to="/commitments/income/$id" params={{ id }} {...props}>
+          {words('Open the income')}
+        </Link>
+      )
     case 'merchant':
     case 'commitment_proposal':
       if (!action && a.object_type === 'merchant')

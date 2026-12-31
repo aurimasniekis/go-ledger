@@ -14,7 +14,7 @@ export const matchesKey = ['payment-matches'] as const
  * changes without the match's version changing), the occurrences, the outlook and the Review counts.
  */
 export function refreshMatches(qc: QueryClient): Promise<unknown> {
-  return Promise.all([matchesKey, ['occurrences'], ['outlook'], attentionKey].map((queryKey) => qc.invalidateQueries({ queryKey })))
+  return Promise.all([matchesKey, ['occurrences'], ['outlook'], ['estimate'], attentionKey].map((queryKey) => qc.invalidateQueries({ queryKey })))
 }
 
 const base = '/api/v1/payment-matches'

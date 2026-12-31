@@ -1,6 +1,6 @@
 import { useId, type ComponentType, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowLeftRight, BellRing, CalendarClock, ChevronRight, CircleCheck, History, Link2, Link2Off, Sparkles, TriangleAlert, Unplug } from 'lucide-react'
+import { ArrowLeftRight, Banknote, BellRing, CalendarClock, ChevronRight, CircleCheck, History, Link2, Link2Off, Sparkles, TriangleAlert, Unplug } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Money } from '@/components/money'
 import { RelativeTime } from '@/components/relative-time'
@@ -13,6 +13,7 @@ const ICON: Record<AttentionKind, IconType> = {
   'needs-review': Link2Off,
   overdue: TriangleAlert,
   suggested: Link2,
+  income: Banknote,
   reconnect: Unplug,
   'stale-bank': History,
   consent: CalendarClock,
