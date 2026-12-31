@@ -154,6 +154,16 @@ func TestSpendingAPI(t *testing.T) {
 	ok(200, "GET", "/api/v1/recurring-costs?group_by=label", "")
 	ok(204, "DELETE", contract, "", "If-Match", `"2"`)
 
+	// Without an end only a fixed term is refused, and nothing is said about
+	// what is left.
+	open := "/api/v1/commitments/" + ok(201, "POST", "/api/v1/commitments", `{"name":"Office","kind":"service","amount":{"amount":"200.00","currency":"EUR"},`+
+		`"schedule":{"version":1,"frequency":"monthly","interval":1,"day":5},"start_date":"2027-11-05"}`)["id"].(string)
+	ok(400, "PUT", open+"/contract", `{"kind":"fixed_term"}`)
+	if c := ok(200, "PUT", open+"/contract", `{"kind":"lease"}`); c["figures"] != nil {
+		t.Errorf("a contract without an end: %v", c)
+	}
+	ok(204, "DELETE", open, "", "If-Match", `"1"`)
+
 	// The same payment in August and September makes a series of three.
 	err = f.db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
 		for i, date := range []string{"2026-08-05", "2026-09-05"} {

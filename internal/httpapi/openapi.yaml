@@ -1900,13 +1900,13 @@ paths:
   /attention:
     get:
       operationId: getAttention
-      x-ledger-access: commitments:read|decisions:read|connections:read
+      x-ledger-access: commitments:read|decisions:read|connections:read|income:read
       summary: Get the counts of what needs attention
       description: |
         Exact counts of what needs the person's attention, read on the server
         (never capped), so a client does not count pages. The caller needs at
-        least one of commitments:read, decisions:read and connections:read
-        (403 otherwise). Every member is
+        least one of commitments:read, decisions:read, connections:read and
+        income:read (403 otherwise). Every member is
         computed only when the caller holds the grant it needs and is null
         otherwise, which is not zero: null means the caller cannot see it,
         0 means there is nothing.
@@ -10202,10 +10202,10 @@ paths:
           $ref: "#/components/schemas/ID"
     get:
       operationId: getCommitmentPaidFrom
-      x-ledger-access: commitments:read
+      x-ledger-access: income:read
       summary: "Get the salary a commitment is paid from"
       description: |
-        Needs income:read as well. 404 when none is chosen.
+        Needs commitments:read as well. 404 when none is chosen.
       tags: [income]
       responses:
         "200":

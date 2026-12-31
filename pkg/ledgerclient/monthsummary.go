@@ -37,6 +37,8 @@ type MonthSummary struct {
 	// Filter is nil for the whole month; set when categories or labels
 	// restricted it.
 	Filter *MonthFilter `json:"filter"`
+	// Income is nil without income:read and for a filtered month.
+	Income *MonthIncome `json:"income"`
 }
 
 // MonthSummaryItem is one occurrence of the monthly view.

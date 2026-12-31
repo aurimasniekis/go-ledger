@@ -57,6 +57,9 @@ const (
 	// those routes need organisation:write as well (and merchants:write for a
 	// merchant). Administrators only, like the other model and bank facing grants.
 	ResourceDecisions Resource = "decisions"
+	// ResourceIncome is expected income (ADR-0126): what a person earns, when and
+	// from whom. Administrators only: a salary says more than any bill.
+	ResourceIncome Resource = "income"
 	// ResourceIntegrations is everything that sends data out of Ledger or holds
 	// an integration secret (ADR-0066 point 18): merchant enrichment and Pulse
 	// publishing settings today, later bank applications, decision providers,
@@ -121,6 +124,7 @@ var vocabulary = []ResourceInfo{
 	{Name: ResourceCommitments, Description: "Recurring commitment definitions: kind, amount, schedule, dates, priority and notes.", Actions: []Action{ActionRead, ActionWrite}},
 	{Name: ResourceConnections, Description: "Bank connections: connect, reconnect, refresh, disconnect, and read accounts, balances and freshness.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceDecisions, Description: "Model suggestions and in-app alerts: read them with their provenance; accept, correct, reject or revert a suggestion; dismiss an alert. Accepting or correcting also needs organisation:write.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
+	{Name: ResourceIncome, Description: "Expected income: amounts, days, arrivals and the estimate from salary to salary.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceIntegrations, Description: "Integration settings and secrets: merchant enrichment and Pulse publishing today; bank applications, decision providers, tasks and consents later. Secrets are write-only.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceJobs, Description: "Background jobs: what each does, the history of its runs and their log lines; write starts a job now, with the grants of the work it does.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
 	{Name: ResourceMerchants, Description: "Merchant identity of bank transactions: the enrichment, and confirming, correcting or rejecting it.", Actions: []Action{ActionRead, ActionWrite}, AdminOnly: true},
