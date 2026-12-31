@@ -85,6 +85,12 @@ function Target({ alert: a, className, children, action }: { alert: Alert; class
           {words('Open the commitment')}
         </Link>
       ) : null
+    case 'expected_income':
+      return (
+        <Link to="/commitments/income/$id" params={{ id }} {...props}>
+          {words('Open the income')}
+        </Link>
+      )
     case 'merchant':
     case 'commitment_proposal':
       if (!action && a.object_type === 'merchant')

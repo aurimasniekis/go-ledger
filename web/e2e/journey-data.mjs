@@ -5,6 +5,7 @@
 export const LEDGER_PORT = 18081
 export const BANK_PORT = 18082
 export const SPENDING_LEDGER_PORT = 18231 // spending.spec.ts; its bank double is on the next port, management on +10
+export const INCOME_LEDGER_PORT = 18251 // income.spec.ts; its bank double is on the next port, management on +10
 export const JOURNEY_USER = 'journey'
 // The Home server's second person, with the read-only role (same password).
 export const HOME_READER = 'reader'
@@ -65,4 +66,21 @@ export function deferralDates(now = runStart()) {
     within: month(next) + '-27',
     carried: month(later) + '-03',
   }
+}
+
+// The income journey (income.spec.ts), dated around the run's own day. An income has no days before it is recorded, so
+// everything Ledger can link lies on today and the three days before it. A monthly payer's next day is three to six days
+// ahead (never after the 28th, which every month has), with its payments one to four months before that.
+export function incomeDates(now = runStart()) {
+  const at = (n) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n))
+  const iso = (x) => x.toISOString().slice(0, 10)
+  let ahead = 3
+  while (at(ahead).getUTCDate() > 28) ahead++
+  const next = at(ahead)
+  const monthly = [4, 3, 2, 1].map((back) => iso(new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() - back, next.getUTCDate()))))
+  // A salary in two parts comes on that day and two weeks away from it, on a day every month has: the last eight of its days.
+  const day = next.getUTCDate()
+  const other = (back) => iso(new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() - back, day > 14 ? day - 14 : day + 14)))
+  const between = (day > 14 ? [3, 2, 1, 0] : [4, 3, 2, 1]).map(other)
+  return { today: iso(at(0)), day: (n) => iso(at(n)), monthly, between, next: iso(next) }
 }

@@ -28,6 +28,10 @@ The rent was matched to an imported bank payment and confirmed automatically (ma
 - **Overdue means past the original due date, among recorded commitments.** Only a confirmed match or a recorded manual payment counts as paid. A payment Ledger has not seen yet, such as a stale import or a pending transaction, is not counted as paid; the freshness notice says how old the bank data is.
 - **Not recorded.** An occurrence that fell due before its commitment was created is shown as "not recorded" and is left out of the totals and the outlook.
 
+## Expected income
+
+When you have recorded [expected income](/guide/commitments#expected-income), the month has a part of its own for it: what arrived, what is still expected and what is late. It is never added to the figures of your commitments. **By salary** groups the payments by the income that comes before them, or the one you chose with **Paid from…**; **By status** is the grouping described above.
+
 ## On a phone
 
 Use the month controls to move between months (Today goes back to the current one). On a phone the figures take two rows of two, each row keeps its date, the status sits under the amount, and the actions are in ⋯:

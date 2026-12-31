@@ -2,6 +2,7 @@
 // figure on the screen is a server field, passed through as the decimal string it arrived as (ADR-0005).
 
 import { MONTH_NAMES } from '@/lib/format'
+import type { MonthIncome, MonthStretch } from '@/features/estimate/types'
 import type { MonthItem, MonthTotals, PaymentStatus } from './types'
 
 /** A row of the list: one of the month's own occurrences, or one of an earlier month planned into it (carried in). */
@@ -72,6 +73,45 @@ export function groupedRows(rows: MonthRow[], filter: Filter): { group: Group; l
   return GROUPS.filter((g) => filter === 'all' || g.group === filter)
     .map((g) => ({ ...g, rows: rows.filter((r) => groupOf(r.item) === g.group).sort(byDue) }))
     .filter((g) => g.rows.length > 0)
+}
+
+/** The rows of one stretch from salary to salary; without a stretch, those that belong to none of them. */
+export interface SalaryGroup {
+  key: string
+  currency: string | null
+  stretch: MonthStretch | null
+  /** The stretch after it, which names the days before the first salary. */
+  next: MonthStretch | null
+  rows: MonthRow[]
+}
+
+/**
+ * The rows by the salary they come after, in the server's stretches. The days before today and the days after it are two
+ * stretches at the server (a past one has no standing); without a salary between them they are shown as one, with the
+ * standing of the later one.
+ */
+export function salaryGroups(income: MonthIncome, rows: MonthRow[], filter: Filter, lead?: string): SalaryGroup[] {
+  const shown = rows.filter((r) => filter === 'all' || groupOf(r.item) === filter)
+  const placed = new Set<string>()
+  const out: SalaryGroup[] = []
+  for (const c of [...income.currencies].sort((a, b) => Number(b.currency === lead) - Number(a.currency === lead))) {
+    const joined: MonthStretch[] = []
+    for (const s of c.stretches) {
+      const before = joined.at(-1)
+      if (before?.past && s.starts_with.length === 0) {
+        joined[joined.length - 1] = { ...s, from: before.from, starts_with: before.starts_with, occurrence_ids: [...before.occurrence_ids, ...s.occurrence_ids] }
+      } else joined.push(s)
+    }
+    joined.forEach((s, n) => {
+      const ids = new Set(s.occurrence_ids)
+      const own = shown.filter((r) => ids.has(r.item.id) && r.item.amount.currency === c.currency)
+      own.forEach((r) => placed.add(r.item.id))
+      if (own.length > 0 || filter === 'all') out.push({ key: c.currency + s.from, currency: c.currency, stretch: s, next: joined[n + 1] ?? null, rows: own.sort(byDue) })
+    })
+  }
+  const rest = shown.filter((r) => !placed.has(r.item.id)).sort(byDue)
+  if (rest.length > 0) out.push({ key: 'rest', currency: null, stretch: null, next: null, rows: rest })
+  return out
 }
 
 /** The currency the tiles show: the reporting currency when the month has it, otherwise the first the server lists. */

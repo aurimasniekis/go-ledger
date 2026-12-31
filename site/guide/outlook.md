@@ -10,6 +10,10 @@ The outlook is an outlook against recorded commitments. It is **not** a statemen
 
 The amount still due is subtracted from a balance that is as of a past date, so the last line is a comparison against recorded commitments, not money that is safe to spend. The balance is dated a few days before the capture, and the one payment noted as recorded after it is the sample domain renewal, paid by hand. Two earlier occurrences are overdue; one has a plan that moves it into next month and is shown separately as deferred in.
 
+## What the total is made of
+
+Each currency has a card that goes from the balance down: **Now**, **Overdue**, **Upcoming** and, when you have recorded income, **Expected income** and what stands **Afterwards**. Every total opens to the list behind it, and the list ends in the same total. Payments you deferred past the last day, and fees you planned, have lines of their own. So does money your bank already booked with a date after today (**Booked ahead**): it counts on that date. **Until** sets the last day, always the end of a month.
+
 What it shows, and how to read it:
 
 - **Each balance with its date.** A balance is as of a date; payments recorded since are listed so you can see what it does not yet include.
@@ -18,3 +22,22 @@ What it shows, and how to read it:
 - **A slice by bucket.** Choosing a bucket narrows the outlook to its commitments and labels the figure as a slice.
 - **Freshness.** When balances are not fresh, the outlook says so, with the last success time.
 - **Disconnected banks are not counted.** When you disconnect a bank, its accounts leave Balance, the outlook and the savings and owed totals, and the screens name them. What you owe on a card or loan there is no longer in the owed total. The last balances stay on the accounts, and reconnecting counts them again. A stale or failed bank, or one that needs reconnecting, still counts. So does a bank whose bank application is turned off: the Accounts screen and the account page then say **Application off** and which total its last balance is still in.
+
+## The estimate
+
+Record the money you expect ([expected income](/guide/commitments#expected-income)) and the outlook also says how the balance goes on: day by day until the last day, with the **lowest day** on the way and what stands on the last one. It starts from the balance your bank reported, adds what was booked since, and then takes off each recorded commitment and adds each expected income on its day.
+
+It is an estimate from what you recorded, and it is marked as one wherever it appears, on Home and in the monthly view too.
+
+- **Everyday spending is not in it.** Food, fuel and everything that is not a recorded commitment are left out, so the real balance will be lower. Budgets are not taken off either. It is not a forecast of your spending, and it is not money that is safe to spend.
+- **"About" stays "about".** When an income's amount varies, every figure that rests on it says "about".
+- **Late income stops counting.** Income more than three days late is listed under **Income not counted** instead. When the bank was not read since the day, Ledger says "not checked since", not "late".
+- **Arrived income is not added twice.** Once it is linked to a bank payment it is in the balance already.
+- **The order of a day.** Income of a day counts before the payments of that day. When paying first would take the balance lower, that lower figure is given as well. The balance today starts with is one of the days too: when it is the lowest, Ledger says "Lowest, today".
+- **Each currency has its own.** With a reporting currency there is also one converted figure for the last day, with the rates. It has no lowest day, because money in one currency does not pay for the other.
+- **What else is left out** is named beside it: savings and accounts that are not counted, what is owed on cards and loans, disconnected banks, and income without an account.
+- **No estimate for a bucket.** Income has no buckets, so a slice shows only the comparison.
+
+### From salary to salary
+
+The days are split at each expected income. Each stretch shows what comes in, what goes out and what stands after its payments. The first one is named after the salary that has come ("From Salary A, 28 Dec", until the next one); before a salary has come it is called "Until Salary B". A payment belongs to the stretch its date falls in. When another salary pays it, select **Paid from…** on the payment and choose the salary, one still to come or one that has arrived, for this time or for every time: Ledger shows what changes before you save, and you can take it back. Choosing a salary only moves the payment to another group. It does not change when it is due, and it does not change the estimate for a day.

@@ -282,7 +282,7 @@ export function earlierOverdue(o: Outlook | undefined, month: string, shown: Mon
 // ---- the attention strip (W0) ----
 
 export type AttentionTone = 'error' | 'overdue' | 'upcoming' | 'stale' | 'neutral'
-export type AttentionKind = 'needs-review' | 'overdue' | 'suggested' | 'reconnect' | 'stale-bank' | 'consent' | 'unmatched' | 'suggestions' | 'alert'
+export type AttentionKind = 'needs-review' | 'overdue' | 'suggested' | 'income' | 'reconnect' | 'stale-bank' | 'consent' | 'unmatched' | 'suggestions' | 'alert'
 export interface AttentionChip {
   key: string
   kind: AttentionKind
@@ -290,7 +290,7 @@ export interface AttentionChip {
   text: string
   /** An amount shown after the text with the shared Money component ("4 overdue · 1 279.45 EUR"), grouped like every amount. */
   amount?: Money
-  to: '/matches' | '/month' | '/connections' | '/transactions' | '/suggestions' | '/alerts'
+  to: '/matches' | '/month' | '/connections' | '/transactions' | '/suggestions' | '/alerts' | '/commitments/income'
   search?: Record<string, string>
   /** An instant shown after the text as relative time ("North Bank: fetched 3 days ago"). */
   since?: string
@@ -349,6 +349,9 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
   }
   if (a.matches && a.matches.suggested > 0) {
     out.push({ key: 'suggested', kind: 'suggested', tone: 'upcoming', to: '/matches', text: `${plural(a.matches.suggested, 'payment match', 'payment matches')} to review` })
+  }
+  if (a.income_questions) {
+    out.push({ key: 'income', kind: 'income', tone: 'upcoming', to: '/commitments/income', text: `${plural(a.income_questions, 'expected income', 'expected incomes')} to match with a payment` })
   }
   if (a.connections && a.connections.needs_action > 0) {
     const n = a.connections.needs_action

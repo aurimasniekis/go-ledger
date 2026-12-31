@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { AreaChart, Spark } from '@/components/charts'
 import { Section } from '@/components/card'
 import { DateText, InstantText } from '@/components/formatted'
@@ -15,10 +15,11 @@ import type { BalanceSnapshot } from './types'
 const DAY = 86_400_000
 
 /** The booked balances the bank reported in the last `days` days, oldest first (GET /bank-accounts/{id}/balances). */
-export function useBookedSeries(id: string, days: number, enabled = true) {
-  return useQuery({
+export const useBookedSeries = (id: string, days: number, enabled = true) => useQuery({ ...bookedSeriesOptions(id, days), enabled })
+
+export function bookedSeriesOptions(id: string, days: number) {
+  return queryOptions({
     queryKey: [...bankDataKey, 'balances', id, 'booked', days],
-    enabled,
     queryFn: async ({ signal }) => {
       // From the UTC midnight `days` ago.
       const from = new Date(Math.floor(Date.now() / DAY) * DAY - days * DAY).toISOString()

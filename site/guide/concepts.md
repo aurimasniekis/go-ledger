@@ -34,6 +34,10 @@ Amounts are exact decimals, each with its currency. Ledger never adds amounts in
 
 Ledger shows an **outlook against recorded commitments**: it compares bank balances with the commitments that are still due and that Ledger knows about. It is **never** a guarantee of money that is safe to spend. Balances can be stale. Transactions can be pending or missing. A commitment that was never recorded is not counted. Amounts are combined only across one currency, or through an explicit conversion policy. Every figure carries its currency and the time it was last refreshed. See [the outlook](/guide/outlook).
 
+### Expected income and the estimate
+
+**Expected income** is money you say will come, such as a salary, with an amount, an account and a schedule. With it, Ledger can **estimate** how a balance goes on until a chosen day: today's balance, less the recorded commitments, plus the expected income, each on its day. Everyday spending is not in it, so it is not a forecast of what you will spend and not money that is safe to spend. See [the estimate](/guide/outlook#the-estimate).
+
 ### Nothing is hidden
 
 What Ledger cannot do, and what is still undecided, is on the [known limitations](/development/limitations) page.

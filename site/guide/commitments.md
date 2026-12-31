@@ -18,4 +18,22 @@ The **Preview** beside the form says the schedule in words as you type ("Monthly
 
 Editing is versioned: if the commitment changed elsewhere since you opened it, Ledger refuses to overwrite it and offers the current version, keeping what you typed. Ending a commitment can be undone; deleting is explicit.
 
+## Add a contract
+
+**Add a contract** on a commitment's page records what a lease, a loan, instalments or a fixed term says. The end can be a date or **No end yet**. Without an end there is no "still to pay" and no end to remind you of, and the page says so; a fixed term needs an end. Ledger does not record a minimum term or a notice period. See [contracts](/guide/spending#contracts).
+
+## Expected income
+
+**Commitments › Expected income** is the other direction: a salary, a pension or anything else that comes regularly. It has a name, an amount (**exact**, or **about** when it varies), the account it arrives in and when it comes: once a month (on a day of the month or on the last working day), **in parts** within a month, or every few weeks. A day that is not a working day can move to the last working day before it. Working days are Monday to Friday: Ledger does not know public holidays.
+
+For a salary paid **in parts**, enter the whole salary and its two to four parts. Each part has its own day and an amount or a percentage of the whole; the last part is always the rest. Ledger works out the amounts, links each part on its own, and lists, changes and deletes them as one salary. When you change it, the days that have arrived keep their amounts. An income that you recorded with one payment a month is not turned into parts: add the salary in parts as a new one and end the old one.
+
+When Ledger finds a payer in your bank data that pays you regularly, it offers it, also when the payer pays in parts. Nothing is added until you say so.
+
+Ledger links a booked bank payment to an expected day on its own only when one payment fits: the same account and currency, at most three days away and the same amount. For an "about" income the amount may be up to 10 % off, and only from the payer you linked before. Anything less certain is asked about, and never counted until you answer. A link can be undone, and one salary can arrive in several parts.
+
+Recorded income is what the [estimate](/guide/outlook#the-estimate) uses. Ledger does not make days from before you recorded it.
+
+## Correct one
+
 Deferring an occurrence and recording a manual payment are done in the monthly view, and a status override through the API: see [correcting an occurrence](/guide/monthly-view#correcting-an-occurrence).

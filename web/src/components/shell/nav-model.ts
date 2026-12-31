@@ -58,7 +58,7 @@ export const AREAS: Area[] = [
     key: 'commitments',
     label: 'Commitments',
     icon: Repeat,
-    active: /^\/commitments(\/[^/]+(\/contract)?)?$/,
+    active: /^\/commitments(\/income\/[^/]+|\/[^/]+(\/contract)?)?$/,
     pages: [{ to: '/commitments', label: 'Commitments', visible: can('commitments:read') }],
   },
   {
@@ -162,6 +162,9 @@ const TITLES: [RegExp, string][] = [
   [/^\/connections\/callback$/, 'Connecting a bank'],
   [/^\/commitments$/, 'Commitments'],
   [/^\/commitments\/new$/, 'New commitment'],
+  [/^\/commitments\/income$/, 'Expected income'],
+  [/^\/commitments\/income\/new$/, 'Add expected income'],
+  [/^\/commitments\/income\/[^/]+$/, 'One expected income'],
   [/^\/commitments\/[^/]+$/, 'Commitment'],
   [/^\/assistant$/, 'Assistant'],
   [/^\/assistant\/rules$/, 'Sorting rules'],

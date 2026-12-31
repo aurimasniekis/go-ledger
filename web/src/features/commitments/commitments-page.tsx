@@ -26,6 +26,7 @@ import type { MonthItem } from '@/features/month/types'
 import { useLoadAll } from '@/features/organisation/api'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { useOrgFilters } from '@/features/organisation/org-filters'
+import { CommitmentsSwitch } from '@/features/income/income-switch'
 import { describeSchedule } from './form-model'
 import { kindIcon } from './kind-icon'
 import { DEFAULT_SORT, dueShown, isEnded, isUnpaid, nextDueBy, notStarted, showCounts, shown, SHOWS, sortCommitments, thisMonthBy, type Show, type Sort, type SortKey } from './list-model'
@@ -100,13 +101,18 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
         title="Commitments"
         description="Recurring obligations you recorded. Their due dates come from each schedule; payments and bank matches are on the monthly view."
         actions={
-          canWrite ? (
-            <Button asChild>
-              <Link to="/commitments/new">
-                <Plus aria-hidden className="size-4" />
-                New commitment
-              </Link>
-            </Button>
+          canWrite || holds(grants, 'income:read') ? (
+            <>
+              {holds(grants, 'income:read') && <CommitmentsSwitch on="out" />}
+              {canWrite && (
+                <Button asChild>
+                  <Link to="/commitments/new">
+                    <Plus aria-hidden className="size-4" />
+                    New commitment
+                  </Link>
+                </Button>
+              )}
+            </>
           ) : undefined
         }
       />

@@ -9,6 +9,9 @@ Ledger lists what it does not do and what is undecided, rather than hiding it. T
 - **The "needs review" state is reserved, not built.** Ambiguous matches use the existing badges; a dedicated visual state for them does not exist yet ([design system](https://github.com/aurimasniekis/go-ledger/blob/main/docs/design-system.md)).
 - **Duplicate payments** (one bill paid twice) are not detected beyond the ambiguity and overpayment checks. Reversal and split transactions have no model beyond one-to-one matching.
 - **The outlook is not advice.** It compares balances with recorded commitments only. Balances can be stale and unrecorded commitments are not counted.
+- **The estimate leaves out everyday spending.** It is worked out from recorded commitments and expected income only, so the real balance will be lower. It is not a forecast of spending. Budgets are not taken off, a bucket has no estimate, and money still pending at the bank is not counted.
+- **Expected income has no days before it was recorded**, so earlier salaries are not linked to it.
+- **A contract has no minimum term and no notice period.** Ledger cannot remind you of the last day to give notice.
 
 ## Banks and external services
 

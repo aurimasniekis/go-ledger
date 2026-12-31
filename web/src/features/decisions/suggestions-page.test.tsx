@@ -326,6 +326,19 @@ describe('alerts', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent).filter((t) => t !== 'How alerts work')).toEqual(['Overdue with no matched payment', 'Budget over', 'New recurring cost found'])
   })
 
+  it('leads from an alert about income to that income', async () => {
+    alerts = [
+      alert('a', { kind: 'income_late', object_type: 'expected_income', object_id: 'inc-a', subject: { name: 'Salary A' }, message: 'Expected on 2027-01-10: 1100.00 EUR has not come.', facts: { expected_date: '2027-01-10' } }),
+      alert('b', { kind: 'income_different', object_type: 'expected_income', object_id: 'inc-b', subject: { name: 'Salary B' }, message: 'Expected 1400.00 EUR on 2027-01-10, and 900.00 EUR came in.' }),
+    ]
+    start('/alerts')
+    const late = await screen.findByRole('article', { name: /Salary is late:\s*Salary A/ })
+    expect(late).toHaveTextContent('has not come.')
+    for (const name of ['Salary A', 'Open the income']) expect(within(late).getByRole('link', { name })).toHaveAttribute('href', '/commitments/income/inc-a')
+    const differs = screen.getByRole('article', { name: /Income differs:\s*Salary B/ })
+    expect(within(differs).getByRole('link', { name: 'Open the income' })).toHaveAttribute('href', '/commitments/income/inc-b')
+  })
+
   it('does not say a recurring cost that closed stopped being true', async () => {
     const user = userEvent.setup()
     alerts = [
