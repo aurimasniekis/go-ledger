@@ -47,7 +47,7 @@ The [monthly view](/guide/monthly-view) shows each occurrence as paid, upcoming 
 
 The [outlook](/guide/outlook) compares what is still due with the balances Ledger last fetched, and says when those balances are not fresh.
 
-<Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" />
+<Shot name="month-hero" full="month" alt="The monthly view for next month, grouped by salary: under each expected salary the payments that fall after it, among them an overdue hosting payment carried in with a planned date and a domain renewal recorded by hand, with the estimate of what stands after each group" />
 
 ## 6. Review matches and correct mistakes
 

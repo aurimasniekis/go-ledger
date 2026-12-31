@@ -6,6 +6,25 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-31
+
+Ledger 0.1.9 adds expected income and an estimate that goes from one salary to the next. Migrations 53 and 54 run at the first start and an older version cannot open the database afterwards, so back up first. Details are in [the release notes](docs/release-notes/v0.1.9.md).
+
+### Added
+
+- **Expected income** (web, API, CLI, MCP): salaries and other regular income, once a month (on a day or on the last working day), in two to four parts, or every few weeks, with a day that is not a working day optionally moved to the last working day before. A booked payment is linked on its own only when it is certain and asked about otherwise; regular payers are offered, never added on their own ([ADR-0126](docs/decisions/0126-expected-income.md), [guide](site/guide/commitments.md#expected-income)).
+- **The estimate, and the outlook from salary to salary**: each balance moved day by day by expected income and unpaid commitments, with the lowest day, on the Outlook, Home and the monthly view. It is not money that is safe to spend, and everyday spending is not in it. **Paid from…** says which salary pays a payment, once or every time, and moves no date ([ADR-0127](docs/decisions/0127-estimate-and-outlook-from-salary-to-salary.md), [guide](site/guide/outlook.md#the-estimate)).
+- **Every total on the Outlook opens to its list**, served by the same calculation (`GET /api/v1/outlook/items`).
+- **Add a contract** on a commitment's page, also for one without an end.
+- **Two alerts**, on by default: *Salary is late* (`income_late`) and *Income differs* (`income_different`).
+
+### Changed
+
+- **New permissions `income:read` and `income:write`**, for administrators; existing tokens do not get them.
+- **The Outlook page** shows the estimate and what it is made of in place of the two bars and the "Planned outflows" block; the comparison with its figures stays, and its notice now ends with "For income, see the estimate."
+- **API additions that may matter to a client**: the month summary has `income`, `GET /api/v1/attention` has `income_questions` and accepts `income:read`, bank purge counts include income links, arrivals and incomes left without an account, and alerts have the kinds `income_late` and `income_different` and the object type `expected_income`.
+- **A contract no longer needs an end date**, except a fixed term.
+
 ## [0.1.8] - 2026-12-29
 
 Ledger 0.1.8 makes transactions readable and shows where money went. Payments get titles, colours and icons; an optional assistant and your own sorting rules name and group them; new pages show spending, budgets, recurring costs and contracts; settings are one list; background jobs keep a history; and alerts have their own page and many more kinds. Migrations 48 to 52 run at the first start and an older version cannot open the database afterwards, so back up first. Details are in [the release notes](docs/release-notes/v0.1.8.md).
@@ -327,7 +346,8 @@ First release: the initial build. Design decisions are in [docs/decisions](docs/
 
 Not verified for this release: live Enable Banking, live decision providers, a real identity provider, a manual accessibility pass, real container-registry publication, and a deployment behind real proxies. Verification was offline, with fixtures, test doubles and an end-to-end suite against the real binary and a simulated bank. See [docs/verification-report.md](docs/verification-report.md) §3–4 for the full list of what was not verified (including load, soak and large-database behaviour, real devices beyond Chromium, backup and restore on network file systems, and release signing).
 
-[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.5...v0.1.6
