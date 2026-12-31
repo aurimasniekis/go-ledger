@@ -535,7 +535,7 @@ function Occurrences(p: MonthBoardProps & { rows: MonthRow[]; income: MonthIncom
       )}
       </div>
       {salaries && salaries.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4">
+        <div data-testid="month-salaries" className="grid grid-cols-1 gap-4">
           {salaries.map((g) => (
             <SalaryCard key={g.key} {...p} g={g} several={(p.income?.currencies.length ?? 0) > 1} />
           ))}

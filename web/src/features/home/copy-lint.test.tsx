@@ -4,6 +4,7 @@ import { installApi, ok, renderApp, signedIn, admin } from '@/test/fake-api'
 import { CAVEAT } from '@/components/caveat'
 import { NOT_SPENDABLE } from '@/features/bank-data/accounts-page'
 import { account, ACC1, tx } from '@/features/bank-data/fixtures'
+import { estimate, estimateMonth, estimateOutlook, income, INCOME_GRANTS, incomeDay, NOTICE as ESTIMATE, outlookItems, TODAY as JANUARY } from '@/features/estimate/fixtures'
 import { TODAY, electricity, gym, homeAttention, homeOutlook, homeSummary, streaming } from './fixtures'
 
 // Copy lint (spec v2 0.1 rule 1, slice S1a): nothing says or implies "safe to spend". The banned words may appear only
@@ -15,6 +16,8 @@ const ALLOWED = [
   'A balance is what the bank reported; it is not money that is safe to spend.',
   // The Accounts screen's own caveat until S4 replaces it with the sentence above (spec v2 3.4).
   NOT_SPENDABLE,
+  // What the estimate is not (ADR-0127), in the server's own sentence.
+  ESTIMATE,
 ]
 const NOTICE = 'Outlook against recorded commitments. It covers recorded commitments only, is not a forecast and does not tell you how much money is safe to spend.'
 
@@ -56,6 +59,34 @@ describe('copy lint', () => {
     await new Promise((r) => setTimeout(r, 50))
     const hit = BANNED.exec(pageText())
     if (_name === 'Home') expect(pageText()).not.toMatch(/every account the bank reports/)
+    expect(hit ? pageText().slice(Math.max(0, hit.index - 60), hit.index + 60) : null).toBeNull()
+  })
+
+  // The estimate may not be read as money to spend either: "left", "free" and "available" are not used for it at all.
+  it.each([
+    ['Home', '/', () => screen.findByTestId('home-stretches')],
+    ['Outlook', '/outlook', () => screen.findByTestId('sum-afterwards')],
+    ['Monthly view', '/month?month=2027-01', () => screen.findByTestId('income-expected')],
+    ['Expected income', '/commitments/income', () => screen.findByTestId('income-list')],
+    ['One income', '/commitments/income/inc-a', () => screen.findByTestId('income-days')],
+    ['A new income', '/commitments/income/new', () => screen.findByLabelText('Name')],
+  ])('%s with an estimate says no such thing', async (_name, path, ready) => {
+    installApi({
+      ...routes(),
+      'GET /api/v1/me': ok({ ...admin(INCOME_GRANTS), reporting: { timezone: 'UTC', currency: 'EUR', today: JANUARY } }),
+      'GET /api/v1/outlook': ok(estimateOutlook()),
+      'GET /api/v1/outlook/items': ok(outlookItems()),
+      'GET /api/v1/estimate': ok(estimate()),
+      'GET /api/v1/occurrences/summary': ok(estimateMonth()),
+      'GET /api/v1/expected-incomes': ok({ items: [income()], next_cursor: null }),
+      'GET /api/v1/expected-incomes/inc-a': ok(income()),
+      'GET /api/v1/expected-income-days': ok({ as_of: JANUARY, from: '2027-01-01', to: '2027-01-31', items: [incomeDay()] }),
+      'GET /api/v1/expected-income-offers': ok({ items: [] }),
+    })
+    renderApp(path)
+    await ready()
+    await new Promise((r) => setTimeout(r, 50))
+    const hit = new RegExp(BANNED.source + '|\\b(left|available)\\b', 'i').exec(pageText())
     expect(hit ? pageText().slice(Math.max(0, hit.index - 60), hit.index + 60) : null).toBeNull()
   })
 })

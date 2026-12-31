@@ -146,6 +146,28 @@ describe('the preview', () => {
     expect(within(s).getByText(/^Germany/)).toHaveTextContent(/fake-app.*fetched 2026-11-21/)
   })
 
+  it('names what it does to expected income, before and after, and nothing of it when there is none', async () => {
+    const income = { ...counts, removed_decisions: { ...counts.removed_decisions, income_links: 5 }, changed: { ...counts.changed, income_arrivals: 7, incomes_without_account: 1 } }
+    const env = setup({ [PREVIEW]: ok(preview(income)), [PURGE]: () => ((env.list.items = []), ok({ ...target, ...income, purged_at: '2026-12-21T18:10:04Z', backup_file: FILE })) })
+    const s = await open(env)
+    const said = (el: HTMLElement) => {
+      expect(within(el).getByText('Answers about your expected income').parentElement).toHaveTextContent('5')
+      expect(within(el).getByText('1 expected income loses its account').closest('li')).toHaveTextContent('No outlook counts it until you choose another account.')
+      expect(within(el).getByText('7 arrivals of expected income keep only amount, currency and date')).toBeInTheDocument()
+    }
+    await within(s).findByText('This cannot be undone in Ledger')
+    said(s)
+    await confirm(env)
+    said(await screen.findByRole('dialog', { name: 'Bank deleted' }))
+  })
+
+  it('leaves expected income out when the deletion does not touch it', async () => {
+    const env = setup({})
+    const s = await open(env)
+    await within(s).findByText('This cannot be undone in Ledger')
+    expect(s).not.toHaveTextContent(/expected income/)
+  })
+
   it('uses the singular for one locked payment', async () => {
     const env = setup({ [PREVIEW]: ok(preview({ kept_matches: { ...counts.kept_matches, paid_evidence: 1 } })) })
     const s = await open(env)
