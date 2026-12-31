@@ -1,5 +1,5 @@
 // Package income persists expected income (ADR-0126) and the income a
-// commitment is paid from (ADR-0127) in the tables of migration 0053. It
+// commitment is paid from (ADR-0127) in the tables of migrations 0053 and 0054. It
 // implements [income.Store]. Every write runs in one transaction with its
 // audit event, which carries no amount and no name.
 package income
@@ -16,6 +16,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/income"
+	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
@@ -73,7 +74,8 @@ func dateOrNull(d calendar.Date) any {
 
 type scanner interface{ Scan(...any) error }
 
-const columns = "id, name, amount, currency, amount_kind, coalesce(account_id, ''), schedule, every, coalesce(day, 0), weekend, start_date, end_date, coalesce(payer_key, ''), starts_stretch, coalesce(notes, ''), version, created_at, updated_at"
+const columns = "id, name, amount, currency, amount_kind, coalesce(account_id, ''), schedule, every, coalesce(day, 0), weekend, start_date, end_date, coalesce(payer_key, ''), starts_stretch, coalesce(notes, ''), version, created_at, updated_at," +
+	" coalesce(split_id, ''), coalesce(part, 0), coalesce(share, ''), coalesce(percent, '0'), (SELECT count(*) FROM expected_incomes o WHERE o.split_id = expected_incomes.split_id AND o.part IS NOT NULL)"
 
 func (s *Store) scan(ctx context.Context, row scanner) (income.Income, error) {
 	var i income.Income
@@ -82,10 +84,19 @@ func (s *Store) scan(ctx context.Context, row scanner) (income.Income, error) {
 	var start sqlvalue.Date
 	var end sql.Null[sqlvalue.Date]
 	var created, updated store.Timestamp
+	var of income.PartOf
+	var percent string
 	err := row.Scan(&i.ID, &i.Name, &amount, &cur, &i.Kind, &i.AccountID, &i.Schedule.Kind, &i.Schedule.Every, &i.Schedule.Day, &i.Schedule.Weekend,
-		&start, &end, &i.PayerKey, &i.StartsStretch, &i.Notes, &i.Version, &created, &updated)
+		&start, &end, &i.PayerKey, &i.StartsStretch, &i.Notes, &i.Version, &created, &updated,
+		&of.SplitID, &of.Part, &of.Share, &percent, &of.Parts)
 	if err != nil {
 		return i, err
+	}
+	if of.SplitID != "" {
+		if of.Percent, err = money.ParseDecimal(percent); err != nil {
+			return i, fmt.Errorf("income: percentage of %s: %w", i.ID, err)
+		}
+		i.Split = &of
 	}
 	if i.Amount, err = sqlvalue.Money(amount, cur); err != nil {
 		return i, fmt.Errorf("income: amount of %s: %w", i.ID, err)
@@ -235,27 +246,31 @@ func values(f income.Fields) []any {
 // come near; none before the income was entered.
 func (s *Store) Create(ctx context.Context, actor audit.Actor, f income.Fields) (income.Income, error) {
 	now := s.now().UTC()
-	id := s.newID()
 	var out income.Income
-	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
 		if err := check(ctx, tx, f); err != nil {
 			return err
 		}
-		ts := store.Timestamp{Time: now}
-		_, err := tx.ExecContext(ctx, "INSERT INTO expected_incomes (id, name, amount, currency, amount_kind, account_id, schedule, every, day, weekend, start_date, end_date, payer_key, starts_stretch, notes, created_at, updated_at)"+
-			" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", append(append([]any{id}, values(f)...), ts, ts)...)
-		if err != nil {
-			return err
-		}
-		if out, err = s.get(ctx, tx, id); err != nil {
+		if out, err = s.insert(ctx, tx, f, "", now); err != nil {
 			return err
 		}
 		if err := s.storeDays(ctx, tx, out, out.Since, out.Since, now); err != nil {
 			return err
 		}
-		return s.event(ctx, tx, audit.ExpectedIncomeCreated, actor, income.TargetType, id, now, map[string]string{"currency": f.Amount.Currency().Code()})
+		return s.event(ctx, tx, audit.ExpectedIncomeCreated, actor, income.TargetType, out.ID, now, map[string]string{"currency": f.Amount.Currency().Code()})
 	})
 	return out, err
+}
+
+// insert adds an income, in the salary splitID when it is one of its parts.
+func (s *Store) insert(ctx context.Context, tx *sql.Tx, f income.Fields, splitID string, now time.Time) (income.Income, error) {
+	id, ts := s.newID(), store.Timestamp{Time: now}
+	_, err := tx.ExecContext(ctx, "INSERT INTO expected_incomes (id, name, amount, currency, amount_kind, account_id, schedule, every, day, weekend, start_date, end_date, payer_key, starts_stretch, notes, split_id, created_at, updated_at)"+
+		" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", append(append([]any{id}, values(f)...), orNull(splitID), ts, ts)...)
+	if err != nil {
+		return income.Income{}, err
+	}
+	return s.get(ctx, tx, id)
 }
 
 func shift(d calendar.Date, n int) calendar.Date {
@@ -339,25 +354,34 @@ func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expect
 		if err != nil {
 			return err
 		}
+		if old.Split != nil {
+			return income.ErrPart
+		}
 		if err := check(ctx, tx, f); err != nil {
 			return err
 		}
-		if err := s.storeDays(ctx, tx, old, shift(old.Since, 1), today, now); err != nil {
-			return err
-		}
-		if _, err := store.UpdateVersioned(ctx, tx, "expected_incomes", "name = ?, amount = ?, currency = ?, amount_kind = ?, account_id = ?, schedule = ?, every = ?, day = ?, weekend = ?, start_date = ?, end_date = ?, payer_key = ?, starts_stretch = ?, notes = ?, updated_at = ?",
-			id, expected, append(values(f), store.Timestamp{Time: now})...); err != nil {
-			return err
-		}
-		if out, err = s.get(ctx, tx, id); err != nil {
-			return err
-		}
-		if err := s.reschedule(ctx, tx, out, today, now); err != nil {
+		if out, err = s.change(ctx, tx, old, expected, f, today, now); err != nil {
 			return err
 		}
 		return s.event(ctx, tx, audit.ExpectedIncomeUpdated, actor, income.TargetType, id, now, map[string]string{"fields": changedFields(old.Fields, f)})
 	})
 	return out, err
+}
+
+// change gives an income new terms from tomorrow on.
+func (s *Store) change(ctx context.Context, tx *sql.Tx, old income.Income, expected int64, f income.Fields, today calendar.Date, now time.Time) (income.Income, error) {
+	if err := s.storeDays(ctx, tx, old, shift(old.Since, 1), today, now); err != nil {
+		return old, err
+	}
+	if _, err := store.UpdateVersioned(ctx, tx, "expected_incomes", "name = ?, amount = ?, currency = ?, amount_kind = ?, account_id = ?, schedule = ?, every = ?, day = ?, weekend = ?, start_date = ?, end_date = ?, payer_key = ?, starts_stretch = ?, notes = ?, updated_at = ?",
+		old.ID, expected, append(values(f), store.Timestamp{Time: now})...); err != nil {
+		return old, err
+	}
+	out, err := s.get(ctx, tx, old.ID)
+	if err != nil {
+		return out, err
+	}
+	return out, s.reschedule(ctx, tx, out, today, now)
 }
 
 // reschedule brings the stored days after today that nothing was said about to
@@ -419,6 +443,9 @@ func (s *Store) Delete(ctx context.Context, actor audit.Actor, id string, expect
 		cur, err := s.get(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if cur.Split != nil {
+			return income.ErrPart
 		}
 		if err := store.DeleteVersioned(ctx, tx, "expected_incomes", id, expected); err != nil {
 			return err

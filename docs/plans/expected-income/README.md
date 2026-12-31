@@ -184,15 +184,48 @@ The estimate runs the same rules in memory when read, so it is right in the minu
 
 **Found for you**: at least 3 incoming payments, one payer, account and currency, that count and are no refund, transfer
 or own transfer, amounts within 25 % of the middle one, on days one schedule explains within 3 days, the last one not
-missed. One payer paying twice a month gives two offers. The offer fills the form; the person can change everything. "About" is
+missed. One payer paying twice a month gives one offer: a
+[salary paid in parts](#a-salary-paid-in-parts). The offer fills the form; the person can change everything. "About" is
 suggested unless all amounts are equal.
+
+## A salary paid in parts
+
+The person enters the whole salary and 2 to 4 parts: each its day (a day of the month with the weekend rule, or the last
+working day) and an amount or a percentage of the whole; the last part is the rest. Weekly pay is one income with
+`every_weeks`, not a split.
+
+- **Calculated by the server**, in exact decimals. A percentage is rounded to the currency's smallest unit, ties to even. The
+  rest is the whole less the others, so the parts always add up. The whole is not stored: it is what the parts add up to.
+- **Refused**: parts that leave nothing for the rest, a part that comes to nothing, a whole finer than the smallest unit, two
+  parts on one day of the month (the last working day counts as the 31st).
+- **A part is an expected income.** Days, matching, late, estimate, stretches and "Paid from" know nothing of the salary. All
+  parts have its name, so a stretch also carries the date. A part that comes with another amount changes no other part.
+- **The salary is changed and deleted as one**, with one version and one audit event. Changing or deleting a part alone is
+  refused, by the API and by the database. An answer about a day (arrived, "that is all of it", skipped) belongs to the part.
+- **A change** keeps every day up to today, and later days with an arrival or an answer, as they were. A part taken away
+  ends and keeps its past; sending the parts of before brings it back, with its "Paid from".
+- **The payer** learned from one part is the payer of all.
+- **From one income to a split one** there is no conversion: the person ends the old income and adds the split one with a start
+  after that end. The old one keeps its past days and their links; a payment linked to one of them is never a payment of the
+  new one, and no month is expected twice.
+
+| Whole | Parts | Amounts |
+| - | - | - |
+| 2,500.00 EUR | 40 % on the 15th, the rest on the last working day | 1,000.00 and 1,500.00 |
+| 1,000.01 EUR | 33.33 %, 33.33 %, the rest | 333.30, 333.30 and 333.41 |
+| 100,001 JPY | 40 %, the rest | 40,000 and 60,001 |
+| 2,500.00 EUR | 2,500.00, the rest | Refused: nothing is left |
+
+**Offered as one**: 2 to 4 offers of one payer, account and currency that each come every month on different days. Every part but
+the last (by day of the month) is offered with its amount. An offer the person dismissed, or an income that is already expected,
+is taken out first; what is left alone is offered alone.
 
 ## Migration
 
 [`schema/0053_expected_income.sql`](schema/0053_expected_income.sql) is complete. Expensive to undo once released: its
 `CHECK` lists. Tried in a scratch copy against the store's tests; what they still ask of the builder:
 
-- a fixture for schema version 0052;
+- a fixture for schema version 0052, and one for 0053 with [`schema/0054_split_salary.sql`](schema/0054_split_salary.sql);
 - `unversionedTables`: `expected_income_dismissals` (key only), `commitment_paid_from` and `occurrence_paid_from` (one
   choice per object, the last one wins, history in the audit log);
 - `purgeReferences`: `expected_incomes` (account cleared), `expected_income_arrivals` (confirmed: snapshot, transaction
@@ -205,6 +238,8 @@ One audit event per write. Versions as in ADR-0011; a day carries its own.
 | Route | Grant |
 | - | - |
 | `GET, POST /expected-incomes`, `GET, PATCH, DELETE /expected-incomes/{id}` | income:read, income:write |
+| `GET, POST /expected-income-splits`, `GET, PATCH, DELETE /expected-income-splits/{id}`: a salary paid in parts | income:read, income:write |
+| `POST /expected-income-splits/amounts`: what each part comes to, for the form; stores nothing | income:write |
 | `GET /expected-income-days?from=&to=&income_id=`: days with state, arrivals, questions | income:read |
 | `PUT, DELETE /expected-incomes/{id}/days/{scheduled_date}/decision`: `complete` or `skipped` | income:write |
 | `PUT, DELETE /expected-incomes/{id}/days/{scheduled_date}/arrivals/{transaction_id}`: `confirmed` or `rejected` | income:write |

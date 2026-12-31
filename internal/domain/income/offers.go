@@ -24,8 +24,10 @@ type Offer struct {
 	PayerName string
 	Payments  []Transaction
 	// Next is the next day it is expected on.
-	Next  ScheduledDay
+	Next ScheduledDay
+	// Draft is the form filled in, or Split for a salary paid in parts.
 	Draft Fields
+	Split *SplitFields
 }
 
 // rhythm is a schedule tried on a payer's payments, with the start that anchors
@@ -225,10 +227,15 @@ func offerOf(group string, ts []Transaction, r run) Offer {
 			kind = About
 		}
 	}
-	name := []rune(last.Name)
-	o.Draft = Fields{Name: string(name[:min(len(name), MaxName)]), Amount: middle(ts, r.payments), Kind: kind, AccountID: last.AccountID, Schedule: r.Schedule,
+	o.Draft = Fields{Name: nameOf(last), Amount: middle(ts, r.payments), Kind: kind, AccountID: last.AccountID, Schedule: r.Schedule,
 		Start: r.next.Scheduled, PayerKey: last.Keys[0], StartsStretch: true}
 	return o
+}
+
+// nameOf is the name offered for an income: its payer's.
+func nameOf(t Transaction) string {
+	name := []rune(t.Name)
+	return string(name[:min(len(name), MaxName)])
 }
 
 // offerKey names a series by its payer, account and currency (as a hash: a key

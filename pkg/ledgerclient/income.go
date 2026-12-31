@@ -52,6 +52,83 @@ type ExpectedIncome struct {
 	Version   int64          `json:"version"`
 	CreatedAt string         `json:"created_at"`
 	UpdatedAt string         `json:"updated_at"`
+	// Split is set only on a part of a salary paid in parts.
+	Split *IncomeSplitRef `json:"split,omitempty"`
+}
+
+// IncomeSplitRef is the place of an income in a salary paid in parts. Part is nil for one that is no part any more.
+type IncomeSplitRef struct {
+	ID    string `json:"id"`
+	Part  *int   `json:"part"`
+	Parts int    `json:"parts"`
+}
+
+// IncomeSplitShare is what a part is of the whole: Amount with share amount, Percent with share percent, neither with rest.
+type IncomeSplitShare struct {
+	Share   string  `json:"share"`
+	Amount  *Money  `json:"amount"`
+	Percent *string `json:"percent"`
+}
+
+// IncomeSplitPartInput is a part a person writes. IncomeID names it when a salary is changed.
+type IncomeSplitPartInput struct {
+	IncomeID *string `json:"income_id"`
+	IncomeSplitShare
+	Schedule IncomeSchedule `json:"schedule"`
+}
+
+// IncomeSplitTerms hold for every part; Amount is the whole salary.
+type IncomeSplitTerms struct {
+	Name          string  `json:"name"`
+	Amount        Money   `json:"amount"`
+	AmountKind    string  `json:"amount_kind"`
+	AccountID     *string `json:"account_id"`
+	StartDate     string  `json:"start_date"`
+	EndDate       *string `json:"end_date"`
+	PayerKey      *string `json:"payer_key"`
+	StartsStretch bool    `json:"starts_stretch"`
+	Notes         *string `json:"notes"`
+}
+
+// NewIncomeSplit is a salary paid in 2 to 4 parts; the last part, and only it, has share rest.
+type NewIncomeSplit struct {
+	IncomeSplitTerms
+	Parts []IncomeSplitPartInput `json:"parts"`
+}
+
+// IncomeSplitPart is a part as it is: IncomeID is the expected income it is.
+type IncomeSplitPart struct {
+	IncomeID string         `json:"income_id"`
+	Share    string         `json:"share"`
+	Amount   Money          `json:"amount"`
+	Percent  *string        `json:"percent"`
+	Schedule IncomeSchedule `json:"schedule"`
+	Next     *IncomeDayRef  `json:"next"`
+}
+
+// IncomeSplit is a salary paid in parts.
+type IncomeSplit struct {
+	ID string `json:"id"`
+	IncomeSplitTerms
+	Parts           []IncomeSplitPart `json:"parts"`
+	FormerIncomeIDs []string          `json:"former_income_ids"`
+	Account         *IncomeAccount    `json:"account"`
+	PayerName       *string           `json:"payer_name"`
+	Next            *IncomeDayRef     `json:"next"`
+	Version         int64             `json:"version"`
+	CreatedAt       string            `json:"created_at"`
+	UpdatedAt       string            `json:"updated_at"`
+}
+
+// IncomeSplitCalculation asks what each part comes to.
+type IncomeSplitCalculation struct {
+	Amount Money              `json:"amount"`
+	Parts  []IncomeSplitShare `json:"parts"`
+}
+
+// IncomeSplitAmounts are the amounts of the parts, in order.
+type IncomeSplitAmounts struct {
+	Amounts []Money `json:"amounts"`
 }
 
 // IncomeArrival is a payment that arrived for a day. TransactionID is nil when its bank data was deleted.
@@ -96,6 +173,7 @@ type IncomeDay struct {
 	Arrivals   []IncomeArrival  `json:"arrivals"`
 	Questions  []IncomeQuestion `json:"questions"`
 	Version    int64            `json:"version"`
+	Split      *IncomeSplitRef  `json:"split,omitempty"`
 }
 
 // IncomeDays are the days of a range.
@@ -120,7 +198,9 @@ type IncomeOffer struct {
 	Account   *IncomeAccount       `json:"account"`
 	Payments  []IncomeOfferPayment `json:"payments"`
 	NextDate  string               `json:"next_date"`
-	Draft     IncomeFields         `json:"draft"`
+	// Draft is nil when SplitDraft is there: a salary paid in parts.
+	Draft      *IncomeFields   `json:"draft"`
+	SplitDraft *NewIncomeSplit `json:"split_draft,omitempty"`
 }
 
 // IncomeOffers are the open offers.
@@ -417,6 +497,49 @@ func (c *Client) UpdateExpectedIncome(ctx context.Context, id string, version in
 // DeleteExpectedIncome deletes the income whose current version is version.
 func (c *Client) DeleteExpectedIncome(ctx context.Context, id string, version int64) error {
 	return c.do(ctx, request{op: opDeleteIncome, pathID: id, version: version}, nil)
+}
+
+// ListExpectedIncomeSplits returns one page of the salaries paid in parts.
+func (c *Client) ListExpectedIncomeSplits(ctx context.Context, o ListOptions) (Page[IncomeSplit], error) {
+	q := url.Values{}
+	o.apply(q)
+	var p Page[IncomeSplit]
+	err := c.do(ctx, request{op: opListIncomeSplits, query: q}, &p)
+	return p, err
+}
+
+// AllExpectedIncomeSplits walks every salary paid in parts (o.Cursor is ignored).
+func (c *Client) AllExpectedIncomeSplits(ctx context.Context, o ListOptions) iter.Seq2[IncomeSplit, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[IncomeSplit], error) {
+		o.Cursor = cur
+		return c.ListExpectedIncomeSplits(ctx, o)
+	})
+}
+
+// GetExpectedIncomeSplit returns one salary paid in parts.
+func (c *Client) GetExpectedIncomeSplit(ctx context.Context, id string) (*IncomeSplit, error) {
+	return answer[IncomeSplit](ctx, c, request{op: opGetIncomeSplit, pathID: id})
+}
+
+// CreateExpectedIncomeSplit records a salary paid in parts.
+func (c *Client) CreateExpectedIncomeSplit(ctx context.Context, in NewIncomeSplit) (*IncomeSplit, error) {
+	return answer[IncomeSplit](ctx, c, request{op: opCreateIncomeSplit, body: in})
+}
+
+// CalculateExpectedIncomeSplit returns what each part comes to and stores nothing.
+func (c *Client) CalculateExpectedIncomeSplit(ctx context.Context, in IncomeSplitCalculation) (*IncomeSplitAmounts, error) {
+	return answer[IncomeSplitAmounts](ctx, c, request{op: opCalculateIncomeSplit, body: in})
+}
+
+// UpdateExpectedIncomeSplit changes the salary whose current version is version.
+// Changed parts must be sent whole, each with its income_id.
+func (c *Client) UpdateExpectedIncomeSplit(ctx context.Context, id string, version int64, patch MergePatch) (*IncomeSplit, error) {
+	return answer[IncomeSplit](ctx, c, request{op: opUpdateIncomeSplit, pathID: id, version: version, body: patch})
+}
+
+// DeleteExpectedIncomeSplit deletes the salary whose current version is version, with all its parts.
+func (c *Client) DeleteExpectedIncomeSplit(ctx context.Context, id string, version int64) error {
+	return c.do(ctx, request{op: opDeleteIncomeSplit, pathID: id, version: version}, nil)
 }
 
 // ListExpectedIncomeDays returns the days expected from from through to

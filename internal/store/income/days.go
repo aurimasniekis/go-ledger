@@ -140,6 +140,15 @@ func (s *Store) SetArrival(ctx context.Context, actor audit.Actor, id string, sc
 				if _, err := tx.ExecContext(ctx, "UPDATE expected_incomes SET payer_key = ?, version = version + 1 WHERE id = ?", payerKey, id); err != nil {
 					return err
 				}
+				if of := c.income.Split; of != nil {
+					// One salary has one payer.
+					if _, err := tx.ExecContext(ctx, "UPDATE expected_incomes SET payer_key = ?, version = version + 1 WHERE split_id = ? AND payer_key IS NULL", payerKey, of.SplitID); err != nil {
+						return err
+					}
+					if _, err := tx.ExecContext(ctx, "UPDATE expected_income_splits SET version = version + 1 WHERE id = ?", of.SplitID); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		return s.event(ctx, tx, action, actor, income.TargetType, id, now, map[string]string{"day": scheduled.String(), "transaction_id": string(transaction), "origin": string(income.User)})

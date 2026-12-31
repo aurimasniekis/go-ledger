@@ -139,6 +139,11 @@ const (
 	ExpectedIncomeOfferDismissed   Action = "expected_income.offer_dismissed"   // No details; the target is the offer's key.
 	ExpectedIncomeOfferRestored    Action = "expected_income.offer_restored"    // No details.
 
+	// A salary paid in parts, written as one (ADR-0126 point 10).
+	ExpectedIncomeSplitCreated Action = "expected_income_split.created" // Details: currency, parts
+	ExpectedIncomeSplitUpdated Action = "expected_income_split.updated" // Details: fields
+	ExpectedIncomeSplitDeleted Action = "expected_income_split.deleted" // Details: currency, parts
+
 	// The income a commitment is paid from (ADR-0127). The target is the
 	// commitment or the occurrence.
 	CommitmentPaidFromSet     Action = "commitment.paid_from_set"     // Details: income_id, pick
