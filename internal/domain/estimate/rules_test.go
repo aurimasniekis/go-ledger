@@ -260,3 +260,23 @@ func TestBookedAhead(t *testing.T) {
 		t.Errorf("shown without balances: %+v", hidden)
 	}
 }
+
+// The lowest point counts what is there now as well as the ends of days.
+func TestLowestCountsTheStart(t *testing.T) {
+	at := func() *scene { return newScene(t, "2027-01-11").balance("640.00", "EUR", "2027-01-11") }
+	for name, tt := range map[string]struct {
+		scene *scene
+		want  string
+	}{
+		"income today that is not here yet": {at().salary("Salary", "2027-01-11", "597.66", income.About), "640.00 01-11 / - / about 1237.66 01-31"},
+		"payments only":                     {at().pay("Rent", "2027-01-15", "800.00"), "-160.00 01-15 / - / -160.00 01-31"},
+		"nothing at all":                    {at(), "640.00 01-11 / - / 640.00 01-31"},
+		"a day that ends at the start": {at().salary("Salary", "2027-01-15", "100.00", income.Exact).pay("Rent", "2027-01-20", "100.00"),
+			"640.00 01-11 / - / 640.00 01-31"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := line(t, tt.scene.estimate("2027-01-31"), "EUR")
+			same(t, "lowest / payments first / end", point(l.Lowest)+" / "+point(l.PaymentsFirst)+" / "+point(l.End), tt.want)
+		})
+	}
+}

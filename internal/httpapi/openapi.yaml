@@ -17434,8 +17434,8 @@ components:
         recorded_payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Payments recorded by hand after the oldest counted balance; taken off." }
         start: { allOf: [{ $ref: "#/components/schemas/SignedMoney" }], description: "balance + booked_in - booked_out - recorded_payments: today, before what is still to come today." }
         end: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The end of the last day." }
-        lowest: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The first day with the lowest end of day." }
-        payments_first: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }], description: "Set when taking the payments of a day before its income gives a lower figure than lowest: that figure and its day." }
+        lowest: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The first day with the lowest end of day. The start counts too: when no day ends below it, this is the start, dated as_of and never about." }
+        payments_first: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }], description: "Set when taking the payments of a day before its income gives a figure below every end of day: that figure and its day. When lowest is the start it can be above lowest." }
         stale: { type: boolean, description: "A counted account has data that is not fresh; accounts says which." }
     EstimateDay:
       type: object
