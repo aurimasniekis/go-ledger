@@ -27,14 +27,18 @@ ALTER TABLE expected_incomes ADD COLUMN percent TEXT
 CREATE UNIQUE INDEX expected_incomes_part ON expected_incomes (split_id, part);
 
 -- What a day of a part was planned with, when that is not what the income says
--- now: before the day was answered (part_amount), or before the salary was changed
--- (all three). What a day is expected with is worked out from it when read.
+-- now: before the day was answered (the part), or before the salary was changed
+-- (all of them). What a day is expected with is worked out from it when read.
 ALTER TABLE expected_income_days ADD COLUMN part_amount TEXT
-    CHECK (part_amount IS NULL OR (length(part_amount) BETWEEN 1 AND 62 AND part_amount GLOB '[0-9]*' AND part_amount NOT GLOB '*[^0-9.]*' AND part_amount NOT GLOB '*.*.*' AND part_amount NOT GLOB '*.'));
-ALTER TABLE expected_income_days ADD COLUMN whole TEXT
-    CHECK (whole IS NULL OR (part_amount IS NOT NULL AND length(whole) BETWEEN 1 AND 62 AND whole GLOB '[0-9]*' AND whole NOT GLOB '*[^0-9.]*' AND whole NOT GLOB '*.*.*' AND whole NOT GLOB '*.'));
+    CHECK (part_amount IS NULL OR (length(part_amount) BETWEEN 1 AND 62 AND length(replace(replace(part_amount, '-', ''), '.', '')) BETWEEN 1 AND 60 AND part_amount NOT GLOB '*[^0-9.-]*' AND part_amount NOT GLOB '0[0-9]*' AND part_amount NOT GLOB '-0[0-9]*' AND replace(replace(part_amount, '0', ''), '.', '') <> '-' AND part_amount NOT GLOB '?*-*' AND part_amount NOT GLOB '*.*.*' AND part_amount NOT GLOB '*.' AND part_amount NOT GLOB '.*' AND part_amount NOT GLOB '-.*' AND part_amount GLOB '*[0-9]*' AND part_amount NOT GLOB '-*' AND replace(replace(part_amount, '0', ''), '.', '') <> ''));
+ALTER TABLE expected_income_days ADD COLUMN part_currency TEXT
+    CHECK ((part_currency IS NULL) = (part_amount IS NULL) AND (part_currency IS NULL OR (length(part_currency) = 3 AND part_currency GLOB '[A-Z][A-Z][A-Z]')));
+ALTER TABLE expected_income_days ADD COLUMN whole_amount TEXT
+    CHECK (whole_amount IS NULL OR (part_amount IS NOT NULL AND length(whole_amount) BETWEEN 1 AND 62 AND length(replace(replace(whole_amount, '-', ''), '.', '')) BETWEEN 1 AND 60 AND whole_amount NOT GLOB '*[^0-9.-]*' AND whole_amount NOT GLOB '0[0-9]*' AND whole_amount NOT GLOB '-0[0-9]*' AND replace(replace(whole_amount, '0', ''), '.', '') <> '-' AND whole_amount NOT GLOB '?*-*' AND whole_amount NOT GLOB '*.*.*' AND whole_amount NOT GLOB '*.' AND whole_amount NOT GLOB '.*' AND whole_amount NOT GLOB '-.*' AND whole_amount GLOB '*[0-9]*' AND whole_amount NOT GLOB '-*' AND replace(replace(whole_amount, '0', ''), '.', '') <> ''));
+ALTER TABLE expected_income_days ADD COLUMN whole_currency TEXT
+    CHECK ((whole_currency IS NULL) = (whole_amount IS NULL) AND (whole_currency IS NULL OR (length(whole_currency) = 3 AND whole_currency GLOB '[A-Z][A-Z][A-Z]')));
 ALTER TABLE expected_income_days ADD COLUMN terms_at TEXT
-    CHECK ((terms_at IS NULL) = (whole IS NULL) AND (terms_at IS NULL OR (length(terms_at) = 30 AND terms_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z')));
+    CHECK ((terms_at IS NULL) = (whole_amount IS NULL) AND (terms_at IS NULL OR (length(terms_at) = 30 AND terms_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z')));
 
 -- A part goes only with its salary: deleting the salary has already removed its
 -- row when it reaches the parts.

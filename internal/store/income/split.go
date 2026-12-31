@@ -283,11 +283,11 @@ func (s *Store) replan(ctx context.Context, tx *sql.Tx, before []income.Income, 
 		day := sqlvalue.Date{Date: r.Scheduled}
 		if r.Anew {
 			i := incomes[r.IncomeID]
-			_, err = tx.ExecContext(ctx, "UPDATE expected_income_days SET amount = ?, currency = ?, amount_kind = ?, part_amount = NULL, whole = NULL, terms_at = NULL WHERE income_id = ? AND scheduled_date = ?",
+			_, err = tx.ExecContext(ctx, "UPDATE expected_income_days SET amount = ?, currency = ?, amount_kind = ?, part_amount = NULL, part_currency = NULL, whole_amount = NULL, whole_currency = NULL, terms_at = NULL WHERE income_id = ? AND scheduled_date = ?",
 				sqlvalue.Amount{Decimal: i.Amount.Amount()}, i.Amount.Currency().Code(), i.Kind, r.IncomeID, day)
 		} else {
-			_, err = tx.ExecContext(ctx, "UPDATE expected_income_days SET part_amount = ?, whole = ?, terms_at = ? WHERE income_id = ? AND scheduled_date = ?",
-				sqlvalue.Amount{Decimal: r.Planned.Part.Amount()}, sqlvalue.Amount{Decimal: r.Planned.Whole.Amount()}, store.Timestamp{Time: r.Planned.At}, r.IncomeID, day)
+			_, err = tx.ExecContext(ctx, "UPDATE expected_income_days SET part_amount = ?, part_currency = ?, whole_amount = ?, whole_currency = ?, terms_at = ? WHERE income_id = ? AND scheduled_date = ?",
+				sqlvalue.Amount{Decimal: r.Planned.Part.Amount()}, r.Planned.Part.Currency().Code(), sqlvalue.Amount{Decimal: r.Planned.Whole.Amount()}, r.Planned.Whole.Currency().Code(), store.Timestamp{Time: r.Planned.At}, r.IncomeID, day)
 		}
 		if err != nil {
 			return err
