@@ -28,6 +28,7 @@
         "amount": "1100.00",
         "currency": "EUR"
       },
+      "difference": null,
       "arrivals": [],
       "questions": [],
       "version": 1
@@ -59,6 +60,7 @@
         "amount": "1400.00",
         "currency": "EUR"
       },
+      "difference": null,
       "arrivals": [],
       "questions": [],
       "version": 0
@@ -72,6 +74,18 @@
         "currency": "EUR"
       },
       "arrived": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "to_come": {
+        "amount": "2500.00",
+        "currency": "EUR"
+      },
+      "late": {
+        "amount": "0.00",
+        "currency": "EUR"
+      },
+      "not_checked": {
         "amount": "0.00",
         "currency": "EUR"
       },

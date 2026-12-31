@@ -36,7 +36,7 @@ import (
 
 // Notice is the wording every presentation of the outlook carries.
 const Notice = "Outlook against recorded commitments: bank balances compared with the commitments Ledger has recorded as still due. " +
-	"It covers recorded commitments only, is not a forecast and does not tell you how much money is safe to spend."
+	"It covers recorded commitments only, is not a forecast and does not tell you how much money is safe to spend. For income, see the estimate."
 
 // MaxMonthsBack bounds how far before the current month the outlook
 // reads occurrences, so one request cannot read without limit. Anything
@@ -217,6 +217,10 @@ type Outlook struct {
 	NotRecordedCount int
 	// Slice is set when the outlook was restricted to a bucket.
 	Slice *Slice
+	// Rows are the occurrences of the window the figures are made of, in the
+	// order of their months: what [Outlook.Items] lists and the estimate
+	// places on its days (ADR-0127).
+	Rows []monthview.Row
 	// CountedPurposes lists, in display order, the purposes whose accounts
 	// count toward Balance in this build (ADR-0093); empty when balances are
 	// not shown. Owed purposes are never in it.
@@ -368,6 +372,9 @@ type PaymentsAfter struct {
 type Balance struct {
 	banking.Balance
 	ObtainedAt time.Time
+	// AsOf is the bank's date of the balance: its reference date, else the day
+	// it was obtained in the reporting zone. Set by [Service.Build].
+	AsOf calendar.Date
 }
 
 // NotCounted says why an account adds nothing to the totals.
@@ -591,6 +598,7 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 			if sum.LatestChange != nil && sum.LatestChange.After(latest) {
 				latest = *sum.LatestChange
 			}
+			out.Rows = append(out.Rows, sum.Rows...)
 			for _, row := range sum.Rows {
 				st := row.State
 				cur := row.Occurrence.Amount.Currency()
@@ -696,7 +704,7 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 			default:
 				inBalance = true
 			}
-			for _, b := range a.Balances {
+			for n, b := range a.Balances {
 				cur := b.Amount.Currency()
 				l := line(cur, b.Amount.Amount().Scale())
 				asOf := b.ReferenceDate
@@ -707,6 +715,7 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 					}
 					asOf = obtained
 				}
+				a.Balances[n].AsOf = asOf
 				// Every usable balance is in its purpose group.
 				if groups[cur] == nil {
 					groups[cur] = map[banking.AccountPurpose]*PurposeGroup{}
@@ -1065,6 +1074,18 @@ func (s Service) convert(ctx context.Context, to money.Currency, lines []Currenc
 		out.BalanceLessStillDue = &d
 	}
 	return out, nil
+}
+
+// Apply converts a figure with the rate the aggregate used for its currency,
+// rounded as every other figure of the aggregate.
+func (c Converted) Apply(from money.Money) (money.Money, bool) {
+	for _, u := range c.Included {
+		if u.Currency == from.Currency() {
+			v, err := applyRate(from, fx.Conversion{Rate: u.Rate, Identity: u.Rate == nil}, c.Currency)
+			return v, err == nil
+		}
+	}
+	return money.Money{}, false
 }
 
 // applyRate converts a figure with the rate of c, rounding like the rate

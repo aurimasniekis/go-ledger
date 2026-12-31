@@ -1,0 +1,291 @@
+package income
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+)
+
+// MinPayments is how many payments make a regular income.
+const MinPayments = 3
+
+// Offer is a regular income found in the transactions.
+type Offer struct {
+	// Key names the series for its dismissal. It holds no bank text.
+	Key       string
+	PayerName string
+	Payments  []Transaction
+	// Next is the next day it is expected on.
+	Next  ScheduledDay
+	Draft Fields
+}
+
+// rhythm is a schedule tried on a payer's payments, with the start that anchors
+// its weeks.
+type rhythm struct {
+	Schedule
+	start calendar.Date
+}
+
+// run is the payments a rhythm explains, one per day of it, without a gap and
+// up to now.
+type run struct {
+	rhythm
+	payments []int
+	// off adds up how many days the payments are away from their days.
+	off  int
+	next ScheduledDay
+}
+
+// score prefers many payments and small distances: a rhythm that only drifts
+// along with the payments explains a few of them badly.
+func (r run) score() int { return WaitDays*len(r.payments) - r.off }
+
+// Find looks for regular income (ADR-0126 point 8): at least [MinPayments]
+// payments of one payer into one account in one currency, amounts within 25 %
+// of the middle one, on days one schedule explains within [WaitDays] days, the
+// last one not missed.
+func Find(txns []Transaction, today calendar.Date) []Offer {
+	groups := map[string][]Transaction{}
+	for _, t := range txns {
+		if t.Pending || len(t.Keys) == 0 || t.Date.After(today) {
+			continue
+		}
+		k := t.Keys[0] + "\x00" + string(t.AccountID) + "\x00" + t.Amount.Currency().Code()
+		groups[k] = append(groups[k], t)
+	}
+	var out []Offer
+	for key, ts := range groups {
+		slices.SortFunc(ts, func(a, b Transaction) int {
+			return cmp.Or(a.Date.Compare(b.Date), strings.Compare(string(a.ID), string(b.ID)))
+		})
+		for len(ts) >= MinPayments {
+			best, ok := bestRun(ts, today)
+			if !ok {
+				break
+			}
+			out = append(out, offerOf(key, ts, best))
+			rest := ts[:0:0]
+			for i, t := range ts {
+				if !slices.Contains(best.payments, i) {
+					rest = append(rest, t)
+				}
+			}
+			ts = rest
+		}
+	}
+	slices.SortFunc(out, func(a, b Offer) int {
+		return cmp.Or(a.Next.Expected.Compare(b.Next.Expected), strings.Compare(a.Key, b.Key))
+	})
+	return out
+}
+
+// rhythms are the schedules worth trying, the plainest first: of two that
+// explain the payments equally well the first is taken.
+func rhythms(ts []Transaction) []rhythm {
+	first := ts[0].Date.YearMonth().First()
+	var out []rhythm
+	seen := map[int]bool{31: true}
+	days := []int{31}
+	for _, t := range ts {
+		for n := -WaitDays; n <= WaitDays; n++ {
+			if d, err := t.Date.AddDays(n); err == nil && !seen[d.Day()] {
+				seen[d.Day()] = true
+				days = append(days, d.Day())
+			}
+		}
+	}
+	slices.Sort(days)
+	for _, every := range []int{1, 2, 3, 6, 12} {
+		// Months count from the start, so each month of the cycle is tried.
+		for phase := range every {
+			m, err := first.YearMonth().AddMonths(phase)
+			if err != nil {
+				continue
+			}
+			out = append(out, rhythm{Schedule{Kind: LastWorkingDay, Every: every, Weekend: WeekendSame}, m.First()})
+			for _, w := range []Weekend{WeekendBefore, WeekendSame, WeekendAfter} {
+				for _, d := range days {
+					out = append(out, rhythm{Schedule{Kind: DayOfMonth, Every: every, Day: d, Weekend: w}, m.First()})
+				}
+			}
+		}
+	}
+	for _, every := range []int{1, 2, 3, 4} {
+		for i := range min(len(ts), 2*every+1) {
+			out = append(out, rhythm{Schedule{Kind: EveryWeeks, Every: every, Weekend: WeekendSame}, ts[i].Date})
+		}
+	}
+	return out
+}
+
+func bestRun(ts []Transaction, today calendar.Date) (run, bool) {
+	var best run
+	found := false
+	until, err := today.AddMonthsClamped(13)
+	if err != nil {
+		return run{}, false
+	}
+	tried := map[string]bool{}
+	for _, middle := range ts {
+		k := middle.Amount.Amount().SortKey()
+		if tried[k] {
+			continue
+		}
+		tried[k] = true
+		var like []int
+		for i, t := range ts {
+			if near(middle.Amount, t.Amount, 4) {
+				like = append(like, i)
+			}
+		}
+		if len(like) < MinPayments {
+			continue
+		}
+		for _, r := range rhythms(ts) {
+			c, ok := follow(ts, like, r, today, until)
+			if ok && (!found || c.score() > best.score()) {
+				best, found = c, true
+			}
+		}
+	}
+	return best, found
+}
+
+// follow takes the rhythm's days up to now and keeps the last ones that each
+// have a payment within [WaitDays] days.
+func follow(ts []Transaction, like []int, r rhythm, today, until calendar.Date) (run, bool) {
+	from, err := ts[0].Date.AddDays(-WaitDays)
+	if err != nil {
+		return run{}, false
+	}
+	out := run{rhythm: r}
+	used := map[int]bool{}
+	for _, d := range r.Days(r.start, calendar.Date{}, from, until) {
+		best := -1
+		for _, i := range like {
+			n := abs(d.Expected.DaysUntil(ts[i].Date))
+			if !used[i] && n <= WaitDays && (best < 0 || n < abs(d.Expected.DaysUntil(ts[best].Date))) {
+				best = i
+			}
+		}
+		if best < 0 {
+			if d.Expected.DaysUntil(today) <= WaitDays {
+				out.next = d
+				break
+			}
+			// Missed: what came before is another series.
+			out.payments, out.off = nil, 0
+			continue
+		}
+		used[best] = true
+		out.payments = append(out.payments, best)
+		out.off += abs(d.Expected.DaysUntil(ts[best].Date))
+	}
+	if len(out.payments) < MinPayments || out.next.Expected.IsZero() {
+		return run{}, false
+	}
+	mid := middle(ts, out.payments)
+	for _, i := range out.payments {
+		if !near(mid, ts[i].Amount, 4) {
+			return run{}, false
+		}
+	}
+	return out, true
+}
+
+// middle is the middle amount of the payments, the lower of two.
+func middle(ts []Transaction, of []int) money.Money {
+	amounts := make([]money.Money, len(of))
+	for n, i := range of {
+		amounts[n] = ts[i].Amount
+	}
+	slices.SortFunc(amounts, func(a, b money.Money) int { return a.Amount().Cmp(b.Amount()) })
+	return amounts[(len(amounts)-1)/2]
+}
+
+func offerOf(group string, ts []Transaction, r run) Offer {
+	o := Offer{Key: offerKey(group, r), Next: r.next}
+	for _, i := range r.payments {
+		o.Payments = append(o.Payments, ts[i])
+	}
+	last := o.Payments[len(o.Payments)-1]
+	o.PayerName = last.Name
+	kind := Exact
+	for _, p := range o.Payments {
+		if !p.Amount.Equal(last.Amount) {
+			kind = About
+		}
+	}
+	name := []rune(last.Name)
+	o.Draft = Fields{Name: string(name[:min(len(name), MaxName)]), Amount: middle(ts, r.payments), Kind: kind, AccountID: last.AccountID, Schedule: r.Schedule,
+		Start: r.next.Scheduled, PayerKey: last.Keys[0], StartsStretch: true}
+	return o
+}
+
+// offerKey names a series by its payer, account and currency (as a hash: a key
+// is part of an address and must not hold bank text), its kind of rhythm and
+// where in it the payments fall.
+func offerKey(group string, r run) string {
+	sum := sha256.Sum256([]byte(group))
+	k, at := "m", 31
+	switch r.Kind {
+	case EveryWeeks:
+		epoch := calendar.MustDate(2000, 1, 3)
+		k, at = "w", epoch.DaysUntil(r.start)%(7*r.Every)
+	case DayOfMonth:
+		at = r.Day
+	}
+	return fmt.Sprintf("%s-%s%d-%d", hex.EncodeToString(sum[:12]), k, r.Every, at)
+}
+
+// ValidKey reports whether key can be the key of an offer.
+func ValidKey(key string) bool {
+	_, _, _, ok := splitKey(key)
+	return ok
+}
+
+func splitKey(key string) (series, rhythm string, at int, ok bool) {
+	p := strings.Split(key, "-")
+	if len(p) != 3 || len(p[0]) != 24 || len(p[1]) < 2 || len(p[1]) > 3 {
+		return "", "", 0, false
+	}
+	if _, err := hex.DecodeString(p[0]); err != nil {
+		return "", "", 0, false
+	}
+	at, err := strconv.Atoi(p[2])
+	return p[0], p[1], at, err == nil && at >= 0 && at < 400
+}
+
+// SameSeries reports whether two keys name one series: the day a schedule is
+// found on can move a little as payments come in.
+func SameSeries(a, b string) bool {
+	as, ar, aa, aok := splitKey(a)
+	bs, br, ba, bok := splitKey(b)
+	if !aok || !bok || as != bs || ar != br {
+		return false
+	}
+	round := 31
+	if ar[0] == 'w' {
+		n, err := strconv.Atoi(ar[1:])
+		if err != nil {
+			return false
+		}
+		round = 7 * n
+	}
+	d := abs(aa - ba)
+	return min(d, round-d) <= WaitDays
+}
+
+// linked reports whether a payment of the offer is in the set.
+func (o Offer) linked(ids map[banking.TransactionID]bool) bool {
+	return slices.ContainsFunc(o.Payments, func(t Transaction) bool { return ids[t.ID] })
+}

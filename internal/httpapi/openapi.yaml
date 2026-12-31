@@ -1900,13 +1900,13 @@ paths:
   /attention:
     get:
       operationId: getAttention
-      x-ledger-access: commitments:read|decisions:read|connections:read
+      x-ledger-access: commitments:read|decisions:read|connections:read|income:read
       summary: Get the counts of what needs attention
       description: |
         Exact counts of what needs the person's attention, read on the server
         (never capped), so a client does not count pages. The caller needs at
-        least one of commitments:read, decisions:read and connections:read
-        (403 otherwise). Every member is
+        least one of commitments:read, decisions:read, connections:read and
+        income:read (403 otherwise). Every member is
         computed only when the caller holds the grant it needs and is null
         otherwise, which is not zero: null means the caller cannot see it,
         0 means there is nothing.
@@ -10125,6 +10125,10 @@ paths:
         today. Income of a day comes before its payments; payments_first tells when the other
         order would go lower.
         
+        The try_ parameters answer as if a "Paid from" choice were already saved: the same
+        calculation, so the same figures as after saving. They save nothing, and what saving
+        would refuse is refused here as a validation error.
+        
         Reading materialises occurrences, as GET /outlook does; it stores nothing about income.
       tags: [outlook]
       parameters:
@@ -10140,6 +10144,37 @@ paths:
           description: "Reporting currency of converted; default reporting.currency."
           schema:
             $ref: "#/components/schemas/Currency"
+        - name: try_occurrence
+          in: query
+          required: false
+          description: "Try a salary for this occurrence only: with try_income and try_day as PUT /occurrences/{id}/paid-from would save it, alone for by its date. Together with try_commitment the own choice of this occurrence is taken back instead."
+          schema:
+            $ref: "#/components/schemas/ID"
+        - name: try_commitment
+          in: query
+          required: false
+          description: "Try a salary for this commitment every time: with try_income and try_pick as PUT /commitments/{id}/paid-from would save it, alone for no salary."
+          schema:
+            $ref: "#/components/schemas/ID"
+        - name: try_income
+          in: query
+          required: false
+          description: "The income to try."
+          schema:
+            $ref: "#/components/schemas/ID"
+        - name: try_day
+          in: query
+          required: false
+          description: "With try_occurrence: the scheduled_date of the salary."
+          schema:
+            $ref: "#/components/schemas/Date"
+        - name: try_pick
+          in: query
+          required: false
+          description: "With try_commitment: which of its days."
+          schema:
+            type: string
+            enum: [on_or_before, after]
       responses:
         "200":
           description: The estimate.
@@ -10202,10 +10237,10 @@ paths:
           $ref: "#/components/schemas/ID"
     get:
       operationId: getCommitmentPaidFrom
-      x-ledger-access: commitments:read
+      x-ledger-access: income:read
       summary: "Get the salary a commitment is paid from"
       description: |
-        Needs income:read as well. 404 when none is chosen.
+        Needs commitments:read as well. 404 when none is chosen.
       tags: [income]
       responses:
         "200":
@@ -15884,7 +15919,7 @@ components:
     BankPurgeRemovedDecisions:
       type: object
       description: The person's own decisions on the deleted data, removed with it.
-      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes, transaction_details]
+      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes, transaction_details, income_links]
       properties:
         merchant_decisions:
           type: integer
@@ -15910,6 +15945,10 @@ components:
           type: integer
           minimum: 0
           description: Titles, branches, kinds and fee links a person set.
+        income_links:
+          type: integer
+          minimum: 0
+          description: Answers that a transaction is not an expected income, and links that no longer counted.
     BankPurgeKeptMatches:
       type: object
       description: Payment matches kept as history with an evidence snapshot. They can no longer be changed.
@@ -15942,7 +15981,7 @@ components:
     BankPurgeChanged:
       type: object
       description: Other rows that change and stay as history.
-      required: [suggestions_superseded, alerts_resolved]
+      required: [suggestions_superseded, alerts_resolved, income_arrivals, incomes_without_account]
       properties:
         suggestions_superseded:
           type: integer
@@ -15952,6 +15991,14 @@ components:
           type: integer
           minimum: 0
           description: Open alerts about the connection, its accounts and their transactions, resolved.
+        income_arrivals:
+          type: integer
+          minimum: 0
+          description: Arrivals of expected income that keep only amount, currency and date.
+        incomes_without_account:
+          type: integer
+          minimum: 0
+          description: Expected incomes that lose their account and are not counted until another is chosen.
     BankConnectionPurgePreview:
       type: object
       description: What deleting a bank connection would do, as counts (ADR-0111).
@@ -16933,7 +16980,7 @@ components:
         schedule: { $ref: "#/components/schemas/IncomeSchedule" }
         start_date: { allOf: [{ $ref: "#/components/schemas/Date" }], description: "The first day it may come. No day before the income was recorded is ever made." }
         end_date: { oneOf: [{ $ref: "#/components/schemas/Date" }, { type: "null" }], description: "The last day it may come; null when it goes on." }
-        payer_key: { type: ["string", "null"], minLength: 1, maxLength: 200, description: "Who pays, as an offer or a transaction names it (a merchant's ID, or the simplified name). Null until known: the first arrival the person confirms teaches it." }
+        payer_key: { type: ["string", "null"], minLength: 1, maxLength: 200, description: "Who pays, as an offer or a transaction names it (a merchant's ID, or the simplified name). Null until known (the first arrival the person confirms teaches it) and without banking:read." }
         starts_stretch: { type: boolean, description: "Whether each of its days starts a new stretch of the outlook; true when absent. Off for a small regular sum." }
         notes: { type: ["string", "null"], minLength: 1, maxLength: 2000 }
         account: { oneOf: [{ $ref: "#/components/schemas/IncomeAccount" }, { type: "null" }], description: "The account named; null without one and without connections:read." }
@@ -16971,7 +17018,7 @@ components:
       type: object
       description: "One day an income was or is expected on, with what the bank shows for it."
       additionalProperties: false
-      required: [income_id, name, scheduled_date, expected_date, amount, amount_kind, account_id, account, state, days_late, decision, arrived, remaining, arrivals, questions, version]
+      required: [income_id, name, scheduled_date, expected_date, amount, amount_kind, account_id, account, state, days_late, decision, arrived, remaining, difference, arrivals, questions, version]
       properties:
         income_id: { $ref: "#/components/schemas/ID" }
         name: { type: string, description: "The income's name." }
@@ -16986,6 +17033,7 @@ components:
         decision: { type: ["string", "null"], enum: [complete, skipped, null], description: "What the person said: that is all of it, or it does not come this time." }
         arrived: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "The confirmed arrivals added up." }
         remaining: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "What has not arrived: amount less arrived, zero when the day is arrived or skipped. A part that is only asked about is still in it." }
+        difference: { oneOf: [{ $ref: "#/components/schemas/SignedMoney" }, { type: "null" }], description: "Arrived less amount: negative for less than expected. Null while nothing arrived. Final only when state is arrived; while a day is only partly arrived the rest may still come, so it is not less than usual yet." }
         arrivals: { type: array, items: { $ref: "#/components/schemas/IncomeArrival" }, description: "Linked and refused transactions, by date." }
         questions: { type: array, items: { $ref: "#/components/schemas/IncomeQuestion" }, description: "Transactions that may be this income. Worked out when read, never stored. A transaction that fits two days is asked on both." }
         version: { type: integer, minimum: 0, description: "The day's own version. 0 while the day is not stored: send no version then." }
@@ -17284,7 +17332,7 @@ components:
       properties:
         notice: { type: string, description: "The sentence to show with the stretches." }
         days: { type: array, items: { $ref: "#/components/schemas/IncomeDay" }, description: "The days expected in the month." }
-        currencies: { type: array, items: { type: object, additionalProperties: false, required: [currency, expected, arrived, stretches], properties: { currency: { $ref: "#/components/schemas/Currency" }, expected: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "The days of the month added up, without the skipped ones." }, arrived: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "What of them arrived." }, stretches: { type: array, items: { $ref: "#/components/schemas/MonthStretch" } } } }, description: "Per currency with an income or an occurrence in the month." }
+        currencies: { type: array, items: { type: object, additionalProperties: false, required: [currency, expected, arrived, to_come, late, not_checked, stretches], properties: { currency: { $ref: "#/components/schemas/Currency" }, expected: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "The days of the month added up, without the skipped ones." }, arrived: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "What of them arrived." }, to_come: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "What is still missing (remaining) of the days in state expected. Skipped days are in none of the three." }, late: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "The same of the days in state late." }, not_checked: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "The same of the days in state not_checked: Ledger cannot say whether it is to come or late." }, stretches: { type: array, items: { $ref: "#/components/schemas/MonthStretch" } } } }, description: "Per currency with an income or an occurrence in the month." }
     MonthStretch:
       type: object
       description: "A stretch that touches the month. One that is past says what came and what went, and no standing. The others are those of the estimate until the last day of the month."

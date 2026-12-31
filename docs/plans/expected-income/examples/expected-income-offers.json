@@ -1,7 +1,7 @@
 {
   "items": [
     {
-      "key": "juniper labs:01JZEX00000000000000000001:EUR:last",
+      "key": "5e1f0c9a7b3d2468ace013f7-m1-31",
       "payer_name": "Juniper Labs",
       "account": {
         "id": "01JZEX00000000000000000001",
@@ -49,7 +49,7 @@
           "day": null,
           "weekend": "same"
         },
-        "start_date": "2027-01-11",
+        "start_date": "2027-01-29",
         "end_date": null,
         "payer_key": "juniper labs",
         "starts_stretch": true,

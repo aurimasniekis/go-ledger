@@ -22,6 +22,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
+	"github.com/aurimasniekis/go-ledger/internal/domain/income"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
@@ -128,6 +129,9 @@ type Deps struct {
 	// Spending is what the spending, budget, recurring-cost, contract and
 	// proposal routes need (ADR-0124).
 	Spending *SpendingDeps
+	// Income is expected income (ADR-0126); its Today is replaced per request.
+	// Nil answers its routes with 503.
+	Income *income.Service
 	// BankApplications serves the bank-application routes (task S7, ADR-0066
 	// point 8); nil in tests that do not wire it.
 	BankApplications BankApplicationsService
@@ -231,7 +235,18 @@ func RegisterAPI(s *Server, d Deps) {
 	if d.Banking != nil {
 		monthBanks = d.Banking
 	}
-	registerOccurrences(s, d.Organisation, d.Occurrences, d.Payments, d.Commitments, plans, todayFn, d.Grace, d.Now, monthBanks)
+	months := monthview.Service{Occurrences: d.Occurrences, Payments: d.Payments, Grace: d.Grace, Deferrals: plans}
+	// The base Today is not dead: outlook.Service.Build refuses a nil Today, and
+	// registerOutlook replaces it with the request-pinned zone only when d.Zone
+	// is set. Without a zone function it is the only source of today.
+	olSvc := outlook.Service{
+		Months:      months,
+		Commitments: d.Commitments, Banks: d.Banks, Purposes: d.Purposes, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter, BankStaleAfterFunc: d.BankStaleAfterFunc,
+	}
+	inc := incomes{d: d, today: todayFn, ol: olSvc, months: months}
+	registerIncome(s, inc)
+	registerEstimate(s, inc)
+	registerOccurrences(s, d.Organisation, d.Occurrences, d.Payments, d.Commitments, plans, todayFn, d.Grace, d.Now, monthBanks, inc.month)
 	registerPayments(s, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerMatches(s, sortAfterMatch(d.Matches, d.Sorter), d.Organisation)
 	registerMerchants(s, d.Merchants)
@@ -262,13 +277,6 @@ func RegisterAPI(s *Server, d Deps) {
 	registerSuggestionRuns(s, d.SuggestionRuns)
 	registerRates(s, d.RateCache, d.Now)
 	registerSettings(s, d.Settings)
-	// The base Today is not dead: outlook.Service.Build refuses a nil Today, and
-	// registerOutlook replaces it with the request-pinned zone only when d.Zone
-	// is set. Without a zone function it is the only source of today.
-	olSvc := outlook.Service{
-		Months:      monthview.Service{Occurrences: d.Occurrences, Payments: d.Payments, Grace: d.Grace, Deferrals: plans},
-		Commitments: d.Commitments, Banks: d.Banks, Purposes: d.Purposes, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter, BankStaleAfterFunc: d.BankStaleAfterFunc,
-	}
 	registerOutlook(s, olSvc, d.Zone, d.ReportingCurrency, d.Now)
 	// Attention reads overdue through a copy of the outlook builder that is
 	// given no balances and no rates.
@@ -280,7 +288,11 @@ func RegisterAPI(s *Server, d Deps) {
 	if ro, ok := d.Occurrences.(interface{ ReadOnly() occurrences.Reader }); ok {
 		attSvc.Months = monthview.Service{Occurrences: ro.ReadOnly(), Payments: d.Payments, Grace: d.Grace, Deferrals: plans}
 	}
-	registerAttention(s, d.Attention, attSvc, d.Banking, d.Zone, d.Now)
+	var questions func(context.Context) (int, error)
+	if d.Income != nil {
+		questions = inc.questions
+	}
+	registerAttention(s, d.Attention, attSvc, d.Banking, questions, d.Zone, d.Now)
 	registerSpending(s, d, todayFn)
 	registerMCP(s, d.MCP)
 }

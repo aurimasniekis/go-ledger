@@ -354,7 +354,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	history := jobstore.New(db)
 	runner := jobs.New(enrichCtx, history, log, nil)
 	runner.Recover(ctx)
-	matching := recordedMatching{engine: parts.matching, runner: runner, mu: &sync.Mutex{}}
+	matching := recordedMatching{engine: parts.matching, runner: runner, mu: &sync.Mutex{},
+		income: linkIncome(incomeService(db, auditLog, bankfacts.New(db, nil).WithAudit(auditLog), zone.ZoneFunc(), time.Now), zone.ZoneFunc(), time.Now)}
 	parts.matchingRunner = matching
 	// The MCP tools run through the API's own routes, so they share its
 	// validation, grants and token-write audit (ADR-0038). The endpoint is
@@ -834,6 +835,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		BankFacts:           banks,
 		CashFlow:            cashFlowDep(parts.cashFlow),
 		Spending:            spendingDeps(parts.db, al, parts.commitments, now),
+		Income:              incomeService(parts.db, al, banks, zone, now),
 		Matching:            matching,
 		Audit:               al,
 		Auth:                parts.auth,

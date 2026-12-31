@@ -25,6 +25,7 @@
     "amount": "2000.00",
     "currency": "EUR"
   },
+  "difference": null,
   "arrivals": [],
   "questions": [],
   "version": 1
