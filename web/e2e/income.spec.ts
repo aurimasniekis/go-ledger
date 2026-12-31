@@ -287,6 +287,12 @@ test('expected income, the estimate and the salary that pays', async ({ page }) 
     await expect(page.getByTestId('income-parts')).toContainText('666.60')
   })
 
+  await test.step('both alerts of income are offered, and shown with the income', async () => {
+    await page.goto('/commitments/income/' + (await incomes()).find((i) => i.name === 'Salary A')!.id)
+    await expect(page.getByText('Salary is late')).toBeVisible()
+    await expect(page.getByText('Income differs')).toBeVisible()
+  })
+
   await test.step('a contract without an end: added, and what it cannot say is said', async () => {
     await page.goto('/commitments/' + commitments.Broadband)
     await page.getByTestId('commitment-contract').getByRole('link', { name: /Add a contract/ }).click()
