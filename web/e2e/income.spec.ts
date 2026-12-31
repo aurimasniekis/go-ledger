@@ -32,11 +32,28 @@ const cents = (text: string | null) => {
 }
 const figure = async (scope: Locator) => cents(await scope.locator('[data-amount="visual"]').first().textContent())
 
+/**
+ * Waits until no colour is on its way. After a theme switch the inherited colours pass from element to element, a frame at
+ * a time (reduced motion shortens the transitions, it does not remove them), so axe could read the old text colour on the
+ * new background.
+ */
+const settled = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        let quiet = 0
+        const look = () => {
+          quiet = document.getAnimations().some((a) => a.playState === 'running') ? 0 : quiet + 1
+          if (quiet > 5) done()
+          else requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }),
+  )
+
 const axe = async (page: Page, what: string) => {
-  // What lies behind an open dialog is dimmed and inert, so only the dialog is checked then.
-  const builder = new AxeBuilder({ page })
-  if (await page.getByRole('dialog').count()) builder.include('[role="dialog"]')
-  const found = await builder.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+  await settled(page)
+  const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
   expect(found.violations.map((v) => v.id + ': ' + v.nodes[0]?.target.join(' ')), what).toEqual([])
 }
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
