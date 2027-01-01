@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/domain/monthview"
@@ -17,7 +18,8 @@ import (
 // view's item, plus whether a change of schedule left it over (ADR-0027).
 type historyItemJSON struct {
 	monthSummaryItemJSON
-	LeftOver bool `json:"left_over"`
+	LeftOver     bool           `json:"left_over"`
+	LeftOverFrom *calendar.Date `json:"left_over_from"`
 }
 
 type historyJSON struct {
@@ -53,7 +55,7 @@ func registerCommitmentHistory(s *Server, st occurrences.Reader, pay payments.St
 			fail(Internal(err))
 			return
 		}
-		all, err := hist.History(r.Context(), id)
+		all, pending, err := hist.History(r.Context(), id)
 		if err != nil {
 			fail(err)
 			return
@@ -89,7 +91,8 @@ func registerCommitmentHistory(s *Server, st occurrences.Reader, pay payments.St
 			if pl, ok := active[e.ID]; ok {
 				row.Deferral = &pl
 			}
-			items[i] = historyItemJSON{monthSummaryItemJSON: toSummaryItemJSON(row, t, bankText), LeftOver: terms.LeftOver(e, t)}
+			items[i] = historyItemJSON{monthSummaryItemJSON: toSummaryItemJSON(row, t, bankText)}
+			items[i].LeftOver, items[i].LeftOverFrom = terms.LeftOver(e, t, pending)
 			// Newest due date first, so of two paid on one day the later due date stays.
 			if row.Paid != nil && (lastRow == nil || row.Paid.Date.After(lastRow.Date)) {
 				lastRow, lastPaid = row.Paid, &items[i]

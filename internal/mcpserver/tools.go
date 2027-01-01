@@ -268,7 +268,7 @@ func coreTools() []Tool {
 		{
 			Name: "list_commitment_occurrences", Title: "List a commitment's due dates", Method: "GET", Path: "/commitments/{id}/occurrences",
 			Grant: grantCommitmentsRead, Kind: KindRead,
-			Description: "One commitment's due dates of all months, newest first, each with its payment state, its payment evidence (manual payments and bank matches) and, when paid, the paid date; last_paid is the one paid most recently. left_over marks an unpaid past due date that the current schedule does not have. Only months already stored are listed; reading creates none.",
+			Description: "One commitment's due dates of all months, newest first, each with its payment state, its payment evidence (manual payments and bank matches) and, when paid, the paid date; last_paid is the one paid most recently. left_over marks an unpaid past due date that the current schedule does not have. While a change of schedule is still ahead nothing is left over, because the present schedule is still owed: left_over_from then names the date from which such a date can be removed. Only months already stored are listed; reading creates none.",
 			Schema:      object(pagingArgs(map[string]any{"id": idArg("commitment")}), "id"),
 		},
 		{
@@ -338,7 +338,7 @@ func coreTools() []Tool {
 		{
 			Name: "preview_commitment_update", Title: "Preview a change of a commitment", Method: "POST", Path: "/commitments/{id}/preview",
 			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindWrite,
-			Description: "What update_commitment with the same arguments would do, date by date: each occurrence is kept_paid, kept_unpaid, kept_override (a status the person set by hand: never changed), rewritten, removed or created, with the old and new date and amount. left_over marks an unpaid past due date of the old schedule that the new terms do not have; it stays unless named in remove_occurrences. Nothing is stored. Use it before changing an amount or a schedule, and show the person the result.",
+			Description: "What update_commitment with the same arguments would do, date by date: each occurrence is kept_paid, kept_unpaid, kept_override (a status the person set by hand: never changed), rewritten, removed or created, with the old and new date and amount. left_over marks an unpaid past due date of the old schedule that the new terms do not have; it stays unless named in remove_occurrences. While a change is still ahead nothing is left over: such a date is owed until then and left_over_from says from when it can be removed. Nothing of the edit is stored (the call itself is audited as a token write). Use it before changing an amount or a schedule, and show the person the result.",
 			Schema: object(withProps(commitmentPatchProps(), map[string]any{
 				"id":      idArg("commitment"),
 				"version": versionArg("commitment"),

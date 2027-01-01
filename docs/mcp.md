@@ -324,7 +324,7 @@ List recurring commitment definitions (name, kind, amount with currency, schedul
 
 ### `list_commitment_occurrences`
 
-One commitment's due dates of all months, newest first, each with its payment state, its payment evidence (manual payments and bank matches) and, when paid, the paid date; last_paid is the one paid most recently. left_over marks an unpaid past due date that the current schedule does not have. Only months already stored are listed; reading creates none.
+One commitment's due dates of all months, newest first, each with its payment state, its payment evidence (manual payments and bank matches) and, when paid, the paid date; last_paid is the one paid most recently. left_over marks an unpaid past due date that the current schedule does not have. While a change of schedule is still ahead nothing is left over, because the present schedule is still owed: left_over_from then names the date from which such a date can be removed. Only months already stored are listed; reading creates none.
 
 - Kind: read
 - Operation: `GET /api/v1/commitments/{id}/occurrences`
@@ -1098,7 +1098,7 @@ Change a commitment definition (send only the members that change, a JSON Merge 
 
 ### `preview_commitment_update`
 
-What update_commitment with the same arguments would do, date by date: each occurrence is kept_paid, kept_unpaid, kept_override (a status the person set by hand: never changed), rewritten, removed or created, with the old and new date and amount. left_over marks an unpaid past due date of the old schedule that the new terms do not have; it stays unless named in remove_occurrences. Nothing is stored. Use it before changing an amount or a schedule, and show the person the result.
+What update_commitment with the same arguments would do, date by date: each occurrence is kept_paid, kept_unpaid, kept_override (a status the person set by hand: never changed), rewritten, removed or created, with the old and new date and amount. left_over marks an unpaid past due date of the old schedule that the new terms do not have; it stays unless named in remove_occurrences. While a change is still ahead nothing is left over: such a date is owed until then and left_over_from says from when it can be removed. Nothing of the edit is stored (the call itself is audited as a token write). Use it before changing an amount or a schedule, and show the person the result.
 
 - Kind: write
 - Operation: `POST /api/v1/commitments/{id}/preview`

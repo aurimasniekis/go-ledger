@@ -126,8 +126,11 @@ func previewText(w io.Writer, p *ledgerclient.CommitmentEditPreview) {
 	}
 	for _, c := range p.Occurrences {
 		left := ""
-		if c.LeftOver {
+		switch {
+		case c.LeftOver:
 			left = "  left over"
+		case c.LeftOverFrom != nil:
+			left = "  left over from " + *c.LeftOverFrom
 		}
 		say(w, fmt.Sprintf("%-11s  %s -> %s  %s%s", c.Outcome, due(c.Before), due(c.After), deref(c.OccurrenceID), left))
 	}

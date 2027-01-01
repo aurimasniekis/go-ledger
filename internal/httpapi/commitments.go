@@ -192,7 +192,7 @@ func commitmentError(err error) error {
 	switch {
 	case errors.As(err, &nl):
 		return &Error{Status: http.StatusConflict, Code: CodeNotLeftOver, Field: "remove_occurrences", Cause: err,
-			Message: fmt.Sprintf("the occurrence %s cannot be removed: %s", nl.OccurrenceID, nl.Reason)}
+			Message: fmt.Sprintf("the occurrence %s cannot be removed: %s", nl.OccurrenceID, nl.Why())}
 	case errors.As(err, &ur):
 		return Validation("remove_occurrences", fmt.Sprintf("%s is not an open occurrence of this commitment, or the edit already removes it", ur.OccurrenceID))
 	case errors.As(err, &ve) && len(ve.Errors) > 0:

@@ -684,7 +684,10 @@ paths:
         schedule (ADR-0027), in this edit or on its own later. An occurrence
         is left over when it is unpaid, has no active status override, is not due
         after today and lies in a month the terms (the new ones, when this
-        patch changes them) schedule nothing in. Naming any other refuses the
+        patch changes them) schedule nothing in. While a change of schedule is
+        still ahead (its effective date is after today, this edit's included)
+        no occurrence is left over: what the present schedule has is owed until
+        the change takes effect, and left_over_from names that date. Naming any other refuses the
         whole edit: 409 occurrence_not_left_over, or 400 validation_failed for
         an id that is not an open occurrence of the commitment (one the edit
         itself removes included). A removed occurrence is not generated again
@@ -692,7 +695,8 @@ paths:
         override refer to
         is cancelled instead of deleted, and open match suggestions and
         rejections go with it. Removing alone also increases the version.
-        Audited as occurrences.left_over_removed with the months and counts.
+        Audited as occurrences.left_over_removed with the first and last month
+        removed and the counts.
         Nothing is removed unless named. previewCommitmentUpdate answers what
         the same body would do.
       tags: [commitments]
@@ -836,8 +840,10 @@ paths:
       description: |
         Takes the body of updateCommitment, with the same version rule,
         validation and refusals, and answers what that edit would do to each
-        occurrence. It runs the edit itself and rolls it back, so nothing is
-        stored, neither occurrences nor audit entries. Cancelled occurrences
+        occurrence. It runs the edit itself and rolls it back, so nothing of
+        the edit is stored: not the commitment, its occurrences or the edit's
+        audit entries. A preview made with an API token is still audited as
+        token.write_used, like every write request. Cancelled occurrences
         are not listed. The answer holds for the version and the day it was
         made on; a payment recorded afterwards can change what the edit does.
       tags: [commitments]
@@ -11982,7 +11988,7 @@ components:
         - $ref: "#/components/schemas/Occurrence"
         - $ref: "#/components/schemas/MonthSummaryItemDetails"
         - type: object
-          required: [commitment_name, deferral, left_over]
+          required: [commitment_name, deferral, left_over, left_over_from]
           properties:
             commitment_name:
               type: string
@@ -11994,6 +12000,11 @@ components:
             left_over:
               type: boolean
               description: True when a change of schedule left this unpaid due date over, so that updateCommitment's remove_occurrences accepts it.
+            left_over_from:
+              description: Set while a change of schedule is still ahead, for a due date that the new terms do not schedule and that is unpaid and not overridden. It is owed until then; left_over is false and it can be removed from this date, when the change takes effect. Null otherwise.
+              oneOf:
+                - $ref: "#/components/schemas/Date"
+                - type: "null"
     DueAmount:
       type: object
       additionalProperties: false
@@ -12007,7 +12018,7 @@ components:
       type: object
       description: What an edit does to one occurrence.
       additionalProperties: false
-      required: [occurrence_id, month, outcome, before, after, left_over]
+      required: [occurrence_id, month, outcome, before, after, left_over, left_over_from]
       properties:
         occurrence_id:
           description: Null for a created occurrence, and for one that is not stored before the edit (it cannot be named in remove_occurrences yet).
@@ -12033,6 +12044,11 @@ components:
         left_over:
           type: boolean
           description: True for a kept unpaid occurrence that the new terms do not schedule and remove_occurrences accepts.
+        left_over_from:
+          description: For a kept unpaid occurrence that the new terms do not schedule, while a change of schedule is still ahead (this one or an earlier one) - the date it takes effect and the occurrence can be removed from. Null otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
     CommitmentEditPreview:
       type: object
       additionalProperties: false

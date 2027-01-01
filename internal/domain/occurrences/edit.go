@@ -16,15 +16,24 @@ import (
 // which the person may remove (ADR-0027): an unpaid occurrence, not cancelled
 // and without an active status override, that is not due after today and lies in a
 // month the terms t schedule nothing in. A month t does schedule is that
-// month's obligation (the slot rule), whatever its stored date. One due after
-// today in such a month exists only under a change that has not taken effect
-// yet, and is still owed until then.
-func (t Terms) LeftOver(e Existing, today calendar.Date) bool {
-	if e.Paid || e.Override || e.CancelledAt != nil || e.DueDate.After(today) {
-		return false
+// month's obligation (the slot rule), whatever its stored date.
+//
+// pending is the effective date of the latest change of the terms, zero when
+// none is recorded. While it is after today nothing is left over (C-SCHED-6):
+// what the present schedule has is still owed, and only the latest terms are
+// stored, so its dates cannot be told from older ones. from is then the date
+// from which e is left over, and nil otherwise.
+func (t Terms) LeftOver(e Existing, today, pending calendar.Date) (leftOver bool, from *calendar.Date) {
+	if e.Paid || e.Override || e.CancelledAt != nil {
+		return false, nil
 	}
-	_, scheduled := t.DueIn(e.Month)
-	return !scheduled
+	if _, scheduled := t.DueIn(e.Month); scheduled {
+		return false, nil
+	}
+	if pending.After(today) {
+		return false, &pending
+	}
+	return !e.DueDate.After(today), nil
 }
 
 // LeftOverReason says why an occurrence may not be removed as left over.
@@ -35,7 +44,9 @@ const (
 	NotLeftOverPaid      LeftOverReason = "it has payment evidence"
 	NotLeftOverOverride  LeftOverReason = "it has a status override"
 	NotLeftOverScheduled LeftOverReason = "the schedule has a due date in its month"
-	NotLeftOverNotDue    LeftOverReason = "it is not due yet, and is owed until the pending change takes effect"
+	NotLeftOverNotDue    LeftOverReason = "it is not due yet"
+	// NotLeftOverPending is completed with the date by [NotLeftOverError.Why].
+	NotLeftOverPending LeftOverReason = "a change of schedule is still ahead"
 )
 
 // NotLeftOverError refuses the removal of an occurrence that is not left over.
@@ -43,10 +54,20 @@ const (
 type NotLeftOverError struct {
 	OccurrenceID string
 	Reason       LeftOverReason
+	// From is when the pending change takes effect ([NotLeftOverPending]).
+	From calendar.Date
+}
+
+// Why is the reason as a person reads it.
+func (e *NotLeftOverError) Why() string {
+	if e.Reason != NotLeftOverPending {
+		return string(e.Reason)
+	}
+	return string(e.Reason) + ": the date is owed until it takes effect, and can be removed from " + e.From.String()
 }
 
 func (e *NotLeftOverError) Error() string {
-	return "occurrences: occurrence " + e.OccurrenceID + " cannot be removed: " + string(e.Reason)
+	return "occurrences: occurrence " + e.OccurrenceID + " cannot be removed: " + e.Why()
 }
 
 // UnknownRemovalError means an occurrence named for removal is not an open
@@ -68,15 +89,13 @@ type Removal struct {
 }
 
 // LeftOverRemovedEvent is the audit event for removing left-over due dates. It
-// carries the months and counts, never amounts or names.
+// carries the first and last month and the counts, never amounts or names, so
+// that it stays within an audit value's size for any number of dates.
 func LeftOverRemovedEvent(actor audit.Actor, commitmentID string, r Removal, at time.Time) audit.Event {
-	months := make([]string, len(r.Months))
-	for i, m := range r.Months {
-		months[i] = m.String()
-	}
 	return audit.Event{Action: audit.OccurrencesLeftOverRemoved, Actor: actor, TargetType: TargetType, TargetID: commitmentID, At: at,
 		Details: map[string]string{
-			"months":               strings.Join(months, ","),
+			"first_month":          r.Months[0].String(),
+			"last_month":           r.Months[len(r.Months)-1].String(),
 			"removed":              strconv.Itoa(r.Deleted),
 			"cancelled_referenced": strconv.Itoa(r.Cancelled),
 		}}
@@ -105,14 +124,16 @@ type Change struct {
 	Outcome Outcome
 	// Before is nil for a created occurrence; After is nil for a removed one.
 	Before, After *Planned
-	// LeftOver marks a kept occurrence that [Terms.LeftOver] allows to remove.
-	LeftOver bool
+	// LeftOver marks a kept occurrence that [Terms.LeftOver] allows to remove;
+	// LeftOverFrom is set instead while a change is still ahead.
+	LeftOver     bool
+	LeftOverFrom *calendar.Date
 }
 
 // Compare tells what turned the occurrences before into after under the new
 // terms next, ordered by due date, then ID. Both lists hold the commitment's
 // occurrences that are not cancelled.
-func Compare(before, after []Existing, next Terms, today calendar.Date) []Change {
+func Compare(before, after []Existing, next Terms, today, pending calendar.Date) []Change {
 	planned := func(e Existing) *Planned {
 		return &Planned{Month: e.Month, DueDate: e.DueDate, Amount: e.Amount}
 	}
@@ -136,7 +157,8 @@ func Compare(before, after []Existing, next Terms, today calendar.Date) []Change
 		case a.DueDate != b.DueDate || !a.Amount.Identical(b.Amount):
 			c.Outcome, c.After = OutcomeRewritten, planned(a)
 		default:
-			c.Outcome, c.After, c.LeftOver = OutcomeKeptUnpaid, planned(a), next.LeftOver(a, today)
+			c.Outcome, c.After = OutcomeKeptUnpaid, planned(a)
+			c.LeftOver, c.LeftOverFrom = next.LeftOver(a, today, pending)
 		}
 		out = append(out, c)
 	}
@@ -182,7 +204,8 @@ type EditPreviewer interface {
 }
 
 // HistoryReader reads a commitment's stored occurrences of all months, without
-// cancelled ones, newest first. It never materialises.
+// cancelled ones, newest first, with the effective date of the latest change of
+// its terms (zero when none is recorded). It never materialises.
 type HistoryReader interface {
-	History(ctx context.Context, commitmentID string) ([]Existing, error)
+	History(ctx context.Context, commitmentID string) ([]Existing, calendar.Date, error)
 }

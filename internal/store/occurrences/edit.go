@@ -29,15 +29,26 @@ func (s *Store) AllTx(ctx context.Context, tx *sql.Tx, commitmentID string) ([]o
 
 // History is [Store.AllTx] newest first, in one read transaction: it never
 // materialises.
-func (s *Store) History(ctx context.Context, commitmentID string) ([]occurrences.Existing, error) {
+func (s *Store) History(ctx context.Context, commitmentID string) ([]occurrences.Existing, calendar.Date, error) {
 	var out []occurrences.Existing
+	var from calendar.Date
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var err error
+		if from, err = s.PendingTx(ctx, tx, commitmentID); err != nil {
+			return err
+		}
 		out, err = s.AllTx(ctx, tx, commitmentID)
 		return err
 	})
 	slices.Reverse(out) // one occurrence a month, so month order is date order
-	return out, err
+	return out, from, err
+}
+
+// PendingTx returns the effective date of the commitment's latest terms edit
+// that took effect after the day it was made, zero when none is recorded.
+func (s *Store) PendingTx(ctx context.Context, tx *sql.Tx, commitmentID string) (calendar.Date, error) {
+	d, _, err := pending(ctx, tx, commitmentID)
+	return d, err
 }
 
 // HorizonTx returns the last month materialised for the commitment.
@@ -59,13 +70,18 @@ func (s *Store) RemoveLeftOverTx(ctx context.Context, tx *sql.Tx, commitmentID s
 	for _, e := range all {
 		byID[e.ID] = e
 	}
+	from, err := s.PendingTx(ctx, tx, commitmentID)
+	if err != nil {
+		return r, err
+	}
 	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
 	for _, id := range ids {
 		e, ok := byID[id]
 		if !ok {
 			return r, &occurrences.UnknownRemovalError{OccurrenceID: id}
 		}
-		if t.LeftOver(e, today) {
+		leftOver, after := t.LeftOver(e, today, from)
+		if leftOver {
 			continue
 		}
 		reason := occurrences.NotLeftOverScheduled
@@ -75,10 +91,12 @@ func (s *Store) RemoveLeftOverTx(ctx context.Context, tx *sql.Tx, commitmentID s
 			reason = occurrences.NotLeftOverPaid
 		case e.Override:
 			reason = occurrences.NotLeftOverOverride
+		case after != nil:
+			reason = occurrences.NotLeftOverPending
 		case !scheduled:
 			reason = occurrences.NotLeftOverNotDue
 		}
-		return r, &occurrences.NotLeftOverError{OccurrenceID: id, Reason: reason}
+		return r, &occurrences.NotLeftOverError{OccurrenceID: id, Reason: reason, From: from}
 	}
 	now := s.now().UTC()
 	for _, id := range ids {

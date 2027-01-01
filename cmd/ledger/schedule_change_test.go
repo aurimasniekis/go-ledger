@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,12 +31,13 @@ type changePreview struct {
 	Version          int64   `json:"version"`
 	GeneratedThrough *string `json:"generated_through"`
 	Occurrences      []struct {
-		ID       *string  `json:"occurrence_id"`
-		Month    string   `json:"month"`
-		Outcome  string   `json:"outcome"`
-		Before   *dueView `json:"before"`
-		After    *dueView `json:"after"`
-		LeftOver bool     `json:"left_over"`
+		ID           *string  `json:"occurrence_id"`
+		Month        string   `json:"month"`
+		Outcome      string   `json:"outcome"`
+		Before       *dueView `json:"before"`
+		After        *dueView `json:"after"`
+		LeftOver     bool     `json:"left_over"`
+		LeftOverFrom *string  `json:"left_over_from"`
 	} `json:"occurrences"`
 }
 
@@ -54,7 +56,8 @@ type historyView struct {
 		Date string `json:"date"`
 		Kind string `json:"kind"`
 	} `json:"paid"`
-	LeftOver bool `json:"left_over"`
+	LeftOver     bool    `json:"left_over"`
+	LeftOverFrom *string `json:"left_over_from"`
 }
 
 type historyPage struct {
@@ -309,7 +312,7 @@ func TestLeftOverRemoval(t *testing.T) {
 	if _, ok := got["2026-05"]; ok {
 		t.Error("May is still there")
 	}
-	if d := f.auditAction(t, "occurrences.left_over_removed"); d["months"] != "2026-01,2026-05" || d["removed"] != "1" || d["cancelled_referenced"] != "1" {
+	if d := f.auditAction(t, "occurrences.left_over_removed"); d["first_month"] != "2026-01" || d["last_month"] != "2026-05" || d["removed"] != "1" || d["cancelled_referenced"] != "1" {
 		t.Errorf("audit %v", d)
 	}
 	// Not created again by a later read.
@@ -389,5 +392,144 @@ func TestLeftOverWithMatches(t *testing.T) {
 	f.patchCommitment(t, id, fmt.Sprintf(`{"version":2,"remove_occurrences":[%q,%q]}`, have["2026-08"].ID, have["2026-09"].ID), 200)
 	for _, m := range []string{sug.Match.ID, rej.Match.ID} {
 		f.call(t, "GET", "/payment-matches/"+m, "", map[string]string{"X-Test-User": f.ids["alice"]}, 404, nil)
+	}
+}
+
+// TestLeftOverRemovalOfMany: as many as one request may name (500), and just
+// past what one audit value could list (33); the entry says how many and the
+// range.
+func TestLeftOverRemovalOfMany(t *testing.T) {
+	for _, n := range []int{33, 500} {
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			f := newAPIFixture(t)
+			f.now = time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+			id := f.createCommitmentAt(t, earlier, strings.Replace(changeMonthly, "2026-01-01", "1980-01-01", 1))
+			f.occurrences(t, "month=2026-06", "alice")
+			f.patchCommitment(t, id, "{"+toYearly+`,"version":1}`, 200)
+			var ids, months []string
+			cursor := ""
+			for len(ids) < n {
+				p := f.history(t, id, "?limit=200"+cursor)
+				for _, o := range p.Items {
+					if o.LeftOver && len(ids) < n {
+						ids, months = append(ids, o.ID), append(months, o.Month)
+					}
+				}
+				if p.NextCursor == nil {
+					break
+				}
+				cursor = "&cursor=" + *p.NextCursor
+			}
+			if len(ids) != n {
+				t.Fatalf("%d left over, want %d", len(ids), n)
+			}
+			b, _ := json.Marshal(map[string]any{"version": 2, "remove_occurrences": ids})
+			removed := 0
+			for _, o := range f.preview(t, id, string(b)).Occurrences {
+				if o.Outcome == "removed" {
+					removed++
+				}
+			}
+			if removed != n {
+				t.Fatalf("the preview removes %d, want %d", removed, n)
+			}
+			f.patchCommitment(t, id, string(b), 200)
+			d := f.auditAction(t, "occurrences.left_over_removed")
+			slices.Sort(months)
+			if d["removed"] != strconv.Itoa(n) || d["cancelled_referenced"] != "0" || d["first_month"] != months[0] || d["last_month"] != months[n-1] {
+				t.Errorf("audit %v, want %d from %s to %s", d, n, months[0], months[n-1])
+			}
+		})
+	}
+}
+
+// TestPreviewByTokenStoresOnlyTheTokenUse: a preview made with an API token is
+// a write request, so it is audited as one; nothing of the edit is.
+func TestPreviewByTokenStoresOnlyTheTokenUse(t *testing.T) {
+	f, id := changeFixture(t, changeMonthly)
+	before := len(f.auditList(t, "?limit=200", "alice", 200).Items)
+	f.call(t, "POST", "/commitments/"+id+"/preview", "{"+toYearly+`,"version":1}`,
+		map[string]string{"X-Test-User": f.ids["alice"], "X-Test-Token-Grants": "commitments:write", "Content-Type": "application/merge-patch+json"}, 200, nil)
+	var added []string
+	for _, e := range f.auditList(t, "?limit=200", "alice", 200).Items {
+		added = append(added, e.Action)
+	}
+	added = added[before:] // oldest first
+	if !slices.Equal(added, []string{"token.write_used"}) {
+		t.Errorf("a preview by token stored %v", added)
+	}
+}
+
+// TestPendingChangeLeavesNothingOver: while a change of schedule is still
+// ahead, what the present schedule has is owed, also from its due day on
+// (C-SCHED-6). The list, the preview and the removal agree; once the change is
+// in effect the date is left over.
+func TestPendingChangeLeavesNothingOver(t *testing.T) {
+	f, id := changeFixture(t, changeMonthly)
+	july := f.byMonth(t, id)["2026-07"].ID
+	later := "{" + toYearly + `,"effective_from":"2026-08-01","version":1}`
+	f.patchCommitment(t, id, later, 200)
+	remove := `{"version":2,"remove_occurrences":["` + july + `"]}`
+	// Unpaid, not overridden and not in the yearly schedule: they can be left
+	// over once it is in effect.
+	oldOnly := map[string]bool{"2026-01": true, "2026-05": true, "2026-06": true, "2026-07": true}
+	for _, day := range []int{5, 31} { // July's due day, and the day before the change
+		f.now = time.Date(2026, 7, day, 10, 0, 0, 0, time.UTC)
+		for month, o := range f.byMonth(t, id) {
+			if o.LeftOver || (o.LeftOverFrom != nil) != oldOnly[month] || (o.LeftOverFrom != nil && *o.LeftOverFrom != "2026-08-01") {
+				t.Errorf("July %d: %s in the list: left over %t from %v", day, month, o.LeftOver, o.LeftOverFrom)
+			}
+		}
+		for _, o := range f.preview(t, id, `{"version":2}`).Occurrences {
+			if o.LeftOver || (o.LeftOverFrom != nil) != oldOnly[o.Month] {
+				t.Errorf("July %d: %s in the preview: left over %t from %v", day, o.Month, o.LeftOver, o.LeftOverFrom)
+			}
+		}
+		for _, path := range []string{"/preview", ""} {
+			method := "POST"
+			if path == "" {
+				method = "PATCH"
+			}
+			body := f.call(t, method, "/commitments/"+id+path, remove,
+				map[string]string{"X-Test-User": f.ids["alice"], "Content-Type": "application/merge-patch+json"}, 409, nil)
+			if !strings.Contains(body, "still ahead") || !strings.Contains(body, "2026-08-01") {
+				t.Errorf("July %d %s: %s", day, method, body)
+			}
+		}
+	}
+	f.now = time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC)
+	if !f.byMonth(t, id)["2026-07"].LeftOver {
+		t.Error("July is not left over once the change is in effect")
+	}
+	f.patchCommitment(t, id, remove, 200)
+}
+
+// TestCLILastPaid: the command for a commitment's due dates names the one paid
+// last, in the table and in the JSON.
+func TestCLILastPaid(t *testing.T) {
+	due := map[string]any{"id": "o1", "due_date": "2026-02-05", "amount": map[string]string{"amount": "10.00", "currency": "EUR"},
+		"payment": map[string]string{"status": "paid"}, "paid": map[string]string{"date": "2026-02-06", "kind": "manual_payment"}}
+	for name, last := range map[string]any{"paid": due, "none": nil} {
+		rec := &bodyRecorder{}
+		h := rec.handler(map[string]any{"items": []any{}, "next_cursor": nil, "last_paid": last})
+		for _, all := range []string{"--all=false", "--all"} {
+			rc, out, errb := cliRun(t, h, "5s", "commitments", "occurrences", "c1", all)
+			want := "last paid: (none)"
+			if last != nil {
+				want = "last paid: 2026-02-05, 10.00 EUR, paid on 2026-02-06 (o1)"
+			}
+			if rc != 0 || !strings.Contains(out, want) {
+				t.Errorf("%s %s: %d %q %s", name, all, rc, out, errb)
+			}
+			rc, out, errb = cliRun(t, h, "5s", "commitments", "occurrences", "c1", all, "--output", "json")
+			var got struct {
+				LastPaid *struct {
+					ID string `json:"id"`
+				} `json:"last_paid"`
+			}
+			if err := json.Unmarshal([]byte(out), &got); rc != 0 || err != nil || (got.LastPaid != nil) != (last != nil) || !strings.Contains(out, `"last_paid"`) {
+				t.Errorf("%s %s --json: %d %q %v %s", name, all, rc, out, err, errb)
+			}
+		}
 	}
 }

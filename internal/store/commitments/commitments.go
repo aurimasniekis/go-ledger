@@ -346,7 +346,11 @@ func (s *Store) PreviewEdit(ctx context.Context, actor audit.Actor, id string, e
 		if err != nil {
 			return err
 		}
-		p.Changes = occurrences.Compare(before, after, next, today)
+		pending, err := s.occ.PendingTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		p.Changes = occurrences.Compare(before, after, next, today, pending)
 		// The ids of rows only the preview stored mean nothing.
 		known := make(map[string]bool, len(stored))
 		for _, e := range stored {

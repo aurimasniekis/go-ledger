@@ -39,6 +39,15 @@ func (l *listFlags) opts() ledgerclient.ListOptions {
 func runList[T any](m *mgmt, fs *flag.FlagSet, args []string, l *listFlags,
 	fetch func(context.Context, *ledgerclient.Client, ledgerclient.ListOptions) (ledgerclient.Page[T], error),
 	headers []string, cols func(T) []any) int {
+	return runListWith(m, fs, args, l, fetch, headers, cols, nil)
+}
+
+// runListWith is [runList] for a list that says more than its page: more
+// returns the JSON document to print in the page's place and writes the text
+// that follows the table.
+func runListWith[T any](m *mgmt, fs *flag.FlagSet, args []string, l *listFlags,
+	fetch func(context.Context, *ledgerclient.Client, ledgerclient.ListOptions) (ledgerclient.Page[T], error),
+	headers []string, cols func(T) []any, more func(ledgerclient.Page[T]) (any, func(io.Writer))) int {
 	if _, rc := m.parse(fs, args, false); rc != 0 {
 		return max(rc, 0)
 	}
@@ -65,7 +74,12 @@ func runList[T any](m *mgmt, fs *flag.FlagSet, args []string, l *listFlags,
 		if page.Items == nil {
 			page.Items = []T{}
 		}
-		return m.emit(page, func(w io.Writer) {
+		var doc any = page
+		var after func(io.Writer)
+		if more != nil {
+			doc, after = more(page)
+		}
+		return m.emit(doc, func(w io.Writer) {
 			tw := table(w, headers...)
 			for _, it := range page.Items {
 				row(tw, cols(it)...)
@@ -75,6 +89,9 @@ func runList[T any](m *mgmt, fs *flag.FlagSet, args []string, l *listFlags,
 				_, _ = fmt.Fprintln(w, "(none)")
 			}
 			moreHint(w, page.NextCursor)
+			if after != nil {
+				after(w)
+			}
 		})
 	})
 }
@@ -512,18 +529,32 @@ func commitmentsOccurrences(m *mgmt, _ context.Context, args []string) int {
 		say(m.stderr, "commitments occurrences: the commitment id comes first")
 		return 2
 	}
-	return runList(m, fs, args, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.CommitmentHistoryItem], error) {
+	var lastPaid *ledgerclient.CommitmentHistoryItem // the same on every page
+	return runListWith(m, fs, args, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.CommitmentHistoryItem], error) {
 		h, err := cl.ListCommitmentOccurrences(ctx, id, o)
 		if err != nil {
 			return ledgerclient.Page[ledgerclient.CommitmentHistoryItem]{}, err
 		}
+		lastPaid = h.LastPaid
 		return h.Page, nil
 	}, []string{"ID", "DUE", "AMOUNT", "STATUS", "PAID ON", "LEFT OVER"}, func(o ledgerclient.CommitmentHistoryItem) []any {
 		paid := ""
 		if o.Paid != nil {
 			paid = o.Paid.Date
 		}
-		return []any{o.ID, o.DueDate, money(o.Amount), o.Payment.Status, paid, o.LeftOver}
+		left := fmt.Sprint(o.LeftOver)
+		if o.LeftOverFrom != nil {
+			left = "from " + *o.LeftOverFrom
+		}
+		return []any{o.ID, o.DueDate, money(o.Amount), o.Payment.Status, paid, left}
+	}, func(page ledgerclient.Page[ledgerclient.CommitmentHistoryItem]) (any, func(io.Writer)) {
+		return ledgerclient.CommitmentHistory{Page: page, LastPaid: lastPaid}, func(w io.Writer) {
+			last := "(none)"
+			if p := lastPaid; p != nil && p.Paid != nil {
+				last = fmt.Sprintf("%s, %s, paid on %s (%s)", p.DueDate, money(p.Amount), p.Paid.Date, p.ID)
+			}
+			say(w, "last paid: "+last)
+		}
 	})
 }
 

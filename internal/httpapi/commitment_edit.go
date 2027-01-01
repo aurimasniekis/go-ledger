@@ -129,6 +129,7 @@ type occurrenceChangeJSON struct {
 	Before       *dueJSON            `json:"before"`
 	After        *dueJSON            `json:"after"`
 	LeftOver     bool                `json:"left_over"`
+	LeftOverFrom *calendar.Date      `json:"left_over_from"`
 }
 
 type editPreviewJSON struct {
@@ -147,7 +148,7 @@ func toEditPreviewJSON(commitmentID string, p occurrences.Preview) editPreviewJS
 		out.GeneratedThrough = &p.Through
 	}
 	for i, c := range p.Changes {
-		j := occurrenceChangeJSON{Month: c.Month, Outcome: c.Outcome, Before: toDueJSON(c.Before), After: toDueJSON(c.After), LeftOver: c.LeftOver}
+		j := occurrenceChangeJSON{Month: c.Month, Outcome: c.Outcome, Before: toDueJSON(c.Before), After: toDueJSON(c.After), LeftOver: c.LeftOver, LeftOverFrom: c.LeftOverFrom}
 		if c.ID != "" {
 			j.OccurrenceID = &c.ID
 		}

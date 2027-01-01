@@ -267,9 +267,12 @@ type ListedOccurrence struct {
 
 // CommitmentHistoryItem is one due date of a commitment's history. LeftOver
 // means a change of schedule left it over, so that it can be removed.
+// LeftOverFrom is set instead while that change is still ahead: the date from
+// which it can be.
 type CommitmentHistoryItem struct {
 	MonthSummaryItem
-	LeftOver bool `json:"left_over"`
+	LeftOver     bool    `json:"left_over"`
+	LeftOverFrom *string `json:"left_over_from"`
 }
 
 // CommitmentHistory is one page of a commitment's due dates, newest first.
@@ -294,6 +297,7 @@ type OccurrenceChange struct {
 	Before       *DueAmount `json:"before"`
 	After        *DueAmount `json:"after"`
 	LeftOver     bool       `json:"left_over"`
+	LeftOverFrom *string    `json:"left_over_from"`
 }
 
 // CommitmentEditPreview is what an edit of a commitment would do.
