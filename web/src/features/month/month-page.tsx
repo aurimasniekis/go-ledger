@@ -90,7 +90,7 @@ export function MonthPage({ month }: { month: string }) {
   const canChoose = canWrite && holds(grants, 'connections:read')
   const waiting = useSuggestionsByOccurrence()
   const overdue = [...(q.data?.items ?? []), ...(q.data?.carried_in ?? [])].filter((i) => i.payment.timing === 'overdue' && i.payment.status !== 'paid')
-  const leftOver = useLeftOvers(overdue.map((i) => i.commitment_id))
+  const leftOver = useLeftOvers(overdue)
   const bucketFilter = useBucketFilter()
   const refreshPlan = useRefreshAfterPlanChange()
   const [now, setNow] = useState(() => Date.now())

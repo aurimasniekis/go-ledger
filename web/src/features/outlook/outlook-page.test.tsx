@@ -140,8 +140,8 @@ describe('Outlook page', () => {
 
     it('are a line of the sum, and open to the payments with the server’s total', async () => {
       const sum = await open(withPending(1, '40.40'), [waiting, { ...waiting, id: 'm2', pending: false }, { ...waiting, id: 'm3', amount: gbp('3.00') }])
-      expect(within(screen.getByTestId('outlook-EUR')).getByTestId('pending-payments')).toHaveTextContent(/Paid, pending at the bank−40\.40/)
-      const payments = await within(sum).findByRole('list', { name: 'Payments pending at the bank' })
+      expect(within(screen.getByTestId('outlook-EUR')).getByTestId('pending-payments')).toHaveTextContent(/Paid, taken off the balance−40\.40/)
+      const payments = await within(sum).findByRole('list', { name: 'Payments taken off the balance' })
       expect(within(payments).getAllByRole('listitem')).toHaveLength(1)
       await waitFor(() => expect(payments).toHaveTextContent('Garden club'))
       expect(within(sum).getByTestId('together')).toHaveTextContent(/1 payment taken off.*40\.40/)
@@ -150,7 +150,19 @@ describe('Outlook page', () => {
 
     it('when the total counts more than is pending now, it says why', async () => {
       const sum = await open(withPending(2, '55.00'), [waiting])
-      expect(await within(sum).findByTestId('pending-differs')).toHaveTextContent('payments the bank booked after this balance was read')
+      expect(await within(sum).findByTestId('pending-differs')).toHaveTextContent('These are not exactly the payments in the total below.')
+    })
+
+    it('lists a payment that came back, which the total has', async () => {
+      const back = { ...waiting, id: 'm4', pending: false, needs_review: true, review_reason: 'already_paid', amount: eur('18.00') }
+      const sum = await open(withPending(2, '58.40'), [waiting, back, { ...waiting, id: 'm5', review_reason: 'pending_dropped' }])
+      expect(within(await within(sum).findByRole('list', { name: 'Payments taken off the balance' })).getAllByRole('listitem')).toHaveLength(2)
+      expect(within(sum).queryByTestId('pending-differs')).not.toBeInTheDocument()
+    })
+
+    it('says so when only the sum differs', async () => {
+      const sum = await open(withPending(1, '18.00'), [waiting])
+      expect(await within(sum).findByTestId('pending-differs')).toHaveTextContent('These are not exactly the payments in the total below.')
     })
 
     it('without any there is no line', async () => {

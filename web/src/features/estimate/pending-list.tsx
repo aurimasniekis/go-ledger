@@ -6,6 +6,7 @@ import { PendingAtBank } from '@/components/pending-at-bank'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { Money } from '@/components/money'
+import { compareAmounts, sumOf } from '@/lib/amounts'
 import { apiFetch } from '@/lib/api'
 import { matchesKey } from '@/features/matches/api'
 import { MatchName, bankWords } from '@/features/matches/review-queue'
@@ -16,9 +17,12 @@ import { DayBlock, Together } from './open-row'
 
 type Pending = NonNullable<OutlookCurrency['pending_payments']>
 
+/** What the total can hold: a pending payment that still counts, and one that came back after another paid. */
+const takenOff = (m: PaymentMatch) => m.review_reason === 'already_paid' || (!!m.pending && m.review_reason !== 'pending_dropped' && m.review_reason !== 'transaction_not_usable')
+
 /**
- * The confirmed matches of a currency whose payment the bank has not booked. The server has no list of its own for them,
- * so the confirmed ones are read, decided last first, until as many are found as the outlook counted.
+ * The confirmed matches of a currency the total is likely to hold. The server has no list of its own for them, so the
+ * confirmed ones are read, decided last first, until as many are found as the outlook counted.
  */
 function usePendingMatches(currency: string, count: number) {
   return useQuery({
@@ -29,7 +33,7 @@ function usePendingMatches(currency: string, count: number) {
       do {
         const q: URLSearchParams = new URLSearchParams({ state: 'confirmed', order: '-updated_at', limit: '100', ...(cursor ? { cursor } : {}) })
         const page: { items: PaymentMatch[]; next_cursor: string | null } = await apiFetch('/api/v1/payment-matches?' + q.toString(), { signal })
-        found.push(...page.items.filter((m) => m.pending && m.transaction && m.amount.currency === currency))
+        found.push(...page.items.filter((m) => takenOff(m) && m.transaction && m.amount.currency === currency))
         cursor = page.next_cursor
       } while (cursor && found.length < count)
       return found
@@ -38,8 +42,8 @@ function usePendingMatches(currency: string, count: number) {
 }
 
 /**
- * The payments behind "Paid, pending at the bank", with the server's total under them. That total can hold payments booked
- * after the balance was read, and leaves out what the balance has already: when the list has another number, it says so.
+ * The payments behind "Paid, taken off the balance", with the server's total under them. The list is read apart from the
+ * total, so when their number or sum differs it says so, without guessing why.
  */
 export function PendingList({ pending: p }: { pending: Pending }) {
   const currency = p.amount.currency
@@ -56,10 +60,10 @@ export function PendingList({ pending: p }: { pending: Pending }) {
         <Skeleton className="h-10 w-full" />
       </div>
     )
-  const n = q.data.length
+  const differs = q.data.length !== p.count || compareAmounts({ amount: sumOf(q.data.map((m) => m.amount.amount)), currency }, p.amount) !== 0
   return (
     <>
-      <ul aria-label="Payments pending at the bank">
+      <ul aria-label="Payments taken off the balance">
         {q.data.map((m) => (
           <li key={m.id} className="flex items-start gap-3 border-t border-border py-3 first:border-t-0 @max-[10rem]:flex-wrap">
             <div className="pt-0.5">
@@ -81,17 +85,15 @@ export function PendingList({ pending: p }: { pending: Pending }) {
               </div>
               <div className="ml-auto flex max-w-full flex-col items-end gap-1 text-right">
                 <Money amount={m.amount.amount} currency={currency} className="text-sm" fit alignEnd />
-                <PendingAtBank short />
+                {m.pending && <PendingAtBank short />}
               </div>
             </div>
           </li>
         ))}
       </ul>
-      {n !== p.count && (
+      {differs && (
         <p data-testid="pending-differs" className="border-t border-border py-2.5 text-xs text-muted-foreground first:border-t-0">
-          {n < p.count
-            ? 'The total also counts payments the bank booked after this balance was read.'
-            : 'Some of these are not in the total: the balance has them already, or their account is not counted.'}
+          These are not exactly the payments in the total below. The total is the server’s; Review shows every confirmed payment.
         </p>
       )}
       <Together words={plural(p.count, 'payment') + ' taken off'}>

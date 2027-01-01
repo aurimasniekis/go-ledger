@@ -78,6 +78,11 @@ function DueDateRow({ i, review, link, children }: { i: DueDateItem; review: boo
           {evidence.map((e) => (
             <PaidBy key={e.kind + e.id} e={e} several={evidence.length > 1} link={link} />
           ))}
+          {i.payment.status === 'partially_paid' && (
+            <p>
+              <Amount amount={i.payment.paid_amount.amount} currency={i.payment.paid_amount.currency} /> of <Amount amount={i.amount.amount} currency={i.amount.currency} /> paid
+            </p>
+          )}
           {override && <p className="[overflow-wrap:anywhere]">Marked {override.status} by you: {override.reason}</p>}
           {i.deferral && (
             <p>
@@ -242,7 +247,7 @@ function RemoveLeftOver({ commitment: c, items, onClose }: { commitment: Commitm
   if (items && items !== held) setHeld(items)
   const n = held.length
   const dates = held.map((i) => i.due_date).join(', ')
-  const reread = () => Promise.all(['commitments', 'occurrences', 'outlook', 'estimate'].map((k) => qc.invalidateQueries({ queryKey: [k] })))
+  const reread = () => Promise.all(['commitments', 'occurrences', 'outlook', 'estimate', 'left-overs'].map((k) => qc.invalidateQueries({ queryKey: [k] })))
   return (
     <ConfirmDialog
       open={!!items}

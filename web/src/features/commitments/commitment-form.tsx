@@ -14,8 +14,9 @@ import { ChangedElsewhere, type Change } from '@/lib/sheet-form'
 import { MONTH_NAMES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
-import { type FormValues, formFieldOf, patchBody, scheduleSentence, toValues, validate } from './form-model'
-import { PreviewList, previewCounts, usePreviewOf } from './edit-preview'
+import { type FormValues, changesOccurrences, formFieldOf, patchBody, scheduleSentence, toValues, validate } from './form-model'
+import { PreviewList, previewCounts, sameEffect, usePreviewOf } from './edit-preview'
+import type { EditPreviewAnswer } from './due-dates'
 import { sentFrom } from '@/lib/session-end'
 import { useLeaveGuard } from '@/components/leave-guard'
 import { maybeOwnText, mayBeSaved, maybeSavedText, storedText, Unanswered } from '@/lib/saves'
@@ -37,6 +38,14 @@ const restoredText = (half: string, to: string, last: string | undefined) =>
   `The currency ${to === last ? 'went back to' : 'became'} ${to}: ${half ? `“${half}” was not a currency code of three capital letters` : 'the field was left empty'}.`
 const removedText = (r: Removed) => `Match tolerance ${r.amount} ${r.currency} was removed because the currency changed. Enter one in ${r.to} if you need it.`
 const LEEWAY_LABEL = { '': 'Nothing recorded', unknown: 'I do not know', none: 'No grace', period: 'A number of days after each due date', deadline: 'Until a fixed date' } as const
+
+/** Why a press of Save did not save: the due dates it would touch are first to be seen. */
+const HELD = {
+  changed: 'Not saved yet. Look at what happens to each due date, then press Save changes again.',
+  unknown: 'Not saved yet: what this does to the due dates is not known. Press Save changes again to save without knowing it.',
+  ticks: 'Not saved: the due dates you ticked cannot be checked, so the change is not saved until they can.',
+  tick: 'Not saved yet: a due date you ticked is not offered for removal any more, so its tick is off. Look, then press Save changes again.',
+}
 
 /** What the server did with a failed save, as the form shows it: a message per field and a message for the form. */
 function explain(err: unknown): { fields: Partial<Record<keyof FormValues, string>>; form?: string } {
@@ -129,9 +138,21 @@ export function CommitmentForm(p: CommitmentFormProps) {
   const [attempt, setAttempt] = useState(0)
   const [confirmedFor, setConfirmedFor] = useState<string>()
   const [confirmMissing, setConfirmMissing] = useState(false)
-  /** The left-over due dates the person wants gone with this save; `removing` is those the preview still offers. */
+  /** The left-over due dates the person wants gone with this save. */
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
-  const removing = useRef<ReadonlySet<string>>(new Set())
+  /** The last preview that was on screen. */
+  const seen = useRef<EditPreviewAnswer>(undefined)
+  /** Why the last press did not save, and the patch it was about. */
+  const [notYet, setNotYet] = useState<{ why: keyof typeof HELD; patch: string }>()
+  const notYetView = useRef<HTMLDivElement>(null)
+  const [checking, setChecking] = useState(false)
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
   const formEl = useRef<HTMLFormElement>(null)
   const showEffect = useRef<HTMLDivElement>(null)
   const form = useForm({
@@ -149,12 +170,54 @@ export function CommitmentForm(p: CommitmentFormProps) {
       setRefusal(undefined)
       setConflict(false)
       setStored(false)
+      setNotYet(undefined)
+      // What is saved is what was shown: a change to amounts or dates waits for its preview (C-SCHED-3).
+      let shownFrom: string | undefined
+      let remove: string[] = []
+      if (held) {
+        const patch = patchBody(held, value)
+        const hold = (why: keyof typeof HELD) => setNotYet({ why, patch: JSON.stringify(patch) })
+        const ticks = [...picked]
+        if (changesOccurrences(patch)) {
+          const p = preview
+          let answer = p.old ? undefined : p.answer
+          if (!answer && p.error) {
+            // Its failure is on screen. With another's version the server refuses the save anyway.
+            if (ticks.length && !isVersionConflict(p.error)) return hold('ticks')
+          } else if (!answer) {
+            const was = seen.current
+            setChecking(true)
+            try {
+              answer = await p.check()
+            } catch (e) {
+              if (!isVersionConflict(e)) return hold(ticks.length ? 'ticks' : 'unknown')
+            } finally {
+              setChecking(false)
+            }
+            if (!here.current) return
+            if (answer && (was ? !sameEffect(was, answer) : answer.occurrences.length > 0)) return hold('changed')
+          }
+          if (answer) {
+            const offered = new Set(answer.occurrences.flatMap((x) => (x.left_over && x.occurrence_id ? [x.occurrence_id] : [])))
+            if (ticks.some((id) => !offered.has(id))) {
+              setPicked(new Set(ticks.filter((id) => offered.has(id))))
+              return hold('tick')
+            }
+          }
+          remove = ticks
+          shownFrom = answer?.effective_from
+        } else if (ticks.length) {
+          setPicked(new Set())
+          return hold('tick')
+        }
+      }
       try {
         const sent = removed
         // As each save without an answer would have left it: a value put back since is sent, not taken for unchanged.
         const lefts = held ? unanswered.lefts<Partial<Draft>>(held.version, toDraft(toValues(held))) as Draft[] : []
-        const remove = [...removing.current]
-        const save = () => p.onSave(value, held, lefts.map(fromDraft), remove)
+        // The day the shown preview counted from, so that a form left open past midnight saves what it showed.
+        const asShown = shownFrom ? { ...value, effectiveFrom: shownFrom } : value
+        const save = () => p.onSave(asShown, held, lefts.map(fromDraft), remove)
         const saved = held ? await unanswered.send({ version: held.version, values: sentOf(held, value, lefts) }, save) : await save()
         if (saved) {
           // What was removed before the save is settled by it.
@@ -164,6 +227,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
           show(saved, Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== value[k as keyof FormValues])))
           setConfirmedFor(undefined)
           setPicked(new Set())
+          seen.current = undefined
         }
       } catch (e) {
         if (isVersionConflict(e)) {
@@ -216,8 +280,14 @@ export function CommitmentForm(p: CommitmentFormProps) {
   const preview = usePreviewOf(held, readable ? patchBody(held, values) : undefined)
   const going = new Set(preview.answer?.occurrences.flatMap((x) => (x.left_over && x.occurrence_id && picked.has(x.occurrence_id) ? [x.occurrence_id] : [])))
   useEffect(() => {
-    removing.current = going
+    if (preview.answer) seen.current = preview.answer
   })
+  // Said while it is about what is in the form now; one about a failed preview goes when the preview is back.
+  const heldBack = notYet && held && notYet.patch === JSON.stringify(patchBody(held, values)) && ((notYet.why !== 'ticks' && notYet.why !== 'unknown') || preview.error) ? notYet.why : undefined
+  // Enter in a field far from the button presses it too, so the reason is brought into view.
+  useEffect(() => {
+    if (notYet) notYetView.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [notYet])
   const submitting = useStore(form.store, (s) => s.isSubmitting)
   const current = toDraft(values)
   const using = (c: Change<Draft>) => holds(c, current)
@@ -544,6 +614,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
                         commitment={held}
                         preview={preview}
                         picked={going}
+                        ticked={picked.size > 0}
                         disabled={submitting}
                         onReload={p.onReload}
                         onPick={(id, on) =>
@@ -629,17 +700,27 @@ export function CommitmentForm(p: CommitmentFormProps) {
           ) : (
             <p className="text-label text-muted-foreground">The server makes the due dates from this schedule when you save. They appear on the monthly view, where payments are recorded.</p>
           )}
+          {heldBack && (
+            <div ref={notYetView} role="alert" data-testid="save-held" className="space-y-2 rounded-xl border border-status-overdue bg-status-overdue-bg p-3 text-small">
+              <p className="font-medium">{HELD[heldBack]}</p>
+              {heldBack === 'ticks' && (
+                <Button type="button" size="sm" variant="outline" className="bg-surface" onClick={preview.retry}>
+                  Try again
+                </Button>
+              )}
+            </div>
+          )}
           {!ro && (
             <form.Subscribe selector={(s) => s.isSubmitting}>
               {(saving) => (
                 <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
                   <Button type="submit" form={formId} disabled={saving}>
-                    {saving ? 'Saving…' : p.mode === 'create' ? 'Create commitment' : 'Save changes'}
+                    {checking ? 'Checking the due dates…' : saving ? 'Saving…' : p.mode === 'create' ? 'Create commitment' : 'Save changes'}
                   </Button>
                   <Button type="button" variant="outline" disabled={saving} onClick={() => p.onCancel(sentFrom(formEl.current) !== 'sent')}>
                     Cancel
                   </Button>
-                  {saving && <StatusBadge status="pending" />}
+                  {saving && !checking && <StatusBadge status="pending" />}
                 </div>
               )}
             </form.Subscribe>

@@ -134,7 +134,7 @@ test('a payment pending at the bank is confirmed, and what the bank then does is
     await expect(page.getByTestId('pending-payments')).toContainText('50.30')
     await expect(page.getByTestId('sum-pending')).toContainText('3 payments the balance does not have yet')
     const opens = page.getByTestId('sum-pending').getByRole('button')
-    const payments = page.getByRole('list', { name: 'Payments pending at the bank' }).getByRole('listitem')
+    const payments = page.getByRole('list', { name: 'Payments taken off the balance' }).getByRole('listitem')
     await opens.press('Enter')
     await expect(payments).toHaveCount(3)
     await expect(page.getByTestId('pending-differs')).toHaveCount(0)

@@ -63,13 +63,20 @@ export function useDueDates(id: string) {
   })
 }
 
+/** Every commitment's left-over pointers: a change of its terms, or a removal, makes them stale. */
+export const leftOversKey = ['left-overs'] as const
+
 /**
- * The due dates left over by a change of schedule among the given commitments, by occurrence. The month's own answer does
- * not say it, so each commitment with something overdue is asked; what could not be read just has no pointer.
+ * The due dates left over by a change of schedule among the commitments of the given overdue rows, by occurrence. The
+ * month's own answer does not say it, so each such commitment is asked; what could not be read just has no pointer. A
+ * commitment is asked again when its overdue rows change, not after every payment recorded anywhere.
  */
-export function useLeftOvers(commitments: string[]): Map<string, DueDateItem> {
-  const ids = [...new Set(commitments)].sort()
-  const answers = useQueries({ queries: ids.map((id) => ({ queryKey: [...dueDatesKey(id), 'first'], queryFn: ({ signal }: { signal: AbortSignal }) => pageOf(id, '', signal) })) })
+export function useLeftOvers(overdue: Pick<MonthItem, 'id' | 'commitment_id' | 'version'>[]): Map<string, DueDateItem> {
+  const rows = new Map<string, string[]>()
+  for (const i of overdue) rows.set(i.commitment_id, [...(rows.get(i.commitment_id) ?? []), i.id + ':' + i.version])
+  const answers = useQueries({
+    queries: [...rows.keys()].sort().map((id) => ({ queryKey: [...leftOversKey, id, rows.get(id)!.sort().join()], queryFn: ({ signal }: { signal: AbortSignal }) => pageOf(id, '', signal) })),
+  })
   const out = new Map<string, DueDateItem>()
   for (const a of answers) for (const i of a.data?.items ?? []) if (i.left_over || i.left_over_from) out.set(i.id, i)
   return out
@@ -90,16 +97,20 @@ export function usePaymentsToReview(enabled: boolean): ReadonlySet<string> {
  * so it is asked once the person pauses (`body` is the settled one), never on every key, and never again by itself.
  */
 export function useEditPreview(id: string, version: number, body: Record<string, unknown> | undefined) {
-  return useQuery({
-    queryKey: ['commitments', 'preview', id, version, body ?? null],
-    enabled: !!body,
-    queryFn: ({ signal }) => apiFetch<EditPreviewAnswer>(path(id) + '/preview', { method: 'POST', headers: { 'Content-Type': 'application/merge-patch+json' }, json: { ...body, version }, signal }),
-    placeholderData: keepPreviousData,
+  return useQuery({ ...editPreviewQuery(id, version, body), enabled: !!body, placeholderData: keepPreviousData, refetchOnWindowFocus: false, refetchOnReconnect: false })
+}
+
+/**
+ * One preview, for the list on screen and for the check before a save. Its key is not under `commitments`: a save makes
+ * those stale, and would ask once more with the version it has just used up.
+ */
+export function editPreviewQuery(id: string, version: number, body: Record<string, unknown> | undefined) {
+  return {
+    queryKey: ['edit-preview', id, version, body ?? null],
+    queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch<EditPreviewAnswer>(path(id) + '/preview', { method: 'POST', headers: { 'Content-Type': 'application/merge-patch+json' }, json: { ...body, version }, signal }),
     staleTime: 60_000,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: (n, e) => n < 1 && !(e instanceof ApiError),
-  })
+    retry: (n: number, e: Error) => n < 1 && !(e instanceof ApiError),
+  }
 }
 
 /** What one due date's payment is: nothing here says "paid" unless the server does. */

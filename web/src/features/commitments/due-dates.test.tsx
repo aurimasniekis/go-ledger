@@ -196,4 +196,72 @@ describe('what a change does to the due dates, before it is saved', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(await screen.findByText(/a due date you chose to remove is not left over any more, so nothing of this change was saved/)).toBeInTheDocument()
   })
+
+  const patches = (calls: ReturnType<typeof start>) => calls.filter((c) => c.method === 'PATCH')
+  const save = () => userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  it('a press before the list is there saves nothing: it shows the list and asks again', async () => {
+    const calls = start({ ...dates, ['POST ' + C + '/preview']: answer(), ['PATCH ' + C]: ok(commitment({ version: 4 })) })
+    await yearly()
+    await save()
+    expect(await screen.findByTestId('save-held')).toHaveTextContent('Look at what happens to each due date')
+    await screen.findByTestId('edit-preview')
+    expect(patches(calls)).toHaveLength(0)
+    await save()
+    // The day the shown list counted from goes with the save, so that it does what was shown also after midnight.
+    await waitFor(() => expect(patches(calls)[0]?.body).toMatchObject({ effective_from: '2027-01-01', version: 3 }))
+  })
+
+  it('a press while the list is for older input waits, and saves nothing that was not shown', async () => {
+    const calls = start({
+      ...dates,
+      // From October the unpaid date is not left over but goes.
+      ['POST ' + C + '/preview']: (r) => ((r.body as { effective_from?: string }).effective_from ? answer({ effective_from: '2026-10-01', occurrences: [change('2026-12-02', 'removed')] }) : answer()),
+      ['PATCH ' + C]: ok(commitment({ version: 4 })),
+    })
+    await yearly()
+    await screen.findByTestId('edit-preview', {}, { timeout: 5000 })
+    await userEvent.type(screen.getByLabelText(/Apply changed terms from/), '2026-10-01')
+    await save()
+    expect(await screen.findByTestId('save-held')).toBeInTheDocument()
+    expect(patches(calls)).toHaveLength(0)
+    await waitFor(() => expect(line('2026-12-02')).toHaveTextContent('Goes: not in the new schedule'))
+    await save()
+    await waitFor(() => expect(patches(calls)[0]?.body).toMatchObject({ effective_from: '2026-10-01' }))
+  })
+
+  it('with a date ticked, a failed preview saves nothing and offers to try again', async () => {
+    let down = false
+    const calls = start({ ...dates, ['POST ' + C + '/preview']: () => (down ? fail(503, 'unavailable', 'Try later.') : answer()), ['PATCH ' + C]: ok(commitment({ version: 4 })) })
+    await yearly()
+    await screen.findByTestId('edit-preview', {}, { timeout: 5000 })
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Remove the due date 2026-12-02 when I save' }))
+    down = true
+    const amount = screen.getByLabelText('Amount per due date')
+    await userEvent.clear(amount)
+    await userEvent.type(amount, '900.00')
+    await screen.findByText('What this does to the due dates is not known', {}, { timeout: 5000 })
+    await save()
+    const held = await screen.findByTestId('save-held')
+    expect(held).toHaveTextContent('the due dates you ticked cannot be checked')
+    expect(patches(calls)).toHaveLength(0)
+    down = false
+    await userEvent.click(within(held).getByRole('button', { name: 'Try again' }))
+    await screen.findByTestId('edit-preview', {}, { timeout: 5000 })
+    await save()
+    await waitFor(() => expect(patches(calls)[0]?.body).toMatchObject({ remove_occurrences: ['o-2026-12-02'] }))
+  })
+
+  it.each([
+    ['unpaid', 'kept_paid'],
+    ['paid', 'kept_paid'],
+    ['paid', 'kept_override'],
+  ])('a date set %s by hand is named so (%s), and the bank is not blamed', async (status, outcome) => {
+    const item = due('2026-10-02', { payment: payment(status === 'paid' ? 'paid' : 'overdue', { override: { status, applied: true, reason: 'cash' } }), evidence: [byHand('2026-10-03')] })
+    start({ ['GET ' + C + '/occurrences']: list(item), ['POST ' + C + '/preview']: answer({ occurrences: [change('2026-10-02', outcome)] }) })
+    await yearly()
+    await screen.findByTestId('edit-preview', {}, { timeout: 5000 })
+    await waitFor(() => expect(line('2026-10-02')).toHaveTextContent('You set it to ' + status + ' by hand'))
+    expect(line('2026-10-02')).not.toHaveTextContent(/bank|review|Stays paid/)
+  })
 })

@@ -122,7 +122,7 @@ export function Comparison({ l, title, bare, notes }: { l: OutlookCurrency; titl
         {pending && !isZeroAmount(pending.amount.amount) && (
           <div className="flex flex-wrap justify-between gap-x-3" data-testid="pending-payments">
             <dt className="min-w-0 text-muted-foreground">
-              Paid, pending at the bank
+              Paid, taken off the balance
             </dt>
             <dd className="ml-auto">
               <span aria-hidden>−</span>

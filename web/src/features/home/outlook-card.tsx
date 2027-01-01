@@ -59,7 +59,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
     ...(balances ? [{ label: balanceRowLabel(o), pick: (c: (typeof cols)[number]) => c.balance }] : []),
     { label: 'Commitments still due', pick: (c) => c.still_due },
     // Confirmed while pending: no longer due, and taken off below, so the rows add up only with it (ADR-0128).
-    ...(balances && cols.some((c) => c.pending_payments && !isZeroAmount(c.pending_payments.amount.amount)) ? [{ label: 'Paid, pending at the bank', pick: (c: (typeof cols)[number]) => c.pending_payments?.amount ?? null }] : []),
+    ...(balances && cols.some((c) => c.pending_payments && !isZeroAmount(c.pending_payments.amount.amount)) ? [{ label: 'Paid, taken off the balance', pick: (c: (typeof cols)[number]) => c.pending_payments?.amount ?? null }] : []),
     ...(balances ? [{ label: 'Balance minus still due', pick: (c: (typeof cols)[number]) => c.balance_less_still_due }] : []),
   ]
   const notes: string[] = []

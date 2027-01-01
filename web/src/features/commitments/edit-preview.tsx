@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, CalendarPlus, CalendarX2, CircleCheck, Equal, PencilLine, Trash2, TriangleAlert, UserCheck, type LucideIcon } from 'lucide-react'
 import { DateText } from '@/components/formatted'
@@ -8,7 +9,7 @@ import { FailedState } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { cn } from '@/lib/utils'
-import { paidState, useDueDates, useEditPreview, usePaymentsToReview, type DueAmount, type DueDateChange, type DueDateItem, type EditPreviewAnswer } from './due-dates'
+import { editPreviewQuery, paidState, useDueDates, useEditPreview, usePaymentsToReview, type DueAmount, type DueDateChange, type DueDateItem, type EditPreviewAnswer } from './due-dates'
 import { changesOccurrences } from './form-model'
 import type { Commitment } from './types'
 
@@ -18,7 +19,7 @@ export const PAUSE = 700
 const FIRST = 8
 
 /** What is settled once `value` has not changed for a moment; compared as text, as the form makes a new one each time. */
-function useSettled<T>(value: T, ms: number): T {
+function useSettled<T>(value: T, ms: number): [T, () => void] {
   const text = JSON.stringify(value)
   const [settled, setSettled] = useState({ text, value })
   useEffect(() => {
@@ -27,7 +28,7 @@ function useSettled<T>(value: T, ms: number): T {
     // The value behind the same text is the same.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, ms])
-  return settled.value
+  return [settled.value, () => setSettled({ text, value })]
 }
 
 export interface EditPreview {
@@ -40,12 +41,22 @@ export interface EditPreview {
   retry: () => void
   /** The change touches due dates at all. */
   asked: boolean
+  /** The answer for what is in the form now, without waiting for the pause; it is also what the list then shows. */
+  check: () => Promise<EditPreviewAnswer>
+}
+
+/** Whether two answers say the same about every due date: what the person saw is what a save would do. */
+export function sameEffect(a: EditPreviewAnswer, b: EditPreviewAnswer): boolean {
+  const said = (p: EditPreviewAnswer) =>
+    JSON.stringify([p.next_after_generated, p.occurrences.map((x) => [x.occurrence_id, x.month, x.outcome, x.before, x.after, x.left_over, x.left_over_from])])
+  return said(a) === said(b)
 }
 
 /** The server's preview of the patch in the form, asked once the person pauses (C-SCHED-3). */
 export function usePreviewOf(c: Commitment | undefined, patch: Record<string, unknown> | undefined): EditPreview {
   const body = c && patch && changesOccurrences(patch) ? patch : undefined
-  const settled = useSettled(body, PAUSE)
+  const qc = useQueryClient()
+  const [settled, settle] = useSettled(body, PAUSE)
   const same = JSON.stringify(settled) === JSON.stringify(body)
   const q = useEditPreview(c?.id ?? '', c?.version ?? 0, body && same ? settled : undefined)
   const answer = body ? q.data : undefined
@@ -56,6 +67,11 @@ export function usePreviewOf(c: Commitment | undefined, patch: Record<string, un
     error: body && same && q.isError ? q.error : null,
     retry: () => void q.refetch(),
     asked: !!body,
+    check: () => {
+      settle()
+      // Offline it fails at once: a save must not wait for the connection and then go on by itself.
+      return qc.fetchQuery({ ...editPreviewQuery(c!.id, c!.version, body), networkMode: 'always' })
+    },
   }
 }
 
@@ -68,6 +84,10 @@ interface Words {
 
 /** What happens to one due date, in words. "Paid" is only said of one the server says is paid. */
 function wordsOf(x: DueDateChange, item: DueDateItem | undefined, toReview: ReadonlySet<string>): Words {
+  // A status set by hand comes first: it is what the row reads as, whatever its payments say.
+  const byHand = item?.payment.override?.applied ? item.payment.override.status : undefined
+  if (byHand && (x.outcome === 'kept_paid' || x.outcome === 'kept_override'))
+    return { icon: UserCheck, tone: 'text-muted-foreground', text: 'You set it to ' + byHand + ' by hand', note: 'It stays as it is.' }
   switch (x.outcome) {
     case 'kept_paid': {
       const state = paidState(item, toReview)
@@ -183,7 +203,7 @@ export function previewCounts(a: EditPreviewAnswer, picked: ReadonlySet<string>)
  * What the change in the form does to each due date, before it is saved (C-SCHED-3): which stay paid, which change, go or are
  * new, and which unpaid ones the new schedule leaves over, each with a box to remove it in the same save.
  */
-export function PreviewList({ commitment: c, preview: p, picked, onPick, disabled, onReload }: { commitment: Commitment; preview: EditPreview; picked: ReadonlySet<string>; onPick: (id: string, on: boolean) => void; disabled: boolean; onReload?: () => void }) {
+export function PreviewList({ commitment: c, preview: p, picked, ticked, onPick, disabled, onReload }: { commitment: Commitment; preview: EditPreview; picked: ReadonlySet<string>; /** Dates are ticked for removal, also while the answer is not there. */ ticked: boolean; onPick: (id: string, on: boolean) => void; disabled: boolean; onReload?: () => void }) {
   const history = useDueDates(c.id)
   const toReview = usePaymentsToReview(!!p.answer?.occurrences.some((x) => x.outcome === 'kept_paid'))
   const [all, setAll] = useState(false)
@@ -200,7 +220,9 @@ export function PreviewList({ commitment: c, preview: p, picked, onPick, disable
       </div>
     ) : (
       <FailedState bare polite title="What this does to the due dates is not known" error={p.error} onRetry={p.retry}>
-        Nothing was saved. You can still save the change.
+        {ticked
+          ? 'The due dates you ticked cannot be checked, so the change cannot be saved until this is known.'
+          : 'Which due dates it would change or remove is not known. If you save now, unpaid ones can change or go without having been shown.'}
       </FailedState>
     )
   if (!p.answer)

@@ -641,7 +641,7 @@ function Converted({ c, accounts, hasLine, balancesShown, staleAfter, canSeeRate
   const rows: [string, MoneyT, string?][] = []
   if (balancesShown) rows.push(['Bank balances', c.balance ?? { amount: '', currency: c.currency }])
   rows.push(['Commitments still due', c.still_due], ['Overdue (past original due date)', c.overdue])
-  if (c.pending_payments && !isZeroAmount(c.pending_payments.amount)) rows.push(['Paid, pending at the bank', c.pending_payments])
+  if (c.pending_payments && !isZeroAmount(c.pending_payments.amount)) rows.push(['Paid, taken off the balance', c.pending_payments])
   if (c.planned_total) rows.push(['Planned to be paid through the selected month, converted', c.planned_total, 'outlook-converted-planned'])
   if (c.balance_less_still_due) rows.push(['Balance minus commitments still due', c.balance_less_still_due])
   return (
