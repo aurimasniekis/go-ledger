@@ -190,16 +190,26 @@ describe('MoreRows', () => {
   it('returns to the place in the list after a link was followed from it', async () => {
     const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     vi.spyOn(window, 'scrollY', 'get').mockReturnValue(640)
+    // The router gives every history entry a key.
+    window.history.replaceState({ __TSR_key: 'entry-1' }, '')
+    const writes = vi.spyOn(window.history, 'replaceState')
     start()
     await userEvent.click(await screen.findByRole('link', { name: 'a' }))
-    expect(window.history.state).toMatchObject({ listY: 640 })
+    // Writing to the history would be a navigation for the router.
+    expect(writes).not.toHaveBeenCalled()
     expect(scroll).not.toHaveBeenCalled()
     // Back draws the list again, on the same history entry.
     cleanup()
     start()
     await screen.findByText('a')
     await waitFor(() => expect(scroll).toHaveBeenCalledWith(0, 640))
-    expect(window.history.state).not.toHaveProperty('listY')
+    // Applied once: a later visit of the entry starts where the browser puts it.
+    cleanup()
+    scroll.mockClear()
+    start()
+    await screen.findByText('a')
+    await settle()
+    expect(scroll).not.toHaveBeenCalled()
   })
 
   it('says nothing under a list that was only one page', async () => {

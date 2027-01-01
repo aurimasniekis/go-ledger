@@ -37,23 +37,29 @@ function focusIsBelow(end: Element) {
   return at.getBoundingClientRect().top >= end.getBoundingClientRect().bottom && at.getBoundingClientRect().height > 0
 }
 
+/** Where each history entry's list was when a link was followed from it. Forgotten with the page. */
+const places = new Map<string, number>()
+const entry = () => (window.history.state as { __TSR_key?: string } | null)?.__TSR_key
+
 /**
- * Back from a page that was opened from the list returns to the same place. The router puts a page at its top, so the
- * place is written into the history entry when a link is followed, and applied once when the list is drawn again.
+ * Back from a page that was opened from the list returns to the same place: the router puts a page at its top, so the
+ * place is noted when a link is followed and applied once when the list is drawn again on the same history entry. The
+ * history itself is not written to: the router would take that for a navigation and scroll to the top.
  */
 function usePlaceOnBack() {
   useLayoutEffect(() => {
-    const state = window.history.state as { listY?: unknown } | null
-    const y = state?.listY
-    if (typeof y === 'number') {
-      const next = { ...state }
-      delete next.listY
-      window.history.replaceState(next, '')
-      // After the router's own scroll to the top.
-      requestAnimationFrame(() => window.scrollTo(0, y))
+    const at = entry()
+    const y = at === undefined ? undefined : places.get(at)
+    if (at !== undefined && y !== undefined) {
+      // After the router's own scroll to the top. Forgotten only then: an effect run twice still applies it.
+      requestAnimationFrame(() => {
+        places.delete(at)
+        window.scrollTo(0, y)
+      })
     }
     const follow = (e: Event) => {
-      if (e.target instanceof Element && e.target.closest('a[href]')) window.history.replaceState({ ...window.history.state, listY: window.scrollY }, '')
+      const key = entry()
+      if (key !== undefined && e.target instanceof Element && e.target.closest('a[href]')) places.set(key, window.scrollY)
     }
     document.addEventListener('click', follow, true)
     return () => document.removeEventListener('click', follow, true)
