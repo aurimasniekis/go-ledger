@@ -141,12 +141,15 @@ func TestPendingPaymentDroppedAPI(t *testing.T) {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
 	}
 	m := at(t, rec.Body.Bytes(), "id")
+	var hold banking.Transaction
 	bank.p.Mutate(func(ds *bankingtest.Dataset) {
 		a := &ds.Accounts[0]
 		kept := a.Transactions[:0]
 		for _, x := range a.Transactions {
 			if x.Description != "HOTEL HOLD" {
 				kept = append(kept, x)
+			} else {
+				hold = x
 			}
 		}
 		a.Transactions = kept
@@ -170,6 +173,37 @@ func TestPendingPaymentDroppedAPI(t *testing.T) {
 	rec = f.do("GET", "/api/v1/audit?action=payment_match.dropped", "", admin)
 	if rec.Code != 200 || at(t, rec.Body.Bytes(), "items.0.actor_kind") != "system" {
 		t.Errorf("audit: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// The person records it by hand and the bank reports it again: it does not
+	// count beside the record until they say that it is the same payment.
+	rec = f.do("POST", "/api/v1/occurrences/"+occ+"/manual-payments", `{"amount":{"amount":"70.00","currency":"EUR"},"paid_on":"2026-11-01"}`, admin)
+	if rec.Code != 201 {
+		t.Fatalf("record: %d %s", rec.Code, rec.Body.String())
+	}
+	record := at(t, rec.Body.Bytes(), "id")
+	bank.p.Mutate(func(ds *bankingtest.Dataset) { ds.Accounts[0].Transactions = append(ds.Accounts[0].Transactions, hold) })
+	bank.now = bank.now.Add(time.Hour)
+	bank.refresh(t)
+	body = f.do("GET", "/api/v1/payment-matches/"+m, "", admin).Body.Bytes()
+	for path, want := range map[string]string{"pending": "false", "counts_as_evidence": "false", "needs_review": "true", "review_reason": "already_paid", "history.2.action": "returned"} {
+		if got := at(t, body, path); got != want {
+			t.Errorf("returned: %s = %s, want %s", path, got, want)
+		}
+	}
+	if o := f.getOccurrence(t, occ); o.Payment.Status != "paid" || o.Payment.Paid.Amount != "70.00" {
+		t.Errorf("returned: %+v", o.Payment)
+	}
+	version := at(t, body, "version")
+	if rec = f.do("POST", "/api/v1/payment-matches/"+m+"/confirm", `{"version":`+version+"}", admin); rec.Code != 409 || at(t, rec.Body.Bytes(), "code") != "occurrence_overpaid" {
+		t.Errorf("confirm beside the record: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = f.do("POST", "/api/v1/payment-matches/"+m+"/confirm-replacing", fmt.Sprintf(`{"version":%s,"manual_payment_ids":[%q]}`, version, record), admin)
+	if rec.Code != 200 || at(t, rec.Body.Bytes(), "counts_as_evidence") != "true" || at(t, rec.Body.Bytes(), "needs_review") != "false" {
+		t.Errorf("confirm replacing: %d %s", rec.Code, rec.Body.String())
+	}
+	if o := f.getOccurrence(t, occ); o.Payment.Status != "paid" || o.Payment.Paid.Amount != "70.00" {
+		t.Errorf("replaced: %+v", o.Payment)
 	}
 }
 

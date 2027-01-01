@@ -59,8 +59,8 @@ func (noIncome) Snapshot(context.Context, calendar.Date, calendar.Date) (income.
 	return income.Snapshot{}, nil
 }
 
-// money describes what the outlook and the estimate make of the EUR accounts.
-func (f *fixture) money() string {
+// figures builds the outlook and the estimate.
+func (f *fixture) figures() (outlook.Outlook, estimate.Estimate) {
 	f.t.Helper()
 	today := func() (calendar.Date, error) { return calendar.MustLoadZone("UTC").Today(f.clock.Now()) }
 	ol := outlook.Service{Months: monthview.Service{Occurrences: f.cs.Occurrences(), Payments: f.ps}, Commitments: f.cs, Banks: f.facts, Pending: f.ps, Purposes: f.facts,
@@ -74,6 +74,28 @@ func (f *fixture) money() string {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	return o, est
+}
+
+// leftOnce is what the outlook and the estimate say is left in EUR: the
+// outlook less the payments it names as recorded after the balance, and the
+// end of the estimate.
+func (f *fixture) leftOnce() string {
+	f.t.Helper()
+	o, est := f.figures()
+	l := o.Currencies[slices.IndexFunc(o.Currencies, func(x outlook.CurrencyLine) bool { return x.Currency.Code() == "EUR" })]
+	e := est.Lines[slices.IndexFunc(est.Lines, func(x estimate.Line) bool { return x.Currency == l.Currency })]
+	left, err := l.BalanceLessStillDue.Sub(l.PaymentsAfterBalance.Amount)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return left.Amount().String() + " " + e.End.Amount.Amount().String()
+}
+
+// money describes what the outlook and the estimate make of the EUR accounts.
+func (f *fixture) money() string {
+	f.t.Helper()
+	o, est := f.figures()
 	for i, l := range o.Currencies {
 		if l.Currency.Code() != "EUR" {
 			continue
@@ -280,8 +302,8 @@ func TestPendingConfirmedDuringARefresh(t *testing.T) {
 }
 
 // TestPendingPaymentBookedAfterTheBalance: the bank books the payment a day
-// after the date of its balance. The estimate takes it off as booked; the
-// outlook names it after the balance, as every booked payment.
+// after the date of its balance. Both figures keep it off, once, until a balance
+// of that day or later arrives.
 func TestPendingPaymentBookedAfterTheBalance(t *testing.T) {
 	f := newFixture(t)
 	o := f.once("Books", "45.00", 29)
@@ -296,7 +318,13 @@ func TestPendingPaymentBookedAfterTheBalance(t *testing.T) {
 		return txs
 	})
 	f.wantPay("booked", o, "paid paid 45.00 open 0.00")
-	f.wantMoney("booked", "balance 1250.40 due 0.00 pending 0.00 left 1250.40; estimate 1205.40 to 1205.40")
+	f.wantMoney("booked", "balance 1250.40 due 0.00 pending 45.00 left 1205.40; estimate 1205.40 to 1205.40")
+	if o, _ := f.figures(); o.Currencies[0].PaymentsAfterBalance.Count != 0 {
+		t.Errorf("named a second time: %+v", o.Currencies[0].PaymentsAfterBalance)
+	}
+	f.p.Mutate(func(ds *bankingtest.Dataset) { ds.Accounts[0].Balances[0].ReferenceDate = d("2026-11-01") })
+	f.bank("1205.40", nil)
+	f.wantMoney("the next balance", "balance 1205.40 due 0.00 pending 0.00 left 1205.40; estimate 1205.40 to 1205.40")
 }
 
 // TestPendingPaymentBooksAsANewRow: the booked payment arrives as a new row

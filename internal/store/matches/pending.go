@@ -18,8 +18,12 @@ import (
 // (internal/store/bankfacts, settlePendingTx).
 
 // closedDropped is the reason recorded on a dropped match that the
-// confirmation of another payment closes.
-const closedDropped = "the bank dropped this pending payment; another payment was confirmed in its place"
+// confirmation of another payment closes, and closedReturned on one that came
+// back after the occurrence was paid otherwise.
+const (
+	closedDropped  = "the bank dropped this pending payment; another payment was confirmed in its place"
+	closedReturned = "the occurrence was paid while the bank did not report this payment; another payment was confirmed in its place"
+)
 
 // pendingState is the bank_state of a match confirmed on t: pending while the
 // bank has not booked it, else NULL.
@@ -39,11 +43,15 @@ func pendingState(t matches.Transaction) any {
 // For a person a dropped match is closed only when the confirmation would
 // overpay because of it, one of the same transaction amount first. For
 // automation all are: it confirms only the payment of a whole occurrence, and
-// passes every automatic check before this one.
+// passes every automatic check before this one. A match that came back after
+// the occurrence was paid otherwise is a person's to close.
 func (s *Store) droppedToClose(ctx context.Context, tx *sql.Tx, actor audit.Actor, t matches.Transaction, o occurrences.Occurrence, amount money.Money, except string, allow bool) ([]matches.Match, error) {
 	dropped, err := droppedTx(ctx, tx, o.ID, except)
 	if err != nil {
 		return nil, err
+	}
+	if automation(actor) {
+		dropped = slices.DeleteFunc(dropped, func(m matches.Match) bool { return m.BankState != matches.BankDropped })
 	}
 	if len(dropped) == 0 {
 		return nil, s.checkConfirm(ctx, tx, t, o, amount, except, allow)
@@ -73,12 +81,12 @@ func (s *Store) droppedToClose(ctx context.Context, tx *sql.Tx, actor audit.Acto
 }
 
 // droppedTx reads the occurrence's matches whose pending payment the bank
-// dropped, by ID, leaving out the match except and every match that replaces a
+// dropped, also when it came back after the occurrence was paid otherwise, by ID, leaving out the match except and every match that replaces a
 // manual payment: that record counts again and unmatching the dropped match is
 // the person's step (ADR-0049 X5e).
 func droppedTx(ctx context.Context, tx *sql.Tx, occurrenceID, except string) ([]matches.Match, error) {
 	var out []matches.Match
-	err := queryEach(ctx, tx, selectMatches+" WHERE m.occurrence_id = ? AND m.id <> ? AND m.state = 'confirmed' AND m.bank_state = 'dropped'"+
+	err := queryEach(ctx, tx, selectMatches+" WHERE m.occurrence_id = ? AND m.id <> ? AND m.state = 'confirmed' AND m.bank_state IN ('dropped', 'already_paid')"+
 		" AND NOT EXISTS (SELECT 1 FROM manual_payment_replacements r WHERE r.match_id = m.id AND r.restored_at IS NULL) ORDER BY m.id",
 		[]any{occurrenceID, except}, func(r rowScanner) error {
 			m, err := scanMatch(r)
@@ -91,9 +99,12 @@ func droppedTx(ctx context.Context, tx *sql.Tx, occurrenceID, except string) ([]
 // closeDropped unmatches dropped matches as part of the actor's decision and
 // returns their history entries to record.
 func closeDropped(ctx context.Context, tx *sql.Tx, actor audit.Actor, ms []matches.Match, now time.Time) ([]change, error) {
-	reason := closedDropped
 	var out []change
 	for _, m := range ms {
+		reason := closedDropped
+		if m.BankState == matches.BankAlreadyPaid {
+			reason = closedReturned
+		}
 		if err := writeDecision(ctx, tx, actor, m, matches.StateRejected, &reason, now); err != nil {
 			return nil, err
 		}

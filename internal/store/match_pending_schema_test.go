@@ -29,8 +29,9 @@ func init() {
 		err := db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 			for q, want := range map[string]int{
 				"SELECT count(*) FROM payment_matches": 3,
-				"SELECT count(*) FROM payment_matches WHERE bank_state IS NOT NULL OR evidence_pending IS NOT NULL":                           0,
-				"SELECT count(*) FROM payment_matches WHERE id = '" + paid + "' AND state = 'confirmed' AND amount = '12.50' AND version = 1": 1,
+				"SELECT count(*) FROM payment_matches WHERE bank_state IS NOT NULL OR evidence_pending IS NOT NULL OR booked_since IS NOT NULL OR pending_since IS NOT NULL OR pending_on IS NOT NULL": 0,
+				"SELECT count(*) FROM bank_transactions WHERE reported_since IS NOT NULL":                                                                                                              0,
+				"SELECT count(*) FROM payment_matches WHERE id = '" + paid + "' AND state = 'confirmed' AND amount = '12.50' AND version = 1":                                                          1,
 				"SELECT count(*) FROM payment_match_events":   1 + 2 + 2,
 				"SELECT count(*) FROM expected_income_splits": 1,
 			} {
@@ -62,6 +63,10 @@ func init() {
 			refuse("a pending confirmation that is not recorded as one", decide(hold, "user", "'"+person+"'", "NULL"), onlyPerson)
 			refuse("a suggestion that waits for the bank", "UPDATE payment_matches SET bank_state = 'pending' WHERE id = '"+hold+"'", "CHECK constraint failed")
 			allow("a person confirms a pending payment", decide(hold, "user", "'"+person+"'", "'pending'"))
+			allow("a payment that came back after the occurrence was paid", "UPDATE payment_matches SET bank_state = 'already_paid' WHERE id = '"+hold+"'")
+			refuse("when it was pending without when it was booked", "UPDATE payment_matches SET pending_since = '2027-01-03T00:00:00.000000000Z', pending_on = '2027-01-02' WHERE id = '"+hold+"'", "CHECK constraint failed")
+			refuse("a date without since when", "UPDATE payment_matches SET booked_since = '2027-01-03T00:00:00.000000000Z', pending_on = '2027-01-02' WHERE id = '"+hold+"'", "CHECK constraint failed")
+			allow("since when it is booked and was pending", "UPDATE payment_matches SET booked_since = '2027-01-03T00:00:00.000000000Z', pending_since = '2027-01-01T00:00:00.000000000Z', pending_on = '2027-01-02' WHERE id = '"+hold+"'")
 			refuse("a move to a row the payment was not booked as", "UPDATE payment_matches SET transaction_id = '"+booked+"' WHERE id = '"+hold+"'", fixed)
 			refuse("a move of an ordinary match", "UPDATE payment_matches SET transaction_id = '"+booked+"' WHERE id = '"+paid+"'", fixed)
 			allow("the bank books the held payment as another row", "UPDATE bank_transactions SET superseded_by = '"+booked+"', no_longer_reported_at = '2027-01-03T00:00:00.000000000Z' WHERE id = '01JZ0000000000000000000014'")

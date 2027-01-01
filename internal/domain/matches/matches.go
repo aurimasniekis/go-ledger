@@ -225,8 +225,8 @@ type PurgedEvidence struct {
 
 // BankState is what the bank last did with a payment a person confirmed while
 // it was pending (ADR-0128). It is empty for every other match and once the bank
-// booked the payment as it was. It never decides whether a match is evidence:
-// the transaction does.
+// booked the payment as it was. Whether a match is evidence is decided by the
+// transaction, but for [BankAlreadyPaid].
 type BankState string
 
 // Bank states.
@@ -234,6 +234,12 @@ const (
 	BankPending       BankState = "pending"
 	BankDropped       BankState = "dropped"
 	BankAmountChanged BankState = "amount_changed"
+	// BankAlreadyPaid: after it was dropped, the bank reports the payment
+	// again or booked it, but the occurrence has been paid otherwise
+	// meanwhile. It is the one bank state that keeps a match out of the
+	// evidence: counting it would pay the occurrence twice, so a person says
+	// which it is.
+	BankAlreadyPaid BankState = "already_paid"
 )
 
 // ReviewReason says why an open match needs review.
@@ -247,6 +253,9 @@ const (
 	// ReviewAmountChanged: confirmed while pending, and booked with another
 	// amount. It counts with its allocation.
 	ReviewAmountChanged ReviewReason = "amount_changed"
+	// ReviewAlreadyPaid: confirmed while pending, dropped, and back after the
+	// occurrence was paid otherwise. It does not count until a person decides.
+	ReviewAlreadyPaid ReviewReason = "already_paid"
 	// ReviewTransaction: the bank no longer reports the transaction,
 	// superseded it, or gives it a status that is neither booked nor pending.
 	ReviewTransaction ReviewReason = "transaction_not_usable"
@@ -294,19 +303,20 @@ type Match struct {
 // CountsAsEvidence reports whether the match is currently payment evidence:
 // confirmed, on a transaction that is countable or still pending. A confirmed match on a transaction
 // the provider no longer reports stays confirmed and visible, but does not
-// count until the transaction is reported again.
+// count until the transaction is reported again; and when its occurrence was
+// paid otherwise meanwhile, not until a person decides ([BankAlreadyPaid]).
 // A match whose transaction was purged counts as its snapshot says.
 func (m Match) CountsAsEvidence() bool {
 	if m.Purged != nil {
 		return m.State == StateConfirmed && m.Purged.Counted
 	}
-	return m.State == StateConfirmed && (m.Transaction.Countable() || m.Transaction.Pending())
+	return m.State == StateConfirmed && m.BankState != BankAlreadyPaid && (m.Transaction.Countable() || m.Transaction.Pending())
 }
 
 // Pending reports whether the match counts as evidence while its payment is
 // still pending at the bank (ADR-0128).
 func (m Match) Pending() bool {
-	return m.State == StateConfirmed && m.Purged == nil && m.Transaction.Pending()
+	return m.Purged == nil && m.CountsAsEvidence() && m.Transaction.Pending()
 }
 
 // NeedsReview reports whether an open match (suggested or confirmed) is on a
@@ -314,7 +324,8 @@ func (m Match) Pending() bool {
 // it was superseded, or it is not booked and not a pending one that is still
 // reported (which is normal for a suggestion and for a payment a person
 // confirmed while it was pending); or the bank booked such a payment with
-// another amount (ADR-0128).
+// another amount, or brought it back after its occurrence was paid otherwise
+// (ADR-0128).
 func (m Match) NeedsReview() bool { return m.ReviewReason() != "" }
 
 // ReviewReason says why the match needs review, empty when it does not.
@@ -327,6 +338,8 @@ func (m Match) ReviewReason() ReviewReason {
 		return ReviewDropped
 	case !t.Countable() && !t.Pending():
 		return ReviewTransaction
+	case m.BankState == BankAlreadyPaid:
+		return ReviewAlreadyPaid
 	case m.BankState == BankAmountChanged:
 		return ReviewAmountChanged
 	}
@@ -733,8 +746,9 @@ type Store interface {
 	// or rule confirmation from the matching engine (task X2).
 	Create(ctx context.Context, actor audit.Actor, n New) (Change, error)
 	// Confirm confirms a suggestion. A person may also confirm again a match
-	// whose payment the bank booked with another amount: that accepts it as
-	// it is and ends its review (ADR-0128).
+	// whose payment the bank booked with another amount, or brought back after
+	// its occurrence was paid otherwise: that accepts it as it is, the latter
+	// with the checks of a confirmation, and ends its review (ADR-0128).
 	Confirm(ctx context.Context, actor audit.Actor, id string, expected int64, allowOverpayment bool, reason *string) (Change, error)
 	// Reject rejects a suggestion; Unmatch undoes a confirmation. Both leave
 	// the match rejected.

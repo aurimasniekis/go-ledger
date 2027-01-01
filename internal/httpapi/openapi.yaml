@@ -1851,9 +1851,10 @@ paths:
         before expected before available; "other" balances, accounts without
         balances, accounts no longer reported and the accounts of a disconnected
         bank are not counted). pending_payments are the payments a person
-        confirmed while they are still pending at the bank, as far as the
-        balance does not have them yet (ADR-0128); once the bank books one the
-        balance has it and it is no longer there. balance_less_still_due is
+        confirmed while they were pending at the bank, as far as the
+        balance does not have them yet (ADR-0128), also after the bank booked
+        them: each stays there until a balance arrives that is new enough to
+        contain it. balance_less_still_due is
         balance minus still_due minus pending_payments.amount. All three are
         null when no account has a balance in the currency.
 
@@ -2423,7 +2424,7 @@ paths:
           in: query
           description: |
             true keeps open (suggested or confirmed) matches whose bank transaction can no longer back them: no longer reported, superseded, or
-            neither booked nor pending, and payments confirmed while pending that the bank booked with another amount (the needs_review flag of the match); false keeps all others. Filtered in the database, so pages are full.
+            neither booked nor pending, and payments confirmed while pending that the bank booked with another amount or reported again after the occurrence was paid otherwise (the needs_review flag of the match); false keeps all others. Filtered in the database, so pages are full.
           schema:
             type: boolean
       responses:
@@ -2649,7 +2650,11 @@ paths:
         Confirming also closes the occurrence's matches whose payment the bank
         dropped, when the amount needs their place. A confirmed match with
         review_reason amount_changed can be confirmed once more: that accepts
-        the booked amount as it is and ends the review.
+        the booked amount as it is and ends the review. So can one with
+        review_reason already_paid, whose payment the bank reported again after
+        the occurrence was paid otherwise: that counts it beside the other
+        payment, an overpayment, so it needs allow_overpayment. Use
+        confirm-replacing when it is the payment recorded by hand.
         Requires the match's version in If-Match or the body. Audited as
         payment_match.confirmed.
       tags: [payment-matches]
@@ -3018,8 +3023,9 @@ paths:
         manual_payment_other_occurrence), in its currency (400
         validation_failed), not deleted and not already replaced by a match
         (409 manual_payment_not_replaceable); an unknown identifier is 400
-        validation_failed. The match must be a suggestion (409
-        invalid_match_state).
+        validation_failed. The match must be a suggestion, or one with
+        review_reason already_paid, whose payment the bank reported again
+        after it was recorded by hand (409 invalid_match_state).
 
         The bank can re-report a payment under a new transaction identifier
         while an earlier match still replaces the record (that match is then
@@ -12497,10 +12503,13 @@ components:
             - type: "null"
         pending_payments:
           description: |
-            The confirmed payments of the counted accounts that are still pending at the bank and not in balance
-            (ADR-0128), whatever month they pay: their occurrences are no longer in still_due and the money has not left
-            the balance. A booked balance never has a pending payment. An expected one has those Ledger stored by the
-            time it was obtained and dated no later than it; for an available one it is not known, so they are taken off.
+            The payments of the counted accounts that a person confirmed while they were pending at the bank and that
+            balance does not have yet (ADR-0128), whatever month they pay: their occurrences are no longer in still_due
+            and the money has not left the balance. They stay here after the bank booked them, until a balance has them:
+            one obtained by the refresh that brought the booking, or later, and dated no earlier than it. A pending
+            payment is in no booked balance; in an expected one when the bank reported it by the time that was obtained
+            and it is dated no later; for an available one it is not known, so it is taken off. A payment with
+            review_reason already_paid is here with what it takes beyond what its occurrence still owes.
             Zero when there are none; null when balance is.
           oneOf:
             - type: object
@@ -12553,7 +12562,7 @@ components:
             - $ref: "#/components/schemas/Date"
             - type: "null"
         payments_after_balance:
-          description: Payment evidence in this currency dated strictly after balance_as_of (manual payments and confirmed bank matches); a payment dated on balance_as_of itself is not counted. These are recorded payments the balance may not yet reflect. A caveat only, never netted into the balance. A payment still pending at the bank is in pending_payments instead. Null when no balance is counted.
+          description: Payment evidence in this currency dated strictly after balance_as_of (manual payments and confirmed bank matches); a payment dated on balance_as_of itself is not counted. These are recorded payments the balance may not yet reflect. A caveat only, never netted into the balance. A payment confirmed while it was pending at the bank is in pending_payments or in balance instead, and so is the part of a manual payment that a payment with review_reason already_paid may be. Null when no balance is counted.
           oneOf:
             - type: object
               additionalProperties: false
@@ -13596,7 +13605,7 @@ components:
           $ref: "#/components/schemas/MatchState"
         counts_as_evidence:
           type: boolean
-          description: True when confirmed and the transaction is booked or still pending, still reported and not superseded (for a purged transaction, as purged_evidence.counted records).
+          description: True when confirmed and the transaction is booked or still pending, still reported and not superseded, unless review_reason is already_paid (for a purged transaction, as purged_evidence.counted records).
         pending:
           type: boolean
           description: |
@@ -13610,11 +13619,12 @@ components:
             longer back it: the provider stopped reporting it (a pending
             transaction too), it was superseded, or it is neither booked nor
             a still-reported pending one; and for a payment confirmed while
-            it was pending that the bank booked with another amount. Such a
+            it was pending that the bank booked with another amount, or
+            reported again after the occurrence was paid otherwise. Such a
             match stays listed and is never deleted. review_reason says which.
         review_reason:
           type: [string, "null"]
-          enum: [pending_dropped, amount_changed, transaction_not_usable, null]
+          enum: [pending_dropped, amount_changed, already_paid, transaction_not_usable, null]
           description: |
             Why the match needs review; null when it does not (ADR-0128).
             pending_dropped: confirmed while pending, and the bank no longer reports the payment, cancelled it, or booked
@@ -13623,6 +13633,11 @@ components:
             amount_changed: confirmed while pending, and booked with another amount. amount is how far the booked amount
             reaches: lower than before when the bank booked less, unchanged when it booked more. Confirm accepts it as it
             is, correct changes it.
+            already_paid: confirmed while pending, dropped by the bank and reported again or booked after the occurrence
+            was paid otherwise, by hand or with another payment. It does not count, so nothing is paid twice. If it is the
+            payment recorded by hand, confirm it with confirm-replacing; if both were paid, confirm it with allow_overpayment;
+            if it does not pay this occurrence, unmatch it. When the other payment is removed it counts again with the
+            next refresh.
             transaction_not_usable: the transaction is no longer reported, superseded, or neither booked nor pending.
         suggested_instead:
           type: array
@@ -17510,9 +17525,9 @@ components:
         balance_from: { allOf: [{ $ref: "#/components/schemas/Date" }], description: "The oldest date of a counted balance." }
         balance_to: { allOf: [{ $ref: "#/components/schemas/Date" }], description: "The newest date of a counted balance." }
         booked_in: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Booked in after the balance dates, own transfers included." }
-        booked_out: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Booked out after the balance dates, own transfers included." }
-        recorded_payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Payments recorded by hand after the oldest counted balance; taken off." }
-        pending_payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Confirmed payments still pending at the bank that the balances do not have yet, as in the outlook (ADR-0128); taken off. Once booked they are in booked_out or the balance." }
+        booked_out: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Booked out after the balance dates, own transfers included; not what is in pending_payments, or confirmed while pending and in the balance." }
+        recorded_payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Payments recorded by hand after the oldest counted balance; taken off. The part that a payment with review_reason already_paid may be is left out: the bank's payment is counted instead." }
+        pending_payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Payments confirmed while they were pending at the bank that the balances do not have yet, as in the outlook (ADR-0128); taken off. They stay here after the bank booked them, until a balance has them, and are never in booked_out." }
         start: { allOf: [{ $ref: "#/components/schemas/SignedMoney" }], description: "balance + booked_in - booked_out - recorded_payments - pending_payments: today, before what is still to come today." }
         end: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The end of the last day." }
         lowest: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The first day with the lowest end of day. The start counts too: when no day ends below it, this is the start, dated as_of and never about." }

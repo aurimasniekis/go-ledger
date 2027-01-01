@@ -323,11 +323,11 @@ func (s *Store) Get(ctx context.Context, id string) (matches.Match, error) {
 // NeedsReviewSQL is the SQL form of [matches.Match.NeedsReview] over the
 // aliases of selectMatches (m for the match, t for its transaction): an open
 // match whose transaction is no longer reported, was superseded, or is neither
-// booked nor pending, or whose payment the bank dropped or booked with another
-// amount after a person confirmed it (ADR-0128). A purged match has no transaction row and never needs
+// booked nor pending, or whose payment the bank dropped, booked with another
+// amount or brought back after the occurrence was paid otherwise, after a person confirmed it (ADR-0128). A purged match has no transaction row and never needs
 // review. A test runs both forms over every branch so they cannot drift.
 const NeedsReviewSQL = "(m.state IN ('suggested', 'confirmed') AND t.id IS NOT NULL AND" +
-	" (t.no_longer_reported_at IS NOT NULL OR t.superseded_by IS NOT NULL OR t.booking_status NOT IN ('booked', 'pending') OR coalesce(m.bank_state, '') IN ('dropped', 'amount_changed')))"
+	" (t.no_longer_reported_at IS NOT NULL OR t.superseded_by IS NOT NULL OR t.booking_status NOT IN ('booked', 'pending') OR coalesce(m.bank_state, '') IN ('dropped', 'amount_changed', 'already_paid')))"
 
 // CountsTx reads the exact match counts in one query (decision C-UI-S6-1).
 // The review membership is [NeedsReviewSQL], so a match counts once in
@@ -1026,7 +1026,8 @@ func (s *Store) confirm(ctx context.Context, actor audit.Actor, id string, expec
 }
 
 // confirmWith confirms a suggestion, or accepts a payment that was booked with
-// another amount than the one confirmed while it was pending (ADR-0128). before, when set, runs inside the
+// another amount than the one confirmed while it was pending, or came back after
+// the occurrence was paid otherwise (ADR-0128). before, when set, runs inside the
 // transaction ahead of the confirmation's checks (ConfirmReplacing marks the
 // manual payments replaced there, so the checks see the evidence that
 // remains).
@@ -1034,7 +1035,8 @@ func (s *Store) confirmWith(ctx context.Context, actor audit.Actor, id string, e
 	before func(ctx context.Context, tx *sql.Tx, m matches.Match, eventID string, now time.Time) error) (matches.Change, error) {
 	return s.decide(ctx, actor, id, expected, reason, matches.ActionConfirmed, matches.StateConfirmed, func(ctx context.Context, tx *sql.Tx, m matches.Match, eventID string, now time.Time) ([]change, error) {
 		accept := m.State == matches.StateConfirmed
-		if accept && (m.BankState != matches.BankAmountChanged || before != nil || automation(actor)) {
+		back := m.BankState == matches.BankAlreadyPaid
+		if accept && (automation(actor) || (!back && (m.BankState != matches.BankAmountChanged || before != nil))) {
 			return nil, matches.ErrTransition
 		}
 		if before != nil {
@@ -1050,9 +1052,10 @@ func (s *Store) confirmWith(ctx context.Context, actor audit.Actor, id string, e
 			return nil, err
 		}
 		if accept {
-			// Nothing is added: the match counts already, so what it pays the
-			// occurrence was allowed before.
-			if err := s.checkConfirm(ctx, tx, m.Transaction, o, m.Amount, m.ID, true); err != nil {
+			// A changed amount adds nothing: the match counts already, so what it
+			// pays the occurrence was allowed before. One that came back after
+			// the occurrence was paid otherwise does not count yet.
+			if err := s.checkConfirm(ctx, tx, m.Transaction, o, m.Amount, m.ID, allow || !back); err != nil {
 				return nil, err
 			}
 			return nil, s.recordTolerance(ctx, tx, m.ID, o, m.Amount)
@@ -1219,9 +1222,14 @@ func (s *Store) Correct(ctx context.Context, actor audit.Actor, id string, expec
 			}
 		}
 		now := s.now().UTC()
-		// A correction answers a payment booked with another amount (ADR-0128).
-		if _, err := store.UpdateVersioned(ctx, tx, "payment_matches", "amount = ?, bank_state = nullif(bank_state, 'amount_changed'), reason = ?, updated_at = ?",
-			m.ID, expected, sqlvalue.Amount{Decimal: amount.Amount()}, reason, store.Timestamp{Time: now}); err != nil {
+		// A correction answers a payment booked with another amount, or back
+		// after the occurrence was paid otherwise (ADR-0128).
+		bankState := nullable(string(m.BankState))
+		if m.BankState == matches.BankAmountChanged || m.BankState == matches.BankAlreadyPaid {
+			bankState = pendingState(m.Transaction)
+		}
+		if _, err := store.UpdateVersioned(ctx, tx, "payment_matches", "amount = ?, bank_state = ?, reason = ?, updated_at = ?",
+			m.ID, expected, sqlvalue.Amount{Decimal: amount.Amount()}, bankState, reason, store.Timestamp{Time: now}); err != nil {
 			return err
 		}
 		if m.State == matches.StateConfirmed {

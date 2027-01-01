@@ -154,15 +154,21 @@ func (s *Store) TransactionMatches(ctx context.Context, id banking.TransactionID
 	return out, err
 }
 
+// decidedTransaction is the transaction a match is about, for the payment_matches
+// row m and its transaction t: its own, or the booked row that superseded it
+// when a person said that the pending payment does not pay the occurrence. It is
+// the same payment, so their answer holds for the booking too (ADR-0128).
+const decidedTransaction = "CASE WHEN m.state = 'rejected' AND m.decided_by_kind IN ('user', 'token') THEN coalesce(t.superseded_by, m.transaction_id) ELSE m.transaction_id END"
+
 // snapshotMatches reads every match, or only those of the transaction txID
 // when it is not empty. Matches whose transaction was purged (ADR-0082) are
 // left out: they never change and refer to no transaction the engine sees.
 func snapshotMatches(ctx context.Context, tx *sql.Tx, txID string) ([]automatch.Existing, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT m.id, m.transaction_id, m.occurrence_id, m.state, m.origin, m.version, m.created_by_kind,"+
+	rows, err := tx.QueryContext(ctx, "SELECT m.id, "+decidedTransaction+", m.occurrence_id, m.state, m.origin, m.version, m.created_by_kind,"+
 		" (m.created_by_kind IN ('user', 'token') OR coalesce(m.decided_by_kind, '') IN ('user', 'token')"+
 		" OR EXISTS (SELECT 1 FROM payment_match_events e WHERE e.match_id = m.id AND e.actor_kind IN ('user', 'token')))"+
 		", r.match_id IS NOT NULL, coalesce(r.rule_id, '')"+
-		" FROM payment_matches m LEFT JOIN payment_match_rules r ON r.match_id = m.id WHERE m.transaction_id IS NOT NULL AND (? = '' OR m.transaction_id = ?) ORDER BY m.id", txID, txID)
+		" FROM payment_matches m LEFT JOIN payment_match_rules r ON r.match_id = m.id JOIN bank_transactions t ON t.id = m.transaction_id WHERE ? = '' OR "+decidedTransaction+" = ? ORDER BY m.id", txID, txID)
 	if err != nil {
 		return nil, err
 	}

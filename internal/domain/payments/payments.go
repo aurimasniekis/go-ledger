@@ -138,9 +138,9 @@ type BankFacts struct {
 	DescriptionKnown bool
 }
 
-// PendingPayment is a confirmed payment that is still pending at the bank
-// (ADR-0128): the account it will leave, and what tells whether a balance of
-// that account has it already.
+// PendingPayment is a payment a person confirmed while it was pending at the
+// bank (ADR-0128), still pending or booked since: the account it leaves, and
+// what tells whether a balance of that account has it already.
 type PendingPayment struct {
 	MatchID       string
 	OccurrenceID  string
@@ -149,9 +149,36 @@ type PendingPayment struct {
 	// Amount is the confirmed allocation: what the payment took off what was
 	// still due.
 	Amount money.Money
-	// Date is the transaction's date, ImportedAt when Ledger first stored it.
-	Date       calendar.Date
-	ImportedAt time.Time
+	// AlreadyPaid: the payment came back after its occurrence was paid
+	// otherwise. It does not count until a person decides, but the bank
+	// reports it, so its money leaves the account.
+	AlreadyPaid bool
+	// Date is the transaction's date.
+	Date calendar.Date
+	// PendingSince is since when the bank reported it as pending, and PendingOn
+	// its date then. PendingOn is zero for a booked payment that no earlier
+	// balance can have had as a pending one.
+	PendingSince time.Time
+	PendingOn    calendar.Date
+	// Booked says that the bank booked it, and BookedSince since when: the
+	// start of the refresh that brought the booking. A balance obtained before
+	// is from before the booking, whatever its date.
+	Booked      bool
+	BookedSince time.Time
+}
+
+// In reports whether a balance of the payment's account already has it taken
+// off: a balance that was obtained at the time at, is of the date asOf, and
+// has pending payments in it when withPending.
+//
+// As a booking it is in a balance obtained since and dated no earlier. As a
+// pending payment it is only in one that has those, obtained while the bank
+// reported it and dated no earlier.
+func (p PendingPayment) In(at time.Time, asOf calendar.Date, withPending bool) bool {
+	if p.Booked && !at.Before(p.BookedSince) && !p.Date.After(asOf) {
+		return true
+	}
+	return withPending && !p.PendingOn.IsZero() && !at.Before(p.PendingSince) && !p.PendingOn.After(asOf)
 }
 
 // OverrideStatus is what a manual status override says.
@@ -581,8 +608,9 @@ type Store interface {
 	// Facts returns the facts of each listed occurrence (missing ones map to
 	// empty facts).
 	Facts(ctx context.Context, occurrenceIDs []string) (map[string]Facts, error)
-	// PendingPayments returns every confirmed payment whose bank transaction is
-	// still pending (ADR-0128), whatever its occurrence, by match ID.
+	// PendingPayments returns every payment confirmed while it was pending at
+	// the bank that the bank reports now, pending or booked since (ADR-0128),
+	// whatever its occurrence, by match ID.
 	PendingPayments(ctx context.Context) ([]PendingPayment, error)
 	// Manual lists an occurrence's manual payments, oldest first, or
 	// returns resource.ErrNotFound for an unknown occurrence.

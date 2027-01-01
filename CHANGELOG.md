@@ -10,7 +10,7 @@ Migration 55 runs at the first start and an older version cannot open the databa
 
 ### Added
 
-- **A payment that is still pending at the bank can be confirmed** by a person, through the API and the MCP server for now; automatic matching, rules and models still only suggest it. The occurrence is paid and not overdue, and every answer says that the payment is pending. It becomes an ordinary one when the bank books it. When the bank books another amount the match needs review; when the bank drops the payment the occurrence is due again and the match needs review. The outlook and the estimate take a pending payment off for as long as the balance does not have it ([ADR-0128](docs/decisions/0128-confirm-a-pending-payment.md), [guide](site/guide/payment-matches.md#payments-still-pending-at-the-bank)).
+- **A payment that is still pending at the bank can be confirmed** by a person, through the API and the MCP server for now; automatic matching, rules and models still only suggest it. The occurrence is paid and not overdue, and every answer says that the payment is pending. It becomes an ordinary one when the bank books it. When the bank books another amount the match needs review; when the bank drops the payment the occurrence is due again and the match needs review. When a dropped payment comes back after you recorded it by hand, your record stays and the match needs review, so nothing is paid twice. The outlook and the estimate take such a payment off until a balance has it, also after the bank booked it ([ADR-0128](docs/decisions/0128-confirm-a-pending-payment.md), [guide](site/guide/payment-matches.md#payments-still-pending-at-the-bank)).
 
 ### Changed
 

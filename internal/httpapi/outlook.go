@@ -54,8 +54,8 @@ type outlookLineJSON struct {
 	UnconvertedEvidence int                `json:"unconverted_evidence_count"`
 	Balance             *money.Money       `json:"balance"`
 	BalanceLessStillDue *money.Money       `json:"balance_less_still_due"`
-	// PendingPayments are the confirmed payments pending at the bank that
-	// Balance does not have yet (ADR-0128).
+	// PendingPayments are the payments confirmed while pending at the bank
+	// that Balance does not have yet, also once booked (ADR-0128).
 	PendingPayments         *outlookPaymentsAfterJSON `json:"pending_payments"`
 	AccountCount            int                       `json:"account_count"`
 	StaleAccountCount       int                       `json:"stale_account_count"`

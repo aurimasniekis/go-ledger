@@ -47,9 +47,7 @@ var EvidenceSources = []string{
 	// the two counts at any time, and the person's record is never lost from
 	// the occurrence's evidence because of the bank.
 	"SELECT occurrence_id AS occurrence_id, '" + string(payments.EvidenceManual) + "' AS kind, id AS id, amount AS amount, currency AS currency, paid_on AS evidence_date," +
-		" NULL AS evidence_purged_at, 0 AS evidence_pending FROM manual_payments WHERE deleted_at IS NULL" +
-		" AND NOT EXISTS (SELECT 1 FROM manual_payment_replacements r JOIN payment_matches m ON m.id = r.match_id" +
-		" WHERE r.manual_payment_id = manual_payments.id AND r.restored_at IS NULL AND NOT (m.state = 'confirmed' AND NOT " + matchCounts + "))",
+		" NULL AS evidence_purged_at, 0 AS evidence_pending FROM manual_payments WHERE " + bankfacts.ManualCountsSQL,
 	// Confirmed payment matches (X1, ADR-0035) on a transaction that is still
 	// reported and not superseded: booked (ADR-0020 point 7), or pending when a
 	// person confirmed it (ADR-0128). A match
@@ -59,20 +57,8 @@ var EvidenceSources = []string{
 		" CASE WHEN m.transaction_id IS NULL THEN m.evidence_booking_date ELSE coalesce(t.booking_date, t.value_date, t.transaction_date) END AS evidence_date," +
 		" m.evidence_purged_at AS evidence_purged_at, CASE WHEN m.transaction_id IS NULL THEN coalesce(m.evidence_pending, 0) ELSE t.booking_status = 'pending' END AS evidence_pending" +
 		" FROM payment_matches m LEFT JOIN bank_transactions t ON t.id = m.transaction_id" +
-		" WHERE m.state = 'confirmed' AND " + matchCounts,
+		" WHERE m.state = 'confirmed' AND " + bankfacts.MatchCountsSQL,
 }
-
-// matchCounts is the SQL condition, on payment_matches aliased m, under which
-// the match's bank evidence counts: its transaction is countable or pending or,
-// when the transaction was purged (ADR-0082), the snapshot recorded that it
-// counted.
-var matchCounts = "(CASE WHEN m.transaction_id IS NULL THEN m.evidence_counted = 1" +
-	" ELSE EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = m.transaction_id AND (" + countableTransaction + " OR " + bankfacts.PendingSQL("t") + ")) END)"
-
-// countableTransaction is the SQL condition, on bank_transactions aliased t,
-// under which a confirmed match's transaction counts as payment evidence:
-// booked, still reported and not superseded (ADR-0020 point 7, ADR-0035).
-var countableTransaction = bankfacts.CountableSQL("t")
 
 // Store implements [payments.Store] on a [store.DB].
 type Store struct {
@@ -358,13 +344,16 @@ func (s *Store) Facts(ctx context.Context, ids []string) (map[string]payments.Fa
 	return out, err
 }
 
-// PendingPayments returns the confirmed payments that are still pending at the
-// bank, by match ID.
+// PendingPayments returns the payments a person confirmed while they were
+// pending at the bank, still pending or booked since, by match ID. One the
+// bank does not report now is not among them: nothing is leaving an account.
 func (s *Store) PendingPayments(ctx context.Context) ([]payments.PendingPayment, error) {
 	var out []payments.PendingPayment
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT m.id, m.occurrence_id, t.account_id, t.id, m.amount, m.currency, coalesce(t.booking_date, t.value_date, t.transaction_date), t.imported_at"+
-			" FROM payment_matches m JOIN bank_transactions t ON t.id = m.transaction_id WHERE m.state = 'confirmed' AND m.bank_state = 'pending' AND "+bankfacts.PendingSQL("t")+" ORDER BY m.id")
+		rows, err := tx.QueryContext(ctx, "SELECT m.id, m.occurrence_id, t.account_id, t.id, m.amount, m.currency, m.bank_state IS 'already_paid', coalesce(t.booking_date, t.value_date, t.transaction_date),"+
+			" coalesce(t.reported_since, t.imported_at), t.reported_since, m.booked_since, m.pending_since, m.pending_on"+
+			" FROM payment_matches m JOIN bank_transactions t ON t.id = m.transaction_id WHERE m.state = 'confirmed' AND"+
+			" ((m.bank_state IN ('pending', 'already_paid') AND "+bankfacts.PendingSQL("t")+") OR (m.booked_since IS NOT NULL AND "+bankfacts.CountableSQL("t")+")) ORDER BY m.id")
 		if err != nil {
 			return err
 		}
@@ -374,14 +363,23 @@ func (s *Store) PendingPayments(ctx context.Context) ([]payments.PendingPayment,
 			var amount sqlvalue.Amount
 			var currency sqlvalue.Currency
 			var date sqlvalue.Date
-			var imported store.Timestamp
-			if err := rows.Scan(&p.MatchID, &p.OccurrenceID, &p.AccountID, &p.TransactionID, &amount, &currency, &date, &imported); err != nil {
+			var since store.Timestamp
+			var again, booked, pendingSince sql.Null[store.Timestamp]
+			var pendingOn sql.Null[sqlvalue.Date]
+			if err := rows.Scan(&p.MatchID, &p.OccurrenceID, &p.AccountID, &p.TransactionID, &amount, &currency, &p.AlreadyPaid, &date, &since, &again, &booked, &pendingSince, &pendingOn); err != nil {
 				return err
 			}
 			if p.Amount, err = sqlvalue.Money(amount, currency); err != nil {
 				return err
 			}
-			p.Date, p.ImportedAt = date.Date, imported.Time
+			p.Date, p.PendingOn, p.PendingSince = date.Date, date.Date, since.Time
+			if p.Booked = booked.Valid; p.Booked {
+				p.BookedSince, p.PendingOn, p.PendingSince = booked.V.Time, pendingOn.V.Date, pendingSince.V.Time
+				if again.V.After(p.BookedSince) {
+					// The booking itself was gone for a while.
+					p.BookedSince, p.PendingOn = again.V.Time, calendar.Date{}
+				}
+			}
 			out = append(out, p)
 		}
 		return rows.Err()

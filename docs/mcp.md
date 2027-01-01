@@ -1125,7 +1125,7 @@ List links between bank transactions and commitment occurrences, one page at a t
       "type": "integer"
     },
     "needs_review": {
-      "description": "true lists open (suggested or confirmed) matches whose bank transaction can no longer back them (no longer reported, superseded, or neither booked nor pending), and payments confirmed while pending that the bank dropped or booked with another amount; false lists the others. A fresh suggestion is not one of them.",
+      "description": "true lists open (suggested or confirmed) matches whose bank transaction can no longer back them (no longer reported, superseded, or neither booked nor pending), and payments confirmed while pending that the bank dropped, booked with another amount or reported again after the occurrence was paid otherwise; false lists the others. A fresh suggestion is not one of them.",
       "type": "boolean"
     },
     "occurrence_id": {
@@ -1305,7 +1305,7 @@ Record the person's own confirmed match: an outgoing bank transaction pays an oc
 
 ### `confirm_payment_match`
 
-Confirm a suggestion: from then on it counts as payment. Only on the person's instruction; the model that suggested a match, a similarity score or an amount that looks right never justifies it. A payment still pending at the bank can be confirmed; say that it is pending (pending is true) until the bank books it. Also accepts the booked amount of a match whose review_reason is amount_changed. An overpayment is refused unless allow_overpayment is set. A stale version is refused with version_conflict naming the current one.
+Confirm a suggestion: from then on it counts as payment. Only on the person's instruction; the model that suggested a match, a similarity score or an amount that looks right never justifies it. A payment still pending at the bank can be confirmed; say that it is pending (pending is true) until the bank books it. Also accepts the booked amount of a match whose review_reason is amount_changed. One whose review_reason is already_paid may be the payment the person recorded by hand: ask, and if so use confirm_payment_match_replacing; confirm it here with allow_overpayment only when they say both were paid. An overpayment is refused unless allow_overpayment is set. A stale version is refused with version_conflict naming the current one.
 
 - Kind: write
 - Operation: `POST /api/v1/payment-matches/{id}/confirm`

@@ -299,6 +299,10 @@ func (s *Store) ImportTransactionWindow(ctx context.Context, id banking.AccountI
 		if err != nil {
 			return err
 		}
+		was, err := pendingFactsTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		ups, err := s.upsertTransactionsTx(ctx, tx, id, provider, w.Transactions, seenAt)
 		if err != nil {
 			return err
@@ -321,7 +325,7 @@ func (s *Store) ImportTransactionWindow(ctx context.Context, id banking.AccountI
 		if err != nil {
 			return err
 		}
-		if err := s.settlePendingTx(ctx, tx, id, linked, seenAt); err != nil {
+		if err := s.settlePendingTx(ctx, tx, id, linked, was, seenAt); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO bank_account_sync (account_id, last_attempt_at, transactions_through) VALUES (?, ?, ?) ON CONFLICT (account_id) DO UPDATE SET transactions_through = CASE WHEN bank_account_sync.transactions_through IS NULL OR bank_account_sync.transactions_through < excluded.transactions_through THEN excluded.transactions_through ELSE bank_account_sync.transactions_through END",

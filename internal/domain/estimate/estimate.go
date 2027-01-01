@@ -156,8 +156,9 @@ type Start struct {
 	BookedOut money.Money
 	// Recorded are the payments recorded by hand after From.
 	Recorded money.Money
-	// Pending are the confirmed payments still pending at the bank that the
-	// balances do not have yet (ADR-0128). Once booked they are in BookedOut.
+	// Pending are the payments confirmed while they were pending at the bank
+	// that the balances do not have yet, still pending or booked since
+	// (ADR-0128); those are not in BookedOut.
 	Pending money.Money
 	// Stale is set when a counted account's data is not fresh.
 	Stale bool

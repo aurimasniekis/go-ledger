@@ -1157,8 +1157,9 @@ type OutlookCurrency struct {
 	UnconvertedEvidence int    `json:"unconverted_evidence_count"`
 	Balance             *Money `json:"balance"`
 	BalanceLessStillDue *Money `json:"balance_less_still_due"`
-	// PendingPayments are the confirmed payments pending at the bank that
-	// Balance does not have yet; BalanceLessStillDue has them taken off.
+	// PendingPayments are the payments confirmed while pending at the bank
+	// that Balance does not have yet, also once booked; BalanceLessStillDue has
+	// them taken off.
 	PendingPayments *struct {
 		Count  int   `json:"count"`
 		Amount Money `json:"amount"`

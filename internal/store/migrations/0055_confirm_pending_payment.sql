@@ -3,9 +3,11 @@
 -- ADR-0128). Existing matches keep every column: bank_state is NULL for all.
 --
 -- 1. payment_matches.bank_state records what the bank last did with a payment
---    a person confirmed while it was pending: 'pending', 'dropped' or
---    'amount_changed'; NULL for every other match. It is never what makes a
---    match payment evidence: the transaction's booking status is.
+--    a person confirmed while it was pending: 'pending', 'dropped',
+--    'amount_changed' or 'already_paid'; NULL for every other match. What makes
+--    a match payment evidence is the transaction's booking status, with one
+--    exception: 'already_paid' (the payment came back after the occurrence was
+--    paid otherwise) does not count until a person decides.
 -- 2. payment_matches.evidence_pending is part of the purge's snapshot
 --    (ADR-0082): the transaction was still pending when it was purged.
 -- 3. A user or a token may confirm a pending transaction that is still
@@ -15,13 +17,31 @@
 -- 5. payment_match_events is rebuilt to widen its action CHECK with what the
 --    bank did. Rows keep their rowids, so the history order is unchanged
 --    (ADR-0045 point 5).
+-- 6. What tells whether a balance has the payment already:
+--    bank_transactions.reported_since is when the bank reported a transaction
+--    again after a balance without it (NULL: since imported_at).
+--    payment_matches.booked_since is when the bank booked a payment confirmed
+--    while it was pending: a balance from before that does not have the
+--    booking. pending_since and pending_on are what reported_since and the
+--    transaction's date were until then, for a balance that had the pending
+--    payment; NULL when none can have.
 ALTER TABLE payment_matches ADD COLUMN bank_state TEXT
-    CHECK (bank_state IS NULL OR (bank_state IN ('pending', 'dropped', 'amount_changed') AND state = 'confirmed' AND transaction_id IS NOT NULL));
+    CHECK (bank_state IS NULL OR (bank_state IN ('pending', 'dropped', 'amount_changed', 'already_paid') AND state = 'confirmed' AND transaction_id IS NOT NULL));
 ALTER TABLE payment_matches ADD COLUMN evidence_pending INTEGER
     CHECK (evidence_pending IS NULL OR (evidence_pending IN (0, 1) AND evidence_purged_at IS NOT NULL));
+ALTER TABLE payment_matches ADD COLUMN booked_since TEXT
+    CHECK (booked_since IS NULL OR (length(booked_since) = 30 AND booked_since GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z'));
+ALTER TABLE payment_matches ADD COLUMN pending_since TEXT
+    CHECK (pending_since IS NULL OR (booked_since IS NOT NULL AND length(pending_since) = 30 AND pending_since GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z'));
+ALTER TABLE payment_matches ADD COLUMN pending_on TEXT
+    CHECK ((pending_on IS NULL) = (pending_since IS NULL) AND (pending_on IS NULL OR (length(pending_on) = 10 AND pending_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')));
+ALTER TABLE bank_transactions ADD COLUMN reported_since TEXT
+    CHECK (reported_since IS NULL OR (length(reported_since) = 30 AND reported_since GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]Z'));
 
 -- The import reads the few matches that wait for the bank on every window.
 CREATE INDEX payment_matches_bank_state ON payment_matches (transaction_id) WHERE bank_state IS NOT NULL;
+-- The outlook reads the payments confirmed while pending.
+CREATE INDEX payment_matches_booked_since ON payment_matches (booked_since) WHERE booked_since IS NOT NULL;
 
 DROP TRIGGER payment_matches_confirm_booked_insert;
 CREATE TRIGGER payment_matches_confirm_booked_insert
@@ -48,7 +68,7 @@ CREATE TRIGGER payment_matches_transaction_detach_only
 BEFORE UPDATE OF transaction_id ON payment_matches
 WHEN NOT (OLD.transaction_id IS NOT NULL AND NEW.transaction_id IS NULL AND OLD.evidence_purged_at IS NULL AND NEW.evidence_purged_at IS NOT NULL
     AND OLD.state <> 'suggested')
-  AND NOT (OLD.state = 'confirmed' AND NEW.state = 'confirmed' AND OLD.bank_state IN ('pending', 'dropped')
+  AND NOT (OLD.state = 'confirmed' AND NEW.state = 'confirmed' AND OLD.bank_state IN ('pending', 'dropped', 'already_paid')
     AND EXISTS (SELECT 1 FROM bank_transactions p JOIN bank_transactions b ON b.id = p.superseded_by
         WHERE p.id = OLD.transaction_id AND b.id = NEW.transaction_id AND b.booking_status = 'booked'
           AND b.source_currency = NEW.currency AND b.source_amount GLOB '-*'))

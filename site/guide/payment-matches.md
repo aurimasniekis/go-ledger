@@ -29,6 +29,9 @@ Ledger never confirms a pending payment on its own; you can. For now through the
 - **It books the payment.** The match becomes an ordinary one by itself, also when the bank sends the booked payment as a new entry.
 - **It books another amount.** The occurrence is paid as far as that amount reaches, and the match needs review: confirm it again to accept it, or correct or unmatch it.
 - **It drops the payment.** The occurrence is due again, and the match needs review. When the booked payment arrived without anything that says it is the same one, Ledger matches it by the ordinary checks above, or suggests it and names it on the dropped match.
+- **It brings a dropped payment back after you recorded it by hand** or confirmed another. Your record stays and the returned payment does not count, so the occurrence is not paid twice. The match needs review: confirm it in place of your record, confirm it as a second payment, or unmatch it.
+
+If you say that a pending payment does not pay a commitment, Ledger does not suggest it again when the bank books it.
 
 If you delete the bank's data while a payment is pending, the payment stays in the history and says so. It is then in no outlook or estimate.
 
