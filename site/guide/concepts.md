@@ -16,7 +16,7 @@ Each occurrence is **paid**, **upcoming**, **overdue** or **deferred** (planned 
 
 ### Provenance
 
-Every status says where it came from: the **bank** (a confirmed match with an imported transaction), a **manual** payment you recorded, or an **override** you set by hand. A payment Ledger has not seen yet, such as one that is still pending, is not counted as paid.
+Every status says where it came from: the **bank** (a confirmed match with an imported transaction), a **manual** payment you recorded, or an **override** you set by hand. A payment Ledger has not seen yet is not counted as paid. One that is still **pending** at the bank counts only when you confirm it yourself, and then says that it is pending until the bank books it.
 
 ### Match
 

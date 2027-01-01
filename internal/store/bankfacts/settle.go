@@ -12,6 +12,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/sqlvalue"
 )
 
@@ -22,7 +23,7 @@ const replacedSuggestion = "the pending payment confirmed for this occurrence wa
 // waiting is a match confirmed while its payment was pending that the bank has
 // not settled yet, with the transaction as the import left it.
 type waiting struct {
-	match   matches.Match // ID, TransactionID, OccurrenceID, Amount, Origin, State, BankState
+	match   matches.Match // ID, TransactionID, OccurrenceID, Amount, Origin, State, BankState, UpdatedAt
 	status  banking.BookingStatus
 	gone    bool
 	booked  banking.TransactionID // superseded_by
@@ -42,8 +43,14 @@ func (s *Store) settlePendingTx(ctx context.Context, tx *sql.Tx, account banking
 	if err != nil {
 		return fmt.Errorf("bankfacts: read payments confirmed while pending: %w", err)
 	}
+	began := at
 	for _, w := range list {
 		m := w.match
+		// A person can confirm while the refresh that began before is reading
+		// the bank: what the bank did is recorded after it.
+		if at = began; m.UpdatedAt.After(at) {
+			at = m.UpdatedAt
+		}
 		switch {
 		case w.booked != "":
 			// A link made earlier was settled then: a match that could not
@@ -72,7 +79,7 @@ func (s *Store) settlePendingTx(ctx context.Context, tx *sql.Tx, account banking
 // waitingTx reads the account's matches that wait for the bank, in the order
 // they are settled: by due date, then ID.
 func waitingTx(ctx context.Context, tx *sql.Tx, account banking.AccountID) ([]waiting, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT m.id, m.transaction_id, m.occurrence_id, m.amount, m.currency, m.origin, m.bank_state,"+
+	rows, err := tx.QueryContext(ctx, "SELECT m.id, m.transaction_id, m.occurrence_id, m.amount, m.currency, m.origin, m.bank_state, m.updated_at,"+
 		" t.booking_status, t.no_longer_reported_at IS NOT NULL, coalesce(t.superseded_by, ''), t.source_amount, t.source_currency"+
 		" FROM payment_matches m JOIN bank_transactions t ON t.id = m.transaction_id JOIN commitment_occurrences o ON o.id = m.occurrence_id"+
 		" WHERE m.bank_state IS NOT NULL AND m.bank_state <> 'amount_changed' AND t.account_id = ? ORDER BY o.due_date, m.id", account)
@@ -86,9 +93,11 @@ func waitingTx(ctx context.Context, tx *sql.Tx, account banking.AccountID) ([]wa
 		m := &w.match
 		var amount, source sqlvalue.Amount
 		var currency, sourceCurrency sqlvalue.Currency
-		if err := rows.Scan(&m.ID, &m.TransactionID, &m.OccurrenceID, &amount, &currency, &m.Origin, &m.BankState, &w.status, &w.gone, &w.booked, &source, &sourceCurrency); err != nil {
+		var updated store.Timestamp
+		if err := rows.Scan(&m.ID, &m.TransactionID, &m.OccurrenceID, &amount, &currency, &m.Origin, &m.BankState, &updated, &w.status, &w.gone, &w.booked, &source, &sourceCurrency); err != nil {
 			return nil, err
 		}
+		m.UpdatedAt = updated.Time
 		if m.Amount, err = sqlvalue.Money(amount, currency); err != nil {
 			return nil, err
 		}
@@ -172,9 +181,10 @@ func (s *Store) closeReplacedSuggestion(ctx context.Context, tx *sql.Tx, booked 
 	m := matches.Match{TransactionID: booked, OccurrenceID: occurrence, State: matches.StateRejected}
 	var a sqlvalue.Amount
 	var c sqlvalue.Currency
+	var decided store.Timestamp
 	err := tx.QueryRowContext(ctx, "UPDATE payment_matches SET state = 'rejected', decided_by_kind = 'system', decided_by_user = NULL, decided_by_via = 'system',"+
-		" decided_at = ?1, reason = ?2, updated_at = ?1, version = version + 1 WHERE transaction_id = ?3 AND occurrence_id = ?4 AND state = 'suggested'"+
-		" RETURNING id, amount, currency, origin", ts(at), replacedSuggestion, booked, occurrence).Scan(&m.ID, &a, &c, &m.Origin)
+		" decided_at = max(updated_at, ?1), reason = ?2, updated_at = max(updated_at, ?1), version = version + 1 WHERE transaction_id = ?3 AND occurrence_id = ?4 AND state = 'suggested'"+
+		" RETURNING id, amount, currency, origin, decided_at", ts(at), replacedSuggestion, booked, occurrence).Scan(&m.ID, &a, &c, &m.Origin, &decided)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -184,7 +194,7 @@ func (s *Store) closeReplacedSuggestion(ctx context.Context, tx *sql.Tx, booked 
 	if m.Amount, err = sqlvalue.Money(a, c); err != nil {
 		return err
 	}
-	return s.recordTx(ctx, tx, m, matches.ActionRejected, matches.StateSuggested, replacedSuggestion, at)
+	return s.recordTx(ctx, tx, m, matches.ActionRejected, matches.StateSuggested, replacedSuggestion, decided.Time)
 }
 
 // settle writes the match's transaction, allocation and bank state and records
@@ -209,7 +219,7 @@ func (s *Store) recordTx(ctx context.Context, tx *sql.Tx, m matches.Match, a mat
 		return errors.New("a payment match changes only with an audit writer (WithAudit)")
 	}
 	var version int64
-	if err := tx.QueryRowContext(ctx, "UPDATE commitment_occurrences SET version = version + 1, updated_at = ? WHERE id = ? RETURNING version", ts(at), m.OccurrenceID).Scan(&version); err != nil {
+	if err := tx.QueryRowContext(ctx, "UPDATE commitment_occurrences SET version = version + 1, updated_at = max(updated_at, ?) WHERE id = ? RETURNING version", ts(at), m.OccurrenceID).Scan(&version); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO payment_match_events (id, match_id, action, state, amount, currency, actor_kind, actor_user, reason, at, actor_via, occurrence_version)"+

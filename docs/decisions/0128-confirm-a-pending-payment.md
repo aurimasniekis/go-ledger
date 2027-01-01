@@ -94,7 +94,8 @@ commitment stayed due or overdue although the person had paid it. The operator d
    | CLI, MCP | the API's fields; the tools say what pending means |
    | Pulse | no event is published for payments, so none changes |
 
-9. **API.** Additive: `pending` and `review_reason` on a match, `pending` on a piece of evidence, the amounts above.
+9. **API.** Additive: `pending`, `review_reason` and `suggested_instead` on a match, `pending` and `purged_while_pending` on a
+   piece of evidence, the amounts above.
    `transaction_not_countable` stays for transactions that are cancelled, no longer reported or superseded.
 
 ## Why

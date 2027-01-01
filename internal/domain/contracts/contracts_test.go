@@ -81,6 +81,20 @@ func TestPartialManualAndOtherCurrencyPayments(t *testing.T) {
 	}
 }
 
+// A payment still pending at the bank is paid so far, and named (ADR-0128).
+func TestPendingPaymentsAreInPaidAndNamed(t *testing.T) {
+	o := occurrences.Occurrence{ID: "p", Month: date("2026-12-05").YearMonth(), DueDate: date("2026-12-05"), Amount: eur("100.00")}
+	st := payments.Derive(context.Background(), o, payments.Facts{Evidence: []payments.Evidence{
+		{Kind: payments.EvidenceBankTransaction, Amount: eur("60.00"), Date: o.DueDate, Pending: true}, {Kind: payments.EvidenceManual, Amount: eur("40.00"), Date: o.DueDate}}}, today, nil)
+	got, err := contracts.Compute(contracts.Fields{Kind: contracts.KindLease}, terms("2026-12-05"), []contracts.Due{due("2026-11-05", eur("100.00")), {OccurrenceID: "p", Month: o.Month, Date: o.DueDate, Amount: o.Amount, State: &st}}, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, "paid", got.Paid, "200.00")
+	check(t, "paid pending", got.PaidPending, "60.00")
+	check(t, "left", got.Left, "0.00")
+}
+
 // Payments made before Ledger had the transactions: they cover the oldest
 // payments without a record, and the rest came before the first one.
 func TestPaidBeforeLedger(t *testing.T) {

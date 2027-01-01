@@ -263,6 +263,22 @@ func TestPendingPaymentBooksInPlace(t *testing.T) {
 	f.integrity()
 }
 
+// TestPendingConfirmedDuringARefresh: a person confirms while a refresh that
+// began before is reading the bank. What the bank did comes after it.
+func TestPendingConfirmedDuringARefresh(t *testing.T) {
+	f := newFixture(t)
+	o := f.once("Books", "45.00", 29)
+	f.clock.set(t0.Add(2 * time.Hour))
+	m := f.mustMatch(f.tx(bookshop), o, "45.00")
+	f.clock.set(t0)
+	f.bank("1205.40", rebook(bookshop, "-45.00"))
+	got := f.get(m.ID)
+	f.wantHistory(got, "confirmed/user booked/system")
+	if got.UpdatedAt.Before(m.UpdatedAt) {
+		t.Errorf("updated at %v, was %v", got.UpdatedAt, m.UpdatedAt)
+	}
+}
+
 // TestPendingPaymentBookedAfterTheBalance: the bank books the payment a day
 // after the date of its balance. The estimate takes it off as booked; the
 // outlook names it after the balance, as every booked payment.

@@ -233,6 +233,28 @@ func TestDetectorAmountChangeIgnoresCancelledManualAndPartialBaselines(t *testin
 	}
 }
 
+// A payment still pending at the bank is no baseline until the bank books it:
+// the amount may still change (ADR-0128). Nor is one whose bank data was
+// deleted while it was pending.
+func TestDetectorAmountChangeWaitsForAPendingPayment(t *testing.T) {
+	e := newDetectEnv(t)
+	e.cmts.list = []commitments.Commitment{{ID: "k-p", Fields: commitments.Fields{Amount: eur("10.00")}}}
+	nov := calendar.MustDate(2026, 11, 1)
+	pending := bankPaid(row("o1", "k-p", nov, "10.00", payments.StatusPaid), "b1", nov, eur("12.50"))
+	pending.State.PendingEvidenceCount = 1
+	purged := bankPaid(row("o2", "k-p", nov, "10.00", payments.StatusPaid), "b2", nov, eur("12.50"))
+	purged.State.PurgedPendingCount = 1
+	e.mon.rows[nov.YearMonth()] = []monthview.Row{pending, purged}
+	if rep := e.run(t); rep.Raised != 0 {
+		t.Fatalf("a pending payment was a baseline: %+v", rep)
+	}
+	pending.State.PendingEvidenceCount = 0
+	e.mon.rows[nov.YearMonth()] = []monthview.Row{pending}
+	if rep := e.run(t); rep.Raised != 1 {
+		t.Fatalf("the booked payment was no baseline: %+v", rep)
+	}
+}
+
 func TestDetectorAmountChangeComparesNumericallyAcrossScales(t *testing.T) {
 	e := newDetectEnv(t)
 	e.cmts.list = []commitments.Commitment{{ID: "k-scale", Fields: commitments.Fields{Amount: eur("15")}}}

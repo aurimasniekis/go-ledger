@@ -22,6 +22,16 @@ On a computer the keyboard works the queue: **J** and **K** move between the car
 
 Only when **all** of these hold: the same currency, the exact amount (or your tolerance, short only), a **booked** transaction, a date within three days, exactly one candidate on each side, and nothing already assigned. Otherwise it files a suggestion with the reason it could not confirm. A description that merely looks similar never proves a payment, pending transactions only suggest, and an optional model's answer is never a confirmation.
 
+## Payments still pending at the bank
+
+Ledger never confirms a pending payment on its own; you can. For now through the [Management API](/reference/api) or the [MCP server](/reference/mcp), not on the screens. The occurrence is then paid and not overdue, and Ledger keeps saying that the payment is pending. What happens next is up to the bank:
+
+- **It books the payment.** The match becomes an ordinary one by itself, also when the bank sends the booked payment as a new entry.
+- **It books another amount.** The occurrence is paid as far as that amount reaches, and the match needs review: confirm it again to accept it, or correct or unmatch it.
+- **It drops the payment.** The occurrence is due again, and the match needs review. When the booked payment arrived without anything that says it is the same one, Ledger matches it by the ordinary checks above, or suggests it and names it on the dropped match.
+
+If you delete the bank's data while a payment is pending, the payment stays in the history and says so. It is then in no outlook or estimate.
+
 ## What you can do with a match
 
 | Action | Effect |
