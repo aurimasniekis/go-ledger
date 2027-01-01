@@ -172,7 +172,7 @@ export function ChooseSheet({ start, trigger, onClose }: { start: ChooseStart; t
   const side = payment && due ? compareAmounts(payment.amount, due) : undefined
   const over = side === 1 || (error instanceof ApiError && error.code === 'occurrence_overpaid')
   // The yes is to these two amounts: with others it is asked again.
-  const asked = payment && due ? payment.id + ' ' + payment.amount.amount + ' ' + due.amount : ''
+  const asked = payment && due ? JSON.stringify([payment.id, payment.amount, due]) : ''
   const [yes, setYes] = useState('')
   const [missed, setMissed] = useState(false)
   const box = useRef<HTMLInputElement>(null)
