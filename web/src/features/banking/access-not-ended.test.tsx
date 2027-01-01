@@ -11,6 +11,7 @@ import type { BankConnection } from './types'
 // A bank whose application is off, removed or not working: what Disconnect says before and after (C-BANK-NOAPP-1).
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   setCsrfToken(null)
 })
@@ -51,6 +52,9 @@ const text = (e: HTMLElement) => e.textContent!.replace(/\s+/g, ' ')
 
 describe('a bank whose application is off', () => {
   it('offers Disconnect beside a Delete that stays off, and says before and after that access is not ended', async () => {
+    // The fixture's access ends in 2027: "today" is set before that.
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+    vi.setSystemTime(Date.parse('2026-11-30T12:00:00Z'))
     const { user, calls } = setup(appOff(), gone({ session_not_ended: true }))
     await menu(user)
     expect(await screen.findByRole('menuitem', { name: /Delete bank and data.*Only a disconnected bank can be deleted\. Disconnect it first\./ })).toHaveAttribute('aria-disabled', 'true')

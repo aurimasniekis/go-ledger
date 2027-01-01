@@ -21,6 +21,7 @@ beforeAll(() => {
 })
 let calls: Req[]
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   setCsrfToken(null)
@@ -306,6 +307,9 @@ describe('/accounts/:id and the PurposeControl', () => {
   })
 
   it('shows the tiles with their bank dates and the bank facts', async () => {
+    // The fixture's access ends in 2027: "today" is set before that.
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+    vi.setSystemTime(Date.parse('2026-11-30T12:00:00Z'))
     detail(emergency, { 'GET /api/v1/bank-connections': ok({ items: [conn({ accounts: [emergency] })], next_cursor: null }) })
     const tiles = await screen.findByTestId('account-tiles')
     expect(within(tiles).getByRole('region', { name: 'Booked balance' })).toHaveTextContent(/5 000\.00\sEUR.*bank date 2026-11-20/)
