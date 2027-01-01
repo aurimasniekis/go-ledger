@@ -38,6 +38,11 @@ async function stub(page: Page, over: object = {}) {
     s.held = { ...s.held, ...body, version: version + 1 }
     return how ? r.abort() : r.fulfill(json(200, s.held))
   })
+  // As the server: a preview for a version that has moved on is refused; here a change touches no due date.
+  await page.route('**/api/v1/commitments/c-rent/preview', (r) => {
+    if ((r.request().postDataJSON() as { version: number }).version !== s.held.version) return r.fulfill(stale())
+    return r.fulfill(json(200, { effective_from: '', next_after_generated: null, occurrences: [] }))
+  })
   /** Somebody else's change, which the open page has not loaded. */
   const change = (over: Partial<typeof rent>) => (s.held = { ...s.held, ...over, version: s.held.version + 1 })
   await page.goto('/commitments/c-rent')
