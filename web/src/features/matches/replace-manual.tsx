@@ -293,11 +293,11 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
           ) : undoFinal ? (
             <>
               <StatusBadge status="save_failed" label={unsure ? 'Undo no longer offered' : 'Undo not saved'} /> {undo.error.message}
-              {!unsure && ' Unmatch on the Confirmed list brings your record back too, but it closes this pair for good.'}
+              {!unsure && ' Unmatch on the Confirmed list brings your record back too, and it has no Undo.'}
             </>
           ) : (
             <>
-              <StatusBadge status="save_failed" label="Undo not saved" /> The match stays confirmed and your record stays replaced. {undo.error.message} Unmatch on the Confirmed list brings your record back too, but it closes this pair for good.
+              <StatusBadge status="save_failed" label="Undo not saved" /> The match stays confirmed and your record stays replaced. {undo.error.message} Unmatch on the Confirmed list brings your record back too, and it has no Undo.
             </>
           )}
         </p>

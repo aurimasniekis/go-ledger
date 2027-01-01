@@ -8,15 +8,33 @@ Ledger cannot tell whether two identical payments are separate payments, a dupli
 
 ## The review queue
 
-**To review** puts integrity first: a confirmed match whose bank transaction the bank no longer reports comes at the top, in the error tone, with three ways out: **Open transaction**, **Unmatch…** (final, and it asks first) and **Keep, it was paid** (records a manual payment for the same amount and date, with Undo; it records once, and is not offered when the occurrence already has a manual record, which you change in the Monthly view instead). Suggestions follow, one card per occurrence; when several bank transactions could pay it they are a choice, and you confirm the one that is the payment.
+**To review** puts integrity first: a confirmed match whose bank transaction the bank no longer reports comes at the top, in the error tone, with three ways out: **Open transaction**, **Unmatch…** (it asks first, and has no Undo) and **Keep, it was paid** (records a manual payment for the same amount and date, with Undo; it records once, and is not offered when the occurrence already has a manual record, which you change in the Monthly view instead). Suggestions follow, one card per occurrence; when several bank transactions could pay it they are a choice, and you confirm the one that is the payment.
 
 A card you decide stays where it is and says what was decided, with **Undo**, so a double click or a key pressed twice cannot decide the next suggestion. The list does not close up: scroll to the next card, or press **J**. Decided cards go when you leave or reload the page. New suggestions are added at the end.
 
-You can undo your latest confirmation or rejection until you decide another match or something else changes its occurrence, such as a payment you record by hand. **Undo** is on the card, in the notification, under **Recently decided** and in the **Confirmed** and **Closed** lists, and puts the match back as a suggestion. On a transaction's page the Undo is in the notification; once that closes, use **Recently decided** in Review. **Reject both** is one decision: it rejects both or none, and **Undo both** brings both back. To say why you reject one, choose **Reject with a reason…** in the card's **⋯** menu. Unmatch and Reverse are final.
+You can undo your latest confirmation or rejection until you decide another match or something else changes its occurrence, such as a payment you record by hand. **Undo** is on the card, in the notification, under **Recently decided** and in the **Confirmed** and **Closed** lists, and puts the match back as a suggestion. On a transaction's page the Undo is in the notification; once that closes, use **Recently decided** in Review. **Reject both** is one decision: it rejects both or none, and **Undo both** brings both back. To say why you reject one, choose **Reject with a reason…** in the card's **⋯** menu. Unmatch and Reverse have no Undo. When Undo is over, or after an unmatch, you can still [choose the payment yourself](#choosing-the-payment-yourself).
 
 On a computer the keyboard works the queue: **J** and **K** move between the cards still to decide, **↑** and **↓** change the chosen transaction, **C** confirms and **X** rejects (with several transactions it opens **Reject both**, which asks first). Each key presses a visible button, so nothing happens on a card that is still saving or inside a text field. Press **?** for every shortcut of Ledger; the letters can be switched off there.
 
 **Confirmed** and **Closed** list what was decided as a table: open a row's **Details** to correct, unmatch or reverse it, and see its history.
+
+## Choosing the payment yourself
+
+What you rejected or unmatched is not suggested again, but you can still match it. So can a payment Ledger never suggested.
+
+- **From the occurrence**: **Choose the payment…** in the Monthly view, in an occurrence's **⋯** menu or **Details**, and in Review when it is opened for one occurrence. It lists the bank's outgoing transactions in that currency: the same amount first, then nearly the same, then the rest, each from the nearest date. Search finds one by its shop or bank text. A transaction you rejected before says so and when. One that is pending, no longer reported or already assigned is shown with the reason and cannot be chosen.
+- **From a closed match**: **Match it after all…** in the **Closed** list and on the transaction's page, once Undo is over. When the pair was matched again, the occurrence is paid, or the bank's payment can no longer be used, the **Closed** list says that instead.
+- **From a transaction**: **Paid a commitment…** on its page. Choose the commitment, then the due date, within half a year of the payment.
+
+Before you save, Ledger says whether the amounts are equal and, if not, by how much they differ. A payment larger than what is still due needs its own tick. The tick is to the amounts on the screen: if they changed meanwhile, nothing is sent and Ledger shows the new ones.
+
+When part of it is already recorded by hand, Ledger names each record, because the bank payment may be the very one you recorded. If it is, take the record back first (**Take back the record of…** in the same dialog); the payment then counts once. Match both only when they are two payments, which needs its own tick. A record taken back this way does not come back if you unmatch later. (On a suggestion, **This is the payment I recorded** replaces the record instead, and unmatching brings it back.)
+
+A status you set to unpaid by hand stays as it is: the payment is added, and the dialog says so.
+
+Saving makes a new confirmed match; the earlier rejection stays in the history. To take it back, use **Unmatch…** in the **Confirmed** list.
+
+If the save is refused, the dialog says why and keeps what you chose. If no answer arrives, Ledger looks up whether the match was saved before it sends anything again, so a payment is never matched twice.
 
 ## When Ledger confirms on its own
 
@@ -40,7 +58,7 @@ If you delete the bank's data while a payment is pending, the payment stays in t
 | Action | Effect |
 | --- | --- |
 | Confirm | Records that the transaction paid the occurrence, as your decision. |
-| Reject | Closes the suggestion; automatic matching does not suggest it again. The person who rejected it can undo that until they decide another match or something else changes the occurrence. Several suggestions for one occurrence can be rejected, and undone, together. |
+| Reject | Closes the suggestion; automatic matching does not suggest it again, but you can still choose it yourself. The person who rejected it can undo that until they decide another match or something else changes the occurrence. Several suggestions for one occurrence can be rejected, and undone, together. |
 | Correct | Changes a match, for example its allocated amount, as your decision. |
 | Replace | Confirms one candidate in place of another already confirmed. |
 | Unconfirm, unmatch, reverse | Undo a decision; the history keeps it. |

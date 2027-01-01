@@ -648,6 +648,53 @@ describe('payment match in the panel', () => {
   })
 })
 
+describe('saying by hand what a transaction paid', () => {
+  const eur = (amount: string) => ({ amount, currency: 'EUR' })
+  const occurrence = (id: string, due: string, over = {}) => ({ id, commitment_id: 'c1', month: due.slice(0, 7), due_date: due, amount: eur('1250.50'), version: 1, cancelled_at: null, payment: { status: 'upcoming', timing: 'upcoming', paid_amount: eur('0.00'), outstanding_amount: eur('1250.50') }, ...over })
+  const routes = (t: BankTransaction) => ({
+    'GET /api/v1/transactions': txRoute([t]),
+    'GET /api/v1/transactions/t1': ok(t),
+    'GET /api/v1/payment-matches': ok({ items: [], next_cursor: null }),
+    'GET /api/v1/commitments': ok({ items: [{ id: 'c1', name: 'Rent', amount: eur('1250.50') }, { id: 'c2', name: 'Gym', amount: eur('20.00') }], next_cursor: null }),
+    'GET /api/v1/commitments/c1': ok({ id: 'c1', name: 'Rent' }),
+    'GET /api/v1/occurrences': ok({ items: [occurrence('o-far', '2026-09-15'), occurrence('o-near', '2026-11-15'), occurrence('o-off', '2026-11-20', { cancelled_at: '2026-11-01T00:00:00Z' }), occurrence('o-paid', '2026-10-15', { payment: { status: 'paid', paid_amount: eur('1250.50'), outstanding_amount: eur('0.00') } })], next_cursor: null }),
+    'GET /api/v1/occurrences/o-near': ok(occurrence('o-near', '2026-11-15')),
+  })
+
+  it('Paid a commitment…: the commitment, then its due dates from the nearest, then one save', async () => {
+    const user = userEvent.setup()
+    start('/transactions/t1', { ...routes(tx('t1')), 'POST /api/v1/payment-matches': ok({ id: 'm1', occurrence_id: 'o-near', state: 'confirmed', counts_as_evidence: true }, 201) })
+    await user.click(await screen.findByRole('button', { name: 'Paid a commitment…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Which commitment did it pay?' })
+    await user.type(await within(dialog).findByRole('combobox', { name: 'Find a commitment' }), 'rent')
+    await user.keyboard('{Enter}')
+    const dates = within(await within(dialog).findByRole('list', { name: 'Due dates' })).getAllByRole('listitem')
+    expect(dates.map((d) => d.textContent!.slice(0, 10))).toEqual(['2026-11-20', '2026-11-15', '2026-10-15', '2026-09-15'])
+    expect(dates[0]).toHaveTextContent('This due date was cancelled.')
+    expect(dates[2]).toHaveTextContent('It is paid already.')
+    expect(within(dates[0]!).queryByRole('button')).toBeNull()
+    await user.click(within(dates[1]!).getByRole('button'))
+    await user.click(await within(dialog).findByRole('button', { name: 'Match this payment' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ transaction_id: 't1', occurrence_id: 'o-near', amount: eur('1250.50') }))
+  })
+
+  it('is not offered for a pending payment, money in, one that pays something, or without the grant', async () => {
+    const shown = async (t: BankTransaction, grants?: string[]) => {
+      const { unmount } = start('/transactions/t1', routes(t), grants)
+      const panel = await screen.findByTestId('transaction-panel')
+      await within(panel).findByText('What the bank reported')
+      const there = within(panel).queryByRole('button', { name: /^Paid a(nother)? commitment…$/ })
+      unmount()
+      return !!there
+    }
+    expect(await shown(tx('t1'))).toBe(true)
+    expect(await shown(tx('t1', { booking_status: 'pending', countable: false }))).toBe(false)
+    expect(await shown(tx('t1', { amount: eur('12.00') }))).toBe(false)
+    expect(await shown(tx('t1', { match_state: 'confirmed', matches: [{ id: 'm1', occurrence_id: 'o9', state: 'confirmed', amount: eur('1250.50') }] }))).toBe(false)
+    expect(await shown(tx('t1'), ALL_GRANTS.filter((g) => g !== 'commitments:write'))).toBe(false)
+  })
+})
+
 describe('merchant filter', () => {
   // A merchant record's "Open in Transactions" (ADR-0105): merchant_id in the address, a chip that names the merchant and clears it.
   const M = merchant('K00', 'Lidl')

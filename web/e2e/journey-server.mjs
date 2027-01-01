@@ -121,6 +121,17 @@ const homeBank = (d) => {
     ] },
   ]
 }
+// Choosing a payment by hand (e2e/choose-payment.spec.ts): a video service paid too far from its due date to be matched by
+// Ledger itself, the two hosting payments, an insurance that got dearer and was paid three weeks late, a pending payment, and enough shopping around
+// them that the list has a second page.
+const chooseTransactions = () => [
+  ...mainTransactions(d),
+  booked('choose-video', d.day(19), '12.99', 'Cinelo', 'VIDEO SERVICE ' + d.prevMonth),
+  booked('choose-insurance', d.day(26), '54.50', 'Northlease', 'POLICY 2210'),
+  booked('choose-pending', d.day(15), '22.40', 'Corner Grocer', 'CARD PURCHASE', { status: 'PDNG' }),
+  ...Array.from({ length: 44 }, (_, i) => booked('choose-shop-' + i, d.day((i % 28) + 1), (i % 3 ? 2 + (i % 6) : 71 + i) + '.' + (35 + i), ['Greenbasket', 'Noodle Yard', 'City Tram', 'Cornerfield'][i % 4], 'CARD PURCHASE ' + (100 + i))),
+]
+
 // The income scenario (e2e/income.spec.ts): a monthly payer Ledger can offer as income, a salary that came today, and one
 // that came in two parts, and one paid in two parts every month.
 const incomeTransactions = () => {
@@ -233,7 +244,7 @@ const bank = createServer((req, res) => {
         return json(res, 200, { balances: [{ name: 'Closing booked', balance_amount: amount, balance_type: 'CLBD', reference_date: process.env.JOURNEY_BALANCE_DATE || (scenario === 'income' ? incomeDates().today : d.day(1)) }] })
       }
       // One page, then done: the first request has no continuation key.
-      const list = scenario === 'home' ? (homeAccount(am[1])?.transactions ?? []) : scenario === 'spending' ? spendingTransactions(new Date()) : scenario === 'income' ? incomeTransactions() : transactions
+      const list = scenario === 'home' ? (homeAccount(am[1])?.transactions ?? []) : scenario === 'spending' ? spendingTransactions(new Date()) : scenario === 'income' ? incomeTransactions() : scenario === 'choose' ? chooseTransactions() : transactions
       return json(res, 200, { transactions: url.searchParams.get('continuation_key') ? [] : list, continuation_key: null })
     }
     return fail(res, 404, 'WRONG_REQUEST_PARAMETERS')

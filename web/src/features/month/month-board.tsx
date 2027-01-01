@@ -40,7 +40,7 @@ export const OFFLINE_NOTE_ID = 'record-offline-note'
 export const STALE_AFTER_MS = 5 * 60 * 1000
 
 /** What a row's button or ⋯ menu asks the page to open (a Sheet beside the row) or do. */
-export type RowAction = 'record' | 'plan' | 'mark-paid' | 'undo-override' | 'organise' | 'details'
+export type RowAction = 'record' | 'plan' | 'mark-paid' | 'undo-override' | 'organise' | 'details' | 'choose'
 
 export interface MonthBoardProps {
   month: string
@@ -63,6 +63,8 @@ export interface MonthBoardProps {
    * Unset counts as allowed only where no grants are known (component tests); the page always passes it.
    */
   canWriteCommitments?: boolean
+  /** Whether the session may also list bank transactions (connections:read): the ⋯ menu then offers "Choose the payment…". */
+  canChoosePayment?: boolean
   /** Whether the session may read organisation (organisation:read): the ⋯ menu then offers Organise. */
   canOrganise?: boolean
   /** True while the browser reports no network: nothing can be saved then, so every action is off. */
@@ -830,6 +832,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
   // Saving actions need commitments:write (payments.go); a read-only session is not offered them at all.
   const canWrite = p.canWriteCommitments ?? true
   const canRecord = canWrite && !settled
+  const canChoose = canRecord && !!p.canChoosePayment
   const canPlan = canWrite && canPlanLater(i)
   const canMarkPaid = canWrite && !settled && pay.evidence_count > 0 && !pay.override?.applied
   const canUndoOverride = canWrite && !!pay.override
@@ -928,6 +931,11 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
               {canRecord && (
                 <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('record', i, trigger())}>
                   Record payment
+                </DropdownMenu.Item>
+              )}
+              {canChoose && (
+                <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('choose', i, trigger())}>
+                  Choose the payment…
                 </DropdownMenu.Item>
               )}
               {canPlan && (
