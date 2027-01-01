@@ -1,0 +1,110 @@
+# ADR-0128: A person can confirm a payment that is still pending at the bank
+
+Status: Accepted in substance (operator, 2027-01-01, C-PENDING-1 to 3); the points marked *reading* are this ADR's.
+Amends decision D8 for people, [ADR-0035](0035-payment-matches-and-corrections.md) points 2, 3, 6 and 7,
+[ADR-0020](0020-bank-import-engine.md) point 13, [ADR-0044](0044-outlook.md) and
+[ADR-0127](0127-estimate-and-outlook-from-salary-to-salary.md).
+
+## Context
+
+A card payment or a transfer is often pending for days. Until now nobody could say that it pays a commitment, so the
+commitment stayed due or overdue although the person had paid it. The operator decided:
+
+- **C-PENDING-1**: a person can confirm a pending transaction; automation never does. The occurrence reads as paid, always
+  with "pending at the bank" beside it, and is not overdue.
+- **C-PENDING-2**: it becomes an ordinary paid one when the bank books it, also as a new row. When the amount changed or the
+  bank dropped the transaction, Ledger asks; a dropped one is due again.
+- **C-PENDING-3**: no money is counted twice or forgotten.
+
+## Decision
+
+1. **No new state.** A match on a pending transaction is `confirmed`. Whether it is pending is read from the transaction's
+   booking status each time. A confirmed match is payment evidence while its transaction is still reported, not superseded,
+   and **booked or pending**. "Countable" keeps its meaning (booked, reported, not superseded: money moved) and stays the
+   rule of everything that adds up bank transactions.
+2. **Who.** A user or a token (session, API, MCP). The store refuses a system or anonymous actor with `ErrNotCountable`
+   as before, and so does the database: the confirm triggers accept a pending transaction only with a deciding user or
+   token. Matching rules, the engine and models still only suggest. All other checks are those of a booked one: outgoing,
+   same currency, allocations within the transaction's amount, no overpayment unless `allow_overpayment`.
+3. **What the bank did last is recorded** in `payment_matches.bank_state` (migration 0055), because the import must know which
+   confirmations still wait for it, and because a changed amount cannot be read from the transaction afterwards:
+   null (ordinary), `pending`, `dropped` or `amount_changed`. It never decides whether a match is evidence; point 1 does.
+4. **What the import does**, in the write transaction that changes the transactions, for every confirmed match that is
+   `pending` or `dropped`:
+
+   | The bank | The match | The occurrence |
+   | --- | --- | --- |
+   | books the same row | ordinary; history `booked` | paid |
+   | books a new row with the same amount (`superseded_by`) | moves to the booked row, same allocation; `booked` | paid |
+   | books a new row with another amount | moves to it, `amount_changed`, needs review; `booking_changed` | paid as far as the booked amount reaches |
+   | stops reporting it, or cancels it | stays, does not count, `dropped`, needs review; `dropped` | due again |
+   | reports it again | counts again; `returned`, or `booked` | paid |
+
+   Each is a history entry and an audit entry by the system, and raises the match's and the occurrence's version.
+   - **A changed amount keeps the match counting** *(reading)*. The booked money has left the account; if the occurrence were
+     due again meanwhile, the same payment would be taken off twice. The allocation stays as the person set it and is
+     lowered only when the booked row cannot hold it; the rest is then outstanding. Several allocations are filled in the
+     order of their due dates.
+   - **What cannot move stays** on the old row and is `dropped`: nothing of the booked amount is left for it, the booked row is
+     in another currency or is not outgoing, or it already pays the same occurrence.
+   - An open suggestion for the booked row and the same occurrence is closed by the system; the confirmation takes its place.
+   - Without an entry reference the bank's booked row is not linked (ADR-0020 point 6: a guess). The confirmation is then
+     `dropped` and the booked row is a new payment. See point 5.
+5. **What the person does then.**
+   - *Amount changed*: confirm again (accepts it as booked), correct the allocation, or unmatch.
+   - *Dropped*: unmatch, or confirm the payment that took its place. The engine may suggest one for such an occurrence, but
+     never confirms it. When a person confirms another payment and it would overpay only because of the dropped one, the
+     dropped match is unmatched in the same write, as that person. A dropped match that replaces a manual record is left
+     alone: ADR-0049 X5e applies.
+6. **Undo and corrections.** Unconfirm works as for a booked one while the bank has not acted; what the bank did is a later
+   change, so it closes the window and unmatch remains. Correct works while it is pending. A replaced manual record counts
+   again while the match is dropped (ADR-0049 point A) and stays replaced when the match moves. Two candidates behave as two
+   booked ones: confirming the second would overpay and is refused.
+7. **Which balance, and when to take the payment off** (C-PENDING-3). The outlook and the estimate use, per account and
+   currency, the booked balance, else the expected one, else the available one (`outlook.BalancePreference`).
+   - A **booked** balance never contains a pending payment: take it off.
+   - An **expected** balance is the booked one plus pending items. It contains the payment only if the payment was stored by
+     the time the balance was obtained and is dated on or before the balance's date. Otherwise take it off.
+   - An **available** balance may or may not: take it off. In doubt the lower figure (ADR-0127 point 3).
+
+   What is taken off is the confirmed allocation, which is what left "still due". It is read from the accounts, not from
+   the window's occurrences, so a payment for a later month or outside a bucket is taken off too. An account whose balance
+   is not counted takes nothing off, as for a booked payment. It is a figure of its own, `pending_payments`; the bank's
+   balance is shown as reported.
+   - Outlook: `balance_less_still_due` = balance - still due - pending payments.
+   - Estimate: start = balance + booked in - booked out - recorded by hand - pending payments.
+   - When it is booked, it leaves `pending_payments`. The estimate then takes it off as booked after the balance's date, until
+     the balance has it; the outlook names it under `payments_after_balance`, as every booked payment.
+8. **Every reader.**
+
+   | Reader | A confirmed pending payment |
+   | --- | --- |
+   | Month view, occurrence, totals, next due | paid; `pending_amount` and `pending_evidence_count` say how much is pending, `paid_pending` in the totals |
+   | Overdue, attention, unmatched-overdue alert | not overdue; a dropped or changed one is in "needs review" |
+   | Alert "amount changed" | left out until booked: the amount may still change |
+   | Contracts | in paid so far; `paid_pending` says how much |
+   | Spending, budgets, cash flow, expected income, merchants, Money in and out | unchanged: they add up booked transactions only |
+   | Matching engine, sorting, proposals | the occurrence and the transaction are taken, as with any confirmed match |
+   | Purge of a disconnected bank | keeps counting as before and stays marked pending for good, as nobody will book it; "unpaid" can be set by hand |
+   | CLI, MCP | the API's fields; the tools say what pending means |
+   | Pulse | no event is published for payments, so none changes |
+
+9. **API.** Additive: `pending` and `review_reason` on a match, `pending` on a piece of evidence, the amounts above.
+   `transaction_not_countable` stays for transactions that are cancelled, no longer reported or superseded.
+
+## Why
+
+- A state of its own would have to be handled by every reader and could disagree with the bank's status.
+- Moving the match, instead of following `superseded_by` when reading, keeps every allocation check on one transaction and
+  leaves the booked row visibly assigned.
+- Rejected: returning a changed amount to a suggestion (automation would undo a person's decision, D33, and the payment
+  would count twice meanwhile); placing pending payments on future days of the estimate (the bank gives no reliable date).
+
+## Consequences
+
+- Existing matches are all on booked rows, have no `bank_state` and behave as before.
+- A bank that gives no entry reference makes the person confirm twice: once pending, once booked. Until the second answer
+  the payment is both in the balance and still due, so the outlook is too low, never too high.
+- While a bank is disconnected or an account is no longer reported, nobody books or drops its payments: they stay paid and
+  pending, and visibly so.
+- Where an available balance already contains the payment it is taken off twice. The figure is too low by it and is named.
