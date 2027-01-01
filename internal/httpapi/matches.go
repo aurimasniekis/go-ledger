@@ -35,7 +35,7 @@ const PaymentMatchesPath = APIPrefix + "/payment-matches"
 // Error codes of payment matches (ADR-0035). All are 409 conflicts with the
 // stored data.
 const (
-	CodeTransactionNotCountable Code = "transaction_not_countable"  // the transaction is pending, no longer reported or superseded: it can only be suggested
+	CodeTransactionNotCountable Code = "transaction_not_countable"  // the transaction is no longer reported, superseded, or neither booked nor pending
 	CodeTransactionNotDebit     Code = "transaction_not_debit"      // an incoming transaction cannot pay an occurrence
 	CodeOverAllocated           Code = "transaction_over_allocated" // confirmed allocations would exceed the transaction's amount
 	CodeOverpaid                Code = "occurrence_overpaid"        // the occurrence would be paid past its amount without allow_overpayment
@@ -122,20 +122,28 @@ type matchEventJSON struct {
 type paymentMatchJSON struct {
 	// BankTextRedacted is true when the caller lacks banking:read and the
 	// transaction's description and counterparty are null.
-	BankTextRedacted bool                 `json:"bank_text_redacted"`
-	ID               string               `json:"id"`
-	OccurrenceID     string               `json:"occurrence_id"`
-	TransactionID    *string              `json:"transaction_id"`
-	Amount           money.Money          `json:"amount"`
-	Origin           matches.Origin       `json:"origin"`
-	State            matches.State        `json:"state"`
-	CountsAsEvidence bool                 `json:"counts_as_evidence"`
-	NeedsReview      bool                 `json:"needs_review"`
-	CreatedBy        deciderJSON          `json:"created_by"`
-	DecidedBy        *deciderJSON         `json:"decided_by"`
-	DecidedAt        *time.Time           `json:"decided_at"`
-	Reason           *string              `json:"reason"`
-	Transaction      *bankTransactionJSON `json:"transaction"`
+	BankTextRedacted bool           `json:"bank_text_redacted"`
+	ID               string         `json:"id"`
+	OccurrenceID     string         `json:"occurrence_id"`
+	TransactionID    *string        `json:"transaction_id"`
+	Amount           money.Money    `json:"amount"`
+	Origin           matches.Origin `json:"origin"`
+	State            matches.State  `json:"state"`
+	CountsAsEvidence bool           `json:"counts_as_evidence"`
+	// Pending is true while the match counts and the bank has not booked the
+	// payment yet (ADR-0128).
+	Pending     bool `json:"pending"`
+	NeedsReview bool `json:"needs_review"`
+	// ReviewReason says why it needs review, null when it does not.
+	// SuggestedInstead are the occurrence's open suggestions, when the bank
+	// dropped the payment this match was confirmed on.
+	ReviewReason     *matches.ReviewReason `json:"review_reason"`
+	SuggestedInstead []string              `json:"suggested_instead"`
+	CreatedBy        deciderJSON           `json:"created_by"`
+	DecidedBy        *deciderJSON          `json:"decided_by"`
+	DecidedAt        *time.Time            `json:"decided_at"`
+	Reason           *string               `json:"reason"`
+	Transaction      *bankTransactionJSON  `json:"transaction"`
 	// PurgedEvidence is the evidence snapshot of a match whose bank
 	// transaction was purged (ADR-0082); transaction_id and transaction are
 	// then null. Null otherwise.
@@ -178,6 +186,9 @@ type purgedEvidenceJSON struct {
 	Provider    string        `json:"provider"`
 	Counted     bool          `json:"counted"`
 	PurgedAt    time.Time     `json:"purged_at"`
+	// WhilePending is true when the bank had not booked the payment at the
+	// purge: nobody will any more (ADR-0128).
+	WhilePending bool `json:"purged_while_pending"`
 }
 
 func datePtr(d calendar.Date) *calendar.Date {
@@ -219,14 +230,17 @@ func (v matchViewer) undo(m matches.Match) (matches.UndoKind, []matchRefJSON) {
 func toPaymentMatchJSON(m matches.Match, by matchViewer) paymentMatchJSON {
 	bankText := by.bankText
 	out := paymentMatchJSON{BankTextRedacted: !bankText, ID: m.ID, OccurrenceID: m.OccurrenceID, Amount: m.Amount, Origin: m.Origin, State: m.State,
-		CountsAsEvidence: m.CountsAsEvidence(), NeedsReview: m.NeedsReview(),
+		CountsAsEvidence: m.CountsAsEvidence(), Pending: m.Pending(), NeedsReview: m.NeedsReview(), SuggestedInstead: append([]string{}, m.SuggestedInstead...),
 		CreatedBy: toDeciderJSON(m.CreatedBy), DecidedAt: m.DecidedAt, Reason: m.Reason,
 		History: make([]matchEventJSON, len(m.History)), Version: m.Version, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
 	if p := m.Purged; p != nil {
-		out.PurgedEvidence = &purgedEvidenceJSON{Amount: p.Amount, BookingDate: p.BookingDate, Provider: p.Provider, Counted: p.Counted, PurgedAt: p.PurgedAt}
+		out.PurgedEvidence = &purgedEvidenceJSON{Amount: p.Amount, BookingDate: p.BookingDate, Provider: p.Provider, Counted: p.Counted, PurgedAt: p.PurgedAt, WhilePending: p.Pending}
 	} else {
 		id := string(m.TransactionID)
 		out.TransactionID, out.Transaction = &id, toMatchedTransactionJSON(m.Transaction, bankText)
+	}
+	if r := m.ReviewReason(); r != "" {
+		out.ReviewReason = &r
 	}
 	out.Undo, out.UndoMatches = by.undo(m)
 	if m.DecidedBy != nil {

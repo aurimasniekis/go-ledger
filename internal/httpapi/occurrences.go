@@ -83,14 +83,16 @@ const OccurrencesSummaryPath = OccurrencesPath + "/summary"
 // monthTotalsJSON is the exact totals of one currency. Every figure is a Money
 // in that currency; nothing is summed across currencies.
 type monthTotalsJSON struct {
-	Currency        money.Currency `json:"currency"`
-	Due             money.Money    `json:"due"`
-	Paid            money.Money    `json:"paid"`
-	Outstanding     money.Money    `json:"outstanding"`
-	Overdue         money.Money    `json:"overdue"`
-	Overpaid        money.Money    `json:"overpaid"`
-	OccurrenceCount int            `json:"occurrence_count"`
-	OverdueCount    int            `json:"overdue_count"`
+	Currency money.Currency `json:"currency"`
+	Due      money.Money    `json:"due"`
+	Paid     money.Money    `json:"paid"`
+	// PaidPending is the part of Paid still pending at the bank (ADR-0128).
+	PaidPending     money.Money `json:"paid_pending"`
+	Outstanding     money.Money `json:"outstanding"`
+	Overdue         money.Money `json:"overdue"`
+	Overpaid        money.Money `json:"overpaid"`
+	OccurrenceCount int         `json:"occurrence_count"`
+	OverdueCount    int         `json:"overdue_count"`
 	// Upcoming is the part of Outstanding still due and not overdue (due
 	// today or later); UpcomingCount counts those occurrences (ADR-0096).
 	Upcoming             money.Money `json:"upcoming"`
@@ -211,7 +213,12 @@ type paymentEvidenceJSON struct {
 	Amount  money.Money           `json:"amount"`
 	Date    calendar.Date         `json:"date"`
 	Counted bool                  `json:"counted"`
-	Bank    *evidenceBankJSON     `json:"bank"`
+	// Pending is true while the bank has not booked the payment a person
+	// confirmed; PurgedWhilePending when its bank data was purged before it
+	// did, so nobody will (ADR-0128).
+	Pending            bool              `json:"pending"`
+	PurgedWhilePending bool              `json:"purged_while_pending"`
+	Bank               *evidenceBankJSON `json:"bank"`
 }
 
 // evidenceBankJSON is the bank fact behind a bank match, unchanged by any
@@ -237,7 +244,7 @@ type monthPaidJSON struct {
 }
 
 func toPaymentEvidenceJSON(e payments.Evidence, cur money.Currency, bankText bool) paymentEvidenceJSON {
-	out := paymentEvidenceJSON{Kind: e.Kind, ID: e.ID, Amount: e.Amount, Date: e.Date, Counted: e.Amount.Currency() == cur}
+	out := paymentEvidenceJSON{Kind: e.Kind, ID: e.ID, Amount: e.Amount, Date: e.Date, Counted: e.Amount.Currency() == cur, Pending: e.Pending, PurgedWhilePending: e.PurgedPending}
 	if e.Kind != payments.EvidenceBankTransaction {
 		return out
 	}
@@ -263,6 +270,26 @@ func toPaymentEvidenceJSON(e payments.Evidence, cur money.Currency, bankText boo
 	b.BankTextRedacted = b.Description == nil
 	out.Bank = b
 	return out
+}
+
+func toSummaryItemJSON(r monthview.Row, asOf calendar.Date, bankText bool) monthSummaryItemJSON {
+	it := monthSummaryItemJSON{monthItemJSON: monthItemJSON{occurrenceJSON: toOccurrenceJSON(r.Occurrence, r.State), CommitmentName: r.CommitmentName},
+		Evidence: make([]paymentEvidenceJSON, len(r.Evidence))}
+	if r.CommitmentKind != "" {
+		k := r.CommitmentKind
+		it.CommitmentKind = &k
+	}
+	if r.Deferral != nil {
+		d := toDeferralPlanJSON(*r.Deferral, r.Occurrence.DueDate, r.State, asOf)
+		it.Deferral = &d
+	}
+	for i, e := range r.Evidence {
+		it.Evidence[i] = toPaymentEvidenceJSON(e, r.Occurrence.Amount.Currency(), bankText)
+	}
+	if p := r.Paid; p != nil {
+		it.Paid = &monthPaidJSON{Date: p.Date, Kind: p.Evidence.Kind, EvidenceID: p.Evidence.ID, ByOverride: p.ByOverride}
+	}
+	return it
 }
 
 type monthSummaryJSON struct {
@@ -323,25 +350,7 @@ var bankNote = map[bankconnect.ReadingState]string{
 // grant) the bank descriptions of the evidence are null.
 func toMonthSummaryJSON(s monthview.Summary, now time.Time, bank monthBankJSON, bankText bool) monthSummaryJSON {
 	out := monthSummaryJSON{Month: s.Month, AsOf: s.AsOf, Items: make([]monthSummaryItemJSON, len(s.Rows)), CarriedIn: make([]monthSummaryItemJSON, len(s.CarriedIn)), Totals: make([]monthTotalsJSON, len(s.Totals))}
-	item := func(r monthview.Row) monthSummaryItemJSON {
-		it := monthSummaryItemJSON{monthItemJSON: monthItemJSON{occurrenceJSON: toOccurrenceJSON(r.Occurrence, r.State), CommitmentName: r.CommitmentName},
-			Evidence: make([]paymentEvidenceJSON, len(r.Evidence))}
-		if r.CommitmentKind != "" {
-			k := r.CommitmentKind
-			it.CommitmentKind = &k
-		}
-		if r.Deferral != nil {
-			d := toDeferralPlanJSON(*r.Deferral, r.Occurrence.DueDate, r.State, s.AsOf)
-			it.Deferral = &d
-		}
-		for i, e := range r.Evidence {
-			it.Evidence[i] = toPaymentEvidenceJSON(e, r.Occurrence.Amount.Currency(), bankText)
-		}
-		if p := r.Paid; p != nil {
-			it.Paid = &monthPaidJSON{Date: p.Date, Kind: p.Evidence.Kind, EvidenceID: p.Evidence.ID, ByOverride: p.ByOverride}
-		}
-		return it
-	}
+	item := func(r monthview.Row) monthSummaryItemJSON { return toSummaryItemJSON(r, s.AsOf, bankText) }
 	for i, r := range s.Rows {
 		out.Items[i] = item(r)
 	}
@@ -349,7 +358,7 @@ func toMonthSummaryJSON(s monthview.Summary, now time.Time, bank monthBankJSON, 
 		out.CarriedIn[i] = item(r)
 	}
 	for i, t := range s.Totals {
-		out.Totals[i] = monthTotalsJSON{Currency: t.Currency, Due: t.Due, Paid: t.Paid, Outstanding: t.Outstanding, Overdue: t.Overdue, Overpaid: t.Overpaid,
+		out.Totals[i] = monthTotalsJSON{Currency: t.Currency, Due: t.Due, Paid: t.Paid, PaidPending: t.PaidPending, Outstanding: t.Outstanding, Overdue: t.Overdue, Overpaid: t.Overpaid,
 			Upcoming: t.Upcoming, UpcomingCount: t.UpcomingCount, OccurrenceCount: t.Occurrences, OverdueCount: t.OverdueCount, UnconvertedEvidenceN: t.Unconverted,
 			Planned: t.Planned, DeferredOut: t.DeferredOut, CarriedIn: t.CarriedIn, Adjustments: t.Adjustments}
 	}
@@ -559,6 +568,7 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 		}
 		WriteJSON(w, http.StatusOK, res)
 	}))
+	registerCommitmentHistory(s, st, pay, cs, plans, todayFn, grace)
 	s.HandleAPI("GET "+OccurrencesPath+"/{id}", Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		o, err := st.Get(r.Context(), r.PathValue("id"))
 		if err != nil {

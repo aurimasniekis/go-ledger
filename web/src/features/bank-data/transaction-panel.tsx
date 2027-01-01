@@ -8,6 +8,7 @@ import { CorrectionChip } from '@/components/chips'
 import { Amount, DateText, InstantText, TextWithAmounts } from '@/components/formatted'
 import { CategoryChip, LabelChip, MerchantMark, NamedIcon } from '@/components/marks'
 import { Money } from '@/components/money'
+import { PendingAtBank } from '@/components/pending-at-bank'
 import { Mono } from '@/components/mono'
 import { RelativeTime } from '@/components/relative-time'
 import { FailedState } from '@/components/state-panels'
@@ -23,9 +24,12 @@ import { mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { toneOf } from '@/lib/tones'
 import { cn } from '@/lib/utils'
 import { cashFlowPrefix } from '@/features/cash-flow/api'
-import { matchAction, matchQuery, refreshMatches, useCommitmentName, useOccurrence } from '@/features/matches/api'
+import { matchAction, matchQuery, refreshMatches, useCommitmentName, useMatchAgain, useOccurrence } from '@/features/matches/api'
+import { paymentOf, whyNot } from '@/features/matches/choose'
+import { ChooseButton } from '@/features/matches/choose-sheet'
 import { plainReason } from '@/features/matches/explain'
-import { REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from '@/features/matches/undo'
+import { reviewText } from '@/features/matches/match-card'
+import { AFTER_ALL, REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from '@/features/matches/undo'
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
 import { bankDataKey, deleteTransferMark, putTransferMark, readTransferMark, restoreTransferMark, transferMarkKey, useMerchantHistory, useTransaction, useTransferMark } from './api'
 import { accountTitle } from './accounts-page'
@@ -261,12 +265,15 @@ function useMatchSubject(link: TransactionMatchLink) {
   }
 }
 
+/** Whether the person can say what this payment paid. */
+const canAssign = (t: BankTransaction) => !t.matches_redacted && !!t.matches && !whyNot(paymentOf(t), t.matches)
+
 /** The commitment it paid comes first, then what is still asked; what was turned down or taken back is folded away. */
-function MatchList({ matches, canWrite }: { matches: TransactionMatchLink[]; canWrite: boolean }) {
+function MatchList({ t, matches, canWrite }: { t: BankTransaction; matches: TransactionMatchLink[]; canWrite: boolean }) {
   const ended = (m: TransactionMatchLink) => m.state === 'rejected' || m.state === 'reversed'
   const live = matches.filter((m) => !ended(m)).sort((a, b) => Number(b.state === 'confirmed') - Number(a.state === 'confirmed'))
   const past = matches.filter(ended)
-  const block = (m: TransactionMatchLink) => <MatchBlock key={m.id} link={m} canWrite={canWrite} />
+  const block = (m: TransactionMatchLink) => <MatchBlock key={m.id} t={t} link={m} canWrite={canWrite} again={canAssign(t) && !matches.some((x) => x.occurrence_id === m.occurrence_id && !ended(x))} />
   // With nothing else to show, the ended ones stand open: folding them would leave an empty box.
   if (live.length === 0) return <>{past.map(block)}</>
   return (
@@ -288,7 +295,7 @@ function MatchList({ matches, canWrite }: { matches: TransactionMatchLink[]; can
  * One payment match of the transaction: the commitment, its due date and the allocated amount, the engine's reason in
  * plain words (a description similarity is a hint, never proof) and, for a suggestion, Confirm and Reject.
  */
-function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: boolean }) {
+function MatchBlock({ t, link, canWrite, again }: { t: BankTransaction; link: TransactionMatchLink; canWrite: boolean; /** Nothing stands for this pair now, so it can be matched by hand. */ again: boolean }) {
   const qc = useQueryClient()
   const toast = useToast()
   const online = useOnline()
@@ -309,7 +316,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
       const name = subject.name ?? 'the commitment'
       toast({
         title: action === 'confirm' ? 'Payment confirmed for ' + name : 'Rejected: ' + name,
-        description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It will not be suggested again.',
+        description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It will not be suggested again.' + (paymentOf(t).unusable ? '' : ' ' + AFTER_ALL),
         undoNote: action === 'reject' ? REJECT_UNDO_ELSEWHERE : undefined,
         undoEnds: undoEnds(saved),
         undo: canUndo(saved)
@@ -336,6 +343,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
       setBusy(null)
     }
   }
+  const afterAll = useMatchAgain({ occurrence_id: link.occurrence_id, transaction_id: t.id }, canWrite && again && link.state === 'rejected' && !!full.data && !canUndo(full.data))
   return (
     <div className="space-y-2" data-testid="match-block" data-state={link.state}>
       {/* A size container: the amount is fitted to this block, not to a wider ancestor. */}
@@ -354,6 +362,8 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
           together, the lines share their ends, which keeps Confirm and Reject above the fold on a laptop (1440x900). */}
       <p className="text-small">
         <span className="font-medium">{matchStateLabel(link.state)}</span>
+        {full.data?.pending && !full.data.needs_review && <> · <PendingAtBank /></>}
+        {full.data?.needs_review && <span className="font-medium text-status-error"> · needs review: {reviewText(full.data).text}</span>}
         {full.data && reason.lines.length > 0 && <span className="text-muted-foreground"> · {reason.lines.map((l) => l.text).join(' ')}</span>}
         {full.data && reason.verbatim && <span className="text-muted-foreground"> · {reason.verbatim}</span>}
         {suggested && (
@@ -364,6 +374,9 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
           </span>
         )}
       </p>
+      {suggested && t.booking_status === 'pending' && (
+        <p className="text-small text-muted-foreground">The bank has not booked it yet. Confirm it and it counts as paid, marked as pending at the bank.</p>
+      )}
       {suggested && canWrite && (
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={!online || !full.data || !!busy} onClick={() => void act('confirm')}>
@@ -380,6 +393,11 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
           {error}
         </p>
       )}
+      {/* Once Undo is over, the way back is a new match (C-HAND-2). */}
+      <ChooseButton when={afterAll.offer} start={{ occurrenceId: link.occurrence_id, payment: paymentOf(t) }} offline={!online}>
+        Match it after all…
+      </ChooseButton>
+      {afterAll.instead && <p data-testid="again" className="text-small text-muted-foreground">{afterAll.instead}</p>}
       <p className="flex flex-wrap gap-x-4 text-small">
         <Link
           to="/matches"
@@ -611,7 +629,10 @@ export function TransactionPanel({
               Commitment
             </SectionTitle>
             <div className="space-y-4 rounded-xl border border-dashed border-status-upcoming p-3">
-              <MatchList matches={t.matches} canWrite={holds(grants, 'commitments:write')} />
+              <MatchList t={t} matches={t.matches} canWrite={holds(grants, 'commitments:write')} />
+              <ChooseButton link when={canAssign(t) && holds(grants, 'commitments:write')} start={{ payment: paymentOf(t) }} offline={!online} className="-ml-3">
+                Paid another commitment…
+              </ChooseButton>
             </div>
           </section>
         )}
@@ -687,6 +708,9 @@ export function TransactionPanel({
             {t.matches?.length === 0 && !t.matches_redacted && (
               <Line term="Commitment">
                 <span className="text-small text-muted-foreground">Paid none of yours</span>
+                <ChooseButton when={canAssign(t) && holds(grants, 'commitments:write')} start={{ payment: paymentOf(t) }} offline={!online}>
+                  Paid a commitment…
+                </ChooseButton>
               </Line>
             )}
             {readsMerchant && <MerchantSourceLine t={t} canWrite={canMerchant} />}

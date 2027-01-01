@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ApiError } from '@/lib/api'
@@ -93,7 +94,8 @@ async function run(seed: number, repeats: boolean, givingUp = false) {
     return <CommitmentForm mode="edit" commitment={c} onSave={(v, on) => new Promise<Commitment>((resolve, reject) => (pending = { shown: atSave, v, on: on!, resolve, reject }))} onCancel={() => {}} />
   }
   let atSave: Save['shown']
-  render(<InRouter><Host /></InRouter>)
+  // The preview of a change is not what these sequences are about: its question never leaves (no fetch answers it).
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { enabled: false } } })}><InRouter><Host /></InRouter></QueryClientProvider>)
   const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement
   const amount = input('Amount per due date')
   const currency = input('Currency')

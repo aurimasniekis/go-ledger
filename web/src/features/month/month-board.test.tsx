@@ -114,6 +114,24 @@ describe('MonthBoard offline', () => {
     expect(screen.queryByRole('menuitem', { name: 'Plan a later date' })).toBeNull()
   })
 
+  it('offers Choose the payment while something is due, and not for a paid one or without the grants', async () => {
+    const onAction = vi.fn()
+    const data = summary([item('u', { commitment_name: 'Water' }), item('p', { commitment_name: 'Gym', payment: payment({ status: 'paid', derived_status: 'paid', evidence_count: 1 }) })])
+    const { view } = board({ data, canChoosePayment: true, onAction })
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Gym/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Choose the payment…' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Water/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Choose the payment…' }))
+    expect(onAction.mock.calls[0]!.slice(0, 2)).toEqual(['choose', expect.objectContaining({ id: 'u' })])
+    view.unmount()
+    board({ data, canChoosePayment: false })
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Water/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Choose the payment…' })).toBeNull()
+  })
+
   it('disables the menu actions that save while offline', async () => {
     board({ data: summary([item('a', { payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1 }) })]), offline: true })
     await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent a/ }))
@@ -323,6 +341,26 @@ describe('MonthBoard provenance and pointers', () => {
     expect(row('Gym').querySelector('[data-provenance="override"]')).toHaveTextContent('Set by you')
     expect(row('Gym')).toHaveTextContent('marked paid: cash')
     expect(row('Water').querySelector('[data-provenance]')).toBeNull()
+  })
+
+  it('says "pending at the bank" beside Paid, all of it for a screen reader, and only for a payment that is pending', () => {
+    board({ data: summary([item('a', { commitment_name: 'Gym', payment: payment({ status: 'paid', derived_status: 'paid', timing: null, pending_evidence_count: 1 }) }), item('b', { commitment_name: 'Rent', payment: payment({ status: 'paid', derived_status: 'paid', timing: null }) })]) })
+    expect(within(row('Gym')).getByTestId('pending-at-bank')).toHaveTextContent('pending at the bank')
+    expect(within(row('Gym')).getByText('Paid')).toBeInTheDocument()
+    expect(within(row('Rent')).queryByTestId('pending-at-bank')).not.toBeInTheDocument()
+  })
+
+  it('points an overdue row a change of schedule left over to the commitment, or says from when it can go', () => {
+    const late = payment({ status: 'overdue', derived_status: 'overdue', timing: 'overdue' })
+    const a = item('a', { commitment_name: 'Gym', payment: late })
+    const b = item('b', { commitment_name: 'Rent', payment: late })
+    board({
+      data: summary([a, b, item('c', { commitment_name: 'Water', payment: late })]),
+      leftOver: new Map([['a', { ...a, left_over: true, left_over_from: null }], ['b', { ...b, left_over: false, left_over_from: '2026-12-01' }]]),
+    })
+    expect(within(row('Gym')).getByTestId('left-over-pointer')).toHaveTextContent('Not owed any more? Remove it on its page.')
+    expect(within(row('Rent')).getByTestId('left-over-pointer')).toHaveTextContent('Not in the new schedule, which applies from 2026-12-01. It can be removed from then.')
+    expect(within(row('Water')).queryByTestId('left-over-pointer')).not.toBeInTheDocument()
   })
 
   it('points an unpaid row with a waiting suggestion to that occurrence on /matches, naming the bank transaction, and never a paid row', () => {

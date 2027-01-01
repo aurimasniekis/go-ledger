@@ -677,7 +677,11 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		t.Fatalf("no sample objects: %s", resultText(created))
 	}
 	httpReq := map[string]func() (string, string, string){
-		"list_commitments":      func() (string, string, string) { return "GET", "/commitments", "" },
+		"list_commitments":            func() (string, string, string) { return "GET", "/commitments", "" },
+		"list_commitment_occurrences": func() (string, string, string) { return "GET", "/commitments/" + c.ID + "/occurrences", "" },
+		"preview_commitment_update": func() (string, string, string) {
+			return "POST", "/commitments/" + c.ID + "/preview", `{"notes":"x","version":1}`
+		},
 		"get_commitment":        func() (string, string, string) { return "GET", "/commitments/" + c.ID, "" },
 		"list_occurrences":      func() (string, string, string) { return "GET", "/occurrences?month=2026-11", "" },
 		"get_month_summary":     func() (string, string, string) { return "GET", "/occurrences/summary?month=2026-11", "" },
@@ -1044,14 +1048,16 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		}
 	}
 	mcpArgs := map[string]map[string]any{
-		"list_commitments":  nil,
-		"get_commitment":    {"id": c.ID},
-		"list_occurrences":  {"month": "2026-11"},
-		"get_month_summary": {"month": "2026-11"},
-		"get_outlook":       nil,
-		"get_attention":     nil,
-		"get_occurrence":    {"id": occ.Items[0].ID},
-		"create_commitment": newCommitmentArgs("Parity 2"),
+		"list_commitments":            nil,
+		"get_commitment":              {"id": c.ID},
+		"list_commitment_occurrences": {"id": c.ID},
+		"preview_commitment_update":   {"id": c.ID, "version": 1, "notes": "x"},
+		"list_occurrences":            {"month": "2026-11"},
+		"get_month_summary":           {"month": "2026-11"},
+		"get_outlook":                 nil,
+		"get_attention":               nil,
+		"get_occurrence":              {"id": occ.Items[0].ID},
+		"create_commitment":           newCommitmentArgs("Parity 2"),
 
 		"list_expected_incomes":              nil,
 		"get_expected_income":                {"id": fakeID},

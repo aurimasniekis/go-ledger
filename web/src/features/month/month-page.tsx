@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Plus, RefreshCw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Landmark, Plus, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/page-header'
 import { SheetContent } from '@/components/sheet'
@@ -18,7 +18,9 @@ import { isGone, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { PAYMENT_KEYS } from '@/features/home/api'
 import { connectionsKey } from '@/features/banking/api'
+import { useLeftOvers } from '@/features/commitments/due-dates'
 import { useSuggestionsByOccurrence } from '@/features/matches/api'
+import { ChooseSheet } from '@/features/matches/choose-sheet'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { useBucketFilter } from '@/features/organisation/bucket-filter'
 import { useOrgFilters } from '@/features/organisation/org-filters'
@@ -41,7 +43,7 @@ import type { ManualPayment, MonthItem, MonthSummary } from './types'
 /** Everything a payment or an override changes: every month (carried-in rows belong to two), the outlook and the attention counts. */
 const CHANGED_KEYS = [['occurrences'], ...PAYMENT_KEYS]
 
-type SheetState = { kind: Exclude<RowAction, 'undo-override'> | 'record-any'; item: MonthItem; trigger: HTMLElement | null }
+type SheetState = { kind: Exclude<RowAction, 'undo-override' | 'choose'> | 'record-any'; item: MonthItem; trigger: HTMLElement | null }
 
 /**
  * The page description (spec v2 6.4): "Statuses as of 2026-11-18 · bank data current, fetched 18 h ago · 1 commitment
@@ -85,7 +87,10 @@ export function MonthPage({ month }: { month: string }) {
   const grants = me.data?.grants
   // Recording, planning and status overrides need commitments:write; without it they are not offered (the server refuses them).
   const canWrite = holds(grants, 'commitments:write')
+  const canChoose = canWrite && holds(grants, 'connections:read')
   const waiting = useSuggestionsByOccurrence()
+  const overdue = [...(q.data?.items ?? []), ...(q.data?.carried_in ?? [])].filter((i) => i.payment.timing === 'overdue' && i.payment.status !== 'paid')
+  const leftOver = useLeftOvers(overdue)
   const bucketFilter = useBucketFilter()
   const refreshPlan = useRefreshAfterPlanChange()
   const [now, setNow] = useState(() => Date.now())
@@ -95,6 +100,8 @@ export function MonthPage({ month }: { month: string }) {
   }, [])
   const [filter, setFilter] = useState<Filter>('all')
   const [sheet, setSheet] = useState<SheetState | null>(null)
+  /** The occurrence whose payment is being chosen, in a Sheet of its own. */
+  const [choosing, setChoosing] = useState<{ id: string; trigger: HTMLElement | null } | null>(null)
   /** What a failed undo of a plan left to say, since its Sheet was opened. `found`: the plan was read, and is undone. */
   const [failedUndo, setFailedUndo] = useState<{ item: string; plan: string; ours: boolean; found: boolean } | null>(null)
   /** Occurrences whose "Undo override" once got no answer: a later refusal does not say their status is as it was. */
@@ -220,6 +227,11 @@ export function MonthPage({ month }: { month: string }) {
       void undoOverride(item)
       return
     }
+    if (action === 'choose') {
+      setSheet(null)
+      setChoosing({ id: item.id, trigger })
+      return
+    }
     setFailedUndo(null)
     setSheet({ kind: action, item, trigger })
   }
@@ -321,9 +333,11 @@ export function MonthPage({ month }: { month: string }) {
           onAction={onAction}
           reporting={me.data?.reporting?.currency}
           canWriteCommitments={canWrite}
+          canChoosePayment={canChoose}
           canOrganise={holds(grants, 'organisation:read')}
           offline={!online}
           waiting={waiting}
+          leftOver={leftOver}
           visible={bucketFilter.visible}
           filterNote={bucketFilter.note}
           filter={filter}
@@ -392,11 +406,21 @@ export function MonthPage({ month }: { month: string }) {
                 {item.deferral && <PlanSummary plan={item.deferral} ownMonth={item.month} notRecorded={item.payment.timing === 'not_recorded'} />}
                 <ReplacedRecords occurrenceId={item.id} unmatchLink />
                 {waiting?.get(item.id)?.length ? <SuggestionPointer item={item} suggestions={waiting.get(item.id)!} /> : null}
+                {canChoose && unpaid.some((u) => u.id === item.id) && (
+                  <div className="space-y-1.5 border-t border-border pt-4">
+                    <Button variant="outline" disabled={!online} onClick={() => onAction('choose', item, sheet.trigger)}>
+                      <Landmark aria-hidden className="size-4" />
+                      Choose the payment…
+                    </Button>
+                    <p className="text-small text-muted-foreground">Pick the bank transaction that paid this, also one you rejected before.</p>
+                  </div>
+                )}
               </div>
             )}
           </SheetContent>
         )}
       </GuardedSheet>
+      {choosing && <ChooseSheet key={choosing.id} start={{ occurrenceId: choosing.id }} trigger={choosing.trigger} onClose={() => setChoosing(null)} />}
     </section>
   )
 }

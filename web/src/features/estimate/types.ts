@@ -102,6 +102,8 @@ export interface Standing {
   booked_in: Money
   booked_out: Money
   recorded_payments: Money
+  /** Confirmed while pending, and not in the balance yet: part of start. Absent from older servers. */
+  pending_payments?: Money
   start: Money
   end: Point
   lowest: Point

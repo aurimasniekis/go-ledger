@@ -28,6 +28,14 @@ test('reduced motion is honoured', async ({ page }) => {
   await page.goto('/sign-in')
   const d = await page.getByRole('button', { name: 'Sign in' }).evaluate((e) => getComputedStyle(e).transitionDuration)
   expect(parseFloat(d)).toBeLessThan(0.001)
+  // A theme change reaches inherited colours at once. Any transition, however short, made each level of the page wait a
+  // frame for the one above it, and for that long text had the old theme's colour on the new background.
+  const colours = await page.getByRole('heading', { name: 'Sign in' }).evaluate((e) => {
+    // Read in the same task as the switch: nothing may still be on its way.
+    document.documentElement.dataset.theme = 'dark'
+    return [getComputedStyle(e).color, getComputedStyle(document.documentElement).getPropertyValue('--foreground')]
+  })
+  expect(colours[0], 'the heading, ' + colours[1]).toBe('rgb(227, 233, 242)')
 })
 
 test('the design gallery is for signed-in users only', async ({ page }) => {

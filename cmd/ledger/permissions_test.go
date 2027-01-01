@@ -135,11 +135,13 @@ var permissionMatrix = map[string]string{
 	"POST /api/v1/commitment-proposals/{id}/accept":                                        "commitments:write",
 	"POST /api/v1/commitment-proposals/{id}/dismiss":                                       "commitments:write",
 
-	"GET /api/v1/commitments":         "commitments:read",
-	"POST /api/v1/commitments":        "commitments:write",
-	"GET /api/v1/commitments/{id}":    "commitments:read",
-	"PATCH /api/v1/commitments/{id}":  "commitments:write",
-	"DELETE /api/v1/commitments/{id}": "commitments:write",
+	"GET /api/v1/commitments":                  "commitments:read",
+	"POST /api/v1/commitments":                 "commitments:write",
+	"GET /api/v1/commitments/{id}":             "commitments:read",
+	"PATCH /api/v1/commitments/{id}":           "commitments:write",
+	"DELETE /api/v1/commitments/{id}":          "commitments:write",
+	"POST /api/v1/commitments/{id}/preview":    "commitments:write",
+	"GET /api/v1/commitments/{id}/occurrences": "commitments:read",
 
 	"GET /api/v1/occurrences":         "commitments:read",
 	"GET /api/v1/occurrences/summary": "commitments:read",

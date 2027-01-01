@@ -8,6 +8,9 @@ export function incomeDates(now?: Date): { today: string; day: (n: number) => st
 export const COMMITMENTS_LEDGER_PORT: number
 export const COMMITMENTS_BANK_PORT: number
 export const A11Y_LEDGER_PORT: number
+export const CHOOSE_LEDGER_PORT: number
+export const PENDING_LEDGER_PORT: number
+export function monthsBack(now?: Date): { back: (n: number) => string; number: (n: number) => number }
 export const HOME_LEDGER_PORT: number
 export const ASK_LEDGER_PORT: number
 export const ASK_BANK_PORT: number

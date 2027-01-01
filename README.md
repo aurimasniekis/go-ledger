@@ -96,7 +96,7 @@ printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.9 \
+  docker.io/aurimasniekis/ledger:0.1.10 \
   auth set-password --create administrator alice
 unset PASSWORD
 ```
@@ -110,7 +110,7 @@ docker run -d --name ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.9
+  docker.io/aurimasniekis/ledger:0.1.10
 ```
 
 The image runs as uid 65532, so that user must be able to read the key file; [Install](https://aurimasniekis.github.io/go-ledger/guide/install) shows how. Later host commands (a break-glass fix or a token) stop the server, run once, then start it again: see [host commands](https://aurimasniekis.github.io/go-ledger/operators/operations#host-commands-and-the-instance-lock).
@@ -118,9 +118,9 @@ The image runs as uid 65532, so that user must be able to read the key file; [In
 ### Binary
 
 ```sh
-# download ledger_0.1.9_linux_amd64.tar.gz and checksums.txt from the v0.1.9 release
+# download ledger_0.1.10_linux_amd64.tar.gz and checksums.txt from the v0.1.10 release
 sha256sum --check --ignore-missing checksums.txt
-tar -xzf ledger_0.1.9_linux_amd64.tar.gz
+tar -xzf ledger_0.1.10_linux_amd64.tar.gz
 (umask 077; openssl rand -base64 32 > ledger.kek)
 export LEDGER_KEK_FILE="$PWD/ledger.kek"
 export LEDGER_REPORTING_TIMEZONE=Europe/Vilnius
@@ -160,7 +160,7 @@ Everything is on the **[documentation website](https://aurimasniekis.github.io/g
 
 ## Status and limitations
 
-Ledger 0.1.9 is the current published release; 0.1.0 to 0.1.8 are earlier releases. The published releases are on GitHub and as Docker Hub images. The Terraform provider has a signed v0.1.4 GitHub release; its Registry listing is not done yet. The highest-impact limitations:
+Ledger 0.1.9 is the current published release, 0.1.10 is being prepared; 0.1.0 to 0.1.8 are earlier releases. The published releases are on GitHub and as Docker Hub images. The Terraform provider has a signed v0.1.4 GitHub release; its Registry listing is not done yet. The highest-impact limitations:
 
 - Matching safeguards aren't proof of payment: rules and models only suggest, duplicate payments aren't detected, and matching is one-to-one only.
 - Enable Banking and the model providers have been tested only with fixtures, never against live services.

@@ -10,6 +10,7 @@ import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { formatAmount } from '@/lib/format'
 import { BANK_DATE_LAG_DAYS } from '@/lib/freshness'
+import { isZeroAmount } from '@/features/month/month'
 import type { Money as MoneyT } from '@/features/month/types'
 import type { Outlook } from '@/features/outlook/types'
 import { balanceRowLabel, countsInBalance, daysBetween, leftOutNote, monthName, NOT_IN_BALANCE, plural } from './home-model'
@@ -57,6 +58,8 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
   const rows: { label: string; pick: (c: (typeof cols)[number]) => MoneyT | null }[] = [
     ...(balances ? [{ label: balanceRowLabel(o), pick: (c: (typeof cols)[number]) => c.balance }] : []),
     { label: 'Commitments still due', pick: (c) => c.still_due },
+    // Confirmed while pending: no longer due, and taken off below, so the rows add up only with it (ADR-0128).
+    ...(balances && cols.some((c) => c.pending_payments && !isZeroAmount(c.pending_payments.amount.amount)) ? [{ label: 'Paid, taken off the balance', pick: (c: (typeof cols)[number]) => c.pending_payments?.amount ?? null }] : []),
     ...(balances ? [{ label: 'Balance minus still due', pick: (c: (typeof cols)[number]) => c.balance_less_still_due }] : []),
   ]
   const notes: string[] = []

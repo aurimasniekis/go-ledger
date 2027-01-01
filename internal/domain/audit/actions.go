@@ -101,6 +101,14 @@ const (
 	// made it, inside the undo window: the match is a suggestion again
 	// (decision D-REJECT-UNDO, ADR-0045 amendment).
 	PaymentMatchUnrejected Action = "payment_match.unrejected"
+	// What the bank did with a payment a person confirmed while it was pending
+	// (ADR-0128), recorded by the import as the system: booked as it was,
+	// booked with another amount, dropped (no longer reported, cancelled or
+	// taken by another match), or reported again.
+	PaymentMatchBooked         Action = "payment_match.booked"
+	PaymentMatchBookingChanged Action = "payment_match.booking_changed"
+	PaymentMatchDropped        Action = "payment_match.dropped"
+	PaymentMatchReturned       Action = "payment_match.returned"
 
 	// Merchant decisions (E1, ADR-0051). The target is the bank transaction
 	// (target type "transaction"). Details: from (the decision before: none,
@@ -439,7 +447,8 @@ var Definitions = map[Action][]Field{
 	OccurrencePaidFromSet:          {f("income_id"), f("day")},
 	OccurrencePaidFromCleared:      {},
 
-	OccurrencesRegenerated: {f("effective_from"), f("created"), f("updated"), f("removed"), f("kept_paid"), f("kept_history"), f("removed_out_of_range"), f("kept_override"), f("cancelled_referenced")},
+	OccurrencesRegenerated:     {f("effective_from"), f("created"), f("updated"), f("removed"), f("kept_paid"), f("kept_history"), f("removed_out_of_range"), f("kept_override"), f("cancelled_referenced")},
+	OccurrencesLeftOverRemoved: {f("first_month"), f("last_month"), f("removed"), f("cancelled_referenced")},
 
 	ManualPaymentRecorded:          {f("payment_id"), f("currency")},
 	ManualPaymentDeleted:           {f("payment_id"), f("amount"), f("currency")},
@@ -449,13 +458,18 @@ var Definitions = map[Action][]Field{
 	OccurrenceStatusOverrideUndone: {f("undone", overrideStatuses...), f("restored", overrideOrNone...)},
 
 	PaymentMatchSuggested:   matchFields(),
-	PaymentMatchConfirmed:   matchFields(),
+	PaymentMatchConfirmed:   groupMatchFields(),
 	PaymentMatchRejected:    groupMatchFields(),
-	PaymentMatchUnmatched:   matchFields(),
+	PaymentMatchUnmatched:   groupMatchFields(),
 	PaymentMatchCorrected:   matchFields(),
 	PaymentMatchReversed:    matchFields(),
 	PaymentMatchUnconfirmed: matchFields(),
 	PaymentMatchUnrejected:  groupMatchFields(),
+
+	PaymentMatchBooked:         matchFields(),
+	PaymentMatchBookingChanged: matchFields(),
+	PaymentMatchDropped:        matchFields(),
+	PaymentMatchReturned:       matchFields(),
 
 	MerchantConfirmed:              merchantFields(),
 	MerchantCorrected:              merchantFields(),

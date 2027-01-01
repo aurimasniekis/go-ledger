@@ -6,6 +6,30 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+## [0.1.10] - 2027-01-01
+
+Ledger 0.1.10 lets you choose the payment yourself, also one still pending at the bank, and shows what a change to a commitment does before you save it. Migration 55 runs at the first start and an older version cannot open the database afterwards, so back up first. Details are in [the release notes](docs/release-notes/v0.1.10.md).
+
+### Added
+
+- **A commitment's due dates of all months** on its page, newest first, with what paid each one and the one paid last (`GET /api/v1/commitments/{id}/occurrences`, `ledger commitments occurrences`, MCP `list_commitment_occurrences`).
+- **A preview of a change to a commitment**, date by date, in the form before you save: stays paid, stays due, stays as you set it by hand, changes, goes or is new. **Save changes** waits for it, and asks you to press again when it then shows something you had not seen. If it cannot be worked out, the form says so and you can still save, unless you ticked due dates to remove. Nothing of the change is stored by the preview (`POST /api/v1/commitments/{id}/preview`, `ledger commitments update --preview`, MCP `preview_commitment_update`).
+- **Removing due dates left over by a change of schedule**, in the change or later, and only the ones you name; while a change is still ahead, none can be removed until it takes effect (`remove_occurrences`, `--remove-occurrence`; [ADR-0027](docs/decisions/0027-commitment-occurrences.md), amendment). The commitment's page names them, the preview has a box for each, and an overdue one in the monthly view leads there ([guide](site/guide/commitments.md#change-one)).
+- **A payment that is still pending at the bank can be confirmed** by a person, in Review, from an occurrence and from the transaction; automatic matching, rules and models still only suggest it. The occurrence is paid and not overdue, and "pending at the bank" stands beside "Paid" wherever the payment shows. It becomes an ordinary one when the bank books it. When the bank books another amount the match needs review; when the bank drops the payment the occurrence is due again and the match needs review. When a dropped payment comes back after you recorded it by hand, your record stays and the match needs review, so nothing is paid twice. The outlook and the estimate take such payments off, on a line of their own that opens to them, until a balance has them, also after the bank booked them ([ADR-0128](docs/decisions/0128-confirm-a-pending-payment.md), [guide](site/guide/payment-matches.md#payments-still-pending-at-the-bank)).
+- **Choose the payment yourself**, also one you rejected or unmatched before: **Choose the payment…** on an occurrence that is not paid, **Match it after all…** on a closed match, and **Paid a commitment…** on a transaction. It says how far the amounts differ before it saves, a payment larger than what is due needs its own tick, and the earlier decision stays in the history ([guide](site/guide/payment-matches.md#choosing-the-payment-yourself), [ADR-0045](docs/decisions/0045-unconfirm-and-match-provenance.md), third amendment).
+
+### Changed
+
+- **Lists load more by themselves as you scroll**, in place of the **Load more** and **Show more** buttons: transactions, payment matches, suggestions and alerts, the assistant's list, a spending group, bank connections, exchange rates, users, API tokens, consents and "which payment" for expected income, and the payments offered by **Choose the payment** (a browser that cannot watch the scrolling keeps the button). Rows that arrive do not move what you are looking at or the keyboard focus. A failure, after the usual short retries, keeps what is shown and offers **Try again**; it is not asked again by itself. A failed further page of transactions no longer redraws the list, and a long list of transactions redraws only the rows that change.
+- **API additions for pending payments**: `pending`, `review_reason` and `suggested_instead` on a payment match, `pending` and `purged_while_pending` on a piece of evidence, `pending_amount`, `pending_evidence_count` and `purged_while_pending_count` on a payment state, `paid_pending` in the month totals and contract figures, and `pending_payments` in the outlook and the estimate. `balance_less_still_due` and the estimate's `start` have `pending_payments` taken off. Match histories have the actions `booked`, `booking_changed`, `dropped` and `returned`, and the audit log the same after `payment_match.`. Confirming a pending transaction no longer answers `transaction_not_countable`.
+- Rejecting and unmatching are no longer called final in the web app: the pair is not suggested again, but you can still match it yourself while the bank reports the payment.
+
+### Fixed
+
+- A change of a commitment no longer rewrites or removes a due date whose status you set by hand. Where you had undone that status and the change removes the date, its history is kept.
+- With reduced motion turned on, a change of theme now reaches all text at once. For a few frames some text kept the old theme's colour on the new background.
+- A stretch of one day reads "31 Jan", not "31 Jan to 31 Jan".
+
 ## [0.1.9] - 2027-01-01
 
 Ledger 0.1.9 adds expected income and an estimate that goes from one salary to the next. Migrations 53 and 54 run at the first start and an older version cannot open the database afterwards, so back up first. Details are in [the release notes](docs/release-notes/v0.1.9.md).
@@ -346,7 +370,8 @@ First release: the initial build. Design decisions are in [docs/decisions](docs/
 
 Not verified for this release: live Enable Banking, live decision providers, a real identity provider, a manual accessibility pass, real container-registry publication, and a deployment behind real proxies. Verification was offline, with fixtures, test doubles and an end-to-end suite against the real binary and a simulated bank. See [docs/verification-report.md](docs/verification-report.md) §3–4 for the full list of what was not verified (including load, soak and large-database behaviour, real devices beyond Chromium, backup and restore on network file systems, and release signing).
 
-[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.6...v0.1.7

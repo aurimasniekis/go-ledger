@@ -38,7 +38,9 @@ export function installApi(routes: Record<string, Handler>) {
         headers: (init.headers ?? {}) as Record<string, string>,
       }
       calls.push(req)
-      const h = routes[`${req.method} ${req.path}`]
+      // Unless a test says otherwise, a change to a commitment touches no due date: the save asks before it is sent.
+      const preview = req.method === 'POST' && /^\/api\/v1\/commitments\/[^/]+\/preview$/.test(req.path)
+      const h = routes[`${req.method} ${req.path}`] ?? (preview ? ok({ effective_from: '', next_after_generated: null, occurrences: [] }) : undefined)
       const reply = await (h === undefined ? fail(404, 'not_found', `no fake for ${req.method} ${req.path}`) : typeof h === 'function' ? h(req) : h)
       const status = reply.status ?? 200
       const cut = reply.cut && new ReadableStream({ pull: (c) => c.error(new TypeError('Failed to fetch')) })

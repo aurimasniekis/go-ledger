@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { admin, installApi, none, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
 import { afterB, cameB, estimate, estimateCurrency, estimateIncome, estimateOutlook, eur, income, incomeRoutes, INCOME_GRANTS, lowestToday, NOTICE, outlookItems, payment, salaryB, TODAY } from './fixtures'
 import { moves } from './paid-from'
 import { estimateMonth, groupName, lastArrived, lowestNow, lowestWords, rangeStart, stretchName } from './model'
+import { StretchDays } from './stretch-days'
 import type { Estimate, PaidFrom } from './types'
 
 // The notice's swipe asks the element about its pointer, which jsdom does not know.
@@ -238,6 +239,12 @@ describe('names of stretches', () => {
     expect(lastArrived([cameB()], both, 'EUR', '2027-06-01')).toEqual([])
   })
   it('names a month once', () => expect(rangeStart('2027-01-01', '2027-01-14', TODAY)).toBe('1'))
+  it('writes a stretch of one day as that day', () => {
+    const text = (from: string, to: string) => render(<StretchDays from={from} to={to} asOf={TODAY} />).container.textContent
+    expect(text('2027-01-31', '2027-01-31')).toBe('31 Jan')
+    expect(text('2027-01-01', '2027-01-14')).toBe('1 to 14 Jan')
+    expect(text('2027-01-31', '2027-02-13')).toBe('31 Jan to 13 Feb')
+  })
 })
 
 /** The example after Broadband moved to Salary B. */

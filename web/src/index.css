@@ -543,7 +543,9 @@ h1[data-route-focus]:focus {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* None at all, not a very short one: every element would then transition every property, and an inherited colour
+       would reach each level of the page a frame after the level above it (old text colour on the new theme). */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

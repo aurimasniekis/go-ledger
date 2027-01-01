@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { scrollToEnd } from '@/test/scroll'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -125,6 +126,50 @@ describe('desktop list', () => {
     const row = bodyRows(await table())[1]!
     expect(row).toHaveTextContent('CARD FEE')
     expect(row).toHaveTextContent('Fee of Landlord Ltd')
+  })
+
+  // The rows are memoised: a change of one must still reach it, and the rows that show it.
+  it('draws a row again for every change: category, labels, match, the payment a fee belongs to, selection and Ghost mode', async () => {
+    const user = userEvent.setup()
+    let items = [tx('t1'), tx('t2', { counterparty: null, description: 'CARD FEE', presentation: shown({ fee_of: { id: 't1', origin: 'model', source: '', inherited: false } }) })]
+    calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/bank-accounts': ok({ items: [account(ACC1)], next_cursor: null }),
+      'GET /api/v1/transactions': () => txRoute(items),
+      'GET /api/v1/transactions/t1': () => ok(items[0]),
+    })
+    const client = makeQueryClient()
+    renderApp('/transactions', client)
+    const rows = async () => bodyRows(await table())
+    expect((await rows())[1]).toHaveTextContent('Fee of Landlord Ltd')
+    items = [
+      tx('t1', {
+        match_state: 'confirmed',
+        presentation: shown({
+          title: { origin: 'model', source: '', inherited: false, value: 'Flat rent' },
+          category: { origin: 'rule', source: 'Rent', inherited: false, id: 'c1', name: 'Home', parent_name: 'Living', color: 'blue', icon: null },
+          labels: [{ ...mine, id: 'flat', name: 'flat', color: 'teal', icon: null }],
+        }),
+      }),
+      items[1]!,
+    ]
+    await act(() => client.invalidateQueries())
+    await waitFor(async () => expect((await rows())[0]).toHaveTextContent('Flat rent'))
+    const [first, fee] = await rows()
+    expect(first).toHaveTextContent('Home')
+    expect(first).toHaveTextContent('flat')
+    expect(first).toHaveTextContent('Paid a commitment')
+    expect(fee).toHaveTextContent('Fee of Flat rent')
+    expect(first).toHaveAttribute('aria-selected', 'false')
+    await user.click(first!)
+    await waitFor(() => expect(first).toHaveAttribute('aria-selected', 'true'))
+    expect(first).toHaveAttribute('tabindex', '0')
+    expect(fee).toHaveAttribute('tabindex', '-1')
+    expect(first).toHaveTextContent(/1\s250\.50/)
+    act(() => setGhost(true))
+    expect(first).not.toHaveTextContent(/1\s250\.50/)
+    act(() => setGhost(false))
+    expect(first).toHaveTextContent(/1\s250\.50/)
   })
 
   it('gives the amount column one width in Ghost mode, whatever the longest amount is', async () => {
@@ -269,15 +314,39 @@ it('never sends a text or category filter from the address without its grant (th
     expect(within(await screen.findByRole('combobox', { name: 'Show' })).getAllByRole('option').map((b) => b.textContent)).toEqual(['All', 'Pending', 'To review', 'Not matched', 'Own transfers', 'Possible transfers'])
   })
 
-  it('pages with a cursor on request and moves focus to the first new row', async () => {
-    const user = userEvent.setup()
+  it('pages with a cursor as the end comes near, and leaves the focus where it is', async () => {
     start('/transactions', { 'GET /api/v1/transactions': (r) => (r.query.get('cursor') === 'c1' ? txRoute([tx('t3')]) : txRoute([tx('t1'), tx('t2')], 'c1')) })
     const t = await table()
     expect(screen.getByText('2 loaded, more available')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+    const first = bodyRows(t)[0]!
+    first.focus()
+    scrollToEnd()
     await waitFor(() => expect(bodyRows(t)).toHaveLength(3))
     expect(screen.getByText('3 loaded, that is all of them')).toBeInTheDocument()
-    expect(document.activeElement).toBe(bodyRows(t)[2])
+    expect(document.activeElement).toBe(first)
+  })
+
+  it('keeps the rows and the focus when a further page fails, and moves to the first new row after Try again', async () => {
+    const user = userEvent.setup()
+    let down = true
+    const calls = start('/transactions', {
+      'GET /api/v1/transactions': (r) => (r.query.get('cursor') !== 'c1' ? txRoute([tx('t1'), tx('t2')], 'c1') : down ? fail(400, 'validation_failed', 'down') : txRoute([tx('t3')])),
+    })
+    const t = await table()
+    const first = bodyRows(t)[0]!
+    first.focus()
+    scrollToEnd()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load more transactions. The ones above are unchanged.')
+    // The same rows, not drawn again, and no notice above the list.
+    expect(bodyRows(t)[0]).toBe(first)
+    expect(document.activeElement).toBe(first)
+    down = false
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(bodyRows(t)).toHaveLength(3))
+    await waitFor(() => expect(document.activeElement).toBe(bodyRows(t)[2]))
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    void calls
   })
 
   it('names stale or disconnected accounts above the list and keeps the rows', async () => {
@@ -645,6 +714,53 @@ describe('payment match in the panel', () => {
     await waitFor(() => expect(notice).toHaveTextContent('Not undone. Another match was decided or corrected since, or this occurrence changed'))
     expect(calls.find((c) => c.path.endsWith('/unreject'))!.headers['If-Match']).toBe('"3"')
     expect(within(notice).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+})
+
+describe('saying by hand what a transaction paid', () => {
+  const eur = (amount: string) => ({ amount, currency: 'EUR' })
+  const occurrence = (id: string, due: string, over = {}) => ({ id, commitment_id: 'c1', month: due.slice(0, 7), due_date: due, amount: eur('1250.50'), version: 1, cancelled_at: null, payment: { status: 'upcoming', timing: 'upcoming', paid_amount: eur('0.00'), outstanding_amount: eur('1250.50') }, ...over })
+  const routes = (t: BankTransaction) => ({
+    'GET /api/v1/transactions': txRoute([t]),
+    'GET /api/v1/transactions/t1': ok(t),
+    'GET /api/v1/payment-matches': ok({ items: [], next_cursor: null }),
+    'GET /api/v1/commitments': ok({ items: [{ id: 'c1', name: 'Rent', amount: eur('1250.50') }, { id: 'c2', name: 'Gym', amount: eur('20.00') }], next_cursor: null }),
+    'GET /api/v1/commitments/c1': ok({ id: 'c1', name: 'Rent' }),
+    'GET /api/v1/occurrences': ok({ items: [occurrence('o-far', '2026-09-15'), occurrence('o-near', '2026-11-15'), occurrence('o-off', '2026-11-20', { cancelled_at: '2026-11-01T00:00:00Z' }), occurrence('o-paid', '2026-10-15', { payment: { status: 'paid', paid_amount: eur('1250.50'), outstanding_amount: eur('0.00') } })], next_cursor: null }),
+    'GET /api/v1/occurrences/o-near': ok(occurrence('o-near', '2026-11-15')),
+  })
+
+  it('Paid a commitment…: the commitment, then its due dates from the nearest, then one save', async () => {
+    const user = userEvent.setup()
+    start('/transactions/t1', { ...routes(tx('t1')), 'POST /api/v1/payment-matches': ok({ id: 'm1', occurrence_id: 'o-near', state: 'confirmed', counts_as_evidence: true }, 201) })
+    await user.click(await screen.findByRole('button', { name: 'Paid a commitment…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Which commitment did it pay?' })
+    await user.type(await within(dialog).findByRole('combobox', { name: 'Find a commitment' }), 'rent')
+    await user.keyboard('{Enter}')
+    const dates = within(await within(dialog).findByRole('list', { name: 'Due dates' })).getAllByRole('listitem')
+    expect(dates.map((d) => d.textContent!.slice(0, 10))).toEqual(['2026-11-20', '2026-11-15', '2026-10-15', '2026-09-15'])
+    expect(dates[0]).toHaveTextContent('This due date was cancelled.')
+    expect(dates[2]).toHaveTextContent('It is paid already.')
+    expect(within(dates[0]!).queryByRole('button')).toBeNull()
+    await user.click(within(dates[1]!).getByRole('button'))
+    await user.click(await within(dialog).findByRole('button', { name: 'Match this payment' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ transaction_id: 't1', occurrence_id: 'o-near', amount: eur('1250.50') }))
+  })
+
+  it('is offered for a booked and a pending payment, not for money in, one that pays something, or without the grant', async () => {
+    const shown = async (t: BankTransaction, grants?: string[]) => {
+      const { unmount } = start('/transactions/t1', routes(t), grants)
+      const panel = await screen.findByTestId('transaction-panel')
+      await within(panel).findByText('What the bank reported')
+      const there = within(panel).queryByRole('button', { name: /^Paid a(nother)? commitment…$/ })
+      unmount()
+      return !!there
+    }
+    expect(await shown(tx('t1'))).toBe(true)
+    expect(await shown(tx('t1', { booking_status: 'pending', countable: false }))).toBe(true)
+    expect(await shown(tx('t1', { amount: eur('12.00') }))).toBe(false)
+    expect(await shown(tx('t1', { match_state: 'confirmed', matches: [{ id: 'm1', occurrence_id: 'o9', state: 'confirmed', amount: eur('1250.50') }] }))).toBe(false)
+    expect(await shown(tx('t1'), ALL_GRANTS.filter((g) => g !== 'commitments:write'))).toBe(false)
   })
 })
 

@@ -36,7 +36,7 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0032: Go client and CLI management commands](0032-go-client-and-cli-management-commands.md)
 - [ADR-0033: Optional OIDC single sign-on, password disablement and break-glass](0033-oidc-single-sign-on.md)
 - [ADR-0034: The monthly view](0034-monthly-view.md)
-- [ADR-0035: Payment matches, manual matching, corrections and reversal](0035-payment-matches-and-corrections.md) (point 5 amended: un-reject, D-REJECT-UNDO)
+- [ADR-0035: Payment matches, manual matching, corrections and reversal](0035-payment-matches-and-corrections.md) (point 5 amended: un-reject, D-REJECT-UNDO; points 2, 3, 6 and 7 by ADR-0128)
 - [ADR-0036: Auth and account UI](0036-auth-and-account-ui.md)
 - [ADR-0037: App shell and shared state primitives](0037-app-shell-and-state-primitives.md)
 - [ADR-0038: MCP server core](0038-mcp-server-core.md)
@@ -46,7 +46,7 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0042: "Not recorded" occurrences and tolerance-confirmed payments count as paid](0042-not-recorded-and-tolerance-paid.md)
 - [ADR-0043: Matching and correction UI, and the MCP match tools](0043-matching-ui-and-mcp-match-tools.md)
 - [ADR-0044: The outlook against recorded commitments](0044-outlook.md)
-- [ADR-0045: Unconfirm a payment match, and the provenance of match events](0045-unconfirm-and-match-provenance.md) (amended: un-reject, and groups of matches rejected and taken back together, D-REJECT-UNDO)
+- [ADR-0045: Unconfirm a payment match, and the provenance of match events](0045-unconfirm-and-match-provenance.md) (amended: un-reject, and groups of matches rejected and taken back together, D-REJECT-UNDO; matching a closed pair again by hand, C-HAND-1 and C-HAND-2)
 - [ADR-0046: Frankfurter rate adapter and daily refresh](0046-frankfurter-rate-adapter.md)
 - [ADR-0047: The offline end-to-end main journey](0047-offline-main-journey.md)
 - [ADR-0048: Exchange rates: list and refresh API, client, CLI, MCP, UI, metrics and readiness](0048-rates-api-ui-metrics-readiness.md)
@@ -129,5 +129,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0125: Settings in one list, jobs with a history, alerts that explain themselves](0125-settings-jobs-and-alerts.md)
 - [ADR-0126: Expected income is an object of its own](0126-expected-income.md)
 - [ADR-0127: The estimate, and the outlook from salary to salary](0127-estimate-and-outlook-from-salary-to-salary.md)
+- [ADR-0128: A person can confirm a payment that is still pending at the bank](0128-confirm-a-pending-payment.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

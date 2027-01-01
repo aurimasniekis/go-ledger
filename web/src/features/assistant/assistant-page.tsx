@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, CircleAlert, CircleCheck, ChevronRight, PenLine, Play, Sparkles, Workflow } from 'lucide-react'
@@ -158,13 +159,14 @@ function Done({ looks, rules, canWrite }: { looks: Looks; rules: SortingRule[]; 
                     <Result key={t.id} t={t} looks={looks} rule={rules.find((r) => r.id === t.rule_id)} canWrite={canWrite} />
                   ))}
                 </ul>
-                {q.hasNextPage && (
-                  <div className="flex justify-center border-t border-border p-3">
-                    <Button variant="ghost" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-                      {q.isFetchingNextPage ? 'Loading…' : total ? 'Show more (' + (total - items.length) + ' left)' : 'Show more'}
-                    </Button>
-                  </div>
-                )}
+                <MoreRows
+                  key={by}
+                  query={q}
+                  noun="payments"
+                  loaded={items.length}
+                  count={total && q.hasNextPage ? items.length + ' of ' + total + ' shown' : undefined}
+                  className="justify-center border-t border-border p-3"
+                />
               </>
             )
           }

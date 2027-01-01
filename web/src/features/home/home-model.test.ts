@@ -85,7 +85,7 @@ describe('attentionChips (W0)', () => {
   it('orders the chips by urgency, needs_review before suggested', () => {
     const chips = attentionChips(homeAttention(), [{ id: 'c1', name: 'North Bank', fetchedAt: '2026-11-15T09:00:00Z' }])
     expect(chips.map((c) => c.kind)).toEqual(['needs-review', 'overdue', 'suggested', 'stale-bank', 'consent', 'unmatched', 'suggestions'])
-    expect(chips[0]).toMatchObject({ tone: 'error', text: '1 payment match lost its bank transaction' })
+    expect(chips[0]).toMatchObject({ tone: 'error', text: 'The bank changed or dropped 1 matched payment' })
     expect(chips[1]).toMatchObject({ text: '2 overdue', amount: { amount: '65.00', currency: 'EUR' } })
     expect(chips[2]).toMatchObject({ tone: 'upcoming', text: '2 payment matches to review' })
   })
@@ -93,9 +93,9 @@ describe('attentionChips (W0)', () => {
     // needs_review counts open matches, suggested or confirmed, whose bank transaction is gone (ADR-0087), so the copy
     // names neither a state nor a payment: a lost match is not paid (C-UI-S6-1 item 3).
     const one = attentionChips(homeAttention({ matches: { suggested: 1, needs_review: 1, to_review: 1 } }))
-    expect(one[0]).toMatchObject({ kind: 'needs-review', tone: 'error', to: '/matches', text: '1 payment match lost its bank transaction' })
+    expect(one[0]).toMatchObject({ kind: 'needs-review', tone: 'error', to: '/matches', text: 'The bank changed or dropped 1 matched payment' })
     const many = attentionChips(homeAttention({ matches: { suggested: 0, needs_review: 2, to_review: 2 } }))
-    expect(many[0]!.text).toBe('2 payment matches lost their bank transaction')
+    expect(many[0]!.text).toBe('The bank changed or dropped 2 matched payments')
     for (const c of [...one, ...many]) expect(c.text).not.toMatch(/paid|confirmed|pays/i)
   })
   it('leaves out a chip whose member is null or zero', () => {

@@ -6,6 +6,8 @@ export const LEDGER_PORT = 18081
 export const BANK_PORT = 18082
 export const SPENDING_LEDGER_PORT = 18231 // spending.spec.ts; its bank double is on the next port, management on +10
 export const INCOME_LEDGER_PORT = 18251 // income.spec.ts; its bank double is on the next port, management on +10
+export const CHOOSE_LEDGER_PORT = 18271 // choose-payment.spec.ts; its bank double is on the next port, management on +10
+export const PENDING_LEDGER_PORT = 18291 // pending-and-schedule.spec.ts; its bank double is on the next port, management on +10
 export const JOURNEY_USER = 'journey'
 // The Home server's second person, with the read-only role (same password).
 export const HOME_READER = 'reader'
@@ -28,6 +30,12 @@ export function journeyDates(now = runStart()) {
   const month = (d) => d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1)
   const prevMonth = month(prev)
   return { prevMonth, prevMonthName: monthName(prev), currentMonth: month(new Date(Date.UTC(y, m, 1))), nextMonth: month(new Date(Date.UTC(y, m + 1, 1))), day: (d) => prevMonth + '-' + pad(d) }
+}
+
+/** The months before the run's own, for a schedule that changed (pending-and-schedule.spec.ts): back(1) is the previous month. */
+export function monthsBack(now = runStart()) {
+  const at = (n) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - n, 1))
+  return { back: (n) => at(n).getUTCFullYear() + '-' + pad(at(n).getUTCMonth() + 1), number: (n) => at(n).getUTCMonth() + 1 }
 }
 
 // The commitments journey (CM-UI) has its own server instance (the bank double on the next port is unused: it only keeps the server's setup common).

@@ -79,7 +79,7 @@ const suggestion = { id: 'm1', occurrence_id: 'o1', transaction_id: 't02', amoun
   created_by: { kind: 'system', user_id: null, via: 'system' }, decided_by: null, decided_at: null,
   reason: 'automatic match not confirmed: date_outside_window (5 days from the due date; at most 3); description similarity 72/100 (a hint only)', transaction: null, history: [], version: 1, created_at: fetched, updated_at: fetched }
 
-interface Opts { grants?: string[]; txs?: unknown[]; txStatus?: number; markDelay?: number; next?: boolean }
+interface Opts { grants?: string[]; txs?: unknown[]; txStatus?: number; markDelay?: number; next?: boolean; pageSize?: number; pageFails?: () => boolean }
 async function stub(page: Page, o: Opts = {}) {
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
   const state = { marks: new Map<string, { mark: string; version: number }>(), txs: (o.txs ?? renderRows()) as ReturnType<typeof tx>[] }
@@ -136,7 +136,11 @@ async function stub(page: Page, o: Opts = {}) {
     if (order === 'oldest') items = [...items].reverse()
     // By currency, then the signed amount (the stub compares within one currency only, as the server does).
     if (order === 'amount_asc' || order === 'amount_desc') items = [...items].sort((a, b) => a.amount.currency.localeCompare(b.amount.currency) || (order === 'amount_asc' ? 1 : -1) * (Number(a.amount.amount) - Number(b.amount.amount)))
-    return json(r, { items: items.map(presented), next_cursor: null })
+    if (!o.pageSize) return json(r, { items: items.map(presented), next_cursor: null })
+    const from = Number(url.searchParams.get('cursor') ?? 0)
+    if (from > 0 && o.pageFails?.()) return json(r, { code: 'validation_failed', message: 'not now', request_id: 'r1' }, 400)
+    const to = from + o.pageSize
+    return json(r, { items: items.slice(from, to).map(presented), next_cursor: to < items.length ? String(to) : null })
   })
   await page.route('**/api/v1/categories*', (r) => json(r, { items: [...new Map(state.txs.filter((t) => t.category).map((t) => [t.category!.id, { ...t.category!, kind: 'category', parent_id: null, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now }])).values()], next_cursor: null }))
   // One transaction; /transactions/counts falls through to its own route above (the last route registered is tried first).
@@ -1125,4 +1129,64 @@ for (const size of [{ width: 1440, height: 900, text: 100 }, { width: 390, heigh
       await shot(page, 'undo-panel-after-' + at)
     })
   }
+}
+
+// Lists load by themselves as their end comes near (ADR-0083): 150 rows in pages of 50.
+// Newest first, as the server returns them: a further page only ever adds below.
+const many = () => Array.from({ length: 150 }, (_, i) => {
+  const date = new Date(Date.parse(now) - Math.floor(i / 3) * 864e5).toISOString().slice(0, 10)
+  return { ...renderRows()[i % 14]!, id: 'p' + String(i).padStart(3, '0'), date, booking_date: date }
+})
+for (const vp of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phone', width: 390, height: 844 }]) {
+  test.describe('scrolling through the transactions, ' + vp.name, () => {
+    test.use({ viewport: { width: vp.width, height: vp.height } })
+
+    test('the next page loads once as the end comes near, a failure waits for Try again, and Back returns to the place', async ({ page }) => {
+      let down = true
+      const { requests } = await stub(page, { txs: many(), pageSize: 50, pageFails: () => down })
+      const pages = () => requests.map((q) => new URLSearchParams(q).get('cursor'))
+      await page.goto('/transactions')
+      const rows = vp.name === 'desktop' ? page.locator('tr[data-transaction-id]') : page.locator('li[data-transaction-id]')
+      await expect(rows).toHaveCount(50)
+      await settled(page)
+      // The first page fills the screen: nothing more is asked for.
+      expect(pages()).toEqual([null])
+
+      const toEnd = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await toEnd()
+      await expect(page.getByRole('alert').filter({ hasText: 'Could not load more transactions' })).toBeVisible()
+      // No automatic repeat, also when the person scrolls away and back.
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await toEnd()
+      await page.waitForTimeout(500)
+      expect(pages()).toEqual([null, '50'])
+
+      down = false
+      const row = rows.nth(45)
+      const top = (await row.boundingBox())!.y
+      await page.getByRole('button', { name: 'Try again' }).click()
+      await expect(rows).toHaveCount(100)      // What was being read did not move, and the page did not run on to the next one.
+      expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThan(2)
+      await settled(page)
+      expect(pages()).toEqual([null, '50', '50'])
+      await expect(page.getByText('100 loaded, more available')).toBeVisible()
+
+      await toEnd()
+      await expect(rows).toHaveCount(150)
+      await expect(page.getByText('150 loaded, that is all of them')).toBeVisible()
+      expect(pages()).toEqual([null, '50', '50', '100'])
+
+      if (vp.name === 'phone') {
+        const tap = rows.nth(120).locator('a')
+        await tap.scrollIntoViewIfNeeded()
+        await settled(page)
+        const at = await page.evaluate(() => window.scrollY)
+        await tap.click()
+        await expect(panel(page)).toBeVisible()
+        await page.goBack()
+        await expect(rows).toHaveCount(150)
+        await expect.poll(() => page.evaluate(() => window.scrollY), 'window scroll after Back').toBe(at)
+      }
+    })
+  })
 }

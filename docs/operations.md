@@ -49,7 +49,7 @@ A stale or failed bank never fails `/readyz`.
 
 An **expected income** is what you say will come in: a name, an amount (`exact` or `about`), a currency, the account and a schedule ([ADR-0126](decisions/0126-expected-income.md)). It is never a commitment, and it never changes a bank fact. A booked incoming payment that certainly is it (same account and currency, at most 3 days away, the amount, and the payer where that is known) is linked by the same job that matches payments; anything less certain is asked. You can always link, refuse, take back, close a day ("that is all of it") or skip it.
 
-The **estimate** ([ADR-0127](decisions/0127-estimate-and-outlook-from-salary-to-salary.md)) starts from the balances the outlook counts, adds what the bank booked after each balance, and moves day by day by expected income and unpaid commitments, per currency, never adding currencies together. It always carries its sentence: "An estimate from recorded income and commitments. Everyday spending is not in it, and it is not money that is safe to spend." In each currency the end is the start plus income, less payments, plus `booked_ahead_in`, less `booked_ahead_out` (what the bank booked with a date still to come). The lowest point is the first day with the lowest end, or today with the start when no day ends below it, so it is never above what is there now. The currency's lowest point counts today's start this way; the lowest of the first stretch does not.
+The **estimate** ([ADR-0127](decisions/0127-estimate-and-outlook-from-salary-to-salary.md)) starts from the balances the outlook counts, adds what the bank booked after each balance, takes off the payments a person confirmed while they were pending at the bank until the balance has them (`pending_payments`, [ADR-0128](decisions/0128-confirm-a-pending-payment.md)), and moves day by day by expected income and unpaid commitments, per currency, never adding currencies together. It always carries its sentence: "An estimate from recorded income and commitments. Everyday spending is not in it, and it is not money that is safe to spend." In each currency the end is the start plus income, less payments, plus `booked_ahead_in`, less `booked_ahead_out` (what the bank booked with a date still to come). The lowest point is the first day with the lowest end, or today with the start when no day ends below it, so it is never above what is there now. The currency's lowest point counts today's start this way; the lowest of the first stretch does not.
 
 | State of an expected day | Meaning | In the estimate |
 | --- | --- | --- |
@@ -211,7 +211,7 @@ the server again. Three rules apply to every recipe:
 
 ### Containers
 
-The examples use the image `docker.io/aurimasniekis/ledger:0.1.9` and a named volume `ledger-data` mounted at `/data`,
+The examples use the image `docker.io/aurimasniekis/ledger:0.1.10` and a named volume `ledger-data` mounted at `/data`,
 with the key file from [install](https://aurimasniekis.github.io/go-ledger/guide/install). Use the names from your own `docker run`.
 
 **Limits for the container.** With the assistant on ([ADR-0122](decisions/0122-assistant.md)), Ledger starts Claude Code as a
@@ -236,7 +236,7 @@ printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.9 \
+  docker.io/aurimasniekis/ledger:0.1.10 \
   auth set-password --create administrator alice
 unset PASSWORD
 docker run -d --name ledger \
@@ -245,7 +245,7 @@ docker run -d --name ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.9
+  docker.io/aurimasniekis/ledger:0.1.10
 ```
 
 **Later host commands** (break-glass, a token, settings): stop the server, run the one-shot against its volumes, then start it.
@@ -256,7 +256,7 @@ docker stop -t 60 ledger
 docker run --rm -i --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.9 \
+  docker.io/aurimasniekis/ledger:0.1.10 \
   auth reset-2fa alice
 docker start ledger
 ```
@@ -268,7 +268,7 @@ docker stop -t 60 ledger
 docker run --rm --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.9 \
+  docker.io/aurimasniekis/ledger:0.1.10 \
   token create --grant commitments:read --expires 2160h alice | your-secret-store put ledger-token
 docker start ledger
 ```
@@ -284,7 +284,7 @@ The same recipes with Docker Compose. The service is named `ledger`; this `compo
 ```yaml
 services:
   ledger:
-    image: docker.io/aurimasniekis/ledger:0.1.9
+    image: docker.io/aurimasniekis/ledger:0.1.10
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

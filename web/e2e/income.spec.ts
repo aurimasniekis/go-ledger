@@ -34,8 +34,7 @@ const figure = async (scope: Locator) => cents(await scope.locator('[data-amount
 
 /**
  * Waits until no colour is on its way. After a theme switch the inherited colours pass from element to element, a frame at
- * a time (reduced motion shortens the transitions, it does not remove them), so axe could read the old text colour on the
- * new background.
+ * a time where an element has a transition, so axe could read the old text colour on the new background.
  */
 const settled = (page: Page) =>
   page.evaluate(

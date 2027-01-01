@@ -1,7 +1,7 @@
 import { Fragment, useId, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
-import { ChevronRight, Ellipsis, Info, Sparkles } from 'lucide-react'
+import { CalendarX2, ChevronRight, Ellipsis, Info, Sparkles } from 'lucide-react'
 import { MenuContent } from '@/components/menu-content'
 import { MenuRoot, PopoverContent, PopoverRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, IconBox, Section, cardLinkClass } from '@/components/card'
 import { StatTile } from '@/components/stat-tile'
 import { StatusPill } from '@/components/chips'
+import { PendingAtBank } from '@/components/pending-at-bank'
 import { StatusBadge } from '@/components/status-badge'
 import { Money } from '@/components/money'
 import { SegmentedControl } from '@/components/segmented-control'
@@ -21,11 +22,13 @@ import { ProvenanceChips, PurgedEvidenceNote, isManual, provenanceOf } from './p
 import { ageLabel, canPlanLater, isZeroAmount, monthLabel } from './month'
 import { carriedText, dateBlock, filterCounts, FILTERS, groupedRows, groupOf, monthNameOf, monthRows, paidOf, salaryGroups, tileCurrency, type Filter, type MonthRow, type SalaryGroup } from './month-model'
 import type { Money as MoneyT, MonthItem, MonthSummary, MonthTotals } from './types'
+import type { DueDateItem } from '@/features/commitments/due-dates'
 import type { PaymentMatch } from '@/features/matches/types'
 import { kindIcon } from '@/features/commitments/kind-icon'
 import { About, EstimateChip } from '@/features/estimate/chips'
 import { useArrived, useEstimate } from '@/features/estimate/api'
-import { dateOfDay, dayNumber, groupName, monthEnd, paymentsOf, plural, rangeStart, shortDay } from '@/features/estimate/model'
+import { dateOfDay, dayNumber, groupName, monthEnd, paymentsOf, plural, shortDay } from '@/features/estimate/model'
+import { StretchDays } from '@/features/estimate/stretch-days'
 import type { EstimatePayment, MonthIncome, StretchIncome } from '@/features/estimate/types'
 import { MonthFigure, MonthFigures, MonthIncomeCard, MonthIncomeList, MonthOpenLine } from '@/features/income/month-income'
 
@@ -39,7 +42,7 @@ export const OFFLINE_NOTE_ID = 'record-offline-note'
 export const STALE_AFTER_MS = 5 * 60 * 1000
 
 /** What a row's button or ⋯ menu asks the page to open (a Sheet beside the row) or do. */
-export type RowAction = 'record' | 'plan' | 'mark-paid' | 'undo-override' | 'organise' | 'details'
+export type RowAction = 'record' | 'plan' | 'mark-paid' | 'undo-override' | 'organise' | 'details' | 'choose'
 
 export interface MonthBoardProps {
   month: string
@@ -62,12 +65,16 @@ export interface MonthBoardProps {
    * Unset counts as allowed only where no grants are known (component tests); the page always passes it.
    */
   canWriteCommitments?: boolean
+  /** Whether the session may also list bank transactions (connections:read): the ⋯ menu then offers "Choose the payment…". */
+  canChoosePayment?: boolean
   /** Whether the session may read organisation (organisation:read): the ⋯ menu then offers Organise. */
   canOrganise?: boolean
   /** True while the browser reports no network: nothing can be saved then, so every action is off. */
   offline?: boolean
   /** Suggestions waiting for review, by occurrence: their rows point to /matches (undefined when they could not load). */
   waiting?: ReadonlyMap<string, PaymentMatch[]>
+  /** The overdue due dates a change of schedule left over, by occurrence. */
+  leftOver?: ReadonlyMap<string, DueDateItem>
   /** Narrows the listed occurrences (a bucket filter). The totals above always cover the whole month. */
   visible?: (item: MonthItem) => boolean
   /** Says what the filter is hiding, shown above the list. */
@@ -201,7 +208,16 @@ function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | 
           tone="paid"
           label="Paid"
           value={<span data-testid="tile-paid"><Money amount={t.paid.amount} currency={t.paid.currency} size="tile" /></span>}
-          sub={paidOf(data.items, t)}
+          sub={
+            <>
+              {paidOf(data.items, t)}
+              {t.paid_pending && hasAmount(t.paid_pending) && (
+                <span data-testid="paid-pending">
+                  , <Money amount={t.paid_pending.amount} currency={t.paid_pending.currency} size="inline" fit code={false} /> pending at the bank
+                </span>
+              )}
+            </>
+          }
         />
         <StatTile
           level={3}
@@ -618,9 +634,7 @@ function SalaryCard({ g, several, asOf, arrived, others, ...p }: MonthBoardProps
             {name?.until ? (
               name.until
             ) : s ? (
-              <>
-                <time dateTime={s.from}>{rangeStart(s.from, s.to, asOf)}</time> to <time dateTime={s.to}>{shortDay(s.to, asOf)}</time>
-              </>
+              <StretchDays from={s.from} to={s.to} asOf={asOf} />
             ) : (
               'Planned for a later month, cancelled, or due before the commitment was recorded'
             )}
@@ -831,6 +845,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
   // Saving actions need commitments:write (payments.go); a read-only session is not offered them at all.
   const canWrite = p.canWriteCommitments ?? true
   const canRecord = canWrite && !settled
+  const canChoose = canRecord && !!p.canChoosePayment
   const canPlan = canWrite && canPlanLater(i)
   const canMarkPaid = canWrite && !settled && pay.evidence_count > 0 && !pay.override?.applied
   const canUndoOverride = canWrite && !!pay.override
@@ -896,7 +911,10 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
                 <Money amount={i.amount.amount} currency={i.amount.currency} size="row" fit alignEnd wrapCode className="text-small lg:text-base" />
               )}
             </span>
-            <StatusPill status={pay.status} timing={pay.timing} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:rounded-md max-lg:leading-[1.18] max-lg:whitespace-normal max-lg:justify-end max-lg:text-right lg:@max-[30rem]:h-auto lg:@max-[30rem]:justify-end lg:@max-[30rem]:rounded-md lg:@max-[30rem]:py-0 lg:@max-[30rem]:text-right lg:@max-[30rem]:leading-[1.18] lg:@max-[30rem]:whitespace-normal lg:@min-[30rem]:h-6 lg:@min-[30rem]:px-2" />
+            <span className="flex max-w-full flex-col items-end gap-0.5">
+              <StatusPill status={pay.status} timing={pay.timing} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:rounded-md max-lg:leading-[1.18] max-lg:whitespace-normal max-lg:justify-end max-lg:text-right lg:@max-[30rem]:h-auto lg:@max-[30rem]:justify-end lg:@max-[30rem]:rounded-md lg:@max-[30rem]:py-0 lg:@max-[30rem]:text-right lg:@max-[30rem]:leading-[1.18] lg:@max-[30rem]:whitespace-normal lg:@min-[30rem]:h-6 lg:@min-[30rem]:px-2" />
+              {(pay.pending_evidence_count ?? 0) > 0 && <PendingAtBank short className="text-right max-lg:leading-[1.18]" />}
+            </span>
           </div>
         </div>
         {/* Record payment sits on the name's first line, not centred on a tall row (1440 px at 200 % text). The 2 rem button over
@@ -929,6 +947,11 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
               {canRecord && (
                 <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('record', i, trigger())}>
                   Record payment
+                </DropdownMenu.Item>
+              )}
+              {canChoose && (
+                <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('choose', i, trigger())}>
+                  Choose the payment…
                 </DropdownMenu.Item>
               )}
               {canPlan && (
@@ -965,6 +988,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
         </MenuRoot>
       </div>
       {suggestions && suggestions.length > 0 && <SuggestionPointer item={i} suggestions={suggestions} />}
+      {p.leftOver?.get(i.id) && <LeftOverPointer item={i} left={p.leftOver.get(i.id)!} canWrite={canWrite} />}
     </li>
   )
 }
@@ -1007,6 +1031,36 @@ export function SuggestionPointer({ item, suggestions }: { item: MonthItem; sugg
   )
 }
 
+/**
+ * An overdue due date that a change of schedule left over: where it can be removed (C-SCHED-4). The commitment's page does
+ * it, as it names every such date and asks first.
+ */
+function LeftOverPointer({ item, left, canWrite }: { item: MonthItem; left: DueDateItem; canWrite: boolean }) {
+  return (
+    <div className="pb-2.5 lg:@min-[30rem]:pl-[6.5rem]">
+      <Link
+        to="/commitments/$id"
+        params={{ id: item.commitment_id }}
+        hash="due-dates"
+        data-testid="left-over-pointer"
+        className="flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-status-overdue px-3 py-1.5 @max-[12rem]:px-2 text-label text-status-overdue hover:bg-status-overdue-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-8 lg:text-small"
+      >
+        <CalendarX2 aria-hidden className="size-3.5 shrink-0 @max-[12rem]:hidden" />
+        <span className="min-w-0 flex-1">
+          {left.left_over ? (
+            'No longer in the schedule of this commitment. ' + (canWrite ? 'Not owed any more? Remove it on its page.' : 'Its page says more.')
+          ) : (
+            <>
+              Not in the new schedule, which applies from <DateText value={left.left_over_from!} />. It can be removed from then.
+            </>
+          )}
+        </span>
+        <ChevronRight aria-hidden className="size-4 shrink-0 @max-[12rem]:hidden" />
+      </Link>
+    </div>
+  )
+}
+
 /** The whole story of one occurrence, for the Details sheet: each fact the row's sub-line shortens, in full. */
 export function OccurrenceFacts({ item: i, carriedInto }: { item: MonthItem; carriedInto?: string }) {
   const p = i.payment
@@ -1014,6 +1068,7 @@ export function OccurrenceFacts({ item: i, carriedInto }: { item: MonthItem; car
     <div className="space-y-2 text-small">
       <p className="flex flex-wrap items-center gap-2">
         <StatusPill status={p.status} timing={p.timing} />
+        {(p.pending_evidence_count ?? 0) > 0 && <PendingAtBank />}
         {i.deferral && <StatusBadge timing={null} status="deferred" label={'Planned for ' + i.deferral.planned_date} />}
         {provenanceOf(i) && <ProvenanceChips kind={provenanceOf(i)!} />}
         {(p.purged_evidence_count ?? 0) > 0 && p.evidence_purged_at && <PurgedEvidenceNote at={p.evidence_purged_at} />}
@@ -1073,6 +1128,12 @@ export function OccurrenceFacts({ item: i, carriedInto }: { item: MonthItem; car
           Paid within the commitment's tolerance; <Amount amount={p.shortfall_amount.amount} currency={p.shortfall_amount.currency} /> short.
         </p>
       )}
+      {(p.pending_evidence_count ?? 0) > 0 && p.pending_amount && (
+        <p data-testid="details-pending">
+          <Amount amount={p.pending_amount.amount} currency={p.pending_amount.currency} /> of it is still pending at the bank. It counts as paid; if the bank books another amount or drops it, Ledger asks you again.
+        </p>
+      )}
+      {(p.purged_while_pending_count ?? 0) > 0 && <p className="text-muted-foreground">The bank had not booked a payment of this when its data was deleted here, so whether it did is not known.</p>}
       {p.status === 'partially_paid' && (
         <p>
           Paid <Amount amount={p.paid_amount.amount} currency={p.paid_amount.currency} />; outstanding <Amount amount={p.outstanding_amount.amount} currency={p.outstanding_amount.currency} />.

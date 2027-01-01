@@ -16,6 +16,14 @@ The **Preview** beside the form says the schedule in words as you type ("Monthly
 
 ## Change one
 
+A commitment's page lists its **Due dates** with what paid each one: the bank payment or your own record, and the one paid last first.
+
+When you change the amount or the schedule, the form shows **What this change does to the due dates** before you save. Ledger works it out when you pause typing, and nothing is saved by it. **Save changes** saves what the list showed: pressed before the list is ready, it waits, and when the list then differs from what you saw, or you had seen none, it shows it and asks you to press again. If the list cannot be worked out, you can still save, unless you ticked due dates to remove: then it waits until you **Try again** and the list is there. A due date that is paid stays paid, whatever the new schedule says. An unpaid one from the day the change applies on changes or goes. By default that day is today.
+
+An older unpaid due date that the new schedule does not have is **left over**: Ledger keeps it as owed, because it cannot know whether you still owe it. For example, a monthly commitment paid for October and November and then changed to yearly keeps both payments, and December stays overdue. Tick **Remove when I save** beside it, or remove it later: the commitment's page names every left-over date with a **Remove** button, and its overdue row in the monthly view leads there. Only the dates you name go, and there is no Undo. When the change applies from a later day, a date can be removed from that day on.
+
+If a due date's payment needs review, because the bank changed or dropped it, the list and the preview say that instead of "paid".
+
 Editing is versioned: if the commitment changed elsewhere since you opened it, Ledger refuses to overwrite it and offers the current version, keeping what you typed. Ending a commitment can be undone; deleting is explicit.
 
 ## Add a contract

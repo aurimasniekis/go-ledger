@@ -58,6 +58,9 @@ const (
 	// CodeOccurrenceCancelled: 409, a payment, match or status override for a
 	// cancelled occurrence (D31).
 	CodeOccurrenceCancelled Code = "occurrence_cancelled"
+	// CodeNotLeftOver refuses removing an occurrence that a change of schedule
+	// did not leave over: 409.
+	CodeNotLeftOver Code = "occurrence_not_left_over"
 	// CodePasswordSignInDisabled: 403, auth.password.enabled is false, so
 	// password sign-in and password re-authentication are refused; use
 	// single sign-on (ADR-0033).

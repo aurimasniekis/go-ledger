@@ -28,5 +28,5 @@ export const deleteCommitment = (id: string, version: number) =>
 export function useInvalidateCommitments() {
   const qc = useQueryClient()
   return () =>
-    Promise.all(['commitments', 'occurrences', 'month', 'outlook', 'matches', 'estimate'].map((k) => qc.invalidateQueries({ queryKey: [k] })))
+    Promise.all(['commitments', 'occurrences', 'month', 'outlook', 'matches', 'estimate', 'left-overs'].map((k) => qc.invalidateQueries({ queryKey: [k] })))
 }
