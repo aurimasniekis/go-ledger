@@ -381,6 +381,21 @@ func TestPendingPaymentBooksWithAnotherAmount(t *testing.T) {
 			f.integrity()
 		})
 	}
+	// A booked amount within the commitment's tolerance is still asked about:
+	// accepting it settles the occurrence as any short payment.
+	t.Run("less, within the tolerance", func(t *testing.T) {
+		f := newFixture(t)
+		o := f.once("Books", "45.00", 29)
+		f.mustExec("UPDATE commitments SET match_tolerance_amount = '1.00', match_tolerance_currency = 'EUR'")
+		m := f.mustMatch(f.tx(bookshop), o, "45.00")
+		f.bank("1205.90", rebook(bookshop, "-44.50"))
+		f.wantPay("booked", o, "partially_paid paid 44.50 open 0.50")
+		if _, err := f.ms.Confirm(f.ctx, alice, m.ID, f.get(m.ID).Version, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		f.wantPay("accepted", o, "paid paid 44.50 open 0.00")
+		f.wantMoney("accepted", "balance 1205.90 due 0.00 pending 0.00 left 1205.90; estimate 1205.90 to 1205.90")
+	})
 	t.Run("corrected", func(t *testing.T) {
 		f := newFixture(t)
 		o := f.once("Books", "47.50", 29)
