@@ -272,6 +272,26 @@ func toPaymentEvidenceJSON(e payments.Evidence, cur money.Currency, bankText boo
 	return out
 }
 
+func toSummaryItemJSON(r monthview.Row, asOf calendar.Date, bankText bool) monthSummaryItemJSON {
+	it := monthSummaryItemJSON{monthItemJSON: monthItemJSON{occurrenceJSON: toOccurrenceJSON(r.Occurrence, r.State), CommitmentName: r.CommitmentName},
+		Evidence: make([]paymentEvidenceJSON, len(r.Evidence))}
+	if r.CommitmentKind != "" {
+		k := r.CommitmentKind
+		it.CommitmentKind = &k
+	}
+	if r.Deferral != nil {
+		d := toDeferralPlanJSON(*r.Deferral, r.Occurrence.DueDate, r.State, asOf)
+		it.Deferral = &d
+	}
+	for i, e := range r.Evidence {
+		it.Evidence[i] = toPaymentEvidenceJSON(e, r.Occurrence.Amount.Currency(), bankText)
+	}
+	if p := r.Paid; p != nil {
+		it.Paid = &monthPaidJSON{Date: p.Date, Kind: p.Evidence.Kind, EvidenceID: p.Evidence.ID, ByOverride: p.ByOverride}
+	}
+	return it
+}
+
 type monthSummaryJSON struct {
 	Month calendar.YearMonth     `json:"month"`
 	AsOf  calendar.Date          `json:"as_of"`
@@ -330,25 +350,7 @@ var bankNote = map[bankconnect.ReadingState]string{
 // grant) the bank descriptions of the evidence are null.
 func toMonthSummaryJSON(s monthview.Summary, now time.Time, bank monthBankJSON, bankText bool) monthSummaryJSON {
 	out := monthSummaryJSON{Month: s.Month, AsOf: s.AsOf, Items: make([]monthSummaryItemJSON, len(s.Rows)), CarriedIn: make([]monthSummaryItemJSON, len(s.CarriedIn)), Totals: make([]monthTotalsJSON, len(s.Totals))}
-	item := func(r monthview.Row) monthSummaryItemJSON {
-		it := monthSummaryItemJSON{monthItemJSON: monthItemJSON{occurrenceJSON: toOccurrenceJSON(r.Occurrence, r.State), CommitmentName: r.CommitmentName},
-			Evidence: make([]paymentEvidenceJSON, len(r.Evidence))}
-		if r.CommitmentKind != "" {
-			k := r.CommitmentKind
-			it.CommitmentKind = &k
-		}
-		if r.Deferral != nil {
-			d := toDeferralPlanJSON(*r.Deferral, r.Occurrence.DueDate, r.State, s.AsOf)
-			it.Deferral = &d
-		}
-		for i, e := range r.Evidence {
-			it.Evidence[i] = toPaymentEvidenceJSON(e, r.Occurrence.Amount.Currency(), bankText)
-		}
-		if p := r.Paid; p != nil {
-			it.Paid = &monthPaidJSON{Date: p.Date, Kind: p.Evidence.Kind, EvidenceID: p.Evidence.ID, ByOverride: p.ByOverride}
-		}
-		return it
-	}
+	item := func(r monthview.Row) monthSummaryItemJSON { return toSummaryItemJSON(r, s.AsOf, bankText) }
 	for i, r := range s.Rows {
 		out.Items[i] = item(r)
 	}
@@ -566,6 +568,7 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 		}
 		WriteJSON(w, http.StatusOK, res)
 	}))
+	registerCommitmentHistory(s, st, pay, cs, plans, todayFn, grace)
 	s.HandleAPI("GET "+OccurrencesPath+"/{id}", Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		o, err := st.Get(r.Context(), r.PathValue("id"))
 		if err != nil {

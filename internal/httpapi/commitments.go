@@ -187,7 +187,14 @@ func commitmentError(err error) error {
 	var ve *commitments.ValidationError
 	var pt *occurrences.PendingTermsError
 	var cc *occurrences.CurrencyChangePlanError
+	var nl *occurrences.NotLeftOverError
+	var ur *occurrences.UnknownRemovalError
 	switch {
+	case errors.As(err, &nl):
+		return &Error{Status: http.StatusConflict, Code: CodeNotLeftOver, Field: "remove_occurrences", Cause: err,
+			Message: fmt.Sprintf("the occurrence %s cannot be removed: %s", nl.OccurrenceID, nl.Why())}
+	case errors.As(err, &ur):
+		return Validation("remove_occurrences", fmt.Sprintf("%s is not an open occurrence of this commitment, or the edit already removes it", ur.OccurrenceID))
 	case errors.As(err, &ve) && len(ve.Errors) > 0:
 		return fieldErrors(ve.Errors)
 	case errors.As(err, &pt):
@@ -567,86 +574,44 @@ func registerCommitments(s *Server, st commitments.Store, org organisation.Store
 	// PATCH is a JSON Merge Patch (ADR-0015, ADR-0017) applied to the
 	// writable members: amount and schedule merge member by member, null
 	// clears end_date, priority or notes. The result is validated as a whole.
+	// effective_from and remove_occurrences are control members (ADR-0027).
 	s.HandleAPI("PATCH "+CommitmentsPath+"/{id}", Requires(grantCommitmentsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		patch, err := DecodeMergePatch(r, append([]string{"version", "effective_from"}, commitmentMembers...)...)
+		e, ok := readCommitmentEdit(w, r, st, todayFn)
+		if !ok {
+			return
+		}
+		if e.empty && len(e.remove) == 0 {
+			SetVersion(w, e.cur.Version)
+			WriteJSON(w, http.StatusOK, toCommitmentJSON(e.cur))
+			return
+		}
+		c, err := st.Update(r.Context(), actor(r), e.cur.ID, e.cur.Version, e.fields, e.effective, e.today, e.remove...)
 		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		var bodyVersion *int64
-		if patch.Has("version") {
-			var v int64
-			if patch.IsNull("version") || patch.Decode("version", &v) != nil {
-				WriteError(w, r, Validation("version", "version must be a positive integer"))
-				return
-			}
-			bodyVersion = &v
-			delete(patch, "version")
-		}
-		today, err := todayFn(r.Context())
-		if err != nil {
-			WriteError(w, r, Internal(err))
-			return
-		}
-		effective, err := effectiveFrom(patch, today)
-		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		delete(patch, "effective_from")
-		expected, err := ExpectedVersion(r, bodyVersion)
-		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		var nulls []commitments.FieldError
-		for _, m := range commitmentMembers {
-			if requiredCommitmentMembers[m] && patch.IsNull(m) {
-				nulls = append(nulls, commitments.FieldError{Field: m, Message: m + " is required and cannot be cleared"})
-			}
-		}
-		if len(nulls) > 0 {
-			WriteError(w, r, fieldErrors(nulls))
-			return
-		}
-		id := r.PathValue("id")
-		cur, err := st.Get(r.Context(), id)
-		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		if cur.Version != expected {
-			WriteError(w, r, VersionConflict(cur.Version, toCommitmentJSON(cur)))
-			return
-		}
-		if len(patch) == 0 {
-			SetVersion(w, cur.Version)
-			WriteJSON(w, http.StatusOK, toCommitmentJSON(cur))
-			return
-		}
-		fields, ferrs, err := applyCommitmentPatch(cur, patch)
-		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		if len(ferrs) > 0 {
-			WriteError(w, r, fieldErrors(ferrs))
-			return
-		}
-		c, err := st.Update(r.Context(), actor(r), id, expected, fields, effective, today)
-		if err != nil {
-			var vc *resource.VersionConflictError
-			if errors.As(err, &vc) {
-				if now, gerr := st.Get(r.Context(), id); gerr == nil {
-					WriteError(w, r, VersionConflict(now.Version, toCommitmentJSON(now)))
-					return
-				}
-			}
-			WriteError(w, r, commitmentError(err))
+			writeCommitmentEditError(w, r, st, e.cur.ID, err)
 			return
 		}
 		SetVersion(w, c.Version)
 		WriteJSON(w, http.StatusOK, toCommitmentJSON(c))
+	}))
+	// The preview takes the body of PATCH and answers what the edit would do
+	// to each occurrence. Nothing is stored.
+	s.HandleAPI("POST "+CommitmentsPath+"/{id}/preview", Requires(grantCommitmentsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pv, ok := st.(occurrences.EditPreviewer)
+		if !ok {
+			WriteError(w, r, Internal(errors.New("commitments: edits cannot be previewed")))
+			return
+		}
+		e, ok := readCommitmentEdit(w, r, st, todayFn)
+		if !ok {
+			return
+		}
+		p, err := pv.PreviewEdit(r.Context(), actor(r), e.cur.ID, e.cur.Version, e.fields, e.effective, e.today, e.remove)
+		if err != nil {
+			writeCommitmentEditError(w, r, st, e.cur.ID, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, toEditPreviewJSON(e.cur.ID, p))
 	}))
 	// DELETE removes a definition and its unpaid occurrences and needs
 	// If-Match. A commitment with paid occurrences (payment evidence, ADR-0031)

@@ -10,6 +10,9 @@ Migration 55 runs at the first start and an older version cannot open the databa
 
 ### Added
 
+- **A commitment's due dates of all months**, newest first, with what paid each one and the one paid last (`GET /api/v1/commitments/{id}/occurrences`, `ledger commitments occurrences`, MCP `list_commitment_occurrences`).
+- **A preview of a change to a commitment**, date by date: stays paid, stays due, changes, goes or is new. Nothing of the change is stored (`POST /api/v1/commitments/{id}/preview`, `ledger commitments update --preview`, MCP `preview_commitment_update`).
+- **Removing due dates left over by a change of schedule**, in the change or later, only the ones you name, and once a change that is still ahead has taken effect (`remove_occurrences`, `--remove-occurrence`; [ADR-0027](docs/decisions/0027-commitment-occurrences.md), amendment). The server side only; the web screens do not offer it yet.
 - **A payment that is still pending at the bank can be confirmed** by a person, through the API and the MCP server for now; automatic matching, rules and models still only suggest it. The occurrence is paid and not overdue, and every answer says that the payment is pending. It becomes an ordinary one when the bank books it. When the bank books another amount the match needs review; when the bank drops the payment the occurrence is due again and the match needs review. When a dropped payment comes back after you recorded it by hand, your record stays and the match needs review, so nothing is paid twice. The outlook and the estimate take such a payment off until a balance has it, also after the bank booked it ([ADR-0128](docs/decisions/0128-confirm-a-pending-payment.md), [guide](site/guide/payment-matches.md#payments-still-pending-at-the-bank)).
 
 ### Changed
@@ -18,6 +21,7 @@ Migration 55 runs at the first start and an older version cannot open the databa
 
 ### Fixed
 
+- A change of a commitment no longer rewrites or removes a due date whose status you set by hand. Where you had undone that status and the change removes the date, its history is kept.
 - With reduced motion turned on, a change of theme now reaches all text at once. For a few frames some text kept the old theme's colour on the new background.
 - A stretch of one day reads "31 Jan", not "31 Jan to 31 Jan".
 

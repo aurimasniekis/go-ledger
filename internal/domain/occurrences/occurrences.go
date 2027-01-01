@@ -160,6 +160,11 @@ const (
 type Existing struct {
 	Occurrence
 	Paid bool
+	// Override means a manual status override applies now: what a person set
+	// by hand wins, so an edit neither rewrites nor removes the occurrence.
+	// An override that was only undone does not; a removal then cancels the
+	// row instead of deleting it, so the override history stays.
+	Override bool
 }
 
 // Update rewrites an unpaid occurrence in place, keeping its identifier.
@@ -181,8 +186,9 @@ type Plan struct {
 	// date change left them outside [start, end] (D23 2b), whatever the
 	// effective date. The store fills it in; PlanEdit does not.
 	OutOfRange int
-	// KeptOverride counts the unpaid occurrences outside the dates that stay
-	// because they carry a status override (any state). The store fills it in.
+	// KeptOverride counts the unpaid occurrences the edit would have changed or
+	// removed that stay because of a status override. The store adds those
+	// outside the start and end dates before the effective date.
 	KeptOverride int
 	// CancelledReferenced counts the occurrences cancelled instead of removed
 	// (D31), by a date correction or by Remove, because deleted payments still
@@ -204,6 +210,7 @@ func (p Plan) Empty() bool { return len(p.Create) == 0 && len(p.Update) == 0 && 
 //
 //   - a paid occurrence is never changed, whatever the new terms say;
 //   - an unpaid occurrence due before the effective date is history and stays;
+//   - one with an active status override stays as it is;
 //   - an unpaid occurrence due on or after it is rewritten in place to the new
 //     terms' date and amount (even when the new date is before the effective
 //     date, so moving a due day earlier does not drop that month), or removed
@@ -224,6 +231,8 @@ func PlanEdit(existing []Existing, through calendar.YearMonth, next Terms, effec
 			p.KeptPaid++
 		case has && e.DueDate.Before(effective):
 			p.KeptHistory++
+		case has && e.Override:
+			p.KeptOverride++
 		case has && scheduled:
 			if e.DueDate != due || !e.Amount.Identical(next.Amount) {
 				p.Update = append(p.Update, Update{ID: e.ID, Planned: Planned{Month: m, DueDate: due, Amount: next.Amount}})
