@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { Info } from 'lucide-react'
 import { FormError } from '@/components/form-error'
 import { Amount, DateText } from '@/components/formatted'
@@ -149,11 +150,7 @@ function Form({ d, search, onClose }: { d: IncomeDay; search: boolean; onClose: 
           No other booked payment came in {d.account ? 'on ' + d.account.name + ' ' : ''}around <DateText value={d.expected_date} />.
         </p>
       )}
-      {wide && txs.hasNextPage && (
-        <Button type="button" variant="outline" size="sm" className="mt-3" disabled={txs.isFetchingNextPage} onClick={() => void txs.fetchNextPage()}>
-          Show more payments
-        </Button>
-      )}
+      {wide && txs.data && <MoreRows query={txs} noun="payments" loaded={txs.data.length} className="mt-3" />}
       {!wide && canList && (
         <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => setWide(true)}>
           Look for another payment

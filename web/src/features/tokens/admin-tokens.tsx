@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { api, holds, useMe } from '@/lib/auth'
@@ -8,7 +9,6 @@ import { Card } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
-import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 import { useLoadAll } from '@/features/organisation/api'
 import { NoReadBand, ReadOnlyBand } from '@/components/band'
@@ -64,13 +64,7 @@ export function AdminTokensPage() {
                     ownerLabel={(id) => names.get(id) ?? id}
                     onRevoke={mayRevoke ? setRevoking : undefined}
                   />
-                  {list.hasNextPage && (
-                    <div className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5">
-                      <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                        {list.isFetchingNextPage ? 'Loading…' : 'Load more tokens'}
-                      </Button>
-                    </div>
-                  )}
+                  <MoreRows key={owner} query={list} noun="tokens" loaded={tokens.length} className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5" />
                 </div>
               )}
             </QueryState>

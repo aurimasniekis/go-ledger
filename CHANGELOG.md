@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Changed
+
+- **Lists load more by themselves as you scroll**, in place of the **Load more** and **Show more** buttons: transactions, payment matches, suggestions and alerts, the assistant's list, a spending group, bank connections, exchange rates, users, API tokens, consents and "which payment" for expected income. A failure keeps what is shown and offers **Try again**; nothing is repeated by itself. A failed further page of transactions no longer redraws the list.
+
 ### Fixed
 
 - With reduced motion turned on, a change of theme now reaches all text at once. For a few frames some text kept the old theme's colour on the new background.

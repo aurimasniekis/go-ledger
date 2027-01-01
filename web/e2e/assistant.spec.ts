@@ -119,8 +119,9 @@ async function stub(page: Page, o: Opts = {}) {
     return json(r, { option, remembered: option.type === 'category' && q.transaction.merchant_id ? { rule: rule('new', q.transaction.merchant_name!, option.id!, 1), proposed: [], limit: null, replaces: [] } : null })
   })
   await page.route('**/api/v1/sorting-results*', (r) => {
-    const by = new URL(r.request().url()).searchParams.get('by')
-    return json(r, { month: '2026-12', counts: { transactions: 52, rules: 21, assistant: 24, person: 2, asked: s.questions.length }, items: RESULTS.filter((x) => !by || x.by === by), next_cursor: by ? null : 'more' })
+    const url = new URL(r.request().url())
+    const by = url.searchParams.get('by')
+    return json(r, { month: '2026-12', counts: { transactions: 52, rules: 21, assistant: 24, person: 2, asked: s.questions.length }, items: url.searchParams.has('cursor') ? [] : RESULTS.filter((x) => !by || x.by === by), next_cursor: by || url.searchParams.has('cursor') ? null : 'more' })
   })
   await page.route('**/api/v1/sorting-runs*', (r) => {
     if (r.request().method() === 'GET') return list(r, s.runs)

@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
 import { setIconsOn } from '@/lib/icons'
+import { installScroll } from '@/test/scroll'
 import { PERSON_KEY, resetPagePerson, TAB_KEY } from '@/lib/page-person'
 
 // Tests run offline: no icon is asked of its host, and marks show their letters.
@@ -9,6 +10,8 @@ setIconsOn(false)
 
 // jsdom does not implement scrolling; the router calls it on navigation.
 window.scrollTo = () => {}
+// Nor does it watch what comes near the screen: src/test/scroll.ts does, on request.
+installScroll()
 
 // findBy*/waitFor default to 1000 ms. The first wait of a routed test covers the
 // whole app start (session, queries, first render), and the first test of a file
@@ -24,6 +27,7 @@ configure({ asyncUtilTimeout: 20000 })
 
 afterEach(() => {
   cleanup()
+  installScroll()
   // A test's page and its browser end with it.
   localStorage.removeItem(PERSON_KEY)
   sessionStorage.removeItem(TAB_KEY)

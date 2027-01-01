@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Inbox, RefreshCw } from 'lucide-react'
@@ -369,7 +370,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                   ) : (
                     <>
                       <MatchTable items={shown} label="Confirmed" offline={offline} onSaved={onSaved} onHold={onHold} kept={kept} />
-                      {q.hasNextPage && <LoadMore q={q} />}
+                      <MoreRows key={state} query={q} noun="matches" loaded={shown.length} />
                     </>
                   )
                 // Integrity first: a lost-match list that is still loading or failed is said, never silently left out.
@@ -410,10 +411,8 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                     {slots.every((s) => s.status !== 'open') && !q.hasNextPage && !lost.hasNextPage && (
                       <p className="text-small text-muted-foreground" data-testid="all-decided">Nothing left to review. The cards above stay until you leave this view.</p>
                     )}
-                    <div className="flex flex-wrap gap-2 empty:hidden">
-                      {q.hasNextPage && <LoadMore q={q} />}
-                      {lost.hasNextPage && <LoadMore q={lost} label="Load more lost matches" />}
-                    </div>
+                    <MoreRows query={q} noun="matches" loaded={slots.length} />
+                    <MoreRows query={lost} noun="lost matches" loaded={lost.data?.length ?? 0} />
                   </>
                 )
               }}
@@ -469,13 +468,5 @@ function ReplacedInCard({ decision }: { decision: Decision }) {
     <HeldHeight evenPending className="mb-3">
       {open && <ReplacedNotice saved={decision.saved!} replaced={decision.replaced!} where={subjectText(decision.subject!)} onDone={() => setOpen(false)} />}
     </HeldHeight>
-  )
-}
-
-function LoadMore({ q, label = 'Load more' }: { q: { isFetchingNextPage: boolean; fetchNextPage: () => unknown }; label?: string }) {
-  return (
-    <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-      {q.isFetchingNextPage ? 'Loading…' : label}
-    </Button>
   )
 }

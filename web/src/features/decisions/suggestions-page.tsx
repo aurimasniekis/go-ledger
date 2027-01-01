@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { useQueryClient } from '@tanstack/react-query'
 import { Bell, BellOff, Bot, Inbox, Landmark, Sparkles, type LucideIcon } from 'lucide-react'
 import { Section } from '@/components/card'
@@ -254,11 +255,7 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
                 {(view === 'review' || view === 'alerts') && !q.hasNextPage && places.every((p) => p.gone || p.item.state !== (isAlerts ? 'open' : 'pending')) && (
                   <p className="text-small text-muted-foreground">{isAlerts ? 'No alert is open any more.' : 'Nothing left to review.'} The cards above stay until you leave this view.</p>
                 )}
-                {q.hasNextPage && (
-                  <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-                    {q.isFetchingNextPage ? 'Loading…' : 'Load more'}
-                  </Button>
-                )}
+                <MoreRows key={view} query={q} noun={isAlerts ? 'alerts' : 'suggestions'} loaded={places.length} />
               </>
             )
           }

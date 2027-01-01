@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { mayBeSaved } from '@/lib/saves'
 import { Banknote, Building2, CircleCheck, CircleOff, Clock, History, Layers, RefreshCw } from 'lucide-react'
 import { ApiError } from '@/lib/api'
@@ -358,13 +359,7 @@ function RatesContent({ canRefresh, canSettings }: { canRefresh: boolean; canSet
                       </div>
                     )}
                   />
-                  {list.hasNextPage && (
-                    <div className="border-t border-border px-4 py-3 sm:px-5">
-                      <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                        {list.isFetchingNextPage ? 'Loading…' : 'Load more rates'}
-                      </Button>
-                    </div>
-                  )}
+                  <MoreRows query={list} noun="rates" loaded={rates.length} className="border-t border-border px-4 py-3 sm:px-5" />
                 </div>
               )
             }
