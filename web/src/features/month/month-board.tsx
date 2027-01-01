@@ -25,7 +25,8 @@ import type { PaymentMatch } from '@/features/matches/types'
 import { kindIcon } from '@/features/commitments/kind-icon'
 import { About, EstimateChip } from '@/features/estimate/chips'
 import { useArrived, useEstimate } from '@/features/estimate/api'
-import { dateOfDay, dayNumber, groupName, monthEnd, paymentsOf, plural, rangeStart, shortDay } from '@/features/estimate/model'
+import { dateOfDay, dayNumber, groupName, monthEnd, paymentsOf, plural, shortDay } from '@/features/estimate/model'
+import { StretchDays } from '@/features/estimate/stretch-days'
 import type { EstimatePayment, MonthIncome, StretchIncome } from '@/features/estimate/types'
 import { MonthFigure, MonthFigures, MonthIncomeCard, MonthIncomeList, MonthOpenLine } from '@/features/income/month-income'
 
@@ -618,9 +619,7 @@ function SalaryCard({ g, several, asOf, arrived, others, ...p }: MonthBoardProps
             {name?.until ? (
               name.until
             ) : s ? (
-              <>
-                <time dateTime={s.from}>{rangeStart(s.from, s.to, asOf)}</time> to <time dateTime={s.to}>{shortDay(s.to, asOf)}</time>
-              </>
+              <StretchDays from={s.from} to={s.to} asOf={asOf} />
             ) : (
               'Planned for a later month, cancelled, or due before the commitment was recorded'
             )}
