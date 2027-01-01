@@ -34,4 +34,4 @@ and [ADR-0064](0064-primary-navigation.md). The provider, model and consent sett
   alerts without a live model provider, which tests must not use. It needs no extra server, so no new port was taken. The stub can answer 409 and flip the
   state, which covers the explanation and focus in a real browser. A server-backed 409 test is not included: the binary has no way to seed a suggestion
   without a model, and a test-only seed hook would be product code; the 409 codes themselves are covered by the store and API tests of ADR-0067.
-- Pagination loads on request ("Load more"); a decided list can be long.
+- Further pages load by themselves as the end of the list comes near (ADR-0083, point 9); a decided list can be long.

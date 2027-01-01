@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { scrollToEnd } from '@/test/scroll'
 import userEvent from '@testing-library/user-event'
 import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -118,10 +119,40 @@ describe('the list of payments', () => {
     const list = await within(dialog).findByRole('list', { name: 'Bank payments' })
     expect(within(list).getAllByRole('listitem')).toHaveLength(40)
     expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('Cinelo')
-    await user.click(within(dialog).getByRole('button', { name: 'Load more' }))
-    expect(within(list).getAllByRole('listitem')).toHaveLength(61)
+    act(() => scrollToEnd())
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(61))
     expect(within(dialog).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
   })
+
+  it('moves no row when one side of the due date answers before the other', async () => {
+    const many = (from: string, day: string) => Array.from({ length: 120 }, (_, i) => tx(from + i, { amount: eur('-1.' + (100 + i)), date: day, counterparty: from + i, description: 'CARD' }))
+    bank = [...many('early', '2026-11-20'), ...many('late', '2027-01-20')]
+    store = []
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    extra = {
+      'GET /api/v1/transactions': async (r) => {
+        const late = !!r.query.get('date[gte]')
+        const from = Number(r.query.get('cursor') ?? 0)
+        if (late && from) await held
+        const side = bank.filter((t) => t.id.startsWith(late ? 'late' : 'early'))
+        return ok({ items: side.slice(from, from + 100), next_cursor: from + 100 < side.length ? String(from + 100) : null })
+      },
+    }
+    start()
+    const dialog = await open()
+    const list = await within(dialog).findByRole('list', { name: 'Bank payments' })
+    const ids = () => within(list).getAllByRole('listitem').map((li) => li.textContent)
+    act(() => scrollToEnd())
+    await waitFor(() => expect(ids()).toHaveLength(200), { timeout: 10_000 })
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions' && c.query.get('cursor'))).toHaveLength(2), { timeout: 10_000 })
+    const shown = ids()
+    await act(() => new Promise<void>((r) => setTimeout(r, 100)))
+    expect(ids()).toEqual(shown)
+    release()
+    await waitFor(() => expect(ids()).toHaveLength(240), { timeout: 10_000 })
+    expect(ids().slice(0, 200)).toEqual(shown)
+  }, 30_000)
 
   it('searches, walks with the arrows, and Back keeps the search and the place', async () => {
     start()

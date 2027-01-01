@@ -5,6 +5,7 @@ import { Popover } from 'radix-ui'
 import { ArrowLeft, CalendarDays, ChevronDown, Coins, Landmark, ListFilter, Search, Shapes, SlidersHorizontal, Store, Tag, X, type LucideIcon } from 'lucide-react'
 import { PopoverContent, PopoverRoot } from '@/components/menu-roots'
 import { formatCount, hintText, MONTH_NAMES } from '@/lib/format'
+import { MoreRows } from '@/components/more-rows'
 import { Button } from '@/components/ui/button'
 import { DateInput } from '@/components/ui/date-input'
 import { Input, Select } from '@/components/ui/input'
@@ -697,8 +698,9 @@ function PhoneBar(p: FilterProps & { choices: Choices; merchant?: MerchantFilter
  * The list once loaded is shown as it is (the shell already says how fresh the bank data is); loading, a failed first
  * load and a failed refetch with data kept go through QueryState, which says so.
  */
-function Listed<T>({ query, children }: { query: Parameters<typeof QueryState<T>>[0]['query']; children: (data: T) => ReactNode }) {
-  if (query.data !== undefined && !query.isError) return <>{children(query.data)}</>
+function Listed<T>({ query, children }: { query: Parameters<typeof QueryState<T>>[0]['query'] & { isFetchNextPageError: boolean }; children: (data: T) => ReactNode }) {
+  // A further page that failed is said at the end of the list: the rows stay as they are, with the focus on them.
+  if (query.data !== undefined && (!query.isError || query.isFetchNextPageError)) return <>{children(query.data)}</>
   return (
     <QueryState query={query} label="transactions">
       {children}
@@ -864,7 +866,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
     void navigate({ to: '/transactions', search, replace: true, resetScroll: false })
     requestAnimationFrame(() => was && rowOf(was)?.focus({ preventScroll: true }))
   }
-  // Load more keeps focus: the button stays focusable (aria-disabled) while loading, and focus moves to the first new row.
+  // After "Try again" at the end of the list the focus moves to the first new row. Loading by itself moves nothing.
   const focusFrom = useRef<number | null>(null)
   const loaded = list.data?.length ?? 0
   useEffect(() => {
@@ -968,30 +970,14 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
                   ) : (
                     <TxFeed items={items} accounts={byId} today={today} search={search} list={feed} editing={editing} edit={edit} onOpen={() => window.history.replaceState({ ...window.history.state, feedY: window.scrollY }, '')} />
                   )}
-                  <div className="flex flex-wrap items-center gap-3">
-                    <p role="status" className="text-small text-muted-foreground">
-                      {items.length} loaded{list.hasNextPage ? ', more available' : ', that is all of them'}
-                    </p>
-                    {list.hasNextPage && (
-                      <Button
-                        variant="outline"
-                        className="h-auto min-h-9 whitespace-normal"
-                        aria-disabled={list.isFetchingNextPage}
-                        onClick={() => {
-                          if (list.isFetchingNextPage) return
-                          focusFrom.current = items.length
-                          void list.fetchNextPage()
-                        }}
-                      >
-                        {list.isFetchingNextPage ? 'Loading…' : 'Load more'}
-                      </Button>
-                    )}
-                  </div>
-                  {list.isFetchNextPageError && (
-                    <p role="alert" className="text-small">
-                      Could not load more transactions. The ones above are unchanged; try again.
-                    </p>
-                  )}
+                  <MoreRows
+                    key={JSON.stringify(search)}
+                    query={list}
+                    noun="transactions"
+                    loaded={items.length}
+                    count={items.length + ' loaded' + (list.hasNextPage ? ', more available' : ', that is all of them')}
+                    onRetry={() => (focusFrom.current = items.length)}
+                  />
                 </>
               )
             }

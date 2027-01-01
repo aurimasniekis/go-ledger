@@ -30,6 +30,8 @@ An account's page shows its booked and available balances with their bank dates,
 
 Each payment is shown by **what it was**, under a heading for its day: the shop's logo or the category's icon, a title, where it was, its category and labels in their colours, and the amount, signed and in its own currency (money in is green; money out is not coloured as a problem). The second line says when a transaction is **Pending** at the bank, waits for your **Review** as a payment, or is an **Own transfer**. A pending transaction is never treated as settled.
 
+The list loads more as you scroll; the line under it says how many are loaded and whether there are more. If loading fails, what is shown stays and **Try again** asks once more. The other long lists work the same way.
+
 What the bank wrote is kept as it came and never changed. The title is a layer above it. Until a person or a rule has given a payment a title, Ledger shows the name the bank gave, or the bank's text without its card reference and amount.
 
 ### Change a payment where it stands

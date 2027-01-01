@@ -5,6 +5,7 @@ import { Ban, Check, Equal, History, Hourglass, Scale, Search } from 'lucide-rea
 import { StatusPill } from '@/components/chips'
 import { ChoiceList } from '@/components/choice-list'
 import { FormError } from '@/components/form-error'
+import { MoreRows, sheetBox } from '@/components/more-rows'
 import { Amount, DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { PendingAtBank } from '@/components/pending-at-bank'
@@ -663,7 +664,7 @@ const LIST = 'divide-y divide-border overflow-hidden rounded-card border border-
 
 /** How many of each side of the due date are read and put in order at a time: many, so that the same amount leads although small purchases are nearer. */
 const BATCH = 100
-/** How many of them are shown at first, and added by each "Load more". */
+/** How many of them are shown at first, and added each time the end of them comes near. */
 const SHOWN = 40
 
 /** The bank's outgoing transactions in the occurrence's currency, nearest first, with what was decided about each before. */
@@ -686,9 +687,10 @@ function Payments({ o, find, onFind, last, onChoose }: { o: OccurrenceLite; find
   const failed = sides.find((s) => s.isError && !s.data)
   const loading = sides.some((s) => !s.data)
   const more = sides.filter((s) => s.hasNextPage)
-  const fetching = sides.some((s) => s.isFetchingNextPage)
-  // Each batch is put in order by itself, so that what is loaded later never moves what is there.
-  const batches = Math.ceil(Math.max(...sides.map((s) => s.data?.length ?? 0)) / BATCH)
+  // Each batch is put in order by itself, so that what is loaded later never moves what is there. A batch is shown once
+  // every side that has more has answered with it: one side's answer must not move the rows of the other.
+  const read = (s: (typeof sides)[number]) => Math.ceil((s.data?.length ?? 0) / BATCH)
+  const batches = more.length ? Math.min(...more.map(read)) : Math.max(...sides.map(read))
   const of = new Map<string, BankTransaction>(sides.flatMap((s) => s.data ?? []).map((t) => [t.id, t]))
   const list = Array.from({ length: batches }, (_, i) => nearest(sides.flatMap((s) => (s.data ?? []).slice(i * BATCH, (i + 1) * BATCH)).map(paymentOf), due, o.due_date)).flat()
   // After Back the chosen row is there again, however far down it was.
@@ -696,9 +698,22 @@ function Payments({ o, find, onFind, last, onChoose }: { o: OccurrenceLite; find
   const rows = Math.max(asked.q === q ? asked.rows : SHOWN, list.findIndex((p) => p.id === last) + 1)
   const shown = list.slice(0, rows)
   const rest = list.length > rows || more.length > 0
-  const loadMore = () => {
-    setAsked({ q, rows: rows + SHOWN })
-    if (rows + SHOWN > list.length) more.forEach((s) => void s.fetchNextPage())
+  /** The two lists as the one that MoreRows loads: more of what is read, then the next page of each side. */
+  const paged = {
+    hasNextPage: rest,
+    isFetching: sides.some((s) => s.isFetching),
+    isFetchingNextPage: sides.some((s) => s.isFetchingNextPage),
+    isError: sides.some((s) => s.isError),
+    isFetchNextPageError: sides.some((s) => s.isFetchNextPageError),
+    dataUpdatedAt: Math.max(...sides.map((s) => s.dataUpdatedAt)),
+    fetchNextPage: async () => {
+      setAsked({ q, rows: rows + SHOWN })
+      if (rows + SHOWN <= list.length) return
+      // A side that is a batch ahead waits for the other, which is the one that failed.
+      const behind = more.filter((s) => read(s) === batches)
+      const answers = await Promise.all(behind.map((s) => s.fetchNextPage()))
+      return { isError: answers.some((a) => a.isError) }
+    },
   }
   const waiting = before.data?.some((m) => m.state === 'suggested')
   return (
@@ -729,8 +744,9 @@ function Payments({ o, find, onFind, last, onChoose }: { o: OccurrenceLite; find
         </p>
       ) : (
         <>
-          <p role="status" className="text-small text-muted-foreground">
-            {rest ? shown.length + ' payments in ' + o.amount.currency + ' shown: the same and nearly the same amount first, then by date.' : (shown.length === 1 ? '1 payment' : shown.length + ' payments') + ' in ' + o.amount.currency + ', nearest first.'}
+          {/* Not read out again for every page that loads: the end of the list says that. */}
+          <p role={rows > SHOWN ? undefined : 'status'} className="text-small text-muted-foreground">
+            {rest || list.length > SHOWN ? shown.length + ' payments in ' + o.amount.currency + ' shown: the same and nearly the same amount first, then by date.' : (shown.length === 1 ? '1 payment' : shown.length + ' payments') + ' in ' + o.amount.currency + ', nearest first.'}
           </p>
           <ul aria-label="Bank payments" className={LIST}>
             {shown.map((p) => {
@@ -760,12 +776,7 @@ function Payments({ o, find, onFind, last, onChoose }: { o: OccurrenceLite; find
               )
             })}
           </ul>
-          {rest && (
-            <Button type="button" variant="outline" disabled={fetching} onClick={loadMore}>
-              {fetching ? 'Loading…' : 'Load more'}
-            </Button>
-          )}
-          {sides.some((s) => s.isFetchNextPageError) && <p role="alert" className="text-small text-status-error">More payments could not be loaded. Try again.</p>}
+          <MoreRows key={q} query={paged} noun="payments" loaded={shown.length} root={sheetBox} />
         </>
       )}
     </div>

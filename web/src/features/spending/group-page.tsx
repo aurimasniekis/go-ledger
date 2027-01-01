@@ -1,4 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
+import { MoreRows } from '@/components/more-rows'
 import { ArrowLeft, Palette, Pencil } from 'lucide-react'
 import { Card, Section, cardLinkClass } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
@@ -93,13 +94,7 @@ function Payments({ narrow, from, to, currency, count }: { narrow: Narrow; from:
                 )
               })}
             </ul>
-            {list.hasNextPage && (
-              <div className="p-4">
-                <Button variant="outline" size="sm" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
-                  Show more
-                </Button>
-              </div>
-            )}
+            <MoreRows query={list} noun="payments" loaded={rows.length} className="border-t border-border p-4" />
           </>
         )}
       </QueryState>

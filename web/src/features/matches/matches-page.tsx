@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Inbox, RefreshCw } from 'lucide-react'
@@ -286,8 +287,13 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
   const slots = queueState.scope === scope ? queueState.slots : []
   const slotsKey = slots.map((s) => s.key + s.status).join(' ')
 
+  const keyBefore = useRef('')
   useEffect(() => {
+    const before = keyBefore.current
+    keyBefore.current = slotsKey
     const box = queue.current
+    // Cards only added at the end (the next page) took the focus from nobody: nothing is focused, nothing scrolls.
+    if (before && (slotsKey === before || slotsKey.startsWith(before + ' '))) return
     if (!box || lastIndex.current === null) return
     const active = document.activeElement
     if (active && active !== document.body && document.contains(active)) return
@@ -379,11 +385,12 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                   ) : (
                     <>
                       <MatchTable items={shown} label="Confirmed" offline={offline} onSaved={onSaved} onHold={onHold} kept={kept} />
-                      {q.hasNextPage && <LoadMore q={q} />}
+                      <MoreRows key={state} query={q} noun="matches" loaded={shown.length} />
                     </>
                   )
                 // Integrity first: a lost-match list that is still loading or failed is said, never silently left out.
-                const lostState = lost.isError ? (
+                // A further page that failed is said at the end of the list: a line here would move every card.
+                const lostState = lost.isError && !lost.isFetchNextPageError ? (
                   <p role="alert" className="text-small" data-testid="lost-state">
                     <StatusBadge status="save_failed" label="Not loaded" /> Could not check for confirmed matches whose bank payment changed or is gone, so some may need review and are not shown here.{' '}
                     <Button size="sm" variant="ghost" onClick={() => void lost.refetch()}>Try again</Button>
@@ -420,10 +427,8 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                     {slots.every((s) => s.status !== 'open') && !q.hasNextPage && !lost.hasNextPage && (
                       <p className="text-small text-muted-foreground" data-testid="all-decided">Nothing left to review. The cards above stay until you leave this view.</p>
                     )}
-                    <div className="flex flex-wrap gap-2 empty:hidden">
-                      {q.hasNextPage && <LoadMore q={q} />}
-                      {lost.hasNextPage && <LoadMore q={lost} label="Load more that need review" />}
-                    </div>
+                    <MoreRows query={q} noun="matches" loaded={slots.length} />
+                    <MoreRows query={lost} noun="matches to check" loaded={lost.data?.length ?? 0} />
                   </>
                 )
               }}
@@ -479,13 +484,5 @@ function ReplacedInCard({ decision }: { decision: Decision }) {
     <HeldHeight evenPending className="mb-3">
       {open && <ReplacedNotice saved={decision.saved!} replaced={decision.replaced!} where={subjectText(decision.subject!)} onDone={() => setOpen(false)} />}
     </HeldHeight>
-  )
-}
-
-function LoadMore({ q, label = 'Load more' }: { q: { isFetchingNextPage: boolean; fetchNextPage: () => unknown }; label?: string }) {
-  return (
-    <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-      {q.isFetchingNextPage ? 'Loading…' : label}
-    </Button>
   )
 }

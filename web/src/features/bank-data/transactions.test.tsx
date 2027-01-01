@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { scrollToEnd } from '@/test/scroll'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -125,6 +126,50 @@ describe('desktop list', () => {
     const row = bodyRows(await table())[1]!
     expect(row).toHaveTextContent('CARD FEE')
     expect(row).toHaveTextContent('Fee of Landlord Ltd')
+  })
+
+  // The rows are memoised: a change of one must still reach it, and the rows that show it.
+  it('draws a row again for every change: category, labels, match, the payment a fee belongs to, selection and Ghost mode', async () => {
+    const user = userEvent.setup()
+    let items = [tx('t1'), tx('t2', { counterparty: null, description: 'CARD FEE', presentation: shown({ fee_of: { id: 't1', origin: 'model', source: '', inherited: false } }) })]
+    calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/bank-accounts': ok({ items: [account(ACC1)], next_cursor: null }),
+      'GET /api/v1/transactions': () => txRoute(items),
+      'GET /api/v1/transactions/t1': () => ok(items[0]),
+    })
+    const client = makeQueryClient()
+    renderApp('/transactions', client)
+    const rows = async () => bodyRows(await table())
+    expect((await rows())[1]).toHaveTextContent('Fee of Landlord Ltd')
+    items = [
+      tx('t1', {
+        match_state: 'confirmed',
+        presentation: shown({
+          title: { origin: 'model', source: '', inherited: false, value: 'Flat rent' },
+          category: { origin: 'rule', source: 'Rent', inherited: false, id: 'c1', name: 'Home', parent_name: 'Living', color: 'blue', icon: null },
+          labels: [{ ...mine, id: 'flat', name: 'flat', color: 'teal', icon: null }],
+        }),
+      }),
+      items[1]!,
+    ]
+    await act(() => client.invalidateQueries())
+    await waitFor(async () => expect((await rows())[0]).toHaveTextContent('Flat rent'))
+    const [first, fee] = await rows()
+    expect(first).toHaveTextContent('Home')
+    expect(first).toHaveTextContent('flat')
+    expect(first).toHaveTextContent('Paid a commitment')
+    expect(fee).toHaveTextContent('Fee of Flat rent')
+    expect(first).toHaveAttribute('aria-selected', 'false')
+    await user.click(first!)
+    await waitFor(() => expect(first).toHaveAttribute('aria-selected', 'true'))
+    expect(first).toHaveAttribute('tabindex', '0')
+    expect(fee).toHaveAttribute('tabindex', '-1')
+    expect(first).toHaveTextContent(/1\s250\.50/)
+    act(() => setGhost(true))
+    expect(first).not.toHaveTextContent(/1\s250\.50/)
+    act(() => setGhost(false))
+    expect(first).toHaveTextContent(/1\s250\.50/)
   })
 
   it('gives the amount column one width in Ghost mode, whatever the longest amount is', async () => {
@@ -269,15 +314,39 @@ it('never sends a text or category filter from the address without its grant (th
     expect(within(await screen.findByRole('combobox', { name: 'Show' })).getAllByRole('option').map((b) => b.textContent)).toEqual(['All', 'Pending', 'To review', 'Not matched', 'Own transfers', 'Possible transfers'])
   })
 
-  it('pages with a cursor on request and moves focus to the first new row', async () => {
-    const user = userEvent.setup()
+  it('pages with a cursor as the end comes near, and leaves the focus where it is', async () => {
     start('/transactions', { 'GET /api/v1/transactions': (r) => (r.query.get('cursor') === 'c1' ? txRoute([tx('t3')]) : txRoute([tx('t1'), tx('t2')], 'c1')) })
     const t = await table()
     expect(screen.getByText('2 loaded, more available')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+    const first = bodyRows(t)[0]!
+    first.focus()
+    scrollToEnd()
     await waitFor(() => expect(bodyRows(t)).toHaveLength(3))
     expect(screen.getByText('3 loaded, that is all of them')).toBeInTheDocument()
-    expect(document.activeElement).toBe(bodyRows(t)[2])
+    expect(document.activeElement).toBe(first)
+  })
+
+  it('keeps the rows and the focus when a further page fails, and moves to the first new row after Try again', async () => {
+    const user = userEvent.setup()
+    let down = true
+    const calls = start('/transactions', {
+      'GET /api/v1/transactions': (r) => (r.query.get('cursor') !== 'c1' ? txRoute([tx('t1'), tx('t2')], 'c1') : down ? fail(400, 'validation_failed', 'down') : txRoute([tx('t3')])),
+    })
+    const t = await table()
+    const first = bodyRows(t)[0]!
+    first.focus()
+    scrollToEnd()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load more transactions. The ones above are unchanged.')
+    // The same rows, not drawn again, and no notice above the list.
+    expect(bodyRows(t)[0]).toBe(first)
+    expect(document.activeElement).toBe(first)
+    down = false
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(bodyRows(t)).toHaveLength(3))
+    await waitFor(() => expect(document.activeElement).toBe(bodyRows(t)[2]))
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    void calls
   })
 
   it('names stale or disconnected accounts above the list and keeps the rows', async () => {

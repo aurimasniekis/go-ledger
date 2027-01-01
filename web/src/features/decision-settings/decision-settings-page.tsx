@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { Unread } from '@/components/query-state'
 import { useRouterState } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
@@ -157,13 +158,7 @@ function ConsentRecords({ query, children }: { query: ConsentsQuery; children: (
         </p>
       )}
       {rows !== undefined && rows.length > 0 && children(rows)}
-      {query.hasNextPage && (
-        <div className="border-t border-border px-4 py-3 sm:px-5">
-          <Button variant="outline" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-            {query.isFetchingNextPage ? 'Loading…' : 'Load more consents'}
-          </Button>
-        </div>
-      )}
+      {rows !== undefined && <MoreRows query={query} noun="consents" loaded={rows.length} className="border-t border-border px-4 py-3 sm:px-5" />}
     </>
   )
 }

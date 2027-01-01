@@ -2006,3 +2006,46 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     }
   })
 }
+
+// A further page loads by itself while scrolling: cards that are only added move neither the focus nor the page, so a
+// press takes the payment that was under the pointer (ADR-0083, point 9).
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test.describe('a page that arrives under the pointer, ' + size.width, () => {
+    test.use({ viewport: size })
+
+    test('Confirm takes the payment it was aimed at, also after a card had the focus', async ({ page }) => {
+      const fake = await stub(page)
+      fake.state.matches = queueOf(20)
+      let release = () => {}
+      const held = new Promise<void>((r) => (release = r))
+      let asked = false
+      await page.route(/\/api\/v1\/payment-matches\?.*state=suggested/, async (r) => {
+        const from = Number(new URL(r.request().url()).searchParams.get('cursor') ?? 0)
+        if (from > 0) {
+          asked = true
+          await held
+        }
+        const items = fake.state.matches.slice(from, from + 10).map((m) => ({ ...m, undo: 'none', undo_matches: null }))
+        await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items, next_cursor: from + 10 < fake.state.matches.length ? String(from + 10) : null }) })
+      })
+      await page.goto('/matches')
+      await expect(queue(page).getByRole('article')).toHaveCount(10)
+      await expect(queue(page)).toContainText('Commitment 10')
+      // A card had the focus, and then nothing has it, as after a press on an empty spot beside the page.
+      await item(page, 0).focus()
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+      const at = await spot(item(page, 9).getByRole('button', { name: /^Confirm/ }))
+      await page.mouse.move(at.x, at.y)
+      await expect.poll(() => asked).toBe(true)
+      await frames(page)
+      const y = await page.evaluate(() => window.scrollY)
+      release()
+      await expect(queue(page).getByRole('article')).toHaveCount(20)
+      await frames(page)
+      expect(await page.evaluate(() => window.scrollY)).toBe(y)
+      expect(await page.evaluate(() => document.activeElement === document.body || document.activeElement?.id === 'main')).toBe(true)
+      await page.mouse.click(at.x, at.y)
+      await expect.poll(() => fake.posts).toEqual(['confirm:roomj'])
+    })
+  })
+}

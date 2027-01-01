@@ -1,4 +1,4 @@
-import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { Fragment, memo, useCallback, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowDown, ArrowDownUp, ArrowUp, ChevronDown, CircleHelp, Hourglass, PenLine, Plus, Shapes, Sparkles, Workflow, type LucideIcon } from 'lucide-react'
 import { Card } from '@/components/card'
@@ -209,59 +209,29 @@ function signedLength(amount: string) {
   return 1 + whole!.length + Math.floor((whole!.length - 1) / 3) + (fraction === undefined ? 0 : 1 + fraction.length)
 }
 
-/**
- * The desktop list (mocks 1a to 1c): what it was, its category and labels, and the amount, under a heading for each day.
- * A row is chosen with a press or ↑ ↓ Home End, and Enter goes to the panel. One row is in the tab order (the chosen
- * one, else the first), with its own buttons after it, so that each value is changed from the row by keyboard too.
- *
- * The columns follow the list's own width: from 68rem also the account and who sorted it; below 50rem (beside the panel on
- * a small laptop, or with large text) a row is a block with the category and labels under the title.
- */
-export function TxTable({ items, accounts, search, today, editing, edit, selected, select, open, setOrder, table }: ListProps & { selected?: string; select: (id: string) => void; open: (id: string) => void; setOrder: (o: TxSearch['order']) => void; table: RefObject<HTMLTableElement | null> }) {
-  // The amount column holds the longest amount whole. In Ghost mode every amount is the same dots, so the column must not
-  // follow the figures behind them.
-  const longest = useGhost() ? 0 : Math.max(...items.map((t) => signedLength(t.amount.amount)))
-  const amountWidth = Math.max(8.5, longest * 0.55 + 3.75) + 'rem'
-  const tabbable = selected && items.some((t) => t.id === selected) ? selected : items[0]?.id
-  const byAmount = search.order === 'amount_asc' || search.order === 'amount_desc'
-  const move = (e: KeyboardEvent<HTMLTableRowElement>, id: string) => {
-    const i = items.findIndex((t) => t.id === id)
-    const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : null
-    if (to !== null) {
-      e.preventDefault()
-      const t = items[Math.max(0, Math.min(items.length - 1, to))]!
-      select(t.id)
-      table.current?.querySelector<HTMLElement>('tr[data-transaction-id="' + t.id + '"]')?.focus()
-    } else if (e.key === 'Enter' && e.target === e.currentTarget) {
-      e.preventDefault()
-      open(id)
-    }
-  }
-  const row = (t: BankTransaction, i: number) => {
-    const on = t.id === selected
-    const tab = t.id === tabbable ? 0 : -1
-    const account = accounts.get(t.account_id)
+const TxRow = memo(function TxRow({ t, ruled, last, on, tab, account, search, byAmount, feeOf, editing, edit, press, keys }: { t: BankTransaction; ruled: boolean; last: boolean; on: boolean; tab: number; account?: BankAccountEntry; search: TxSearch; byAmount: boolean; feeOf?: BankTransaction; editing: Editing | null; edit?: OpenEditor; press: (id: string) => void; keys: (e: KeyboardEvent<HTMLTableRowElement>, id: string) => void }) {
+  useGhost()
+  const items = feeOf ? [feeOf] : []
     const by = sortedBy(t.presentation)
     const By = by && BY[by]
     const quiet = on ? 'text-secondary-foreground' : 'text-muted-foreground'
     return (
       <tr
-        key={t.id}
         tabIndex={tab}
         aria-selected={on}
         data-transaction-id={t.id}
         data-booking-status={t.booking_status}
-        onClick={() => select(t.id)}
-        onKeyDown={(e) => move(e, t.id)}
+        onClick={() => press(t.id)}
+        onKeyDown={(e) => keys(e, t.id)}
         className={cn(
           // No outline-none here: it sets the outline style that outline-2 reads, so no ring would be drawn.
           'group/row h-13 cursor-pointer align-middle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
           '@max-[50rem]:flex @max-[50rem]:h-auto @max-[50rem]:flex-wrap @max-[50rem]:items-center @max-[50rem]:gap-y-1.5 @max-[50rem]:px-4 @max-[50rem]:py-2.5',
           // The day's heading belongs to its first row.
-          (byAmount || i > 0) && 'border-t border-border',
+          ruled && 'border-t border-border',
           on ? SELECTED_ROW : 'hover:bg-muted/60',
           // The last row lies in the card's rounded corners, which would cut its focus ring.
-          t.id === items.at(-1)?.id && 'rounded-b-[calc(var(--radius-card)-1px)]',
+          last && 'rounded-b-[calc(var(--radius-card)-1px)]',
         )}
       >
         <td className="py-2 pr-2 pl-5 @max-[50rem]:min-w-0 @max-[50rem]:basis-[calc(100%-9rem)] @max-[50rem]:p-0 @max-[50rem]:pr-3 @max-[22rem]:basis-full">
@@ -335,7 +305,45 @@ export function TxTable({ items, accounts, search, today, editing, edit, selecte
         </td>
       </tr>
     )
+})
+
+/**
+ * The desktop list (mocks 1a to 1c): what it was, its category and labels, and the amount, under a heading for each day.
+ * A row is chosen with a press or ↑ ↓ Home End, and Enter goes to the panel. One row is in the tab order (the chosen
+ * one, else the first), with its own buttons after it, so that each value is changed from the row by keyboard too.
+ *
+ * The columns follow the list's own width: from 68rem also the account and who sorted it; below 50rem (beside the panel on
+ * a small laptop, or with large text) a row is a block with the category and labels under the title.
+ */
+export function TxTable({ items, accounts, search, today, editing, edit, selected, select, open, setOrder, table }: ListProps & { selected?: string; select: (id: string) => void; open: (id: string) => void; setOrder: (o: TxSearch['order']) => void; table: RefObject<HTMLTableElement | null> }) {
+  // The amount column holds the longest amount whole. In Ghost mode every amount is the same dots, so the column must not
+  // follow the figures behind them.
+  const longest = useGhost() ? 0 : Math.max(...items.map((t) => signedLength(t.amount.amount)))
+  const amountWidth = Math.max(8.5, longest * 0.55 + 3.75) + 'rem'
+  const tabbable = selected && items.some((t) => t.id === selected) ? selected : items[0]?.id
+  const byAmount = search.order === 'amount_asc' || search.order === 'amount_desc'
+  const move = (e: KeyboardEvent<HTMLTableRowElement>, id: string) => {
+    const i = items.findIndex((t) => t.id === id)
+    const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : null
+    if (to !== null) {
+      e.preventDefault()
+      const t = items[Math.max(0, Math.min(items.length - 1, to))]!
+      select(t.id)
+      table.current?.querySelector<HTMLElement>('tr[data-transaction-id="' + t.id + '"]')?.focus()
+    } else if (e.key === 'Enter' && e.target === e.currentTarget) {
+      e.preventDefault()
+      open(id)
+    }
   }
+  const now = useRef({ move, select })
+  useLayoutEffect(() => { now.current = { move, select } })
+  const press = useCallback((id: string) => now.current.select(id), [])
+  const keys = useCallback((e: KeyboardEvent<HTMLTableRowElement>, id: string) => now.current.move(e, id), [])
+  const last = items.at(-1)?.id
+  const row = (t: BankTransaction, i: number) => (
+    <TxRow key={t.id} t={t} ruled={byAmount || i > 0} last={t.id === last} on={t.id === selected} tab={t.id === tabbable ? 0 : -1} account={accounts.get(t.account_id)} search={search} byAmount={byAmount}
+      feeOf={t.presentation.fee_of?.id ? items.find((x) => x.id === t.presentation.fee_of!.id) : undefined} editing={editing?.id === t.id ? editing : null} edit={edit} press={press} keys={keys} />
+  )
   return (
     <Card className="overflow-hidden">
       <table ref={table} className="w-full table-fixed text-left @max-[50rem]:block">
