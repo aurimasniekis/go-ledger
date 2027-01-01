@@ -2,10 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { useAnnounce } from '@/components/announcer'
 import { Button } from '@/components/ui/button'
 import { useOnline } from '@/lib/connection'
+import { DESKTOP } from '@/lib/media'
 import { cn } from '@/lib/utils'
 
 /** How far below the screen the end of a list counts as near. */
 export const NEAR = '0px 0px 400px 0px'
+
+/** The box that scrolls a sheet (components/sheet.tsx): its body from lg, the whole sheet below. For `root`. */
+export const sheetBox = (end: Element) => end.closest(window.matchMedia(DESKTOP).matches ? '[data-sheet-body]' : '[data-sheet]')
 
 /** The server's default page (ADR-0011): more rows than this means the list has been paged. */
 const PAGE = 50
@@ -57,9 +61,11 @@ function usePlaceOnBack() {
         window.scrollTo(0, y)
       })
     }
-    const follow = (e: Event) => {
+    const follow = (e: MouseEvent) => {
       const key = entry()
-      if (key !== undefined && e.target instanceof Element && e.target.closest('a[href]')) places.set(key, window.scrollY)
+      const link = e.target instanceof Element ? e.target.closest('a[href]') : null
+      // Opened in another tab or window, this page is not left: there is no place to come back to.
+      if (key !== undefined && link && !link.getAttribute('target') && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) places.set(key, window.scrollY)
     }
     document.addEventListener('click', follow, true)
     return () => document.removeEventListener('click', follow, true)
@@ -67,7 +73,7 @@ function usePlaceOnBack() {
 }
 
 /**
- * The end of a cursor-paged list (ADR-0128): the next page loads by itself when this comes near the screen, also when the
+ * The end of a cursor-paged list (ADR-0083, point 9): the next page loads by itself when this comes near the screen, also when the
  * first page does not fill it. One page at a time, and never while the list is loading, the page is hidden, the browser is
  * offline or a load has failed: after a failure only "Try again" asks again. It moves no focus while loading, and it says
  * "loading" to a screen reader once, not for every page.
@@ -80,6 +86,7 @@ export function MoreRows({
   loaded,
   count,
   onRetry,
+  root,
   className,
 }: {
   query: PagedQuery
@@ -91,6 +98,8 @@ export function MoreRows({
   count?: ReactNode
   /** Called before "Try again" asks, for a list that moves the focus to the first new row. */
   onRetry?: () => void
+  /** The box that scrolls, when it is not the page (a sheet). Give a function that does not change between renders. */
+  root?: (end: Element) => Element | null
   className?: string
 }) {
   const { hasNextPage, isFetching, isFetchingNextPage, isError, isFetchNextPageError, dataUpdatedAt, fetchNextPage } = query
@@ -125,7 +134,7 @@ export function MoreRows({
         said.current = true
         void fetchNextPage()
       },
-      { rootMargin: NEAR },
+      { root: root?.(el), rootMargin: NEAR },
     )
     watch.observe(el)
     // The focus left what is below the list: look again.
@@ -140,7 +149,7 @@ export function MoreRows({
       watch.disconnect()
     }
     // `loaded` and `dataUpdatedAt`: a new observer after every page looks at where the end is now.
-  }, [auto, loaded, dataUpdatedAt, fetchNextPage, announce, noun])
+  }, [auto, loaded, dataUpdatedAt, fetchNextPage, announce, noun, root])
 
   useEffect(() => {
     if (hasNextPage || !said.current) return

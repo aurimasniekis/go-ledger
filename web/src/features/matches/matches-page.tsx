@@ -287,8 +287,13 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
   const slots = queueState.scope === scope ? queueState.slots : []
   const slotsKey = slots.map((s) => s.key + s.status).join(' ')
 
+  const keyBefore = useRef('')
   useEffect(() => {
+    const before = keyBefore.current
+    keyBefore.current = slotsKey
     const box = queue.current
+    // Cards only added at the end (the next page) took the focus from nobody: nothing is focused, nothing scrolls.
+    if (before && (slotsKey === before || slotsKey.startsWith(before + ' '))) return
     if (!box || lastIndex.current === null) return
     const active = document.activeElement
     if (active && active !== document.body && document.contains(active)) return
@@ -384,7 +389,8 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                     </>
                   )
                 // Integrity first: a lost-match list that is still loading or failed is said, never silently left out.
-                const lostState = lost.isError ? (
+                // A further page that failed is said at the end of the list: a line here would move every card.
+                const lostState = lost.isError && !lost.isFetchNextPageError ? (
                   <p role="alert" className="text-small" data-testid="lost-state">
                     <StatusBadge status="save_failed" label="Not loaded" /> Could not check for confirmed matches whose bank transaction is gone, so some may need review and are not shown here.{' '}
                     <Button size="sm" variant="ghost" onClick={() => void lost.refetch()}>Try again</Button>
