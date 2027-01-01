@@ -57,12 +57,16 @@ type MonthSummaryItem struct {
 // the occurrence; Bank holds the bank's own facts of a bank match and is nil
 // for a manual payment.
 type PaymentEvidence struct {
-	Kind    string               `json:"kind"`
-	ID      string               `json:"id"`
-	Amount  Money                `json:"amount"`
-	Date    string               `json:"date"`
-	Counted bool                 `json:"counted"`
-	Bank    *PaymentEvidenceBank `json:"bank"`
+	Kind    string `json:"kind"`
+	ID      string `json:"id"`
+	Amount  Money  `json:"amount"`
+	Date    string `json:"date"`
+	Counted bool   `json:"counted"`
+	// Pending is true while the bank has not booked a payment the person
+	// confirmed; PurgedWhilePending when its bank data was purged before it did.
+	Pending            bool                 `json:"pending"`
+	PurgedWhilePending bool                 `json:"purged_while_pending"`
+	Bank               *PaymentEvidenceBank `json:"bank"`
 }
 
 // PaymentEvidenceBank is the bank transaction behind a bank match, as the
@@ -93,6 +97,7 @@ type MonthTotals struct {
 	Currency                 string `json:"currency"`
 	Due                      Money  `json:"due"`
 	Paid                     Money  `json:"paid"`
+	PaidPending              Money  `json:"paid_pending"`
 	Outstanding              Money  `json:"outstanding"`
 	Overdue                  Money  `json:"overdue"`
 	Overpaid                 Money  `json:"overpaid"`

@@ -83,14 +83,16 @@ const OccurrencesSummaryPath = OccurrencesPath + "/summary"
 // monthTotalsJSON is the exact totals of one currency. Every figure is a Money
 // in that currency; nothing is summed across currencies.
 type monthTotalsJSON struct {
-	Currency        money.Currency `json:"currency"`
-	Due             money.Money    `json:"due"`
-	Paid            money.Money    `json:"paid"`
-	Outstanding     money.Money    `json:"outstanding"`
-	Overdue         money.Money    `json:"overdue"`
-	Overpaid        money.Money    `json:"overpaid"`
-	OccurrenceCount int            `json:"occurrence_count"`
-	OverdueCount    int            `json:"overdue_count"`
+	Currency money.Currency `json:"currency"`
+	Due      money.Money    `json:"due"`
+	Paid     money.Money    `json:"paid"`
+	// PaidPending is the part of Paid still pending at the bank (ADR-0128).
+	PaidPending     money.Money `json:"paid_pending"`
+	Outstanding     money.Money `json:"outstanding"`
+	Overdue         money.Money `json:"overdue"`
+	Overpaid        money.Money `json:"overpaid"`
+	OccurrenceCount int         `json:"occurrence_count"`
+	OverdueCount    int         `json:"overdue_count"`
 	// Upcoming is the part of Outstanding still due and not overdue (due
 	// today or later); UpcomingCount counts those occurrences (ADR-0096).
 	Upcoming             money.Money `json:"upcoming"`
@@ -211,7 +213,12 @@ type paymentEvidenceJSON struct {
 	Amount  money.Money           `json:"amount"`
 	Date    calendar.Date         `json:"date"`
 	Counted bool                  `json:"counted"`
-	Bank    *evidenceBankJSON     `json:"bank"`
+	// Pending is true while the bank has not booked the payment a person
+	// confirmed; PurgedWhilePending when its bank data was purged before it
+	// did, so nobody will (ADR-0128).
+	Pending            bool              `json:"pending"`
+	PurgedWhilePending bool              `json:"purged_while_pending"`
+	Bank               *evidenceBankJSON `json:"bank"`
 }
 
 // evidenceBankJSON is the bank fact behind a bank match, unchanged by any
@@ -237,7 +244,7 @@ type monthPaidJSON struct {
 }
 
 func toPaymentEvidenceJSON(e payments.Evidence, cur money.Currency, bankText bool) paymentEvidenceJSON {
-	out := paymentEvidenceJSON{Kind: e.Kind, ID: e.ID, Amount: e.Amount, Date: e.Date, Counted: e.Amount.Currency() == cur}
+	out := paymentEvidenceJSON{Kind: e.Kind, ID: e.ID, Amount: e.Amount, Date: e.Date, Counted: e.Amount.Currency() == cur, Pending: e.Pending, PurgedWhilePending: e.PurgedPending}
 	if e.Kind != payments.EvidenceBankTransaction {
 		return out
 	}
@@ -351,7 +358,7 @@ func toMonthSummaryJSON(s monthview.Summary, now time.Time, bank monthBankJSON, 
 		out.CarriedIn[i] = item(r)
 	}
 	for i, t := range s.Totals {
-		out.Totals[i] = monthTotalsJSON{Currency: t.Currency, Due: t.Due, Paid: t.Paid, Outstanding: t.Outstanding, Overdue: t.Overdue, Overpaid: t.Overpaid,
+		out.Totals[i] = monthTotalsJSON{Currency: t.Currency, Due: t.Due, Paid: t.Paid, PaidPending: t.PaidPending, Outstanding: t.Outstanding, Overdue: t.Overdue, Overpaid: t.Overpaid,
 			Upcoming: t.Upcoming, UpcomingCount: t.UpcomingCount, OccurrenceCount: t.Occurrences, OverdueCount: t.OverdueCount, UnconvertedEvidenceN: t.Unconverted,
 			Planned: t.Planned, DeferredOut: t.DeferredOut, CarriedIn: t.CarriedIn, Adjustments: t.Adjustments}
 	}

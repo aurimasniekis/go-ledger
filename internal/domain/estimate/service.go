@@ -255,7 +255,9 @@ func accountOf(o outlook.Outlook, d income.Day, snap income.Snapshot) Account {
 
 // starts works out where each currency with a counted balance stands today.
 // Every booked transaction after its own account's balance date counts, own
-// transfers included, so that one rule covers a salary, a rent and groceries. A
+// transfers included, so that one rule covers a salary, a rent and groceries;
+// only a payment confirmed while it was pending counts as in the outlook, in the
+// balance or in Pending, whatever its booking date (ADR-0128). A
 // bank also books with a date that is still to come (the next working day):
 // those until the last day are returned apart, for their own dates.
 func (s Service) starts(ctx context.Context, o outlook.Outlook, today, until calendar.Date) (map[money.Currency]*Start, map[money.Currency][]Booking, error) {
@@ -279,7 +281,7 @@ func (s Service) starts(ctx context.Context, o outlook.Outlook, today, until cal
 			st := out[cur]
 			if st == nil {
 				z := zeroOf(cur)
-				st = &Start{Balance: z, From: b.AsOf, To: b.AsOf, BookedIn: z, BookedOut: z, Recorded: z}
+				st = &Start{Balance: z, From: b.AsOf, To: b.AsOf, BookedIn: z, BookedOut: z, Recorded: z, Pending: z}
 				out[cur] = st
 			}
 			st.Balance = add(st.Balance, b.Amount)
@@ -295,6 +297,24 @@ func (s Service) starts(ctx context.Context, o outlook.Outlook, today, until cal
 	if len(out) == 0 {
 		return out, nil, nil
 	}
+	for _, l := range o.Currencies {
+		if st := out[l.Currency]; st != nil && l.PendingPayments != nil {
+			st.Pending = add(st.Pending, l.PendingPayments.Amount)
+		}
+	}
+	// What of a booked transaction the outlook has counted already.
+	counted := map[string]money.Money{}
+	for _, c := range o.Confirmed {
+		if !c.Booked {
+			continue
+		}
+		v := c.Amount
+		if have, ok := counted[c.TransactionID]; ok {
+			v = add(v, have)
+		}
+		counted[c.TransactionID] = v
+	}
+	covered := outlook.Cover(o.Confirmed)
 	ahead := map[money.Currency][]Booking{}
 	facts, err := s.Facts.Facts(ctx, oldest, until)
 	if err != nil {
@@ -304,6 +324,11 @@ func (s Service) starts(ctx context.Context, o outlook.Outlook, today, until cal
 		since, ok := asOf[held{r.AccountID, r.Amount.Currency()}]
 		if !ok || r.Status != banking.StatusBooked || r.NoLongerReported || r.Superseded || !r.Date.After(since) || r.Date.After(until) {
 			continue
+		}
+		if c, ok := counted[string(r.ID)]; ok {
+			if r.Amount = add(r.Amount, c); r.Amount.Sign() == 0 {
+				continue
+			}
 		}
 		if r.Date.After(today) {
 			ahead[r.Amount.Currency()] = append(ahead[r.Amount.Currency()], Booking{Date: r.Date, Amount: r.Amount})
@@ -323,7 +348,7 @@ func (s Service) starts(ctx context.Context, o outlook.Outlook, today, until cal
 		for _, e := range row.Evidence {
 			st := out[e.Amount.Currency()]
 			if e.Kind == payments.EvidenceManual && st != nil && e.Amount.Currency() == row.Occurrence.Amount.Currency() && e.Date.After(st.From) {
-				st.Recorded = add(st.Recorded, e.Amount)
+				st.Recorded = add(st.Recorded, covered.Rest(e.OccurrenceID, e.Amount))
 			}
 		}
 	}

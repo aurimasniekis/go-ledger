@@ -1959,9 +1959,13 @@ paths:
         balance of every account in that currency (the newest fetch, booked
         before expected before available; "other" balances, accounts without
         balances, accounts no longer reported and the accounts of a disconnected
-        bank are not counted) and
-        balance_less_still_due is balance minus still_due; both are null
-        when no account has a balance in the currency.
+        bank are not counted). pending_payments are the payments a person
+        confirmed while they were pending at the bank, as far as the
+        balance does not have them yet (ADR-0128), also after the bank booked
+        them: each stays there until a balance arrives that is new enough to
+        contain it. balance_less_still_due is
+        balance minus still_due minus pending_payments.amount. All three are
+        null when no account has a balance in the currency.
 
         Balances and accounts need the connections:read grant as well; without
         it balances.shown is false and only commitments are compared. Each
@@ -2529,7 +2533,7 @@ paths:
           in: query
           description: |
             true keeps open (suggested or confirmed) matches whose bank transaction can no longer back them: no longer reported, superseded, or
-            neither booked nor pending (the needs_review flag of the match); false keeps all others. Filtered in the database, so pages are full.
+            neither booked nor pending, and payments confirmed while pending that the bank booked with another amount or reported again after the occurrence was paid otherwise (the needs_review flag of the match); false keeps all others. Filtered in the database, so pages are full.
           schema:
             type: boolean
       responses:
@@ -2558,9 +2562,10 @@ paths:
         the occurrence: a confirmed match with origin user. One transaction
         can pay several occurrences and an occurrence can be paid in parts
         (decision D8 a). The transaction must be outgoing (409
-        transaction_not_debit) and booked, still reported and not superseded
-        (409 transaction_not_countable: a pending transaction can only be
-        suggested). The amount must be in the currency of both the
+        transaction_not_debit) and booked or still pending, still reported and
+        not superseded (409 transaction_not_countable). A payment still
+        pending at the bank counts from now on with pending true, and the
+        bank's booking settles it (ADR-0128). The amount must be in the currency of both the
         transaction and the occurrence (400 on amount.currency; nothing is
         converted). Confirmed allocations of one transaction never exceed its
         amount (409 transaction_over_allocated), a pair has at most one open
@@ -2749,8 +2754,16 @@ paths:
       summary: Confirm a suggested match
       description: |
         Confirms a suggestion (any origin; a model suggestion is only ever
-        confirmed this way). The same checks as creating a match apply,
-        including transaction_not_countable for a pending transaction.
+        confirmed this way). The same checks as creating a match apply; a
+        payment still pending at the bank can be confirmed (ADR-0128).
+        Confirming also closes the occurrence's matches whose payment the bank
+        dropped, when the amount needs their place. A confirmed match with
+        review_reason amount_changed can be confirmed once more: that accepts
+        the booked amount as it is and ends the review. So can one with
+        review_reason already_paid, whose payment the bank reported again after
+        the occurrence was paid otherwise: that counts it beside the other
+        payment, an overpayment, so it needs allow_overpayment. Use
+        confirm-replacing when it is the payment recorded by hand.
         Requires the match's version in If-Match or the body. Audited as
         payment_match.confirmed.
       tags: [payment-matches]
@@ -3119,8 +3132,9 @@ paths:
         manual_payment_other_occurrence), in its currency (400
         validation_failed), not deleted and not already replaced by a match
         (409 manual_payment_not_replaceable); an unknown identifier is 400
-        validation_failed. The match must be a suggestion (409
-        invalid_match_state).
+        validation_failed. The match must be a suggestion, or one with
+        review_reason already_paid, whose payment the bank reported again
+        after it was recorded by hand (409 invalid_match_state).
 
         The bank can re-report a payment under a new transaction identifier
         while an earlier match still replaces the record (that match is then
@@ -11171,9 +11185,10 @@ components:
     ContractFigures:
       type: object
       additionalProperties: false
-      required: [paid, left, calculated_total, difference, progress_permille, paid_count, count, months_left, days_left, unrecorded, marked_without_amount, other_currency, payments, next]
+      required: [paid, left, calculated_total, difference, progress_permille, paid_count, count, months_left, days_left, unrecorded, marked_without_amount, other_currency, payments, next, paid_pending]
       properties:
         paid: { $ref: "#/components/schemas/Money" }
+        paid_pending: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "The part of paid that is still pending at the bank (ADR-0128)." }
         left: { $ref: "#/components/schemas/Money" }
         calculated_total: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
         difference: { oneOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
@@ -11943,7 +11958,7 @@ components:
       type: object
       description: Exact totals of the occurrences in one currency. Evidence in another currency is not converted or counted.
       additionalProperties: false
-      required: [currency, due, paid, outstanding, overdue, overpaid, upcoming, occurrence_count, overdue_count, upcoming_count, unconverted_evidence_count, planned, deferred_out, carried_in, adjustments]
+      required: [currency, due, paid, outstanding, overdue, overpaid, upcoming, occurrence_count, overdue_count, upcoming_count, unconverted_evidence_count, planned, deferred_out, carried_in, adjustments, paid_pending]
       properties:
         currency:
           $ref: "#/components/schemas/Currency"
@@ -11951,6 +11966,9 @@ components:
           $ref: "#/components/schemas/Money"
         paid:
           $ref: "#/components/schemas/Money"
+        paid_pending:
+          $ref: "#/components/schemas/Money"
+          description: The part of paid that is still pending at the bank (ADR-0128).
         outstanding:
           $ref: "#/components/schemas/Money"
         overdue:
@@ -12099,7 +12117,7 @@ components:
       type: object
       description: One piece of payment evidence of an occurrence.
       additionalProperties: false
-      required: [kind, id, amount, date, counted, bank]
+      required: [kind, id, amount, date, counted, bank, pending, purged_while_pending]
       properties:
         kind:
           type: string
@@ -12117,6 +12135,12 @@ components:
         counted:
           type: boolean
           description: False when the evidence is in another currency than the occurrence; it is then never converted or counted.
+        pending:
+          type: boolean
+          description: True while the bank has not booked the payment a person confirmed (ADR-0128). Show "pending at the bank" beside the paid status.
+        purged_while_pending:
+          type: boolean
+          description: True when the bank data was deleted before the bank booked the payment. The payment stays as history; pending is then false.
         bank:
           description: The bank's own facts behind a bank match; null for a manual payment.
           oneOf:
@@ -12625,7 +12649,7 @@ components:
       type: object
       description: The comparison in one currency. Nothing in it is converted.
       additionalProperties: false
-      required: [currency, still_due, overdue, upcoming, planned_outflows, overdue_count, unconverted_evidence_count, balance, balance_less_still_due, account_count, stale_account_count, oldest_balance_obtained_at, overdue_months, balance_as_of, payments_after_balance, by_purpose]
+      required: [currency, still_due, overdue, upcoming, planned_outflows, overdue_count, unconverted_evidence_count, balance, balance_less_still_due, account_count, stale_account_count, oldest_balance_obtained_at, overdue_months, balance_as_of, payments_after_balance, by_purpose, pending_payments]
       properties:
         currency:
           $ref: "#/components/schemas/Currency"
@@ -12674,9 +12698,29 @@ components:
             - $ref: "#/components/schemas/SignedMoney"
             - type: "null"
         balance_less_still_due:
-          description: balance less still_due; null when balance is.
+          description: balance less still_due less pending_payments.amount; null when balance is.
           oneOf:
             - $ref: "#/components/schemas/SignedMoney"
+            - type: "null"
+        pending_payments:
+          description: |
+            The payments of the counted accounts that a person confirmed while they were pending at the bank and that
+            balance does not have yet (ADR-0128), whatever month they pay: their occurrences are no longer in still_due
+            and the money has not left the balance. They stay here after the bank booked them, until a balance has them:
+            one obtained by the refresh that brought the booking, or later, and dated no earlier than it. A pending
+            payment is in no booked balance; in an expected one when the bank reported it by the time that was obtained
+            and it is dated no later; for an available one it is not known, so it is taken off. A payment with
+            review_reason already_paid is here with what it takes beyond what its occurrence still owes.
+            Zero when there are none; null when balance is.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [count, amount]
+              properties:
+                count:
+                  type: integer
+                amount:
+                  $ref: "#/components/schemas/Money"
             - type: "null"
         account_count:
           type: integer
@@ -12719,7 +12763,7 @@ components:
             - $ref: "#/components/schemas/Date"
             - type: "null"
         payments_after_balance:
-          description: Payment evidence in this currency dated strictly after balance_as_of (manual payments and confirmed bank matches); a payment dated on balance_as_of itself is not counted. These are recorded payments the balance may not yet reflect. A caveat only, never netted into the balance. Null when no balance is counted.
+          description: Payment evidence in this currency dated strictly after balance_as_of (manual payments and confirmed bank matches); a payment dated on balance_as_of itself is not counted. These are recorded payments the balance may not yet reflect. A caveat only, never netted into the balance. A payment confirmed while it was pending at the bank is in pending_payments or in balance instead, and so is the part of a manual payment that a payment with review_reason already_paid may be. Null when no balance is counted.
           oneOf:
             - type: object
               additionalProperties: false
@@ -12837,7 +12881,7 @@ components:
       type: object
       description: The secondary aggregate in one reporting currency (decision D5). Only currencies with an acceptable rate are included.
       additionalProperties: false
-      required: [currency, complete, still_due, overdue, planned_total, balance, balance_less_still_due, balance_account_count, stale_balance_account_count, included, excluded]
+      required: [currency, complete, still_due, overdue, planned_total, balance, balance_less_still_due, balance_account_count, stale_balance_account_count, included, excluded, pending_payments]
       properties:
         currency:
           $ref: "#/components/schemas/Currency"
@@ -12856,8 +12900,14 @@ components:
             - $ref: "#/components/schemas/SignedMoney"
             - type: "null"
         balance_less_still_due:
+          description: balance less still_due less pending_payments.
           oneOf:
             - $ref: "#/components/schemas/SignedMoney"
+            - type: "null"
+        pending_payments:
+          description: The per-currency pending_payments converted with the same rate and rounding; null when balance is.
+          oneOf:
+            - $ref: "#/components/schemas/Money"
             - type: "null"
         balance_account_count:
           type: integer
@@ -12957,7 +13007,7 @@ components:
         override (ADR-0031). Only evidence in the occurrence's currency is
         counted; other currencies are listed in unconverted_currencies and
         never converted or summed.
-      required: [status, derived_status, timing, paid_amount, outstanding_amount, overpaid_amount, shortfall_amount, unconverted_currencies, evidence_count, manual_evidence_count, bank_evidence_count, purged_evidence_count, evidence_purged_at, grace_until, within_grace, leeway, override]
+      required: [status, derived_status, timing, paid_amount, outstanding_amount, overpaid_amount, shortfall_amount, unconverted_currencies, evidence_count, manual_evidence_count, bank_evidence_count, purged_evidence_count, evidence_purged_at, grace_until, within_grace, leeway, override, pending_amount, pending_evidence_count, purged_while_pending_count]
       properties:
         status:
           $ref: "#/components/schemas/PaymentStatus"
@@ -13009,6 +13059,17 @@ components:
             transaction purged ("ledger purge connection", ADR-0082). Such a
             match keeps an evidence snapshot and counts exactly as before;
             show it as paid with a "bank evidence purged on" note.
+          type: integer
+          minimum: 0
+        pending_amount:
+          description: The part of paid_amount that is still pending at the bank (ADR-0128); zero when none. While it is above zero, show "pending at the bank" beside the status.
+          $ref: "#/components/schemas/Money"
+        pending_evidence_count:
+          description: How many of the bank_evidence_count matches are still pending at the bank.
+          type: integer
+          minimum: 0
+        purged_while_pending_count:
+          description: How many of the purged_evidence_count matches had their bank data deleted before the bank booked the payment.
           type: integer
           minimum: 0
         evidence_purged_at:
@@ -13699,7 +13760,7 @@ components:
         transaction was purged (ADR-0082), transaction_id and transaction are
         null and purged_evidence holds a minimal snapshot instead; such a
         match never changes again (every action answers 409 match_state).
-      required: [id, occurrence_id, transaction_id, amount, origin, state, counts_as_evidence, needs_review, bank_text_redacted, created_by, decided_by, decided_at, reason, transaction, purged_evidence, history, undo, undo_matches, version, created_at, updated_at]
+      required: [id, occurrence_id, transaction_id, amount, origin, state, counts_as_evidence, needs_review, bank_text_redacted, created_by, decided_by, decided_at, reason, transaction, purged_evidence, history, undo, undo_matches, version, created_at, updated_at, pending, review_reason, suggested_instead]
       properties:
         undo:
           type: string
@@ -13745,15 +13806,45 @@ components:
           $ref: "#/components/schemas/MatchState"
         counts_as_evidence:
           type: boolean
-          description: True when confirmed and the transaction is booked, still reported and not superseded (for a purged transaction, as purged_evidence.counted records).
+          description: True when confirmed and the transaction is booked or still pending, still reported and not superseded, unless review_reason is already_paid (for a purged transaction, as purged_evidence.counted records).
+        pending:
+          type: boolean
+          description: |
+            True while the match counts and the bank has not booked the payment yet: a person confirmed it while it was
+            pending (ADR-0128). Show "pending at the bank" beside it. It becomes false by itself when the bank books the
+            payment, also when the bank reports the booked payment as a new transaction; transaction_id then names that one.
         needs_review:
           type: boolean
           description: |
             True for a suggested or confirmed match whose transaction can no
             longer back it: the provider stopped reporting it (a pending
             transaction too), it was superseded, or it is neither booked nor
-            a still-reported pending one. Such a match stays listed and is
-            never deleted.
+            a still-reported pending one; and for a payment confirmed while
+            it was pending that the bank booked with another amount, or
+            reported again after the occurrence was paid otherwise. Such a
+            match stays listed and is never deleted. review_reason says which.
+        review_reason:
+          type: [string, "null"]
+          enum: [pending_dropped, amount_changed, already_paid, transaction_not_usable, null]
+          description: |
+            Why the match needs review; null when it does not (ADR-0128).
+            pending_dropped: confirmed while pending, and the bank no longer reports the payment, cancelled it, or booked
+            one that another match already uses. It does not count and the occurrence is due again. Unmatch it, or confirm
+            another payment: that closes it.
+            amount_changed: confirmed while pending, and booked with another amount. amount is how far the booked amount
+            reaches: lower than before when the bank booked less, unchanged when it booked more. Confirm accepts it as it
+            is, correct changes it.
+            already_paid: confirmed while pending, dropped by the bank and reported again or booked after the occurrence
+            was paid otherwise, by hand or with another payment. It does not count, so nothing is paid twice. If it is the
+            payment recorded by hand, confirm it with confirm-replacing; if both were paid, confirm it with allow_overpayment;
+            if it does not pay this occurrence, unmatch it. When the other payment is removed it counts again with the
+            next refresh.
+            transaction_not_usable: the transaction is no longer reported, superseded, or neither booked nor pending.
+        suggested_instead:
+          type: array
+          description: The open suggestions for the same occurrence when review_reason is pending_dropped, oldest first; often one of them is the booked payment. Empty otherwise.
+          items:
+            $ref: "#/components/schemas/ID"
         bank_text_redacted:
           type: boolean
           description: |
@@ -13794,7 +13885,7 @@ components:
             counterparty or provider identifier.
           oneOf:
             - type: object
-              required: [amount, booking_date, provider, counted, purged_at]
+              required: [amount, booking_date, provider, counted, purged_at, purged_while_pending]
               properties:
                 amount:
                   description: The transaction's signed source amount and currency, exact (a payment is negative).
@@ -13807,7 +13898,10 @@ components:
                   description: The banking-data provider that reported the transaction.
                   type: string
                 counted:
-                  description: True when the transaction was booked, still reported and not superseded at the purge.
+                  description: True when the transaction was booked, still reported and not superseded at the purge, or a person had confirmed it while it was pending.
+                  type: boolean
+                purged_while_pending:
+                  description: True when the bank had not booked the payment at the purge; nobody will any more (ADR-0128). It stays as history and is in no outlook or estimate figure.
                   type: boolean
                 purged_at:
                   description: When the bank evidence was purged (UTC).
@@ -13823,7 +13917,8 @@ components:
             properties:
               action:
                 type: string
-                enum: [suggested, confirmed, rejected, unmatched, corrected, reversed, unconfirmed, unrejected]
+                description: booked, booking_changed, dropped and returned are what the bank did with a payment confirmed while it was pending, by the system (ADR-0128).
+                enum: [suggested, confirmed, rejected, unmatched, corrected, reversed, unconfirmed, unrejected, booked, booking_changed, dropped, returned]
               state:
                 $ref: "#/components/schemas/MatchState"
               amount:
@@ -17626,15 +17721,16 @@ components:
     EstimateStanding:
       type: object
       additionalProperties: false
-      required: [balance, balance_from, balance_to, booked_in, booked_out, recorded_payments, start, end, lowest, payments_first, stale]
+      required: [balance, balance_from, balance_to, booked_in, booked_out, recorded_payments, start, end, lowest, payments_first, stale, pending_payments]
       properties:
         balance: { allOf: [{ $ref: "#/components/schemas/SignedMoney" }], description: "The counted balances as the bank reported them." }
         balance_from: { allOf: [{ $ref: "#/components/schemas/Date" }], description: "The oldest date of a counted balance." }
         balance_to: { allOf: [{ $ref: "#/components/schemas/Date" }], description: "The newest date of a counted balance." }
         booked_in: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Booked in after the balance dates, own transfers included." }
-        booked_out: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Booked out after the balance dates, own transfers included." }
-        recorded_payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Payments recorded by hand after the oldest counted balance; taken off." }
-        start: { allOf: [{ $ref: "#/components/schemas/SignedMoney" }], description: "balance + booked_in - booked_out - recorded_payments: today, before what is still to come today." }
+        booked_out: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Booked out after the balance dates, own transfers included; not what is in pending_payments, or confirmed while pending and in the balance." }
+        recorded_payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Payments recorded by hand after the oldest counted balance; taken off. The part that a payment with review_reason already_paid may be is left out: the bank's payment is counted instead." }
+        pending_payments: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Payments confirmed while they were pending at the bank that the balances do not have yet, as in the outlook (ADR-0128); taken off. They stay here after the bank booked them, until a balance has them, and are never in booked_out." }
+        start: { allOf: [{ $ref: "#/components/schemas/SignedMoney" }], description: "balance + booked_in - booked_out - recorded_payments - pending_payments: today, before what is still to come today." }
         end: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The end of the last day." }
         lowest: { allOf: [{ $ref: "#/components/schemas/EstimatePoint" }], description: "The first day with the lowest end of day. The start counts too: when no day ends below it, this is the start, dated as_of and never about." }
         payments_first: { oneOf: [{ $ref: "#/components/schemas/EstimatePoint" }, { type: "null" }], description: "Set when taking the payments of a day before its income gives a figure below lowest: that figure and its day." }
@@ -17803,9 +17899,10 @@ components:
       type: object
       description: "A suggested payment pays nothing until the person confirms it: the item still counts in full."
       additionalProperties: false
-      required: [state, kind, id, date, amount, account, text]
+      required: [state, kind, id, date, amount, account, text, pending]
       properties:
         state: { type: string, enum: [linked, suggested] }
+        pending: { type: boolean, description: "The bank has not booked the payment yet." }
         kind: { type: string, enum: [manual_payment, bank_transaction] }
         id: { allOf: [{ $ref: "#/components/schemas/ID" }], description: "The manual payment's or the payment match's identifier." }
         date: { $ref: "#/components/schemas/Date" }

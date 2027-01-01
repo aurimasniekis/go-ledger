@@ -105,7 +105,7 @@ func open(t *testing.T, path string, c *clock) *fixture {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	rec := &recorder{}
-	f := &fixture{t: t, ctx: ctx, path: path, db: db, clock: c, rec: rec, facts: bankfacts.New(db, nil),
+	f := &fixture{t: t, ctx: ctx, path: path, db: db, clock: c, rec: rec, facts: bankfacts.New(db, nil).WithAudit(rec),
 		cs: commitmentstore.New(db, rec, func() time.Time { return t0.AddDate(0, -3, 0) }, nil), ps: paymentstore.New(db, rec, c.Now, nil), ms: matchstore.New(db, rec, c.Now, nil)}
 	f.engine = bankimport.New(f.facts, bankimport.Options{Now: c.Now, Sleep: func(context.Context, time.Duration) error { return nil },
 		Jitter: func(d time.Duration) time.Duration { return d }})
@@ -465,15 +465,12 @@ func TestTargetsAndPendingRules(t *testing.T) {
 		t.Errorf("unknown occurrence: %v", err)
 	}
 
-	// Pending: suggestions only (D8 a).
+	// Pending: automation only suggests (D8 a); a person confirms (ADR-0128, pending_test.go).
 	hold := f.tx("HOTEL HOLD")
 	if hold.Status != banking.StatusPending {
 		t.Fatalf("hold: %+v", hold)
 	}
-	if _, err := f.match(hold, oe, "70.00", matches.OriginUser, matches.StateConfirmed); !errors.Is(err, matches.ErrNotCountable) {
-		t.Errorf("confirm a pending transaction: %v", err)
-	}
-	if _, err := f.match(hold, oe, "70.00", matches.OriginAutoRule, matches.StateConfirmed); !errors.Is(err, matches.ErrNotCountable) {
+	if _, err := f.ms.Create(f.ctx, audit.System, matches.New{TransactionID: hold.ID, OccurrenceID: oe.ID, Amount: money.MustParse("70.00", "EUR"), Origin: matches.OriginAutoRule, State: matches.StateConfirmed}); !errors.Is(err, matches.ErrNotCountable) {
 		t.Errorf("rule-confirm a pending transaction: %v", err)
 	}
 	s, err := f.match(hold, oe, "70.00", matches.OriginModel, matches.StateSuggested)
@@ -483,11 +480,8 @@ func TestTargetsAndPendingRules(t *testing.T) {
 	if s.Match.CountsAsEvidence() || s.Match.DecidedBy != nil || f.state(oe).EvidenceCount != 0 {
 		t.Errorf("a suggestion counted: %+v", s.Match)
 	}
-	if _, err := f.ms.Confirm(f.ctx, alice, s.Match.ID, 1, false, nil); !errors.Is(err, matches.ErrNotCountable) {
-		t.Errorf("confirm a suggestion on a pending transaction: %v", err)
-	}
 	err = f.db.WriteTx(f.ctx, func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE payment_matches SET state = 'confirmed', decided_by_kind = 'user', decided_at = updated_at WHERE id = ?", s.Match.ID)
+		_, err := tx.ExecContext(ctx, "UPDATE payment_matches SET state = 'confirmed', decided_by_kind = 'system', decided_at = updated_at WHERE id = ?", s.Match.ID)
 		return err
 	})
 	if err == nil || !strings.Contains(err.Error(), "booked") {

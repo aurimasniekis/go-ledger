@@ -94,6 +94,12 @@ type CachedConverter interface {
 	ConvertCached(ctx context.Context, from money.Money, to money.Currency) (fx.Conversion, error)
 }
 
+// PendingPayments reads the payments confirmed while they were pending at the
+// bank (ADR-0128); payments.Store implements it.
+type PendingPayments interface {
+	PendingPayments(ctx context.Context) ([]payments.PendingPayment, error)
+}
+
 // PurposeSettings reads the per-purpose counting settings (task B8a,
 // ADR-0089); the bank facts store implements it.
 type PurposeSettings interface {
@@ -107,6 +113,9 @@ type Service struct {
 	Months      Months
 	Commitments Commitments
 	Banks       Banks
+	// Pending reads the payments confirmed while they were pending at the bank
+	// (ADR-0128). Nil means there are none.
+	Pending PendingPayments
 	// Purposes reads which account purposes count toward the balance
 	// (ADR-0093). Nil means the defaults (only day_to_day counts): Banks is
 	// never asked, so a wrapper around the bank-facts store cannot silently
@@ -221,6 +230,10 @@ type Outlook struct {
 	// order of their months: what [Outlook.Items] lists and the estimate
 	// places on its days (ADR-0127).
 	Rows []monthview.Row
+	// Confirmed are the payments confirmed while they were pending at the bank,
+	// of the accounts counted in Balance, with whether the balance has each
+	// (ADR-0128). The estimate counts them as the outlook does.
+	Confirmed []ConfirmedPayment
 	// CountedPurposes lists, in display order, the purposes whose accounts
 	// count toward Balance in this build (ADR-0093); empty when balances are
 	// not shown. Owed purposes are never in it.
@@ -240,7 +253,12 @@ type Outlook struct {
 //     currency: only accounts whose purpose counts toward the balance
 //     (ADR-0093); nil when no such account has one (or balances are not
 //     shown). Owed purposes (credit cards, loans) are never in it.
-//   - BalanceLessStillDue is Balance less StillDue; nil when Balance is.
+//   - PendingPayments are the payments confirmed while they were pending at the
+//     bank that Balance does not have yet, still pending or booked since
+//     (ADR-0128): money that is no longer in StillDue and has not left the
+//     balance yet. Nil when Balance is.
+//   - BalanceLessStillDue is Balance less StillDue and less PendingPayments;
+//     nil when Balance is.
 type CurrencyLine struct {
 	Currency money.Currency
 	StillDue money.Money
@@ -253,6 +271,7 @@ type CurrencyLine struct {
 	OverdueCount        int
 	Balance             *money.Money
 	BalanceLessStillDue *money.Money
+	PendingPayments     *PaymentsAfter
 	// Accounts counts the accounts whose balance is counted in Balance;
 	// StaleAccounts those of them whose data is not fresh.
 	Accounts      int
@@ -272,8 +291,10 @@ type CurrencyLine struct {
 	BalanceAsOf calendar.Date
 	// PaymentsAfterBalance is the payment evidence in this currency dated
 	// after BalanceAsOf: recorded payments the bank balance may not yet
-	// reflect. It is a caveat only and is never netted into Balance. Nil when
-	// no balance is counted.
+	// reflect. It is a caveat only and is never netted into Balance. A payment
+	// confirmed while it was pending is in PendingPayments or in Balance
+	// instead, and so is the part of a record it may be the same payment as.
+	// Nil when no balance is counted.
 	PaymentsAfterBalance *PaymentsAfter
 	// ByPurpose has one group per account purpose with a usable balance in
 	// this currency, in display order ([banking.AccountPurposes]); empty when
@@ -377,6 +398,72 @@ type Balance struct {
 	AsOf calendar.Date
 }
 
+// contains reports whether the balance already has the payment taken off
+// (ADR-0128 point 7). A booked balance has it only once it is booked. An
+// expected one is the booked one with the pending items the bank knew when it
+// was obtained. Whether an available one has a pending payment is not known, so
+// it has not.
+func (b Balance) contains(p payments.PendingPayment) bool {
+	return p.In(b.ObtainedAt, b.AsOf, b.Type == banking.BalanceExpected)
+}
+
+// ConfirmedPayment is a payment confirmed while it was pending at the bank, of
+// an account counted in the balance (ADR-0128).
+type ConfirmedPayment struct {
+	payments.PendingPayment
+	// InBalance: the balance has it. Otherwise Off, which is its amount less
+	// what its occurrence still owes when it does not count
+	// ([payments.PendingPayment.AlreadyPaid]), is in PendingPayments.
+	InBalance bool
+	Off       money.Money
+}
+
+// Covers is how much of what was recorded by hand for the same occurrence may
+// be this payment: until the person says whether it is the same one, its money
+// is taken off once, as the bank's.
+func (c ConfirmedPayment) Covers() (money.Money, bool) {
+	switch {
+	case !c.AlreadyPaid:
+		return money.Money{}, false
+	case c.InBalance:
+		return c.Amount, true
+	}
+	return c.Off, true
+}
+
+// Covered takes what the bank's payments cover off the payments recorded by
+// hand, one record at a time.
+type Covered map[string]money.Money
+
+// Cover adds up what the payments cover, per occurrence.
+func Cover(list []ConfirmedPayment) Covered {
+	out := Covered{}
+	for _, c := range list {
+		if v, ok := c.Covers(); ok {
+			if have, ok := out[c.OccurrenceID]; ok {
+				v, _ = v.Add(have) // an occurrence has one currency
+			}
+			out[c.OccurrenceID] = v
+		}
+	}
+	return out
+}
+
+// Rest is what of a recorded payment is not covered.
+func (c Covered) Rest(occurrence string, recorded money.Money) money.Money {
+	have, ok := c[occurrence]
+	if !ok || have.Currency() != recorded.Currency() {
+		return recorded
+	}
+	used := recorded
+	if n, _ := have.Cmp(recorded); n < 0 {
+		used = have
+	}
+	c[occurrence], _ = have.Sub(used)
+	rest, _ := recorded.Sub(used)
+	return rest
+}
+
 // NotCounted says why an account adds nothing to the totals.
 type NotCounted string
 
@@ -447,9 +534,10 @@ type Converted struct {
 	// rate and rounding as StillDue; the other planned figures (deferred in,
 	// beyond, fees, missed) stay per currency only.
 	PlannedTotal money.Money
-	// Balance and BalanceLessStillDue are nil when balances are not shown or
-	// no included currency has a balance.
+	// Balance, PendingPayments and BalanceLessStillDue are nil when balances are
+	// not shown or no included currency has a balance.
 	Balance             *money.Money
+	PendingPayments     *money.Money
 	BalanceLessStillDue *money.Money
 	// BalanceAccounts counts the accounts behind Balance (of included
 	// currencies only); StaleBalanceAccounts those of them whose data is
@@ -561,9 +649,15 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 	// Payment evidence of the window, per currency, for the caveat about
 	// payments dated after a balance.
 	type paid struct {
-		date   calendar.Date
-		amount money.Money
+		date       calendar.Date
+		amount     money.Money
+		kind       payments.EvidenceKind
+		id         string
+		occurrence string
 	}
+	// What each occurrence still owes: a payment that came back after its
+	// occurrence was paid otherwise is taken off only beyond that (ADR-0128).
+	owed := map[string]money.Money{}
 	evidence := map[money.Currency][]paid{}
 	line := func(cur money.Currency, scale int32) *CurrencyLine {
 		l := lines[cur]
@@ -618,10 +712,15 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 				if st.Status != payments.StatusPaid && st.Timing == payments.StatusNotRecorded {
 					out.NotRecordedCount++
 				}
+				nothing, _ := money.Zero(cur, row.Occurrence.Amount.Amount().Scale())
+				owed[row.Occurrence.ID] = owedOf(st, nothing)
 				for _, e := range row.Evidence {
 					// Evidence in another currency is never counted (D5).
-					if e.Amount.Currency() == cur {
-						evidence[cur] = append(evidence[cur], paid{e.Date, e.Amount})
+					// A payment pending at the bank is taken off apart, and one
+					// whose bank was purged meanwhile has no balance to be
+					// missing from (ADR-0128).
+					if e.Amount.Currency() == cur && !e.Pending && !e.PurgedPending {
+						evidence[cur] = append(evidence[cur], paid{e.Date, e.Amount, e.Kind, e.ID, row.Occurrence.ID})
 					}
 				}
 			}
@@ -677,6 +776,12 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 		counting, err := s.counting(ctx)
 		if err != nil {
 			return Outlook{}, err
+		}
+		var pending []payments.PendingPayment
+		if s.Pending != nil {
+			if pending, err = s.Pending.PendingPayments(ctx); err != nil {
+				return Outlook{}, fmt.Errorf("outlook: reading pending payments: %w", err)
+			}
 		}
 		out.BalancesShown = true
 		out.BankStaleAfter = stale
@@ -744,9 +849,30 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 				if l.Balance == nil {
 					v := b.Amount
 					l.Balance = &v
+					z, _ := money.Zero(cur, b.Amount.Amount().Scale())
+					l.PendingPayments = &PaymentsAfter{Amount: z}
 				} else {
 					v, _ := l.Balance.Add(b.Amount)
 					l.Balance = &v
+				}
+				for _, p := range pending {
+					if p.AccountID != string(a.ID) || p.Amount.Currency() != cur {
+						continue
+					}
+					c := ConfirmedPayment{PendingPayment: p, InBalance: a.Balances[n].contains(p), Off: p.Amount}
+					if due, ok := owed[p.OccurrenceID]; ok && p.AlreadyPaid && !c.InBalance {
+						// Same currency on all: nothing here can fail.
+						if n, _ := due.Cmp(p.Amount); n > 0 {
+							due = p.Amount
+						}
+						c.Off, _ = p.Amount.Sub(due)
+						owed[p.OccurrenceID], _ = owed[p.OccurrenceID].Sub(due)
+					}
+					if !c.InBalance && c.Off.Sign() > 0 {
+						l.PendingPayments.Count++
+						l.PendingPayments.Amount, _ = l.PendingPayments.Amount.Add(c.Off)
+					}
+					out.Confirmed = append(out.Confirmed, c)
 				}
 				l.Accounts++
 				if a.Freshness.Stale {
@@ -769,6 +895,7 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 		codes = append(codes, c)
 	}
 	slices.SortFunc(codes, func(a, b money.Currency) int { return strings.Compare(a.Code(), b.Code()) })
+	covered := Cover(out.Confirmed)
 	for _, c := range codes {
 		l := lines[c]
 		l.Upcoming, _ = l.StillDue.Sub(l.Overdue)
@@ -780,15 +907,25 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 		}
 		if l.Balance != nil {
 			d, _ := l.Balance.Sub(l.StillDue)
+			d, _ = d.Sub(l.PendingPayments.Amount)
 			l.BalanceLessStillDue = &d
 			z, _ := money.Zero(c, l.Balance.Amount().Scale())
 			after := PaymentsAfter{Amount: z}
 			for _, p := range evidence[c] {
-				if p.date.After(l.BalanceAsOf) {
-					after.Count++
-					// Same currency: Add cannot fail.
-					after.Amount, _ = after.Amount.Add(p.amount)
+				if !p.date.After(l.BalanceAsOf) {
+					continue
 				}
+				if p.kind == payments.EvidenceManual {
+					p.amount = covered.Rest(p.occurrence, p.amount)
+				} else if slices.ContainsFunc(out.Confirmed, func(c ConfirmedPayment) bool { return c.MatchID == p.id }) {
+					continue // in the balance, or in PendingPayments
+				}
+				if p.amount.Sign() == 0 {
+					continue
+				}
+				after.Count++
+				// Same currency: Add cannot fail.
+				after.Amount, _ = after.Amount.Add(p.amount)
 			}
 			l.PaymentsAfterBalance = &after
 		}
@@ -983,6 +1120,7 @@ func (s Service) convert(ctx context.Context, to money.Currency, lines []Currenc
 	}
 	out := Converted{Currency: to, StillDue: zero, Overdue: zero, PlannedTotal: zero, Included: []RateUse{}, Excluded: []Exclusion{}}
 	var balance *money.Money
+	pending := zero
 	parent := ctx
 	if s.ConvertTimeout > 0 {
 		var cancel context.CancelFunc
@@ -998,7 +1136,7 @@ func (s Service) convert(ctx context.Context, to money.Currency, lines []Currenc
 		}
 		figures := []money.Money{l.StillDue, l.Overdue, l.Planned.Total}
 		if balances && l.Balance != nil {
-			figures = append(figures, *l.Balance)
+			figures = append(figures, *l.Balance, l.PendingPayments.Amount)
 		}
 		values := make([]money.Money, len(figures))
 		var use RateUse
@@ -1051,14 +1189,15 @@ func (s Service) convert(ctx context.Context, to money.Currency, lines []Currenc
 			continue
 		}
 		out.Included = append(out.Included, use)
-		if len(values) == 4 {
+		if len(values) == 5 {
 			out.BalanceAccounts += l.Accounts
 			out.StaleBalanceAccounts += l.StaleAccounts
 		}
 		out.StillDue, _ = out.StillDue.Add(values[0])
 		out.Overdue, _ = out.Overdue.Add(values[1])
 		out.PlannedTotal, _ = out.PlannedTotal.Add(values[2])
-		if len(values) == 4 {
+		if len(values) == 5 {
+			pending, _ = pending.Add(values[4])
 			if balance == nil {
 				v := values[3]
 				balance = &v
@@ -1069,8 +1208,9 @@ func (s Service) convert(ctx context.Context, to money.Currency, lines []Currenc
 		}
 	}
 	if balance != nil {
-		out.Balance = balance
+		out.Balance, out.PendingPayments = balance, &pending
 		d, _ := balance.Sub(out.StillDue)
+		d, _ = d.Sub(pending)
 		out.BalanceLessStillDue = &d
 	}
 	return out, nil

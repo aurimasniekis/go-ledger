@@ -3,7 +3,8 @@
 Status: Points 1 to 4, 6 and 7 Accepted as proposed (operator, 2026-11-21, decision D28), and the bank-text rule of
 point 9 decided by the operator (D28 5b). The other "proposed" marks (points 5, 9 apart from bank text, 11) stay until
 the operator decides them. Point 5 is amended by the operator's decision D-REJECT-UNDO (2026-12-01): a rejected
-suggestion is final only after its undo window (amendment at the end).
+suggestion is final only after its undo window (amendment at the end). Points 2, 3, 6 and 7 are amended for people by
+[ADR-0128](0128-confirm-a-pending-payment.md): a person can confirm a pending transaction.
 
 ## Context
 

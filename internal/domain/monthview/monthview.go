@@ -104,6 +104,8 @@ func PaidOf(o occurrences.Occurrence, st payments.State, evidence []payments.Evi
 //     override is a user decision and is visible on the row. With an
 //     "unpaid" override the evidence still counts in Paid while Outstanding
 //     is the full amount, so Paid + Outstanding can exceed Due.
+//   - PaidPending is the part of Paid that is still pending at the bank
+//     (ADR-0128).
 //   - Outstanding is the sum of what is still owed, as derived per occurrence;
 //     occurrences "not recorded" (due before their commitment was created,
 //     D38 1a) owe nothing here, and neither does one paid within the match
@@ -141,6 +143,7 @@ type CurrencyTotals struct {
 	Currency     money.Currency
 	Due          money.Money
 	Paid         money.Money
+	PaidPending  money.Money
 	Outstanding  money.Money
 	Overdue      money.Money
 	Overpaid     money.Money
@@ -373,9 +376,9 @@ func newRow(ctx context.Context, o occurrences.Occurrence, f payments.Facts, tod
 }
 
 type accum struct {
-	due, paid, outstanding, overdue, overpaid, upcoming money.Totals
-	planned, deferredOut, carriedIn, adjustments        money.Totals
-	n, overdueN, upcomingN, unconverted                 int
+	due, paid, paidPending, outstanding, overdue, overpaid, upcoming money.Totals
+	planned, deferredOut, carriedIn, adjustments                     money.Totals
+	n, overdueN, upcomingN, unconverted                              int
 }
 
 // owed is what a row still owes in the totals: its outstanding amount, but
@@ -414,7 +417,7 @@ func totalsOf(month calendar.YearMonth, rows, carried []Row) ([]CurrencyTotals, 
 		}
 		// Every total gets an entry (a zero when nothing applies) so each
 		// currency reports all figures.
-		for _, t := range []*money.Totals{&a.due, &a.paid, &a.outstanding, &a.overdue, &a.overpaid, &a.upcoming, &a.planned, &a.deferredOut, &a.carriedIn, &a.adjustments} {
+		for _, t := range []*money.Totals{&a.due, &a.paid, &a.paidPending, &a.outstanding, &a.overdue, &a.overpaid, &a.upcoming, &a.planned, &a.deferredOut, &a.carriedIn, &a.adjustments} {
 			_ = t.Add(zero)
 		}
 		return a
@@ -469,6 +472,7 @@ func totalsOf(month calendar.YearMonth, rows, carried []Row) ([]CurrencyTotals, 
 		// here: every figure derives from the occurrence's amount.
 		_ = a.due.Add(o.Amount)
 		_ = a.paid.Add(st.Paid)
+		_ = a.paidPending.Add(st.Pending)
 		_ = a.outstanding.Add(outstanding)
 		_ = a.overdue.Add(overdue)
 		_ = a.overpaid.Add(st.Overpaid)
@@ -501,7 +505,7 @@ func totalsOf(month calendar.YearMonth, rows, carried []Row) ([]CurrencyTotals, 
 	for _, cur := range currencies {
 		a := by[cur]
 		get := func(t *money.Totals) money.Money { m, _ := t.Get(cur); return m }
-		out = append(out, CurrencyTotals{Currency: cur, Due: get(&a.due), Paid: get(&a.paid), Outstanding: get(&a.outstanding),
+		out = append(out, CurrencyTotals{Currency: cur, Due: get(&a.due), Paid: get(&a.paid), PaidPending: get(&a.paidPending), Outstanding: get(&a.outstanding),
 			Overdue: get(&a.overdue), Overpaid: get(&a.overpaid), Upcoming: get(&a.upcoming), Occurrences: a.n, OverdueCount: a.overdueN, UpcomingCount: a.upcomingN, Unconverted: a.unconverted,
 			Planned: get(&a.planned), DeferredOut: get(&a.deferredOut), CarriedIn: get(&a.carriedIn), Adjustments: get(&a.adjustments)})
 	}

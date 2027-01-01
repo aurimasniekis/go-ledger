@@ -102,7 +102,8 @@ type Transaction struct {
 func (t Transaction) Magnitude() money.Money { return t.Amount.Abs() }
 
 // Occurrence is an open occurrence: not cancelled, with no payment evidence
-// (manual payment or countable confirmed match) and no confirmed match. The
+// (manual payment or countable confirmed match) and no confirmed match, except
+// one confirmed while pending that the bank dropped since (ADR-0128). The
 // snapshot leaves every other occurrence out.
 type Occurrence struct {
 	ID           string
