@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { scrollToEnd } from '@/test/scroll'
 import userEvent from '@testing-library/user-event'
 import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -110,8 +111,8 @@ describe('the list of payments', () => {
     const list = await within(dialog).findByRole('list', { name: 'Bank payments' })
     expect(within(list).getAllByRole('listitem')).toHaveLength(40)
     expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('Cinelo')
-    await user.click(within(dialog).getByRole('button', { name: 'Load more' }))
-    expect(within(list).getAllByRole('listitem')).toHaveLength(61)
+    act(() => scrollToEnd())
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(61))
     expect(within(dialog).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
   })
 
