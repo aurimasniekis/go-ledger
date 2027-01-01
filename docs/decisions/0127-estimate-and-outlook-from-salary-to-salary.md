@@ -1,7 +1,8 @@
 # ADR-0127: The estimate, and the outlook from salary to salary
 
 Status: Proposed (2026-12-31). Amends [ADR-0044](0044-outlook.md) and replaces the currency card's two bars and its
-"Planned outflows" block of [ADR-0100](0100-outlook-bento.md).
+"Planned outflows" block of [ADR-0100](0100-outlook-bento.md). Amended by [ADR-0128](0128-confirm-a-pending-payment.md): the
+start has the confirmed payments still pending at the bank taken off.
 
 ## Context
 

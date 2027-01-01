@@ -572,7 +572,7 @@ func estimateText(w io.Writer, e *ledgerclient.Estimate) {
 				balance += " (stale)"
 			}
 			kv(w, "balance", balance, "booked since", "+"+s.BookedIn.Amount+" -"+s.BookedOut.Amount,
-				"paid by hand", s.RecordedPayments.Amount, "start", s.Start.Amount)
+				"paid by hand", s.RecordedPayments.Amount, "pending", s.PendingPayments.Amount, "start", s.Start.Amount)
 		}
 		kv(w, "income", "+"+c.Income.Amount, "payments", "-"+c.Payments.Amount,
 			"ahead in", aheadText("+", c.AheadIn, "booked_ahead_in"), "ahead out", aheadText("-", c.AheadOut, "booked_ahead_out"))

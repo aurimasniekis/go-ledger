@@ -310,7 +310,7 @@ func backToSuggested(ctx context.Context, tx *sql.Tx, m matches.Match, decisionR
 	if err != nil {
 		return err
 	}
-	_, err = store.UpdateVersioned(ctx, tx, "payment_matches", "state = ?, decided_by_kind = NULL, decided_by_user = NULL, decided_by_via = NULL, decided_at = NULL,"+
+	_, err = store.UpdateVersioned(ctx, tx, "payment_matches", "state = ?, bank_state = NULL, decided_by_kind = NULL, decided_by_user = NULL, decided_by_via = NULL, decided_at = NULL,"+
 		" reason = ?, tolerance_amount = NULL, tolerance_currency = NULL, updated_at = ?",
 		m.ID, m.Version, string(matches.StateSuggested), before, store.Timestamp{Time: now})
 	return err

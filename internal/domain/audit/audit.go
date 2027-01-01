@@ -155,6 +155,10 @@ const (
 	// occurrences (task C2, ADR-0027); the target is the commitment.
 	// Details: effective_from, created, updated, removed, kept_paid (counts).
 	OccurrencesRegenerated Action = "occurrences.regenerated"
+	// OccurrencesLeftOverRemoved records a person removing due dates left over
+	// by a change of schedule (ADR-0027); the target is the commitment.
+	// Details: months, removed, cancelled_referenced.
+	OccurrencesLeftOverRemoved Action = "occurrences.left_over_removed"
 )
 
 // Payment-state actions (task C3, ADR-0031). The target is the occurrence.

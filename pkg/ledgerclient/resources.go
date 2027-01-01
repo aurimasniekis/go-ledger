@@ -158,7 +158,7 @@ func (c *Client) CreateCommitment(ctx context.Context, in NewCommitment) (*Commi
 // UpdateCommitment applies a merge patch to the commitment whose current
 // version is version. The patch may hold "effective_from" (YYYY-MM-DD), which
 // is not a member of the commitment but says from when changed terms reach its
-// occurrences. When switching a schedule between monthly and annual, send the
+// occurrences, and "remove_occurrences" (identifiers of left-over due dates). When switching a schedule between monthly and annual, send the
 // whole schedule with explicit nils for the members that no longer apply.
 func (c *Client) UpdateCommitment(ctx context.Context, id string, version int64, patch MergePatch) (*Commitment, error) {
 	var m Commitment
@@ -166,6 +166,28 @@ func (c *Client) UpdateCommitment(ctx context.Context, id string, version int64,
 		return nil, err
 	}
 	return &m, nil
+}
+
+// PreviewCommitmentUpdate answers what UpdateCommitment with the same patch
+// would do to each occurrence. Nothing is stored.
+func (c *Client) PreviewCommitmentUpdate(ctx context.Context, id string, version int64, patch MergePatch) (*CommitmentEditPreview, error) {
+	var p CommitmentEditPreview
+	if err := c.do(ctx, request{op: opPreviewCmt, pathID: id, version: version, body: patch}, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// ListCommitmentOccurrences returns one page of a commitment's due dates of
+// all months, newest first, and the one paid last.
+func (c *Client) ListCommitmentOccurrences(ctx context.Context, id string, o ListOptions) (*CommitmentHistory, error) {
+	q := url.Values{}
+	o.apply(q)
+	var h CommitmentHistory
+	if err := c.do(ctx, request{op: opCommitHist, pathID: id, query: q}, &h); err != nil {
+		return nil, err
+	}
+	return &h, nil
 }
 
 // DeleteCommitment deletes the commitment whose current version is version.

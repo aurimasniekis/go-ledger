@@ -6,8 +6,8 @@
 // checks cannot race), writes the match and its history entry, increases the
 // occurrence's version and records the audit event. The database backs the
 // rules with constraints and triggers: one open match per transaction and
-// occurrence, the same currency on all three, confirmation only on a booked
-// and reported transaction, allowed state changes only, and no deletion of
+// occurrence, the same currency on all three, confirmation only on a reported
+// transaction that is booked, or pending when a person confirms it, allowed state changes only, and no deletion of
 // confirmed or reversed matches. Allocation sums are exact decimals and are
 // never computed in SQL.
 package matches
@@ -99,7 +99,7 @@ func New(db *store.DB, aw store.AuditWriter, now func() time.Time, newID func() 
 // NULL).
 const selectMatches = "SELECT m.id, m.transaction_id, m.occurrence_id, m.amount, m.currency, m.origin, m.state, m.created_by_kind, m.created_by_user," +
 	" m.decided_by_kind, m.decided_by_user, m.decided_at, m.reason, m.version, m.created_at, m.updated_at, m.created_by_via, m.decided_by_via," +
-	" m.evidence_purged_at, m.evidence_amount, m.evidence_currency, m.evidence_booking_date, m.evidence_provider, m.evidence_counted, " + transactionColumns +
+	" m.evidence_purged_at, m.evidence_amount, m.evidence_currency, m.evidence_booking_date, m.evidence_provider, m.evidence_counted, m.evidence_pending, m.bank_state, " + transactionColumns +
 	" FROM payment_matches m LEFT JOIN bank_transactions t ON t.id = m.transaction_id"
 
 const transactionColumns = "t.id, t.account_id, t.provider, t.booking_status, t.source_amount, t.source_currency, t.booking_date, t.value_date, t.transaction_date," +
@@ -155,24 +155,25 @@ func scanMatch(r rowScanner) (matches.Match, error) {
 	var evAmount sql.Null[sqlvalue.Amount]
 	var evCurrency sql.Null[sqlvalue.Currency]
 	var evDate sql.Null[sqlvalue.Date]
-	var evCounted sql.Null[int64]
+	var evCounted, evPending sql.Null[int64]
+	var bankState sql.Null[string]
 	targs, finish := scanTransactionInto(&m.Transaction)
 	args := append([]any{&m.ID, &txID, &m.OccurrenceID, &amount, &currency, &m.Origin, &m.State, &m.CreatedBy.Kind, &createdUser,
 		&decidedKind, &decidedUser, &decidedAt, &reason, &m.Version, &created, &updated, &createdVia, &decidedVia,
-		&evAt, &evAmount, &evCurrency, &evDate, &evProvider, &evCounted}, targs...)
+		&evAt, &evAmount, &evCurrency, &evDate, &evProvider, &evCounted, &evPending, &bankState}, targs...)
 	if err := r.Scan(args...); err != nil {
 		return matches.Match{}, err
 	}
 	if err := finish(); err != nil {
 		return matches.Match{}, err
 	}
-	m.TransactionID = banking.TransactionID(txID.V)
+	m.TransactionID, m.BankState = banking.TransactionID(txID.V), matches.BankState(bankState.V)
 	if evAt.Valid {
 		ev, err := sqlvalue.Money(evAmount.V, evCurrency.V)
 		if err != nil {
 			return matches.Match{}, err
 		}
-		m.Purged = &matches.PurgedEvidence{Amount: ev, BookingDate: evDate.V.Date, Provider: evProvider.V, Counted: evCounted.V == 1, PurgedAt: evAt.V.Time}
+		m.Purged = &matches.PurgedEvidence{Amount: ev, BookingDate: evDate.V.Date, Provider: evProvider.V, Counted: evCounted.V == 1, Pending: evPending.V == 1, PurgedAt: evAt.V.Time}
 	}
 	a, err := sqlvalue.Money(amount, currency)
 	if err != nil {
@@ -302,6 +303,9 @@ func getTx(ctx context.Context, tx *sql.Tx, id string) (matches.Match, error) {
 	if err := attachUndo(ctx, tx, ms); err != nil {
 		return matches.Match{}, err
 	}
+	if err := attachSuggestedInstead(ctx, tx, ms); err != nil {
+		return matches.Match{}, err
+	}
 	return ms[0], nil
 }
 
@@ -319,10 +323,11 @@ func (s *Store) Get(ctx context.Context, id string) (matches.Match, error) {
 // NeedsReviewSQL is the SQL form of [matches.Match.NeedsReview] over the
 // aliases of selectMatches (m for the match, t for its transaction): an open
 // match whose transaction is no longer reported, was superseded, or is neither
-// booked nor pending. A purged match has no transaction row and never needs
+// booked nor pending, or whose payment the bank dropped, booked with another
+// amount or brought back after the occurrence was paid otherwise, after a person confirmed it (ADR-0128). A purged match has no transaction row and never needs
 // review. A test runs both forms over every branch so they cannot drift.
 const NeedsReviewSQL = "(m.state IN ('suggested', 'confirmed') AND t.id IS NOT NULL AND" +
-	" (t.no_longer_reported_at IS NOT NULL OR t.superseded_by IS NOT NULL OR t.booking_status NOT IN ('booked', 'pending')))"
+	" (t.no_longer_reported_at IS NOT NULL OR t.superseded_by IS NOT NULL OR t.booking_status NOT IN ('booked', 'pending') OR coalesce(m.bank_state, '') IN ('dropped', 'amount_changed', 'already_paid')))"
 
 // CountsTx reads the exact match counts in one query (decision C-UI-S6-1).
 // The review membership is [NeedsReviewSQL], so a match counts once in
@@ -426,7 +431,10 @@ func (s *Store) List(ctx context.Context, f matches.ListFilter) ([]matches.Match
 		if err := historyTx(ctx, tx, out); err != nil {
 			return err
 		}
-		return attachUndo(ctx, tx, out)
+		if err := attachUndo(ctx, tx, out); err != nil {
+			return err
+		}
+		return attachSuggestedInstead(ctx, tx, out)
 	})
 	return out, err
 }
@@ -469,8 +477,9 @@ func confirmedAllocations(ctx context.Context, tx *sql.Tx, transactionID banking
 }
 
 // checkConfirm runs matches.CheckConfirm against the stored data, leaving the
-// match except out of the allocations and the occurrence's evidence.
-func (s *Store) checkConfirm(ctx context.Context, tx *sql.Tx, t matches.Transaction, o occurrences.Occurrence, amount money.Money, except string, allow bool) error {
+// match except out of the allocations and the occurrence's evidence, and the
+// matches in closing out of the evidence (see droppedToClose).
+func (s *Store) checkConfirm(ctx context.Context, tx *sql.Tx, t matches.Transaction, o occurrences.Occurrence, amount money.Money, except string, allow bool, closing ...matches.Match) error {
 	others, err := confirmedAllocations(ctx, tx, t.ID, except)
 	if err != nil {
 		return err
@@ -500,6 +509,9 @@ func (s *Store) checkConfirm(ctx context.Context, tx *sql.Tx, t matches.Transact
 		var c sqlvalue.Currency
 		if err := rows.Scan(&id, &a, &c); err != nil {
 			return err
+		}
+		if slices.ContainsFunc(closing, func(c matches.Match) bool { return c.ID == id }) {
+			continue
 		}
 		if slices.ContainsFunc(kept, func(e payments.Evidence) bool { return e.Kind == payments.EvidenceBankTransaction && e.ID == id }) {
 			continue
@@ -601,13 +613,14 @@ type change struct {
 	e    entry
 }
 
-// finish completes a change of one match; see finishAll.
-func (s *Store) finish(ctx context.Context, tx *sql.Tx, e entry, actor audit.Actor, id, occurrenceID string, from matches.State, at time.Time) (matches.Change, error) {
-	ms, res, err := s.finishAll(ctx, tx, []change{{id, from, e}}, actor, occurrenceID, at)
+// finish completes a change of one match; see finishAll. before are the
+// changes of other matches the same decision made, recorded ahead of it.
+func (s *Store) finish(ctx context.Context, tx *sql.Tx, e entry, actor audit.Actor, id, occurrenceID string, from matches.State, at time.Time, before ...change) (matches.Change, error) {
+	ms, res, err := s.finishAll(ctx, tx, append(before, change{id, from, e}), actor, occurrenceID, at)
 	if err != nil {
 		return matches.Change{}, err
 	}
-	return matches.Change{Match: ms[0], Result: res}, nil
+	return matches.Change{Match: ms[len(ms)-1], Result: res}, nil
 }
 
 // finishAll completes one decision about matches of one occurrence: it bumps
@@ -691,6 +704,7 @@ func (s *Store) Create(ctx context.Context, actor audit.Actor, n matches.New) (m
 			return matches.ErrActorOverpayment
 		}
 		action := matches.ActionSuggested
+		var closing []matches.Match
 		// "|| automated": an automation actor is held to the automatic rules
 		// whatever origin it claims, as in Confirm and Correct.
 		if n.State == matches.StateConfirmed && (n.Origin == matches.OriginAutoRule || automated) {
@@ -716,14 +730,18 @@ func (s *Store) Create(ctx context.Context, actor audit.Actor, n matches.New) (m
 			}
 		}
 		if n.State == matches.StateConfirmed {
-			if err := s.checkConfirm(ctx, tx, t, o, n.Amount, "", n.AllowOverpayment); err != nil {
+			if closing, err = s.droppedToClose(ctx, tx, actor, t, o, n.Amount, "", n.AllowOverpayment); err != nil {
 				return err
 			}
 			action = matches.ActionConfirmed
 		}
 		now := s.now().UTC()
 		id := s.newID()
-		var decidedKind, decidedUser, decidedVia, decidedAt, tolAmt, tolCur any
+		changes, err := closeDropped(ctx, tx, actor, closing, now)
+		if err != nil {
+			return err
+		}
+		var decidedKind, decidedUser, decidedVia, decidedAt, tolAmt, tolCur, bankState any
 		if n.State == matches.StateConfirmed {
 			tol, err := s.withinTolerance(ctx, tx, o, n.Amount, "")
 			if err != nil {
@@ -733,13 +751,14 @@ func (s *Store) Create(ctx context.Context, actor audit.Actor, n matches.New) (m
 				tolAmt, tolCur = sqlvalue.Amount{Decimal: tol.Amount()}, sqlvalue.Currency{Currency: tol.Currency()}
 			}
 			decidedKind, decidedUser, decidedVia, decidedAt = string(storedKind(actor.Kind)), nullable(actor.UserID), string(storedVia(actor)), store.Timestamp{Time: now}
+			bankState = pendingState(t)
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO payment_matches (id, transaction_id, occurrence_id, amount, currency, origin, state, created_by_kind, created_by_user,"+
-			" decided_by_kind, decided_by_user, decided_at, reason, created_at, updated_at, tolerance_amount, tolerance_currency, created_by_via, decided_by_via)"+
-			" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			" decided_by_kind, decided_by_user, decided_at, reason, created_at, updated_at, tolerance_amount, tolerance_currency, created_by_via, decided_by_via, bank_state)"+
+			" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			id, string(t.ID), o.ID, sqlvalue.Amount{Decimal: n.Amount.Amount()}, sqlvalue.Currency{Currency: n.Amount.Currency()}, string(n.Origin), string(n.State),
 			string(storedKind(actor.Kind)), nullable(actor.UserID), decidedKind, decidedUser, decidedAt, n.Reason, store.Timestamp{Time: now}, store.Timestamp{Time: now}, tolAmt, tolCur,
-			string(storedVia(actor)), decidedVia); err != nil {
+			string(storedVia(actor)), decidedVia, bankState); err != nil {
 			if isUniqueViolation(err) {
 				return matches.ErrDuplicate
 			}
@@ -753,7 +772,7 @@ func (s *Store) Create(ctx context.Context, actor audit.Actor, n matches.New) (m
 				return fmt.Errorf("matches: create: link rule: %w", err)
 			}
 		}
-		ch, err = s.finish(ctx, tx, entry{action, n.State, n.Amount, n.Reason, ""}, actor, id, o.ID, "", now)
+		ch, err = s.finish(ctx, tx, entry{action, n.State, n.Amount, n.Reason, ""}, actor, id, o.ID, "", now, changes...)
 		return err
 	})
 	return ch, err
@@ -788,10 +807,11 @@ func at(ctx context.Context, tx *sql.Tx, id string, expected int64) (matches.Mat
 // decide moves a match from one of the states in from to the state to.
 //
 // check, when set, runs inside the transaction before the change, with the
-// identifier the change's history entry will have and the change's time. An
+// identifier the change's history entry will have and the change's time. It
+// returns the changes it made to other matches as part of the decision. An
 // unmatch restores the manual payments the match replaced (ADR-0049).
 func (s *Store) decide(ctx context.Context, actor audit.Actor, id string, expected int64, reason *string, a matches.Action, to matches.State,
-	check func(ctx context.Context, tx *sql.Tx, m matches.Match, eventID string, now time.Time) error, from ...matches.State) (matches.Change, error) {
+	check func(ctx context.Context, tx *sql.Tx, m matches.Match, eventID string, now time.Time) ([]change, error), from ...matches.State) (matches.Change, error) {
 	if err := commitments.Validation(matches.ValidateReason(reason)); err != nil {
 		return matches.Change{}, err
 	}
@@ -815,8 +835,9 @@ func (s *Store) decide(ctx context.Context, actor audit.Actor, id string, expect
 		}
 		now := s.now().UTC()
 		eventID := s.newID()
+		var others []change
 		if check != nil {
-			if err := check(ctx, tx, m, eventID, now); err != nil {
+			if others, err = check(ctx, tx, m, eventID, now); err != nil {
 				return err
 			}
 		}
@@ -828,17 +849,22 @@ func (s *Store) decide(ctx context.Context, actor audit.Actor, id string, expect
 		if err := writeDecision(ctx, tx, actor, m, to, reason, now); err != nil {
 			return err
 		}
-		ch, err = s.finish(ctx, tx, entry{a, to, m.Amount, reason, eventID}, actor, m.ID, m.OccurrenceID, m.State, now)
+		ch, err = s.finish(ctx, tx, entry{a, to, m.Amount, reason, eventID}, actor, m.ID, m.OccurrenceID, m.State, now, others...)
 		return err
 	})
 	return ch, err
 }
 
 // writeDecision records the actor's decision on the match: its new state, who
-// decided, when and why.
+// decided, when and why. What the bank did (bank_state) is answered by it, and
+// starts again for a payment that is pending.
 func writeDecision(ctx context.Context, tx *sql.Tx, actor audit.Actor, m matches.Match, to matches.State, reason *string, now time.Time) error {
-	_, err := store.UpdateVersioned(ctx, tx, "payment_matches", "state = ?, decided_by_kind = ?, decided_by_user = ?, decided_by_via = ?, decided_at = ?, reason = ?, updated_at = ?",
-		m.ID, m.Version, string(to), string(storedKind(actor.Kind)), nullable(actor.UserID), string(storedVia(actor)), store.Timestamp{Time: now}, reason, store.Timestamp{Time: now})
+	var bankState any
+	if to == matches.StateConfirmed {
+		bankState = pendingState(m.Transaction)
+	}
+	_, err := store.UpdateVersioned(ctx, tx, "payment_matches", "state = ?, bank_state = ?, decided_by_kind = ?, decided_by_user = ?, decided_by_via = ?, decided_at = ?, reason = ?, updated_at = ?",
+		m.ID, m.Version, string(to), bankState, string(storedKind(actor.Kind)), nullable(actor.UserID), string(storedVia(actor)), store.Timestamp{Time: now}, reason, store.Timestamp{Time: now})
 	return err
 }
 
@@ -999,68 +1025,89 @@ func (s *Store) confirm(ctx context.Context, actor audit.Actor, id string, expec
 	return s.confirmWith(ctx, actor, id, expected, allow, reason, nil)
 }
 
-// confirmWith confirms a suggestion. before, when set, runs inside the
+// confirmWith confirms a suggestion, or accepts a payment that was booked with
+// another amount than the one confirmed while it was pending, or came back after
+// the occurrence was paid otherwise (ADR-0128). before, when set, runs inside the
 // transaction ahead of the confirmation's checks (ConfirmReplacing marks the
 // manual payments replaced there, so the checks see the evidence that
 // remains).
 func (s *Store) confirmWith(ctx context.Context, actor audit.Actor, id string, expected int64, allow bool, reason *string,
 	before func(ctx context.Context, tx *sql.Tx, m matches.Match, eventID string, now time.Time) error) (matches.Change, error) {
-	return s.decide(ctx, actor, id, expected, reason, matches.ActionConfirmed, matches.StateConfirmed, func(ctx context.Context, tx *sql.Tx, m matches.Match, eventID string, now time.Time) error {
+	return s.decide(ctx, actor, id, expected, reason, matches.ActionConfirmed, matches.StateConfirmed, func(ctx context.Context, tx *sql.Tx, m matches.Match, eventID string, now time.Time) ([]change, error) {
+		accept := m.State == matches.StateConfirmed
+		back := m.BankState == matches.BankAlreadyPaid
+		if accept && (automation(actor) || (!back && (m.BankState != matches.BankAmountChanged || before != nil))) {
+			return nil, matches.ErrTransition
+		}
 		if before != nil {
 			if err := before(ctx, tx, m, eventID, now); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		o, err := occstore.GetTx(ctx, tx, m.OccurrenceID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := matches.CheckTarget(m.Transaction, o, m.Amount); err != nil {
-			return err
+			return nil, err
+		}
+		if accept {
+			// A changed amount adds nothing: the match counts already, so what it
+			// pays the occurrence was allowed before. One that came back after
+			// the occurrence was paid otherwise does not count yet.
+			if err := s.checkConfirm(ctx, tx, m.Transaction, o, m.Amount, m.ID, allow || !back); err != nil {
+				return nil, err
+			}
+			return nil, s.recordTolerance(ctx, tx, m.ID, o, m.Amount)
 		}
 		if automation(actor) {
 			if allow {
-				return matches.ErrActorOverpayment
+				return nil, matches.ErrActorOverpayment
 			}
 			if m.Origin == matches.OriginModel {
-				return matches.ErrAutoModel
+				return nil, matches.ErrAutoModel
 			}
 			var others int
 			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM payment_matches WHERE transaction_id = ? AND id <> ? AND state IN ('suggested', 'confirmed')",
 				string(m.Transaction.ID), m.ID).Scan(&others); err != nil {
-				return err
+				return nil, err
 			}
 			tolerance, err := commitmentTolerance(ctx, tx, o.ID)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			planned, err := activePlannedDate(ctx, tx, o.ID)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if err := matches.CheckAutoPlanned(m.Transaction, others, m.Amount, o, tolerance, planned); err != nil {
-				return err
+				return nil, err
 			}
 			// A suggestion a rule made is confirmed only while that rule is
 			// still active and confirming, as this transaction reads it
 			// (ADR-0072 point 4), not as the run's snapshot did.
 			var ruleID sql.NullString
 			if err := tx.QueryRowContext(ctx, "SELECT rule_id FROM payment_match_rules WHERE match_id = ?", m.ID).Scan(&ruleID); err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
+				return nil, err
 			}
 			if ruleID.Valid {
 				if err := checkRuleConfirming(ctx, tx, ruleID.String); err != nil {
-					return err
+					return nil, err
 				}
 			}
 		}
-		if err := s.checkConfirm(ctx, tx, m.Transaction, o, m.Amount, m.ID, allow); err != nil {
-			return err
+		closing, err := s.droppedToClose(ctx, tx, actor, m.Transaction, o, m.Amount, m.ID, allow)
+		if err != nil {
+			return nil, err
+		}
+		changes, err := closeDropped(ctx, tx, actor, closing, now)
+		if err != nil {
+			return nil, err
 		}
 		// Record, inside this transaction, whether it is confirmed within
 		// the tolerance, so a later tolerance edit never changes it.
-		return s.recordTolerance(ctx, tx, m.ID, o, m.Amount)
-	}, matches.StateSuggested)
+		return changes, s.recordTolerance(ctx, tx, m.ID, o, m.Amount)
+	}, matches.StateSuggested, matches.StateConfirmed)
 }
 
 // Reject rejects a suggestion.
@@ -1175,8 +1222,14 @@ func (s *Store) Correct(ctx context.Context, actor audit.Actor, id string, expec
 			}
 		}
 		now := s.now().UTC()
-		if _, err := store.UpdateVersioned(ctx, tx, "payment_matches", "amount = ?, reason = ?, updated_at = ?",
-			m.ID, expected, sqlvalue.Amount{Decimal: amount.Amount()}, reason, store.Timestamp{Time: now}); err != nil {
+		// A correction answers a payment booked with another amount, or back
+		// after the occurrence was paid otherwise (ADR-0128).
+		bankState := nullable(string(m.BankState))
+		if m.BankState == matches.BankAmountChanged || m.BankState == matches.BankAlreadyPaid {
+			bankState = pendingState(m.Transaction)
+		}
+		if _, err := store.UpdateVersioned(ctx, tx, "payment_matches", "amount = ?, bank_state = ?, reason = ?, updated_at = ?",
+			m.ID, expected, sqlvalue.Amount{Decimal: amount.Amount()}, bankState, reason, store.Timestamp{Time: now}); err != nil {
 			return err
 		}
 		if m.State == matches.StateConfirmed {

@@ -154,7 +154,8 @@ reads only; it takes the write lock only when some commitment is behind.
 - **D23 (accepted, 2026-11-21):** a start or end date change removes the unpaid occurrences outside the new
   [start, end], whatever the effective date (so an unpaid occurrence before the effective date can go). Occurrences
   with payment evidence, or with a status override of any state, are never removed (an override would cascade away
-  with its row). The counts are audited as `removed_out_of_range` and `kept_override` on
+  with its row; **changed by the amendment of 2027-01-01, point 3:** an undone override no longer keeps the row,
+  which is cancelled instead). The counts are audited as `removed_out_of_range` and `kept_override` on
   `occurrences.regenerated`. Accepted with it: the every-N anchor, late start (point 2), today as the default
   effective date (point 6), generation on read up to 60 months (point 7), the 1900 floor (point 12), deleting unpaid
   occurrences with the commitment (point 9, audited count; paid ones block the delete), and the `commitments:read`
@@ -177,3 +178,46 @@ reads only; it takes the write lock only when some commitment is behind.
 - Migration number: written as 0010, renumbered to 0011 at merge because A2's `0010_auth_sessions` landed first.
   `0010_auth_sessions` is the fixture of the previous version (added at merge), and `0009_commitments` holds the
   two commitments added here.
+
+## Amendment (2027-01-01): what a change of schedule does, and left-over due dates (C-SCHED-2 to 4)
+
+A monthly commitment became a yearly one. Its paid months could not be found, and an unpaid due date of the old
+schedule stayed overdue. Points 4 and 13 stand: paid occurrences never change and nothing is removed unasked.
+
+1. **History across months.** `GET /commitments/{id}/occurrences` lists the stored occurrences of one commitment,
+   newest first, with payment state, evidence and paid date, plus `last_paid`. A route below the commitment rather
+   than a third form of `GET /occurrences`, which materialises and is ordered oldest first. It never materialises, so
+   a month nothing has read or edited is not listed.
+2. **Preview.** `POST /commitments/{id}/preview` takes the body of the PATCH. It runs the edit's own transaction,
+   compares the occurrences before and after, and rolls it back. There is one implementation of an edit, so the two
+   cannot disagree. It holds the write lock as long as the edit would. An answer is for the version and day it was
+   made on.
+3. **Status overrides (changes behaviour).** An occurrence with an **active** override is never removed and never
+   rewritten; it is audited as `kept_override`. Before, the edit plan rewrote it, or removed it and the override with
+   it when the new schedule had nothing that month. An override that was only **undone** does not freeze the row: it
+   is rewritten where the new terms schedule its month, and where it would be removed (edit plan, D23 date correction
+   or left-over removal) it is cancelled (point 13) so the override history stays. Deleting a commitment is unchanged.
+   Two tests pinned the old behaviour and changed: `TestDateCorrectionRewritesOverriddenInPlace` (now
+   `TestDateCorrectionLeavesOverridden`) and `TestDateCorrectionKeepsOverriddenOutsideRange` (the undone override is
+   now cancelled).
+4. **Left over.** An occurrence is left over when it is unpaid, not cancelled, has no active override, is not due
+   after today and lies in a month the terms schedule nothing in. By the slot rule (point 5) a month the terms do
+   schedule holds that month's obligation, whatever its stored date. **While a change is still ahead nothing is left
+   over (C-SCHED-6):** what the present schedule has is owed, also once its day has passed. Only the latest terms are
+   stored, so the present schedule's dates cannot be told from those of an older one, and rather than add a migration
+   for that, an older leftover waits too. The list and the preview give such dates `left_over_from`, the day the
+   change takes effect, and a removal before it is refused with that date. The list, the preview and the removal use
+   one function.
+5. **Removal.** `remove_occurrences` on the PATCH names them, judged by the new terms; any other refuses the whole
+   request (409 `occurrence_not_left_over`, or 400 for an id that is not an open occurrence). Sent alone it serves a
+   commitment whose schedule changed before. It needs the version, moves it on, and is audited as
+   `occurrences.left_over_removed` (first and last month and the counts, so that the entry has one size for any number of
+   dates). The row goes by the one removal path of point 13, with the
+   reason `terms_change`, and its month is behind the horizon, so no read creates it again. A later edit that
+   deliberately reaches back over that month with terms that schedule it does.
+6. **What existed and was not enough.** An earlier `effective_from` needs a change of terms, so it cannot clean up
+   afterwards, and it also rewrites every other unpaid occurrence since that date. There is no request that cancels an
+   occurrence. A status override says paid (and needs evidence) or unpaid, never "not owed".
+
+Limits: an occurrence the edit itself first materialises (a commitment never read, or a far effective date) has no
+id in the preview and can only be removed afterwards.

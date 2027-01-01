@@ -348,6 +348,7 @@ type ContractPayment struct {
 // ContractFigures are what a contract comes to as of today.
 type ContractFigures struct {
 	Paid                Money             `json:"paid"`
+	PaidPending         Money             `json:"paid_pending"`
 	Left                Money             `json:"left"`
 	CalculatedTotal     *Money            `json:"calculated_total"`
 	Difference          *Money            `json:"difference"`

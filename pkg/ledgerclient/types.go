@@ -265,6 +265,51 @@ type ListedOccurrence struct {
 	Deferral       *DeferralPlan `json:"deferral"`
 }
 
+// CommitmentHistoryItem is one due date of a commitment's history. LeftOver
+// means a change of schedule left it over, so that it can be removed.
+// LeftOverFrom is set instead while that change is still ahead: the date from
+// which it can be.
+type CommitmentHistoryItem struct {
+	MonthSummaryItem
+	LeftOver     bool    `json:"left_over"`
+	LeftOverFrom *string `json:"left_over_from"`
+}
+
+// CommitmentHistory is one page of a commitment's due dates, newest first.
+// LastPaid is the one paid most recently, on whichever page it is.
+type CommitmentHistory struct {
+	Page[CommitmentHistoryItem]
+	LastPaid *CommitmentHistoryItem `json:"last_paid"`
+}
+
+// DueAmount is a due date and its amount.
+type DueAmount struct {
+	DueDate string `json:"due_date"`
+	Amount  Money  `json:"amount"`
+}
+
+// OccurrenceChange is what an edit does to one occurrence. Outcome is
+// kept_paid, kept_unpaid, kept_override, rewritten, removed or created.
+type OccurrenceChange struct {
+	OccurrenceID *string    `json:"occurrence_id"`
+	Month        string     `json:"month"`
+	Outcome      string     `json:"outcome"`
+	Before       *DueAmount `json:"before"`
+	After        *DueAmount `json:"after"`
+	LeftOver     bool       `json:"left_over"`
+	LeftOverFrom *string    `json:"left_over_from"`
+}
+
+// CommitmentEditPreview is what an edit of a commitment would do.
+type CommitmentEditPreview struct {
+	CommitmentID       string             `json:"commitment_id"`
+	Version            int64              `json:"version"`
+	EffectiveFrom      string             `json:"effective_from"`
+	GeneratedThrough   *string            `json:"generated_through"`
+	NextAfterGenerated *DueAmount         `json:"next_after_generated"`
+	Occurrences        []OccurrenceChange `json:"occurrences"`
+}
+
 // PaymentState is an occurrence's derived payment state (ADR-0031). Amounts
 // are in the occurrence's currency; other currencies are only listed in
 // UnconvertedCurrencies and are never converted or summed.
@@ -284,8 +329,14 @@ type PaymentState struct {
 	// purged (ADR-0082); EvidencePurgedAt is the latest purge, nil when none.
 	PurgedEvidenceCount int     `json:"purged_evidence_count"`
 	EvidencePurgedAt    *string `json:"evidence_purged_at"`
-	GraceUntil          *string `json:"grace_until"`
-	WithinGrace         bool    `json:"within_grace"`
+	// PendingAmount is the part of PaidAmount still pending at the bank, with
+	// PendingEvidenceCount matches behind it; PurgedWhilePendingCount counts
+	// those whose bank data was purged before the bank booked them (ADR-0128).
+	PendingAmount           Money   `json:"pending_amount"`
+	PendingEvidenceCount    int     `json:"pending_evidence_count"`
+	PurgedWhilePendingCount int     `json:"purged_while_pending_count"`
+	GraceUntil              *string `json:"grace_until"`
+	WithinGrace             bool    `json:"within_grace"`
 	// Leeway is not_recorded, unknown, none, period or deadline for an
 	// overdue occurrence; nil otherwise.
 	Leeway   *string          `json:"leeway"`
@@ -389,12 +440,19 @@ type PaymentMatch struct {
 	OccurrenceID string `json:"occurrence_id"`
 	// TransactionID and Transaction are nil when the bank transaction was
 	// purged; PurgedEvidence then holds the snapshot (ADR-0082).
-	TransactionID    *string                 `json:"transaction_id"`
-	Amount           Money                   `json:"amount"`
-	Origin           string                  `json:"origin"`
-	State            string                  `json:"state"`
-	CountsAsEvidence bool                    `json:"counts_as_evidence"`
-	NeedsReview      bool                    `json:"needs_review"`
+	TransactionID    *string `json:"transaction_id"`
+	Amount           Money   `json:"amount"`
+	Origin           string  `json:"origin"`
+	State            string  `json:"state"`
+	CountsAsEvidence bool    `json:"counts_as_evidence"`
+	NeedsReview      bool    `json:"needs_review"`
+	// Pending is true while the match counts and the bank has not booked the
+	// payment. ReviewReason says why it needs review, nil when it does not.
+	// SuggestedInstead are the occurrence's open suggestions when the bank
+	// dropped the payment (ADR-0128).
+	Pending          bool                    `json:"pending"`
+	ReviewReason     *string                 `json:"review_reason"`
+	SuggestedInstead []string                `json:"suggested_instead"`
 	BankTextRedacted bool                    `json:"bank_text_redacted"`
 	CreatedBy        MatchActor              `json:"created_by"`
 	DecidedBy        *MatchActor             `json:"decided_by"`
@@ -458,6 +516,8 @@ type PurgedEvidence struct {
 	// Counted is true when the transaction counted as money moved at the purge.
 	Counted  bool   `json:"counted"`
 	PurgedAt string `json:"purged_at"`
+	// PurgedWhilePending is true when the bank had not booked the payment yet.
+	PurgedWhilePending bool `json:"purged_while_pending"`
 }
 
 // PaymentMatchingRun counts what one automatic payment-matching run did.
@@ -1134,14 +1194,21 @@ type OutlookSlice struct {
 
 // OutlookCurrency is the comparison for one currency.
 type OutlookCurrency struct {
-	Currency                string  `json:"currency"`
-	StillDue                Money   `json:"still_due"`
-	Overdue                 Money   `json:"overdue"`
-	Upcoming                Money   `json:"upcoming"`
-	OverdueCount            int     `json:"overdue_count"`
-	UnconvertedEvidence     int     `json:"unconverted_evidence_count"`
-	Balance                 *Money  `json:"balance"`
-	BalanceLessStillDue     *Money  `json:"balance_less_still_due"`
+	Currency            string `json:"currency"`
+	StillDue            Money  `json:"still_due"`
+	Overdue             Money  `json:"overdue"`
+	Upcoming            Money  `json:"upcoming"`
+	OverdueCount        int    `json:"overdue_count"`
+	UnconvertedEvidence int    `json:"unconverted_evidence_count"`
+	Balance             *Money `json:"balance"`
+	BalanceLessStillDue *Money `json:"balance_less_still_due"`
+	// PendingPayments are the payments confirmed while pending at the bank
+	// that Balance does not have yet, also once booked; BalanceLessStillDue has
+	// them taken off.
+	PendingPayments *struct {
+		Count  int   `json:"count"`
+		Amount Money `json:"amount"`
+	} `json:"pending_payments"`
 	AccountCount            int     `json:"account_count"`
 	StaleAccountCount       int     `json:"stale_account_count"`
 	OldestBalanceObtainedAt *string `json:"oldest_balance_obtained_at"`
@@ -1230,6 +1297,7 @@ type OutlookConverted struct {
 	Overdue              Money  `json:"overdue"`
 	Balance              *Money `json:"balance"`
 	BalanceLessStillDue  *Money `json:"balance_less_still_due"`
+	PendingPayments      *Money `json:"pending_payments"`
 	BalanceAccounts      int    `json:"balance_account_count"`
 	StaleBalanceAccounts int    `json:"stale_balance_account_count"`
 	Included             []struct {

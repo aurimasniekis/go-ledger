@@ -185,7 +185,8 @@ connection, whatever the mode:
   offers on the first import, so run the first import right after connecting.
 - **Pending and booked.** Pending transactions can change or disappear. Ledger keeps their status and does not treat
   them as settled; a pending row is not a payment. With automatic matching on, a pending row can produce a match
-  suggestion for review but never confirms one on its own.
+  suggestion for review but never confirms one on its own. A person can confirm one; the import then records whether the
+  bank booked, changed or dropped it ([ADR-0128](decisions/0128-confirm-a-pending-payment.md)).
 - **Balances.** A bank supplies only some balance types. A balance that the bank does not give is shown as unknown,
   never as zero.
 - **Background fetches are limited.** Many banks allow only about four background fetches a day when the user is not
