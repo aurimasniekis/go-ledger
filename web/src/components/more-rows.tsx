@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 export const NEAR = '0px 0px 400px 0px'
 
 /** The box that scrolls a sheet (components/sheet.tsx): its body from lg, the whole sheet below. For `root`. */
-export const sheetBox = (end: Element) => end.closest(window.matchMedia(DESKTOP).matches ? '[data-sheet-body]' : '[data-sheet]')
+export const sheetBox = (end: Element) => end.closest(window.matchMedia?.(DESKTOP).matches ? '[data-sheet-body]' : '[data-sheet]')
 
 /** The server's default page (ADR-0011): more rows than this means the list has been paged. */
 const PAGE = 50
