@@ -163,7 +163,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
     expect((await screen.findByRole('article', { name: 'Rent' })).querySelector('[data-match-id]')).toHaveAttribute('data-state', 'suggested')
   })
 
-  it('says why an undo was refused (window closed) and leaves the match confirmed, with the final Unmatch still on the card', async () => {
+  it('says why an undo was refused (window closed) and leaves the match confirmed, with Unmatch still on the card', async () => {
     extra['POST /api/v1/payment-matches/a/confirm'] = () => {
       store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' })]
       return ok(store[0])
@@ -175,7 +175,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
     // The Toast says why, in the error's own words, and drops its Undo: trying again cannot work.
     const alert = await screen.findByText(/Undo is no longer possible/)
     expect(alert).toHaveTextContent('Not undone')
-    expect(alert).toHaveTextContent('Unmatch in the Confirmed list is final')
+    expect(alert).toHaveTextContent('if it is wrong, use Unmatch in the Confirmed list')
     expect(screen.queryByText(/^Undone/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })
@@ -1055,7 +1055,7 @@ describe('a card after a real conflict shows the latest state, with only valid a
     await within(card).findByRole('alert')
     expect(card.querySelector('[data-match-id]') ?? card).toHaveAttribute('data-state', 'confirmed')
     expect(within(card).queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
-    expect(within(card).getByRole('button', { name: 'Unmatch (final)' })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Unmatch…' })).toBeInTheDocument()
   })
 
   it('says the card is out of date, and offers no action, when the conflict carries no latest copy', async () => {
@@ -1195,7 +1195,7 @@ describe('focus stays put while a save is pending', () => {
 })
 
 describe('the notice after a save names what changed and is honest about Unmatch', () => {
-  it('names the commitment and the month, offers a real undo, and says the Confirmed list Unmatch is final', async () => {
+  it('names the commitment and the month, offers a real undo, and says Unmatch has no Undo', async () => {
     extra['POST /api/v1/payment-matches/a/confirm'] = () => {
       confirmedStore()
       return ok(store[0])
@@ -1207,14 +1207,14 @@ describe('the notice after a save names what changed and is honest about Unmatch
     expect(within(notice as HTMLElement).getByText('Payment confirmed')).toBeInTheDocument()
     expect(notice).toHaveTextContent('Rent paid by Landlord Ltd')
     expect(notice).toHaveTextContent('It now counts as payment for Rent, November 2026.')
-    // One sentence under the title (design review R1); the rules card on the page says Unmatch is final.
+    // One sentence under the title (design review R1); the rules card on the page says Unmatch has no Undo.
     expect(notice).not.toHaveTextContent('Unmatch in the Confirmed list')
-    expect(screen.getByText(/Unmatch and Reverse are final/)).toBeInTheDocument()
+    expect(screen.getByText(/Unmatch and Reverse have no Undo/)).toBeInTheDocument()
     expect(within(notice as HTMLElement).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
     expect(within(notice as HTMLElement).queryByRole('button', { name: /Unmatch/ })).not.toBeInTheDocument()
   })
 
-  it('the final Unmatch on the Confirmed list stays self-describing after switching view, and says it closed the pair', async () => {
+  it('Unmatch on the Confirmed list stays self-describing after switching view, and says it closed the pair', async () => {
     extra['POST /api/v1/payment-matches/a/confirm'] = () => {
       confirmedStore()
       return ok(store[0])
@@ -1228,10 +1228,10 @@ describe('the notice after a save names what changed and is honest about Unmatch
     await user.click(within(await screen.findByRole('article', { name: 'Rent' })).getByRole('button', { name: 'Confirm' }))
     await screen.findAllByText(/^Rent paid by/)
     await user.click(screen.getByRole('button', { name: /^Confirmed( \d+)?$/ }))
-    await user.click(within(await details('Rent')).getByRole('button', { name: 'Unmatch (final)' }))
+    await user.click(within(await details('Rent')).getByRole('button', { name: 'Unmatch…' }))
     await user.click(await screen.findByRole('button', { name: 'Unmatch now' }))
     const saved = (await screen.findByText(/Unmatched: Rent, November 2026/)).closest('[data-toast]')!
-    expect(saved).toHaveTextContent('Final: the pair will not be suggested again, and the occurrence is no longer paid by it.')
+    expect(saved).toHaveTextContent('The occurrence is no longer paid by it, and the pair will not be suggested again. You can still match it yourself in the Closed list.')
     expect(within(saved as HTMLElement).queryByRole('button', { name: /Undo/ })).not.toBeInTheDocument()
   })
 })
@@ -1379,7 +1379,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
     const card = await details('Rent')
     expect(card).toHaveTextContent('Replaced 1 manual record, kept in history.')
-    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch (final)' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch…' }))
     await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('Your manual record of this payment comes back'))
   })
 
@@ -1389,7 +1389,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     start()
     await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
     const card = await details('Rent')
-    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch (final)' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch…' }))
     await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('A manual record of this payment was deleted while it was replaced, so it does not come back.'))
     expect(within(card).getByRole('form')).not.toHaveTextContent('comes back')
   })
@@ -1402,7 +1402,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     start()
     await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
     const card = await details('Rent')
-    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch (final)' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch…' }))
     await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('so it does not come back.'))
     expect(within(card).getByRole('form')).not.toHaveTextContent('already counts')
   })
@@ -1415,7 +1415,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     start()
     await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
     const card = await details('Rent')
-    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch (final)' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch…' }))
     await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('Your manual record of this payment comes back and counts again. A manual record of this payment was deleted while it was replaced, so it does not come back.'))
   })
 
@@ -1427,7 +1427,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     start()
     await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
     const card = await details('Rent')
-    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch (final)' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch…' }))
     await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('Your manual records of this payment come back and count again.'))
   })
 
@@ -1453,7 +1453,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     start()
     await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
     const card = await details('Rent')
-    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch (final)' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch…' }))
     expect(within(card).getByRole('form')).toHaveTextContent('Whether your manual records of this payment still exist is being checked.')
     expect(within(card).getByRole('form')).not.toHaveTextContent('already counts')
     await userEvent.click(within(card).getByRole('button', { name: 'Cancel' }))
@@ -1472,7 +1472,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     start()
     await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
     const card = await details('Rent')
-    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch (final)' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch…' }))
     await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('Your manual records of this payment could not be checked, so this does not say whether they come back.'))
     expect(within(card).getByRole('form')).not.toHaveTextContent('comes back')
     expect(within(card).getByRole('form')).not.toHaveTextContent('already counts')
@@ -1498,7 +1498,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     const client = startWithClient()
     await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
     const card = await details('Rent')
-    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch (final)' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch…' }))
     await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('Your manual records of this payment come back and count again.'))
     // mp2 is deleted elsewhere; the refresh that will show it is still out.
     records = [rec('mp1', { replaced_by_match_id: 'a' })]
@@ -1801,7 +1801,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     start()
     await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
     const card = await details('Rent')
-    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch (final)' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Unmatch…' }))
     const unmatchForm = within(card).getByRole('form')
     await waitFor(() => expect(unmatchForm).toHaveTextContent('Your manual record of this payment already counts again, because the bank no longer reports the payment. Unmatching keeps it counting.'))
     expect(unmatchForm).not.toHaveTextContent('comes back')
@@ -2100,10 +2100,12 @@ describe('the review queue keys and the lost match (S6, spec v2 6.5)', () => {
     expect(within(first).getByRole('link', { name: 'Open transaction' })).toHaveAttribute('href', '/transactions/tx-lost')
     expect(within(first).getByRole('button', { name: 'Unmatch…' })).toBeInTheDocument()
     expect(await within(first).findByRole('button', { name: 'Keep, it was paid' })).toBeInTheDocument()
-    // Unmatch is final: it asks first, and Cancel sends nothing.
+    // Unmatch has no Undo: it asks first, and Cancel sends nothing.
     await userEvent.click(within(first).getByRole('button', { name: 'Unmatch…' }))
     const dialog = await screen.findByRole('alertdialog')
-    expect(dialog).toHaveTextContent('This is final.')
+    // The bank no longer reports it, so no way back is promised.
+    expect(dialog).toHaveTextContent('There is no Undo.')
+    expect(dialog).not.toHaveTextContent('match it yourself')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(posts()).toEqual([])
   })

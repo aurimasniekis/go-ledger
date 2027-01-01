@@ -322,6 +322,45 @@ List recurring commitment definitions (name, kind, amount with currency, schedul
 
 </details>
 
+### `list_commitment_occurrences`
+
+One commitment's due dates of all months, newest first, each with its payment state, its payment evidence (manual payments and bank matches) and, when paid, the paid date; last_paid is the one paid most recently. left_over marks an unpaid past due date that the current schedule does not have. While a change of schedule is still ahead nothing is left over, because the present schedule is still owed: left_over_from then names the date from which such a date can be removed. Only months already stored are listed; reading creates none.
+
+- Kind: read
+- Operation: `GET /api/v1/commitments/{id}/occurrences`
+- Grant: `commitments:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The commitment identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
 ### `get_commitment`
 
 Get one commitment definition, including its version (needed to change or delete it).
@@ -812,7 +851,7 @@ Create a recurring commitment. Its occurrences are generated from the schedule. 
 
 ### `update_commitment`
 
-Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A currency change should normally come with the amount (a currency-only patch keeps the number and only relabels it). A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.
+Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history, occurrences whose status the person set by hand and unpaid occurrences due before that date stay as they are. Preview it first with preview_commitment_update. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A currency change should normally come with the amount (a currency-only patch keeps the number and only relabels it). A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.
 
 - Kind: write
 - Operation: `PATCH /api/v1/commitments/{id}`
@@ -985,6 +1024,263 @@ Change a commitment definition (send only the members that change, a JSON Merge 
         "string",
         "null"
       ]
+    },
+    "remove_occurrences": {
+      "description": "Optional: left-over unpaid due dates to remove (left_over in the preview or the commitment's due dates). Only on the person's instruction: never remove one because it looks unwanted.",
+      "items": {
+        "description": "The occurrence identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "maxItems": 500,
+      "type": "array"
+    },
+    "schedule": {
+      "additionalProperties": false,
+      "description": "Merged member by member (ADR-0024). To change frequency send the new frequency with its members and null for the member of the old one (interval or month). The merged schedule is validated as a whole.",
+      "properties": {
+        "day": {
+          "maximum": 31,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "frequency": {
+          "enum": [
+            "monthly",
+            "annual"
+          ],
+          "type": "string"
+        },
+        "interval": {
+          "description": "Months between due dates; monthly only, null for annual.",
+          "maximum": 120,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "month": {
+          "description": "Annual only, null for monthly.",
+          "maximum": 12,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "version": {
+          "const": 1
+        }
+      },
+      "type": "object"
+    },
+    "start_date": {
+      "description": "First date the commitment applies, YYYY-MM-DD.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the commitment this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `preview_commitment_update`
+
+What update_commitment with the same arguments would do, date by date: each occurrence is kept_paid, kept_unpaid, kept_override (a status the person set by hand: never changed), rewritten, removed or created, with the old and new date and amount. left_over marks an unpaid past due date of the old schedule that the new terms do not have; it stays unless named in remove_occurrences. While a change is still ahead nothing is left over: such a date is owed until then and left_over_from says from when it can be removed. Nothing of the edit is stored (the call itself is audited as a token write). Use it before changing an amount or a schedule, and show the person the result.
+
+- Kind: write
+- Operation: `POST /api/v1/commitments/{id}/preview`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "amount": {
+      "additionalProperties": false,
+      "description": "Merged member by member: send only what changes, such as {amount:\"20.00\"}. The amount is in one currency.",
+      "properties": {
+        "amount": {
+          "description": "A decimal string such as \"12.50\", never a number.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+          "type": "string"
+        },
+        "currency": {
+          "description": "ISO 4217 code, three upper-case letters.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "effective_from": {
+      "description": "Optional, YYYY-MM-DD: as for update_commitment.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "end_date": {
+      "description": "Last date it applies, YYYY-MM-DD; omit for none.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "description": "The commitment identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "kind": {
+      "description": "What kind of commitment it is.",
+      "enum": [
+        "service",
+        "server",
+        "domain",
+        "subscription",
+        "debt_repayment"
+      ],
+      "type": "string"
+    },
+    "leeway": {
+      "additionalProperties": false,
+      "description": "Optional; omit when the person said nothing. What the person knows about the grace after a due date. kind unknown: they do not know. none: no grace. period: days (1 to 365) after each due date. deadline: until a fixed date. Never infer it from payment history or from the commitment's name.",
+      "properties": {
+        "conditions": {
+          "description": "What the grace depends on.",
+          "maxLength": 500,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "consequences": {
+          "description": "Known fees or other consequences of paying late.",
+          "maxLength": 500,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "days": {
+          "description": "Only for kind period.",
+          "maximum": 365,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "unknown",
+            "none",
+            "period",
+            "deadline"
+          ],
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the information comes from.",
+          "maxLength": 200,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "until": {
+          "description": "Only for kind deadline, YYYY-MM-DD.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "match_tolerance": {
+      "description": "Optional, in the commitment's currency; omit or null for none. How far a booked bank payment may fall short of amount and still be confirmed automatically. A payment above amount is never confirmed automatically.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "description": "A decimal string such as \"12.50\", never a number.",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            "currency": {
+              "description": "ISO 4217 code, three upper-case letters.",
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "amount",
+            "currency"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "description": "Display name.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "notes": {
+      "description": "Free-form notes.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "priority": {
+      "description": "essential, important or flexible; omit for none.",
+      "enum": [
+        "essential",
+        "important",
+        "flexible",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "remove_occurrences": {
+      "description": "Optional: left-over unpaid due dates to remove (left_over in the preview or the commitment's due dates). Only on the person's instruction: never remove one because it looks unwanted.",
+      "items": {
+        "description": "The occurrence identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "maxItems": 500,
+      "type": "array"
     },
     "schedule": {
       "additionalProperties": false,

@@ -265,6 +265,51 @@ type ListedOccurrence struct {
 	Deferral       *DeferralPlan `json:"deferral"`
 }
 
+// CommitmentHistoryItem is one due date of a commitment's history. LeftOver
+// means a change of schedule left it over, so that it can be removed.
+// LeftOverFrom is set instead while that change is still ahead: the date from
+// which it can be.
+type CommitmentHistoryItem struct {
+	MonthSummaryItem
+	LeftOver     bool    `json:"left_over"`
+	LeftOverFrom *string `json:"left_over_from"`
+}
+
+// CommitmentHistory is one page of a commitment's due dates, newest first.
+// LastPaid is the one paid most recently, on whichever page it is.
+type CommitmentHistory struct {
+	Page[CommitmentHistoryItem]
+	LastPaid *CommitmentHistoryItem `json:"last_paid"`
+}
+
+// DueAmount is a due date and its amount.
+type DueAmount struct {
+	DueDate string `json:"due_date"`
+	Amount  Money  `json:"amount"`
+}
+
+// OccurrenceChange is what an edit does to one occurrence. Outcome is
+// kept_paid, kept_unpaid, kept_override, rewritten, removed or created.
+type OccurrenceChange struct {
+	OccurrenceID *string    `json:"occurrence_id"`
+	Month        string     `json:"month"`
+	Outcome      string     `json:"outcome"`
+	Before       *DueAmount `json:"before"`
+	After        *DueAmount `json:"after"`
+	LeftOver     bool       `json:"left_over"`
+	LeftOverFrom *string    `json:"left_over_from"`
+}
+
+// CommitmentEditPreview is what an edit of a commitment would do.
+type CommitmentEditPreview struct {
+	CommitmentID       string             `json:"commitment_id"`
+	Version            int64              `json:"version"`
+	EffectiveFrom      string             `json:"effective_from"`
+	GeneratedThrough   *string            `json:"generated_through"`
+	NextAfterGenerated *DueAmount         `json:"next_after_generated"`
+	Occurrences        []OccurrenceChange `json:"occurrences"`
+}
+
 // PaymentState is an occurrence's derived payment state (ADR-0031). Amounts
 // are in the occurrence's currency; other currencies are only listed in
 // UnconvertedCurrencies and are never converted or summed.

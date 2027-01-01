@@ -106,6 +106,10 @@ export interface OccurrenceLite {
   /** The occurrence's derived payment state (only what this screen reads). */
   payment?: {
     status: string
+    timing?: string | null
+    paid_amount?: Money
+    /** What is still due, as the server works it out. */
+    outstanding_amount?: Money
     shortfall_amount?: Money
     /** Where the payment comes from: confirmed bank matches, manual records, and a status set by hand. */
     bank_evidence_count?: number

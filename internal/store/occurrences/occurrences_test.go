@@ -608,11 +608,11 @@ func (f *fixture) override(t *testing.T, id, occID, status, state string) {
 	}
 }
 
-// TestDateCorrectionKeepsOverriddenOutsideRange: an occurrence with a status
-// override stays when it falls outside the new dates, whatever the override's
-// state or whether payment evidence remains (a paid override whose payment was
-// deleted), and the audit counts it once as kept_override, not as removed or
-// kept_history.
+// TestDateCorrectionKeepsOverriddenOutsideRange: an occurrence with an active
+// status override stays when it falls outside the new dates, whether or not
+// payment evidence remains (a paid override whose payment was deleted), and
+// the audit counts it once as kept_override. One whose override was only
+// undone is cancelled, so the override history stays.
 func TestDateCorrectionKeepsOverriddenOutsideRange(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
@@ -630,12 +630,15 @@ func TestDateCorrectionKeepsOverriddenOutsideRange(t *testing.T) {
 	if _, err := f.cs.Update(ctx, alice, c.ID, 1, next, d("2026-03-15"), d("2026-03-15")); err != nil {
 		t.Fatal(err)
 	}
-	// March (no override) goes; January and February stay.
-	if got, want := f.all(t), "2026-01-10@10.00#1 2026-02-10@10.00#1 2026-04-10@10.00#1 2026-05-10@10.00#1"; got != want {
+	// March (no override) goes, February (undone) is cancelled, January stays.
+	if got, want := f.all(t), "2026-01-10@10.00#1 2026-02-10@10.00#2 2026-04-10@10.00#1 2026-05-10@10.00#1"; got != want {
 		t.Fatalf("after start change %q, want %q", got, want)
 	}
+	if o := f.month(t, "2026-02"); len(o) != 0 {
+		t.Fatalf("February is not cancelled: %+v", o)
+	}
 	ev := f.rec.events[len(f.rec.events)-1]
-	if ev.Action != audit.OccurrencesRegenerated || ev.Details["removed_out_of_range"] != "1" || ev.Details["kept_override"] != "2" || ev.Details["kept_history"] != "0" || ev.Details["removed"] != "0" {
+	if ev.Action != audit.OccurrencesRegenerated || ev.Details["removed_out_of_range"] != "1" || ev.Details["kept_override"] != "1" || ev.Details["cancelled_referenced"] != "1" || ev.Details["kept_history"] != "0" || ev.Details["removed"] != "0" {
 		t.Fatalf("audit %+v", ev)
 	}
 	var n int
@@ -650,7 +653,7 @@ func TestDateCorrectionKeepsOverriddenOutsideRange(t *testing.T) {
 	if _, err := f.cs.Update(ctx, alice, c.ID, 2, next, d("2026-01-01"), d("2026-03-15")); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.all(t); !strings.HasPrefix(got, "2026-01-10@10.00#1 2026-02-10@10.00#1 ") {
+	if got := f.all(t); !strings.HasPrefix(got, "2026-01-10@10.00#1 2026-02-10@10.00#2 ") {
 		t.Fatalf("after amount edit %q", got)
 	}
 }
@@ -712,12 +715,12 @@ func TestDateCorrectionRewritesInPlace(t *testing.T) {
 	}
 }
 
-// TestDateCorrectionRewritesOverriddenInPlace: an overridden row due on or
-// after the effective date is rewritten in place and keeps its override; no
-// phantom created is audited.
-func TestDateCorrectionRewritesOverriddenInPlace(t *testing.T) {
+// TestDateCorrectionLeavesOverridden: an overridden row due on or after the
+// effective date is neither rewritten nor removed; it keeps its override and
+// its month, and is audited as kept_override.
+func TestDateCorrectionLeavesOverridden(t *testing.T) {
 	f, marchID, ev := probeEdit(t, true, "2026-03-01")
-	if got := f.month(t, "2026-03"); len(got) != 1 || got[0].ID != marchID || got[0].DueDate.String() != "2026-03-20" {
+	if got := f.month(t, "2026-03"); len(got) != 1 || got[0].ID != marchID || got[0].DueDate.String() != "2026-03-10" {
 		t.Fatalf("March %+v", got)
 	}
 	var n int
@@ -726,7 +729,7 @@ func TestDateCorrectionRewritesOverriddenInPlace(t *testing.T) {
 	}); err != nil || n != 1 {
 		t.Fatalf("override rows %d, %v", n, err)
 	}
-	if ev.Details["created"] != "0" || ev.Details["updated"] != "3" {
+	if ev.Details["created"] != "0" || ev.Details["updated"] != "2" || ev.Details["kept_override"] != "1" {
 		t.Fatalf("audit %+v", ev)
 	}
 }

@@ -32,7 +32,10 @@ type Store struct {
 	occ   *occstore.Store
 }
 
-var _ commitments.Store = (*Store)(nil)
+var (
+	_ commitments.Store         = (*Store)(nil)
+	_ occurrences.EditPreviewer = (*Store)(nil)
+)
 
 // New returns a Store. aw records audit events and is required; now and newID
 // default to time.Now and resource.NewID. Its occurrences (ADR-0027) use the
@@ -285,7 +288,98 @@ func (s *Store) List(ctx context.Context, f commitments.ListFilter) ([]commitmen
 // same transaction (ADR-0027), recorded as occurrences.regenerated. today is
 // the current date in the reporting zone: an edit effective earlier than a
 // pending future-dated one fails with [occurrences.PendingTermsError].
-func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expected int64, f commitments.Fields, effective, today calendar.Date) (commitments.Commitment, error) {
+//
+// remove names left-over occurrences to remove after the change, judged by the
+// new terms (ADR-0027); naming one that is not left over refuses the whole
+// edit. Removing alone also moves the version on.
+func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expected int64, f commitments.Fields, effective, today calendar.Date, remove ...string) (commitments.Commitment, error) {
+	var out commitments.Commitment
+	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		out, err = s.updateTx(ctx, tx, actor, id, expected, f, effective, today, remove)
+		return err
+	})
+	if err != nil {
+		return commitments.Commitment{}, err
+	}
+	return out, nil
+}
+
+// errPreview rolls a preview's transaction back.
+var errPreview = errors.New("commitments: preview, nothing is stored")
+
+// PreviewEdit implements [occurrences.EditPreviewer]: it runs [Store.Update]'s
+// own transaction, compares the occurrences before and after it, and rolls it
+// back. Nothing is stored, not even the audit entries.
+func (s *Store) PreviewEdit(ctx context.Context, actor audit.Actor, id string, expected int64, f commitments.Fields, effective, today calendar.Date, remove []string) (occurrences.Preview, error) {
+	p := occurrences.Preview{Effective: effective}
+	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		cur, err := get(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if cur.Version != expected {
+			return &resource.VersionConflictError{Expected: expected, Current: cur.Version}
+		}
+		p.Version = cur.Version
+		stored, err := s.occ.AllTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		// An edit of the terms first materialises the old ones through the
+		// effective month ([occstore.Store.ApplyTx]); do that before reading
+		// "before", so those count as kept, not as created.
+		next := occurrences.TermsOf(f)
+		if old := occurrences.TermsOf(cur.Fields); !old.Equal(next) && len(f.Validate()) == 0 {
+			if err := s.occ.MaterialiseTx(ctx, tx, id, old, effective.YearMonth()); err != nil {
+				return err
+			}
+		}
+		before, err := s.occ.AllTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if _, err := s.updateTx(ctx, tx, actor, id, expected, f, effective, today, remove); err != nil {
+			return err
+		}
+		after, err := s.occ.AllTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		pending, err := s.occ.PendingTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		p.Changes = occurrences.Compare(before, after, next, today, pending)
+		// The ids of rows only the preview stored mean nothing.
+		known := make(map[string]bool, len(stored))
+		for _, e := range stored {
+			known[e.ID] = true
+		}
+		for i := range p.Changes {
+			if !known[p.Changes[i].ID] {
+				p.Changes[i].ID = ""
+			}
+		}
+		if p.Through, p.HasThrough, err = s.occ.HorizonTx(ctx, tx, id); err != nil {
+			return err
+		}
+		months := make([]occurrences.Occurrence, len(after))
+		for i, e := range after {
+			months[i] = e.Occurrence
+		}
+		if n, ok := (occurrences.Ahead{Terms: next, Through: p.Through, HasThrough: p.HasThrough, Stored: months}).NextPlanned(today); ok {
+			p.Next = &n
+		}
+		return errPreview
+	})
+	if !errors.Is(err, errPreview) {
+		return occurrences.Preview{}, err
+	}
+	return p, nil
+}
+
+func (s *Store) updateTx(ctx context.Context, tx *sql.Tx, actor audit.Actor, id string, expected int64, f commitments.Fields, effective, today calendar.Date, remove []string) (commitments.Commitment, error) {
 	if err := commitments.Validation(f.Validate()); err != nil {
 		return commitments.Commitment{}, err
 	}
@@ -294,7 +388,7 @@ func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expect
 		return commitments.Commitment{}, err
 	}
 	var out commitments.Commitment
-	err = s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err = func() error {
 		before, err := get(ctx, tx, id)
 		if err != nil {
 			return err
@@ -304,8 +398,19 @@ func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expect
 		}
 		changed := commitments.ChangedFields(before.Fields, f)
 		if len(changed) == 0 {
-			out = before
-			return nil
+			if len(remove) == 0 {
+				out = before
+				return nil
+			}
+			now := s.now().UTC()
+			if _, err := store.UpdateVersioned(ctx, tx, table, "updated_at = ?", id, expected, store.Timestamp{Time: now}); err != nil {
+				return err
+			}
+			if err := s.removeLeftOver(ctx, tx, actor, id, occurrences.TermsOf(before.Fields), remove, today, now); err != nil {
+				return err
+			}
+			out, err = get(ctx, tx, id)
+			return err
 		}
 		if before.EndDate != nil && f.EndDate == nil {
 			var fixed bool
@@ -334,10 +439,23 @@ func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expect
 				return err
 			}
 		}
+		if len(remove) > 0 {
+			if err := s.removeLeftOver(ctx, tx, actor, id, occurrences.TermsOf(f), remove, today, now); err != nil {
+				return err
+			}
+		}
 		out, err = get(ctx, tx, id)
 		return err
-	})
+	}()
 	return out, err
+}
+
+func (s *Store) removeLeftOver(ctx context.Context, tx *sql.Tx, actor audit.Actor, id string, t occurrences.Terms, remove []string, today calendar.Date, now time.Time) error {
+	r, err := s.occ.RemoveLeftOverTx(ctx, tx, id, t, remove, today)
+	if err != nil {
+		return err
+	}
+	return s.audit.WriteAudit(ctx, tx, occurrences.LeftOverRemovedEvent(actor, id, r, now))
 }
 
 // Delete removes the commitment when it still has version expected and

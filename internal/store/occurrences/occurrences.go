@@ -261,30 +261,7 @@ func (s *Store) ApplyTx(ctx context.Context, tx *sql.Tx, commitmentID string, ol
 			plan.KeptHistory--
 		}
 	}
-	// An overridden row outside the new dates that the plan would remove stays:
-	// the override would cascade away with it (D23). Count it as kept_override.
-	outside := map[string]bool{}
-	for _, e := range all {
-		if e.DueDate.Before(next.Start) || (next.End != nil && e.DueDate.After(*next.End)) {
-			outside[e.ID] = true
-		}
-	}
-	kept := plan.Remove[:0:0]
-	for _, id := range plan.Remove {
-		if outside[id] {
-			var has bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM occurrence_status_overrides WHERE occurrence_id = ?)", id).Scan(&has); err != nil {
-				return occurrences.Plan{}, fmt.Errorf("occurrences: check override: %w", err)
-			}
-			if has {
-				keptOverride++
-				continue
-			}
-		}
-		kept = append(kept, id)
-	}
-	plan.Remove = kept
-	plan.OutOfRange, plan.KeptOverride = outOfRange, keptOverride
+	plan.OutOfRange, plan.KeptOverride = outOfRange, plan.KeptOverride+keptOverride
 	now := s.now().UTC()
 	// Remove deletes what nothing refers to and cancels what only deleted
 	// payments refer to (D31); the plan then lists only the deleted ones, so
@@ -362,13 +339,18 @@ const (
 // cancelled with reason and its open match suggestions are dropped. Anything
 // else is deleted.
 func (s *Store) removeOrCancel(ctx context.Context, tx *sql.Tx, id, reason string, now time.Time) (gone, error) {
-	var paid, refd, cancelled bool
-	err := tx.QueryRowContext(ctx, "SELECT "+s.paid+", "+s.refd+", o.cancelled_at IS NOT NULL FROM commitment_occurrences AS o WHERE o.id = ?", id).Scan(&paid, &refd, &cancelled)
+	var paid, refd, overridden, cancelled bool
+	err := tx.QueryRowContext(ctx, "SELECT "+s.paid+", "+s.refd+", "+hasOverrideSQL+", o.cancelled_at IS NOT NULL FROM commitment_occurrences AS o WHERE o.id = ?", id).Scan(&paid, &refd, &overridden, &cancelled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return goneNothing, nil
 	}
 	if err != nil {
 		return goneNothing, err
+	}
+	// An edit or a removal keeps override history (an active override never
+	// gets here): overrides cascade with a deleted row, so cancel instead.
+	if reason != occurrences.CancelCommitmentDelete {
+		refd = refd || overridden
 	}
 	switch {
 	case paid || cancelled:
@@ -388,9 +370,9 @@ func (s *Store) removeOrCancel(ctx context.Context, tx *sql.Tx, id, reason strin
 // removeOutOfRange removes the unpaid occurrences due before the start date or
 // after the end date (D23 2b) and before the effective date: later ones are
 // rewritten or removed by the edit plan. Occurrences with live payment
-// evidence stay, and so do those with a status override of any state: the
-// override is the user's record and would cascade away with the row. One that
-// only deleted payments refer to is cancelled (D31). It returns how many it
+// evidence stay, and so do those with an active status override, which is the
+// user's record. One that only deleted payments or an undone override refer
+// to is cancelled (D31). It returns how many it
 // deleted, how many it cancelled and how many it kept for an override.
 func (s *Store) removeOutOfRange(ctx context.Context, tx *sql.Tx, commitmentID string, t occurrences.Terms, effective calendar.Date) (removed, cancelled, keptOverride int, err error) {
 	where := " FROM commitment_occurrences AS o WHERE commitment_id = ? AND cancelled_at IS NULL AND NOT " + s.paid + " AND due_date < ? AND (due_date < ?"
@@ -400,11 +382,11 @@ func (s *Store) removeOutOfRange(ctx context.Context, tx *sql.Tx, commitmentID s
 		args = append(args, sqlvalue.Date{Date: *t.End})
 	}
 	where += ")"
-	const hasOverride = " AND EXISTS (SELECT 1 FROM occurrence_status_overrides so WHERE so.occurrence_id = o.id)"
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*)"+where+hasOverride, args...).Scan(&keptOverride); err != nil {
+	const active = " AND " + activeOverrideSQL
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*)"+where+active, args...).Scan(&keptOverride); err != nil {
 		return 0, 0, 0, fmt.Errorf("occurrences: count kept overrides: %w", err)
 	}
-	ids, err := s.ids(ctx, tx, "SELECT o.id"+where+" AND NOT EXISTS (SELECT 1 FROM occurrence_status_overrides so WHERE so.occurrence_id = o.id)", args...)
+	ids, err := s.ids(ctx, tx, "SELECT o.id"+where+" AND NOT "+activeOverrideSQL, args...)
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("occurrences: find out of range: %w", err)
 	}
@@ -510,8 +492,15 @@ func scan(row interface{ Scan(...any) error }, extra ...any) (occurrences.Occurr
 	return o, nil
 }
 
+// hasOverrideSQL says whether the occurrence "o" ever had a manual status
+// override, undone ones included.
+const hasOverrideSQL = "EXISTS (SELECT 1 FROM occurrence_status_overrides so WHERE so.occurrence_id = o.id)"
+
+// activeOverrideSQL says whether one applies now.
+const activeOverrideSQL = "EXISTS (SELECT 1 FROM occurrence_status_overrides so WHERE so.occurrence_id = o.id AND so.state = 'active')"
+
 func (s *Store) existing(ctx context.Context, q querier, commitmentID string, from, to calendar.YearMonth) ([]occurrences.Existing, error) {
-	rows, err := q.QueryContext(ctx, "SELECT "+columns+", "+s.paid+" FROM commitment_occurrences AS o"+
+	rows, err := q.QueryContext(ctx, "SELECT "+columns+", "+s.paid+", "+activeOverrideSQL+" FROM commitment_occurrences AS o"+
 		" WHERE o.commitment_id = ? AND o.cancelled_at IS NULL AND o.month >= ? AND o.month <= ? ORDER BY o.month", commitmentID, from.String(), to.String())
 	if err != nil {
 		return nil, err
@@ -519,12 +508,12 @@ func (s *Store) existing(ctx context.Context, q querier, commitmentID string, fr
 	defer func() { _ = rows.Close() }()
 	var out []occurrences.Existing
 	for rows.Next() {
-		var paid bool
-		o, err := scan(rows, &paid)
+		var paid, override bool
+		o, err := scan(rows, &paid, &override)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, occurrences.Existing{Occurrence: o, Paid: paid})
+		out = append(out, occurrences.Existing{Occurrence: o, Paid: paid, Override: override})
 	}
 	return out, rows.Err()
 }

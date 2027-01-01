@@ -114,6 +114,24 @@ describe('MonthBoard offline', () => {
     expect(screen.queryByRole('menuitem', { name: 'Plan a later date' })).toBeNull()
   })
 
+  it('offers Choose the payment while something is due, and not for a paid one or without the grants', async () => {
+    const onAction = vi.fn()
+    const data = summary([item('u', { commitment_name: 'Water' }), item('p', { commitment_name: 'Gym', payment: payment({ status: 'paid', derived_status: 'paid', evidence_count: 1 }) })])
+    const { view } = board({ data, canChoosePayment: true, onAction })
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Gym/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Choose the payment…' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Water/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Choose the payment…' }))
+    expect(onAction.mock.calls[0]!.slice(0, 2)).toEqual(['choose', expect.objectContaining({ id: 'u' })])
+    view.unmount()
+    board({ data, canChoosePayment: false })
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Water/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Choose the payment…' })).toBeNull()
+  })
+
   it('disables the menu actions that save while offline', async () => {
     board({ data: summary([item('a', { payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1 }) })]), offline: true })
     await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent a/ }))

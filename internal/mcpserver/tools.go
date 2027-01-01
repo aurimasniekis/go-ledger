@@ -201,6 +201,11 @@ func registry() []Tool {
 	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), bankDataTools(), bankDataWriteTools(), cashFlowTools(), transactionTools(), rateTools(), merchantTools(), merchantWriteTools(), organisationTools(), decisionTools(), settingsTools(), jobTools(), sortingTools(), spendingTools(), incomeTools())
 }
 
+func removeOccurrencesArg() map[string]any {
+	return map[string]any{"type": "array", "maxItems": 500, "items": idArg("occurrence"),
+		"description": "Optional: left-over unpaid due dates to remove (left_over in the preview or the commitment's due dates). Only on the person's instruction: never remove one because it looks unwanted."}
+}
+
 func commitmentProps() map[string]any {
 	return map[string]any{
 		"name":       map[string]any{"type": "string", "minLength": 1, "description": "Display name."},
@@ -261,6 +266,12 @@ func coreTools() []Tool {
 			}), "commitments")),
 		},
 		{
+			Name: "list_commitment_occurrences", Title: "List a commitment's due dates", Method: "GET", Path: "/commitments/{id}/occurrences",
+			Grant: grantCommitmentsRead, Kind: KindRead,
+			Description: "One commitment's due dates of all months, newest first, each with its payment state, its payment evidence (manual payments and bank matches) and, when paid, the paid date; last_paid is the one paid most recently. left_over marks an unpaid past due date that the current schedule does not have. While a change of schedule is still ahead nothing is left over, because the present schedule is still owed: left_over_from then names the date from which such a date can be removed. Only months already stored are listed; reading creates none.",
+			Schema:      object(pagingArgs(map[string]any{"id": idArg("commitment")}), "id"),
+		},
+		{
 			Name: "get_commitment", Title: "Get a commitment", Method: "GET", Path: "/commitments/{id}",
 			Grant: grantCommitmentsRead, Kind: KindRead,
 			Description: "Get one commitment definition, including its version (needed to change or delete it).",
@@ -315,12 +326,25 @@ func coreTools() []Tool {
 		{
 			Name: "update_commitment", Title: "Change a commitment", Method: "PATCH", Path: "/commitments/{id}",
 			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindWrite,
-			Description: "Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A currency change should normally come with the amount (a currency-only patch keeps the number and only relabels it). A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.",
+			Description: "Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history, occurrences whose status the person set by hand and unpaid occurrences due before that date stay as they are. Preview it first with preview_commitment_update. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A currency change should normally come with the amount (a currency-only patch keeps the number and only relabels it). A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.",
 			Schema: object(withProps(commitmentPatchProps(), map[string]any{
 				"id":      idArg("commitment"),
 				"version": versionArg("commitment"),
 				"effective_from": map[string]any{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
 					"description": "Optional, YYYY-MM-DD: the first date from which changed terms reach occurrences. Not a member of the commitment. Defaults to today; at most 60 months after the current month."},
+				"remove_occurrences": removeOccurrencesArg(),
+			}), "id", "version"),
+		},
+		{
+			Name: "preview_commitment_update", Title: "Preview a change of a commitment", Method: "POST", Path: "/commitments/{id}/preview",
+			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindWrite,
+			Description: "What update_commitment with the same arguments would do, date by date: each occurrence is kept_paid, kept_unpaid, kept_override (a status the person set by hand: never changed), rewritten, removed or created, with the old and new date and amount. left_over marks an unpaid past due date of the old schedule that the new terms do not have; it stays unless named in remove_occurrences. While a change is still ahead nothing is left over: such a date is owed until then and left_over_from says from when it can be removed. Nothing of the edit is stored (the call itself is audited as a token write). Use it before changing an amount or a schedule, and show the person the result.",
+			Schema: object(withProps(commitmentPatchProps(), map[string]any{
+				"id":      idArg("commitment"),
+				"version": versionArg("commitment"),
+				"effective_from": map[string]any{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+					"description": "Optional, YYYY-MM-DD: as for update_commitment."},
+				"remove_occurrences": removeOccurrencesArg(),
 			}), "id", "version"),
 		},
 		{

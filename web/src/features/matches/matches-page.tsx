@@ -13,6 +13,7 @@ import { UndoRefused, useToast, type ToastInput } from '@/components/toast'
 import { AfterTitle } from '@/components/shell/header-slots'
 import { useKeepPlace } from '@/lib/keep-place'
 import { ApiError } from '@/lib/api'
+import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { formatDate } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
@@ -20,15 +21,17 @@ import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
 import { isGone, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { matchAction, matchesKey, refreshMatches, runMatching, useLatestRun, useMatchCounts, type PaymentMatchCounts } from './api'
+import { matchAction, matchesKey, refreshMatches, runMatching, useLatestRun, useOccurrence, useMatchCounts, type PaymentMatchCounts } from './api'
 import { ReplacedNotice } from './replace-manual'
 import { OFFLINE_NOTE_ID, subjectText, type Subject } from './match-card'
+import { canChooseAgain, canTakePayment } from './choose'
+import { ChooseButton } from './choose-sheet'
 import { ClosedList } from './closed-list'
 import { MatchTable } from './match-table'
 import { DecidedCard, HowMatchesWork, KeyHints, LostMatchCard, OccurrenceCard, RecentlyDecided, amountText, bankWords, useReviewKeys, type GroupProps } from './review-queue'
 import { arrange, sameSlots, type Decision, type Decisions, type Slot } from './stable-queue'
 import { RulesIncompleteNote, RulesRunState } from './rules-run-state'
-import { REJECT_UNDO_RULE, undoOffer } from './undo'
+import { AFTER_ALL, REJECT_UNDO_RULE, undoOffer } from './undo'
 import { useAsked, type Asked } from './asked'
 import type { MatchAction, MatchingRunResult, PaymentMatch } from './types'
 
@@ -45,7 +48,7 @@ export const HINT_LINE = 'A suggestion is a proposal: a similar description or a
 /**
  * The toast for a decision the server has saved (spec v2 6.5): what changed, in words, with Undo where the server has a
  * way back: a confirmation or a reject through the undo it reports (ADR-0045), a correction by correcting back.
- * Unmatch and Reverse are final and say so. A refusal that can never succeed drops the Undo and says why (UndoRefused).
+ * Unmatch and Reverse have no Undo; an unmatched pair can be matched again by hand, and the toast says so. A refusal that can never succeed drops the Undo and says why (UndoRefused).
  */
 export function savedToast(saved: PaymentMatch, action: MatchAction, before: PaymentMatch, subject: Subject, qc: QueryClient, show: (t: ToastInput) => void): ToastInput {
   const where = subjectText(subject)
@@ -86,11 +89,11 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
   if (action === 'reject')
     return {
       title: 'Rejected: ' + where,
-      description: 'It will not be suggested again.',
+      description: 'It will not be suggested again.' + (canChooseAgain(t) ? ' ' + AFTER_ALL : ''),
       undoNote: REJECT_UNDO_RULE,
       ...undoOffer(saved, qc, show, name, where),
     }
-  if (action === 'unmatch') return { title: 'Unmatched: ' + where, description: 'Final: the pair will not be suggested again, and the occurrence is no longer paid by it.' }
+  if (action === 'unmatch') return { title: 'Unmatched: ' + where, description: 'The occurrence is no longer paid by it, and the pair will not be suggested again.' + (canChooseAgain(t) ? ' You can still match it yourself in the Closed list.' : '') }
   if (action === 'reverse') return { title: 'Reversed: ' + where, description: 'Final: the payment was returned, so the occurrence reopens.' }
   return { title: 'Saved: ' + where }
 }
@@ -241,6 +244,8 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
     for (const m of rejected) decide(m.id, { kind: 'rejected', version: m.version, saved: m })
   }, [decide])
   const offline = !online
+  const one = useOccurrence(occurrence ?? '', !!occurrence).data
+  const grants = useMe().data?.grants
   // The offline note speaks of the matches on the page: with none loaded, the app's "Not available offline" box says it all.
   const [closedLoaded, setClosedLoaded] = useState(false)
   const offlineNote = offline && (state === 'closed' ? closedLoaded : q.data !== undefined)
@@ -349,6 +354,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
             )}
             {replaced && <ReplacedNotice key={replaced.saved.id + replaced.saved.version} saved={replaced.saved} replaced={replaced.subject.replaced!} where={subjectText(replaced.subject)} onDone={() => setReplaced(null)} />}
             {occurrence && (
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <p data-testid="matches-occurrence-note" className="text-small text-muted-foreground">
                 {reviewing ? 'Showing the suggestions for one occurrence' : state === 'confirmed' ? 'Showing the confirmed matches of one occurrence' : 'Showing the closed matches of one occurrence'}, opened from the monthly view.{' '}
                 {/* "Show every …" keeps the list you are in; only the occurrence filter goes. */}
@@ -356,6 +362,10 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                   {reviewing ? 'Show every suggestion' : state === 'confirmed' ? 'Show every match' : 'Show every closed match'}
                 </Link>
               </p>
+              <ChooseButton when={canTakePayment(one) && holds(grants, 'commitments:write') && holds(grants, 'connections:read')} start={{ occurrenceId: occurrence }} offline={offline} describedBy={offlineNote ? OFFLINE_NOTE_ID : undefined} className="bg-surface">
+                Choose the payment…
+              </ChooseButton>
+              </div>
             )}
           </div>
           {state === 'closed' ? (

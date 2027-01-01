@@ -44,7 +44,7 @@ export function ClosedList({ offline, occurrence, onLoaded }: { offline: boolean
   return (
     <div className="space-y-3" data-testid="closed-list">
       <p className="text-sm text-muted-foreground">
-        Rejected suggestions are not suggested again. You can undo your latest rejection until you decide another match or something else changes its occurrence. Unmatched and reversed matches are final. Details shows who closed each one and its history.
+        Rejected suggestions are not suggested again. You can undo your latest rejection until you decide another match or something else changes its occurrence. After that, and for an unmatched one, “Match it after all…” makes a new match and keeps the old decision in the history; where the bank’s payment can no longer be used, the row says why. Details shows who closed each one and its history.
       </p>
       <form role="search" aria-label="Filter closed matches" className="grid max-w-2xl gap-3 sm:grid-cols-2" onSubmit={(e) => e.preventDefault()}>
         <label htmlFor={uid + '-outcome'} className="grid gap-1 text-sm">

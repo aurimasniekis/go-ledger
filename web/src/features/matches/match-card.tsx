@@ -27,6 +27,7 @@ import type { ManualPayment } from '@/features/month/types'
 import { ReplaceManual, replacedIds, useReplaceableRecords } from './replace-manual'
 import { AskedNotes, changedSinceSent, perhapsOwn, said, useStands, type Asked, type Send } from './asked'
 import type { MatchAction, MatchState, PaymentMatch } from './types'
+import { canChooseAgain } from './choose'
 import { REJECT_UNDO_RULE } from './undo'
 
 /** What Unmatch says about the manual records a match replaced (ADR-0049). A record deleted while replaced stays deleted, so it does not come back (X5j). */
@@ -52,6 +53,9 @@ function reverseRecordsCopy(live: number, held: boolean, check: 'checking' | 'fa
   return ' Your manual record of this payment stays replaced (it was that payment); you can record a new payment in the monthly view.'
 }
 
+/** Said on the Unmatch question only of a payment that can be chosen again. */
+const CHOOSE_AFTER_UNMATCH = ' You can still match it yourself, with “Match it after all…” in the Closed list.'
+
 /** What a person may do with a match in each state (ADR-0035 point 5). A decision is taken back where it is listed or was made (undo.ts), not from this card. */
 export function actionsFor(state: MatchState): MatchAction[] {
   if (state === 'suggested') return ['confirm', 'reject', 'correct']
@@ -62,7 +66,7 @@ export function actionsFor(state: MatchState): MatchAction[] {
 const VERB: Record<MatchAction, { button: string; submit: string; busy: string; done: string }> = {
   confirm: { button: 'Confirm', submit: 'Confirm', busy: 'Saving…', done: 'Match confirmed' },
   reject: { button: 'Reject', submit: 'Reject now', busy: 'Saving…', done: 'Suggestion rejected' },
-  unmatch: { button: 'Unmatch (final)', submit: 'Unmatch now', busy: 'Unmatching…', done: 'Match removed' },
+  unmatch: { button: 'Unmatch…', submit: 'Unmatch now', busy: 'Unmatching…', done: 'Match removed' },
   correct: { button: 'Correct amount', submit: 'Save correction', busy: 'Saving…', done: 'Amount corrected' },
   reverse: { button: 'Reverse (payment bounced)', submit: 'Reverse now', busy: 'Reversing…', done: 'Match reversed' },
   unconfirm: { button: 'Undo confirmation', submit: 'Undo confirmation', busy: 'Undoing…', done: 'Confirmation undone' },
@@ -71,7 +75,7 @@ const VERB: Record<MatchAction, { button: string; submit: string; busy: string; 
 
 const EXPLAIN: Partial<Record<MatchAction, string>> = {
   reject: 'This is not the payment for that occurrence. Automatic matching will not suggest it again. ' + REJECT_UNDO_RULE,
-  unmatch: 'The match was wrong. The occurrence is no longer paid by this transaction. This is final for now: the pair stays closed, automatic matching will not suggest it again, and this screen cannot match it again. You can still record a payment by hand in the monthly view.',
+  unmatch: 'The match was wrong. The occurrence is no longer paid by this transaction. There is no Undo, and automatic matching will not suggest the pair again.',
   reverse: 'The match was right but the payment was reversed (bounced, refunded or returned). The occurrence reopens; the history of both decisions is kept.',
   correct: 'Change how much of this transaction pays this occurrence. The transaction and the occurrence stay the same.',
 }
@@ -589,6 +593,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           >
             <p className="text-muted-foreground">
               {EXPLAIN[form]}
+              {form === 'unmatch' && canChooseAgain(m.transaction) && CHOOSE_AFTER_UNMATCH}
               {form === 'unmatch' && replacedAll.length > 0 && unmatchRecordsCopy(replacedNow, deletedNow, heldNow, listCheck)}
   {form === 'reverse' && replacedAll.length > 0 && reverseRecordsCopy(replacedNow, heldNow, listCheck)}
             </p>
@@ -832,6 +837,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
         >
           <p className="text-muted-foreground">
             {EXPLAIN[form]}
+              {form === 'unmatch' && canChooseAgain(m.transaction) && CHOOSE_AFTER_UNMATCH}
             {form === 'unmatch' && replacedAll.length > 0 && unmatchRecordsCopy(replacedNow, deletedNow, heldNow, listCheck)}
 {form === 'reverse' && replacedAll.length > 0 && reverseRecordsCopy(replacedNow, heldNow, listCheck)}
           </p>
