@@ -13,7 +13,7 @@ function sentence(code: string, detail: string | undefined): string {
     case 'amount_differs':
       return `The amount differs from the amount due${detail ? ` (${detail})` : ''}.`
     case 'pending':
-      return 'The bank has not booked this transaction yet; only a booked one can be confirmed.'
+      return 'The bank has not booked this transaction yet, so a person has to confirm it.'
     case 'date_outside_window': {
       const m = detail && /^(\d+) days from the due date; at most (\d+)$/.exec(detail)
       return m ? `It is ${m[1]} days from the due date; automatic confirmation allows at most ${m[2]}.` : 'It is too far from the due date for automatic confirmation.'
@@ -162,7 +162,18 @@ const HISTORY_VERB: Record<string, string> = {
   reversed: 'Reversed',
   unconfirmed: 'Confirmation undone, back to a suggestion',
   unrejected: 'Rejection undone, back to a suggestion',
+  booked: 'The bank booked the payment:',
+  booking_changed: 'The bank booked another amount; counted now:',
+  dropped: 'The bank dropped the pending payment, so it stopped counting',
+  returned: 'The bank reports the payment again',
 }
+
+/** What the bank did with a payment confirmed while it was pending (ADR-0128): no person and no engine acted. */
+const BANK_ACTIONS = ['booked', 'booking_changed', 'dropped', 'returned']
+export const byTheBank = (e: MatchEvent): boolean => BANK_ACTIONS.includes(e.action)
+
+/** The history rows that name the amount they set. */
+export const namesAmount = (e: MatchEvent): boolean => ['corrected', 'confirmed', 'suggested', 'booked', 'booking_changed'].includes(e.action)
 
 /** The verb of a history row ("Corrected to", "Confirmed"); the raw action when it is not known. */
 export const historyVerb = (e: MatchEvent): string => HISTORY_VERB[e.action] ?? e.action

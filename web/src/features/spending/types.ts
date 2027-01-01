@@ -159,6 +159,8 @@ export interface ContractPayment {
 
 export interface ContractFigures {
   paid: Money
+  /** The part of paid the bank has not booked yet (ADR-0128). Absent from older servers. */
+  paid_pending?: Money | null
   left: Money
   calculated_total: Money | null
   difference: Money | null

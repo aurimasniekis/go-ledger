@@ -747,7 +747,7 @@ describe('saying by hand what a transaction paid', () => {
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ transaction_id: 't1', occurrence_id: 'o-near', amount: eur('1250.50') }))
   })
 
-  it('is not offered for a pending payment, money in, one that pays something, or without the grant', async () => {
+  it('is offered for a booked and a pending payment, not for money in, one that pays something, or without the grant', async () => {
     const shown = async (t: BankTransaction, grants?: string[]) => {
       const { unmount } = start('/transactions/t1', routes(t), grants)
       const panel = await screen.findByTestId('transaction-panel')
@@ -757,7 +757,7 @@ describe('saying by hand what a transaction paid', () => {
       return !!there
     }
     expect(await shown(tx('t1'))).toBe(true)
-    expect(await shown(tx('t1', { booking_status: 'pending', countable: false }))).toBe(false)
+    expect(await shown(tx('t1', { booking_status: 'pending', countable: false }))).toBe(true)
     expect(await shown(tx('t1', { amount: eur('12.00') }))).toBe(false)
     expect(await shown(tx('t1', { match_state: 'confirmed', matches: [{ id: 'm1', occurrence_id: 'o9', state: 'confirmed', amount: eur('1250.50') }] }))).toBe(false)
     expect(await shown(tx('t1'), ALL_GRANTS.filter((g) => g !== 'commitments:write'))).toBe(false)

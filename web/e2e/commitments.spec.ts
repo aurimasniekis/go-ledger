@@ -97,6 +97,8 @@ test('create a commitment in the UI, see its occurrence, edit, end with undo and
     await row.getByRole('link', { name: 'Web hosting', exact: true }).click()
     await page.getByLabel('Day of the month').fill('25')
     await expect(page.getByTestId('occurrence-note')).toContainText('Occurrences already marked paid never change')
+    // The save does what the list shows: it is there before the press.
+    await expect(page.getByTestId('edit-preview')).toBeVisible()
     await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible()
     await page.goto('/month?month=' + d.month)

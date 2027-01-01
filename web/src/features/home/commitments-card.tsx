@@ -10,6 +10,7 @@ import { Section, cardLinkClass } from '@/components/card'
 import { Money } from '@/components/money'
 import { Caveat } from '@/components/caveat'
 import { StatusPill } from '@/components/chips'
+import { PendingAtBank } from '@/components/pending-at-bank'
 import { ProgressSplit } from '@/components/progress-split'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
@@ -414,6 +415,7 @@ function Row({
             tone === 'overdue' && 'bg-surface',
           )}
         />
+        {(item.payment.pending_evidence_count ?? 0) > 0 && <PendingAtBank className="text-right" text="part is pending at the bank" />}
       </div>
       <MenuRoot>
         <DropdownMenu.Trigger

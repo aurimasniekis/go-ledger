@@ -8,6 +8,7 @@ import { CorrectionChip } from '@/components/chips'
 import { Amount, DateText, InstantText, TextWithAmounts } from '@/components/formatted'
 import { CategoryChip, LabelChip, MerchantMark, NamedIcon } from '@/components/marks'
 import { Money } from '@/components/money'
+import { PendingAtBank } from '@/components/pending-at-bank'
 import { Mono } from '@/components/mono'
 import { RelativeTime } from '@/components/relative-time'
 import { FailedState } from '@/components/state-panels'
@@ -27,6 +28,7 @@ import { matchAction, matchQuery, refreshMatches, useCommitmentName, useMatchAga
 import { paymentOf, whyNot } from '@/features/matches/choose'
 import { ChooseButton } from '@/features/matches/choose-sheet'
 import { plainReason } from '@/features/matches/explain'
+import { reviewText } from '@/features/matches/match-card'
 import { AFTER_ALL, REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from '@/features/matches/undo'
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
 import { bankDataKey, deleteTransferMark, putTransferMark, readTransferMark, restoreTransferMark, transferMarkKey, useMerchantHistory, useTransaction, useTransferMark } from './api'
@@ -360,6 +362,8 @@ function MatchBlock({ t, link, canWrite, again }: { t: BankTransaction; link: Tr
           together, the lines share their ends, which keeps Confirm and Reject above the fold on a laptop (1440x900). */}
       <p className="text-small">
         <span className="font-medium">{matchStateLabel(link.state)}</span>
+        {full.data?.pending && !full.data.needs_review && <> · <PendingAtBank /></>}
+        {full.data?.needs_review && <span className="font-medium text-status-error"> · needs review: {reviewText(full.data).text}</span>}
         {full.data && reason.lines.length > 0 && <span className="text-muted-foreground"> · {reason.lines.map((l) => l.text).join(' ')}</span>}
         {full.data && reason.verbatim && <span className="text-muted-foreground"> · {reason.verbatim}</span>}
         {suggested && (
@@ -370,6 +374,9 @@ function MatchBlock({ t, link, canWrite, again }: { t: BankTransaction; link: Tr
           </span>
         )}
       </p>
+      {suggested && t.booking_status === 'pending' && (
+        <p className="text-small text-muted-foreground">The bank has not booked it yet. Confirm it and it counts as paid, marked as pending at the bank.</p>
+      )}
       {suggested && canWrite && (
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={!online || !full.data || !!busy} onClick={() => void act('confirm')}>

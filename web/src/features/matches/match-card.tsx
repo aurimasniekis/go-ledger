@@ -21,13 +21,13 @@ import { isZeroAmount, monthLabel, utcStamp } from '@/features/month/month'
 import { useSession } from '@/lib/auth'
 import { Bot, Ellipsis, KeyRound, ListFilter } from 'lucide-react'
 import { Kbd } from '@/components/kbd'
-import { AMBIGUITY_CODES, actorPhrase, decisionLine, deciderMarker, historyVerb, originLine, plainReason, wasUnmatched } from './explain'
+import { AMBIGUITY_CODES, actorPhrase, decisionLine, deciderMarker, byTheBank, historyVerb, namesAmount, originLine, plainReason, wasUnmatched } from './explain'
 import { matchAction, matchesKey, refreshMatches, useCommitmentName, useOccurrence, type ActionInput } from './api'
 import type { ManualPayment } from '@/features/month/types'
 import { ReplaceManual, replacedIds, useReplaceableRecords } from './replace-manual'
 import { AskedNotes, changedSinceSent, perhapsOwn, said, useStands, type Asked, type Send } from './asked'
 import type { MatchAction, MatchState, PaymentMatch } from './types'
-import { canChooseAgain } from './choose'
+import { awaitsBooking, canChooseAgain } from './choose'
 import { REJECT_UNDO_RULE } from './undo'
 
 /** What Unmatch says about the manual records a match replaced (ADR-0049). A record deleted while replaced stays deleted, so it does not come back (X5j). */
@@ -175,6 +175,47 @@ export interface MatchCardProps {
   askedSaid?: boolean
 }
 
+/** What a person can confirm: a booked payment, or one the bank still reports as pending (ADR-0128). */
+const canPay = (t: NonNullable<PaymentMatch['transaction']>) => (t.booking_status === 'booked' ? t.countable : awaitsBooking(t))
+
+const PENDING_CONFIRM = 'The bank has not booked this payment yet. Confirm it and it counts as paid, marked as pending at the bank. If the bank then books another amount or drops it, Ledger asks you again.'
+
+/** Why a confirmed match needs a person, in a badge and a sentence (ADR-0128). */
+export function reviewText(m: PaymentMatch): { label: string; text: string } {
+  switch (m.review_reason) {
+    case 'pending_dropped':
+      return { label: 'Bank dropped the payment', text: 'The bank no longer reports this pending payment and never booked it, so it does not count. Your decision is kept.' }
+    case 'amount_changed':
+      return { label: 'Booked with another amount', text: 'You confirmed this payment while it was pending, and the bank booked another amount. Check how much of it pays this.' }
+    case 'already_paid':
+      return { label: 'Paid already', text: 'The bank dropped this payment and then reported it again. By then this was paid otherwise, so it does not count a second time.' }
+    default:
+      return { label: 'Bank no longer reports it', text: 'The bank no longer reports this transaction, so it does not count as payment until it is reported again. Your decision is kept.' }
+  }
+}
+
+/** What happened to a match, oldest first. What the bank did is said without an actor: nobody decided it. */
+function MatchHistory({ m, me }: { m: PaymentMatch; me?: string }) {
+  if (m.history.length === 0) return null
+  const records = (n: number) => n + ' manual ' + (n === 1 ? 'record' : 'records')
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer">History ({m.history.length})</summary>
+      <ul className="mt-1 space-y-0.5">
+        {m.history.map((e, i) => (
+          <li key={i} className="@container break-words">
+            {utcStamp(e.at)}: {historyVerb(e)}{' '}
+            {namesAmount(e) && <><Amount wrapCode fit className="font-mono" amount={e.amount.amount} currency={e.amount.currency} />{' '}</>}
+            {!byTheBank(e) && <>by {actorPhrase(e.by, me)}{plainReason(e.reason).verbatim ? `: ${e.reason}` : ''}</>}
+            {!!e.replaced_manual_payment_ids?.length && ` Replaced ${records(e.replaced_manual_payment_ids.length)}, kept in history.`}
+            {!!e.restored_manual_payment_ids?.length && ` Released ${records(e.restored_manual_payment_ids.length)} it had replaced.`}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 const sentence = (text = 'The request failed.') => text.replace(/[.\s]+$/, '') + '.'
 
 /**
@@ -225,6 +266,7 @@ function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
         </dd>
       </dl>
       <p role="note" className="text-xs">
+        {ev?.purged_while_pending && 'The bank had not booked this payment when it was deleted here, so whether it did is not known. '}
         Bank evidence purged on {ev ? ev.purged_at.slice(0, 10) : 'an unknown date'} (UTC). The bank transaction was deleted by an explicit purge; this match is kept as history with a snapshot of the evidence (no bank description) and can no longer change.
       </p>
     </article>
@@ -354,7 +396,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   // Where the existing payment comes from decides what is honest to say: a bank match, a manual record or a status set by hand.
   const paidBy: PaidBy = !pay?.override?.applied ? ((pay?.bank_evidence_count ?? 0) > 0 ? 'bank' : (pay?.manual_evidence_count ?? 0) > 0 ? 'manual' : 'unknown') : ((pay.bank_evidence_count ?? 0) > 0 ? 'bank' : 'override')
   const replaceable = useReplaceableRecords(m, m.state === 'suggested' && (pay?.manual_evidence_count ?? 0) > 0)
-  const canReplace = m.state === 'suggested' && !decidedNow && replaceable.length > 0 && m.transaction?.booking_status === 'booked' && !!m.transaction?.countable
+  const canReplace = m.state === 'suggested' && !decidedNow && replaceable.length > 0 && !!m.transaction && canPay(m.transaction)
   const replacedAll = m.state === 'confirmed' ? replacedIds(m) : []
   // A replaced record deleted since is not listed among the occurrence's manual records, and it stays deleted when the match is unmatched or reversed (X5j).
   const manualList = useManualPayments(m.occurrence_id, replacedAll.length > 0)
@@ -390,7 +432,9 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   // LiveMatchCard is only rendered with a transaction (MatchCard routes purged matches away); a conflict copy keeps it.
   const t = m.transaction ?? listed.transaction!
   const booked = t.booking_status === 'booked'
-  const canConfirm = booked && t.countable
+  const canConfirm = canPay(t)
+  const confirmNote = m.state !== 'suggested' ? null : t.superseded_by ? 'This pending transaction was replaced by a booked one; reject this suggestion and review the new one.' : !canConfirm ? (booked || t.no_longer_reported_at ? 'The bank no longer reports this transaction, so it cannot be confirmed.' : 'The bank has not booked this transaction, so it cannot be confirmed.') : !booked ? PENDING_CONFIRM : null
+  const reviewNote = m.state !== 'confirmed' ? null : m.needs_review ? reviewText(m) : m.pending ? { label: 'Pending at the bank', text: 'It counts as payment. The bank has not booked it yet: if it books another amount or drops it, the match comes back to Review.' } : null
   const heading = name.data ?? (occ.isError || name.isError ? 'Unnamed commitment' : 'Loading commitment…')
   const plain = plainReason(m.reason)
   // The reason was written when the suggestion was made: once the occurrence is paid, its ambiguity lines (by engine code) are stale.
@@ -542,16 +586,8 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
             <StatusBadge status="stale" label="Already paid" /> {canReplace && paidBy === 'manual' ? PAID_NOTE_LINKABLE : PAID_NOTE[paidBy]}
           </p>
         )}
-        {m.state === 'suggested' && !canConfirm && (
-          <p className="text-xs text-muted-foreground">
-            {t.superseded_by ? 'This pending transaction was replaced by a booked one; reject this suggestion and review the new one.' : !booked ? 'The bank has not booked this transaction yet. Only a booked transaction can be confirmed; it stays a suggestion until then.' : 'The bank no longer reports this transaction, so it cannot be confirmed.'}
-          </p>
-        )}
-        {m.state === 'confirmed' && m.needs_review && (
-          <p role="note" className="text-xs">
-            <StatusBadge status="stale" label="Bank no longer reports it" /> The bank no longer reports this transaction, so it does not count as payment until it is reported again. Your decision is kept.
-          </p>
-        )}
+        {confirmNote && <p className="text-xs text-muted-foreground" data-testid="confirm-note">{confirmNote}</p>}
+        {reviewNote && <p role="note" className="text-xs" data-testid="review-note"><StatusBadge status={m.needs_review ? 'stale' : 'pending'} label={reviewNote.label} /> {reviewNote.text}</p>}
         {actionRow}
         {/* A try this card does not show itself: it was built again after sending it, or another form sent it. */}
         {phase === 'idle' && !askedSaid && !replaceSaying && asked && (asked.out || !asked.read) && <AskedNotes list={[asked]} onDismiss={onDismissAsked} />}
@@ -676,22 +712,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
                 {REJECT_WITH_REASON}…
               </Button>
             )}
-            {m.history.length > 0 && (
-              <details className="text-xs">
-                <summary className="cursor-pointer">History ({m.history.length})</summary>
-                <ul className="mt-1 space-y-0.5">
-                  {m.history.map((e, i) => (
-                    <li key={i} className="@container break-words">
-                      {utcStamp(e.at)}: {historyVerb(e)}{' '}
-                      {(e.action === 'corrected' || e.action === 'confirmed' || e.action === 'suggested') && <><Amount wrapCode fit className="font-mono" amount={e.amount.amount} currency={e.amount.currency} />{' '}</>}
-                      by {actorPhrase(e.by, me)}{plainReason(e.reason).verbatim ? `: ${e.reason}` : ''}
-                      {(e.replaced_manual_payment_ids?.length ?? 0) > 0 && ` Replaced ${e.replaced_manual_payment_ids!.length} manual ${e.replaced_manual_payment_ids!.length === 1 ? 'record' : 'records'}, kept in history.`}
-                      {(e.restored_manual_payment_ids?.length ?? 0) > 0 && ` Released ${e.restored_manual_payment_ids!.length} manual ${e.restored_manual_payment_ids!.length === 1 ? 'record' : 'records'} it had replaced.`}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
+      <MatchHistory m={m} me={me} />
             <div className="flex flex-wrap items-start gap-x-4 gap-y-1 empty:hidden">
             <MerchantDisclosure inline transactionId={t.id} subject={`the ${spokenAmount(t.amount.amount, t.amount.currency)} bank transaction of ${when}`} />
             <OrganiseDisclosure inline objectType="transaction" objectId={t.id} subject={`the ${spokenAmount(t.amount.amount, t.amount.currency)} bank transaction of ${when}${name.data ? ` matched to ${name.data}` : ''}`} />
@@ -772,32 +793,9 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           <StatusBadge status="stale" label="Needs your choice" /> {competing} suggestions compete for this occurrence. The bank reported these as separate transactions, so Ledger cannot tell from them whether they are separate payments, a duplicate or a reversal. Compare the transaction ids, confirm the one that is the payment and reject the rest.
         </p>
       )}
-      {m.state === 'suggested' && !canConfirm && (
-        <p className="text-xs text-muted-foreground">
-          {t.superseded_by ? 'This pending transaction was replaced by a booked one; reject this suggestion and review the new one.' : !booked ? 'The bank has not booked this transaction yet. Only a booked transaction can be confirmed; it stays a suggestion until then.' : 'The bank no longer reports this transaction, so it cannot be confirmed.'}
-        </p>
-      )}
-      {m.state === 'confirmed' && m.needs_review && (
-        <p role="note" className="text-xs">
-          <StatusBadge status="stale" label="Bank no longer reports it" /> The bank no longer reports this transaction, so it does not count as payment until it is reported again. Your decision is kept.
-        </p>
-      )}
-      {m.history.length > 0 && (
-        <details className="text-xs">
-          <summary className="cursor-pointer">History ({m.history.length})</summary>
-          <ul className="mt-1 space-y-0.5">
-            {m.history.map((e, i) => (
-              <li key={i} className="@container break-words">
-                {utcStamp(e.at)}: {historyVerb(e)}{' '}
-                {(e.action === 'corrected' || e.action === 'confirmed' || e.action === 'suggested') && <><Amount wrapCode fit className="font-mono" amount={e.amount.amount} currency={e.amount.currency} />{' '}</>}
-                by {actorPhrase(e.by, me)}{plainReason(e.reason).verbatim ? `: ${e.reason}` : ''}
-                {(e.replaced_manual_payment_ids?.length ?? 0) > 0 && ` Replaced ${e.replaced_manual_payment_ids!.length} manual ${e.replaced_manual_payment_ids!.length === 1 ? 'record' : 'records'}, kept in history.`}
-                {(e.restored_manual_payment_ids?.length ?? 0) > 0 && ` Released ${e.restored_manual_payment_ids!.length} manual ${e.restored_manual_payment_ids!.length === 1 ? 'record' : 'records'} it had replaced.`}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      {confirmNote && <p className="text-xs text-muted-foreground" data-testid="confirm-note">{confirmNote}</p>}
+      {reviewNote && <p role="note" className="text-xs" data-testid="review-note"><StatusBadge status={m.needs_review ? 'stale' : 'pending'} label={reviewNote.label} /> {reviewNote.text}</p>}
+      <MatchHistory m={m} me={me} />
       {actionRow}
       {refusal && (
         <div ref={refusalBox} tabIndex={-1} role="alert" data-testid="replace-refused" className="space-y-2 rounded-md border border-border-control p-3">

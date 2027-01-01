@@ -98,9 +98,17 @@ describe('the list of payments', () => {
     expect(rows[0]).toHaveTextContent('Already assigned: it pays Gym, due 2026-11-03.')
     expect(within(rows[0]!).queryByRole('button')).not.toBeInTheDocument()
     const waits = rows.find((r) => r.textContent!.includes('Kiosk'))!
-    expect(waits).toHaveTextContent('Still pending at the bank')
-    expect(within(waits).queryByRole('button')).not.toBeInTheDocument()
+    // One the bank has not booked can be chosen, and says so.
+    expect(within(waits).getByTestId('pending-at-bank')).toBeInTheDocument()
+    expect(within(waits).getByRole('button')).toBeEnabled()
     expect(calls.filter((c) => c.path === '/api/v1/transactions').every((c) => c.query.get('direction') === 'out' && c.query.get('currency') === 'EUR')).toBe(true)
+  })
+
+  it('a payment pending at the bank says before the save what that means', async () => {
+    start()
+    const dialog = await open()
+    await pick(dialog, /Kiosk/)
+    expect(await within(dialog).findByTestId('pending-note')).toHaveTextContent('If the bank books another amount or drops it, Ledger asks you again')
   })
 
   it('leads with the same amount past a crowd of nearer small purchases, and shows the rest on request', async () => {
@@ -309,7 +317,7 @@ describe('the yes, and the press', () => {
 describe('refused: in words, with everything still chosen', () => {
   it.each([
     ['already assigned', fail(409, 'transaction_over_allocated', 'x'), 'assigned to something else meanwhile'],
-    ['not booked', fail(409, 'transaction_not_countable', 'x'), 'the bank has not booked this payment'],
+    ['not reported', fail(409, 'transaction_not_countable', 'x'), 'the bank no longer reports this payment, or cancelled it'],
     ['money in', fail(409, 'transaction_not_debit', 'x'), 'money that came in'],
     ['cancelled', fail(409, 'occurrence_cancelled', 'x'), 'this due date was cancelled'],
     ['another currency', fail(400, 'validation_failed', 'x', { field: 'amount.currency' }), 'another currency'],

@@ -17,6 +17,15 @@ export function compareAmounts(a: Money, b: Money): -1 | 0 | 1 | undefined {
   return x === y ? 0 : x < y ? -1 : 1
 }
 
+/** The sum of amounts of one currency, exact; "0" without any. */
+export function sumOf(amounts: string[]): string {
+  const places = Math.max(0, ...amounts.map((s) => (s.split('.')[1] ?? '').length))
+  const digits = (s: string) => BigInt(s.split('.')[0] + (s.split('.')[1] ?? '').padEnd(places, '0'))
+  const total = amounts.reduce((n, s) => n + digits(s), 0n)
+  const text = (total < 0n ? -total : total).toString().padStart(places + 1, '0')
+  return (total < 0n ? '-' : '') + (places === 0 ? text : text.slice(0, -places) + '.' + text.slice(-places))
+}
+
 /** How far two amounts of one currency are apart, without a sign; undefined for two currencies. */
 export function amountBetween(a: Money, b: Money): Money | undefined {
   if (a.currency !== b.currency) return undefined

@@ -18,6 +18,7 @@ import { isGone, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { PAYMENT_KEYS } from '@/features/home/api'
 import { connectionsKey } from '@/features/banking/api'
+import { useLeftOvers } from '@/features/commitments/due-dates'
 import { useSuggestionsByOccurrence } from '@/features/matches/api'
 import { ChooseSheet } from '@/features/matches/choose-sheet'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
@@ -88,6 +89,8 @@ export function MonthPage({ month }: { month: string }) {
   const canWrite = holds(grants, 'commitments:write')
   const canChoose = canWrite && holds(grants, 'connections:read')
   const waiting = useSuggestionsByOccurrence()
+  const overdue = [...(q.data?.items ?? []), ...(q.data?.carried_in ?? [])].filter((i) => i.payment.timing === 'overdue' && i.payment.status !== 'paid')
+  const leftOver = useLeftOvers(overdue)
   const bucketFilter = useBucketFilter()
   const refreshPlan = useRefreshAfterPlanChange()
   const [now, setNow] = useState(() => Date.now())
@@ -334,6 +337,7 @@ export function MonthPage({ month }: { month: string }) {
           canOrganise={holds(grants, 'organisation:read')}
           offline={!online}
           waiting={waiting}
+          leftOver={leftOver}
           visible={bucketFilter.visible}
           filterNote={bucketFilter.note}
           filter={filter}

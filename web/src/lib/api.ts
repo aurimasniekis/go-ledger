@@ -94,7 +94,7 @@ export function setCsrfToken(token: string | null) {
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 // Posts that save nothing: a lost answer to one of them leaves nothing to check.
-const NOT_A_SAVE = /\/(sign-in(\/second-factor)?|sign-out|reauthenticate|evaluate)$/
+const NOT_A_SAVE = /\/(sign-in(\/second-factor)?|sign-out|reauthenticate|evaluate|preview)$/
 
 // When the server asks for a recent password check (403 reauthentication_required) the
 // handler prompts the user; true means the check passed and the request is retried once.
@@ -205,7 +205,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
   let body: string | undefined
   if (json !== undefined) {
     body = JSON.stringify(json)
-    headers['Content-Type'] = method === 'PATCH' ? 'application/merge-patch+json' : 'application/json'
+    headers['Content-Type'] ??= method === 'PATCH' ? 'application/merge-patch+json' : 'application/json'
   }
   const saving = SAFE_METHODS.has(method) || NOT_A_SAVE.test(path) ? undefined : noteSave(method + ' ' + path.split('?')[0], sentFrom, body)
   let res: Response

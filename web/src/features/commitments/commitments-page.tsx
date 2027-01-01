@@ -7,6 +7,7 @@ import { MenuRoot } from '@/components/menu-roots'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
 import { Chip, StatusPill } from '@/components/chips'
+import { PendingAtBank } from '@/components/pending-at-bank'
 import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
@@ -346,7 +347,16 @@ function MonthStatus({ r, facts, size = 'sm', align = 'start' }: { r: Row; facts
         Ended <DateText value={r.end_date!} />
       </Chip>
     )
-  } else if (m) main = <StatusPill status={m.payment.status} timing={m.payment.timing} size={size} className={pill} />
+  } else if (m) {
+    main = <StatusPill status={m.payment.status} timing={m.payment.timing} size={size} className={pill} />
+    if ((m.payment.pending_evidence_count ?? 0) > 0)
+      main = (
+        <span className={cn('flex min-w-0 flex-col gap-0.5', align === 'end' ? 'items-end' : 'items-start')}>
+          {main}
+          <PendingAtBank />
+        </span>
+      )
+  }
   else if (notStarted(r, facts.today)) {
     main = (
       <Chip className={chip}>

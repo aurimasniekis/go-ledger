@@ -342,7 +342,7 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
   const out: AttentionChip[] = []
   if (a.matches && a.matches.needs_review > 0) {
     const n = a.matches.needs_review
-    out.push({ key: 'needs-review', kind: 'needs-review', tone: 'error', to: '/matches', text: `${plural(n, 'payment match', 'payment matches')} lost ${n === 1 ? 'its' : 'their'} bank transaction` })
+    out.push({ key: 'needs-review', kind: 'needs-review', tone: 'error', to: '/matches', text: `The bank changed or dropped ${plural(n, 'matched payment')}` })
   }
   for (const o of a.overdue ?? []) {
     if (o.count > 0) out.push({ key: 'overdue-' + o.currency, kind: 'overdue', tone: 'overdue', to: '/month', text: `${formatCount(o.count)} overdue`, amount: o.amount })

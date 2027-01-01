@@ -102,17 +102,20 @@ export function FailedState({
   onRetry,
   children,
   bare = false,
+  polite = false,
 }: {
   title: string
   error?: Error | null
   onRetry?: () => void
   children?: ReactNode
   bare?: boolean
+  /** For something loaded beside what the person is doing: it is said, but never over an answer to what they did. */
+  polite?: boolean
 }) {
   const api = error instanceof ApiError ? error : null
   if (useContext(OfflineSaid) && isNetworkError(error)) return <NotLoaded>{asSentence(title)} {children}</NotLoaded>
   return (
-    <div data-state-panel={bare ? undefined : true} role="alert" className={cn('space-y-2', !bare && 'clear-both rounded-xl border border-border bg-surface p-4')}>
+    <div data-state-panel={bare ? undefined : true} role={polite ? 'status' : 'alert'} className={cn('space-y-2', !bare && 'clear-both rounded-xl border border-border bg-surface p-4')}>
       {/* Never narrower than its longest word, so no word is broken: where the word does not fit beside the icon (320 px at
           200 % text) the title goes under it. */}
       <p className="flex min-w-min flex-wrap items-center gap-2 text-sm font-semibold">

@@ -106,10 +106,10 @@ test('a rejected, an unmatched and a never suggested payment are matched by hand
     const list = dialog.getByRole('list', { name: 'Bank payments' })
     await expect(list.getByRole('listitem').first()).toContainText(/Cinelo.*You rejected this on \d{4}-\d\d-\d\d\./s)
     await expect(list.getByRole('listitem').first()).toContainText('Same amount')
-    // A pending payment is there, is no button, and says why.
-    const waits = list.getByRole('listitem').filter({ hasText: 'Still pending at the bank' })
+    // A pending payment is there, says so, and can be chosen (ADR-0128).
+    const waits = list.getByRole('listitem').filter({ has: page.getByTestId('pending-at-bank') })
     await expect(waits).toHaveCount(1)
-    await expect(waits.getByRole('button')).toHaveCount(0)
+    await expect(waits.getByRole('button')).toBeEnabled()
     await look(page, '2-choose', dialog.getByRole('searchbox', { name: 'Find a payment' }))
     await fits(page, dialog)
     const before = await list.getByRole('listitem').count()

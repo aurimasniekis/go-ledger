@@ -46,6 +46,7 @@ function start(path: string, routes: Record<string, Handler> = {}, grants = ALL_
     'GET /api/v1/auth/session': () => (signed ? ok(session()) : fail(401, 'unauthenticated', 'sign in required')),
     'GET /api/v1/commitments': page,
     'GET /api/v1/commitments/c-rent': ok(commitment()),
+    'GET /api/v1/commitments/c-rent/occurrences': ok({ items: [], next_cursor: null, last_paid: null }),
     'POST /api/v1/auth/sign-out': () => {
       signed = false
       return none()

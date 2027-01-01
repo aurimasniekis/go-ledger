@@ -22,7 +22,13 @@ export interface Payment {
   amount: Money
   /** Why it can never pay anything now, in words. */
   unusable?: string
+  /** The bank has not booked it yet (ADR-0128): it can be chosen, and its amount can still change. */
+  pending?: boolean
 }
+
+/** A payment the bank reports and has not booked: a person can confirm it, automatic matching never does (ADR-0128). */
+export const awaitsBooking = (t: { booking_status: string; superseded_by: string | null; no_longer_reported_at: string | null }) =>
+  t.booking_status === 'pending' && !t.superseded_by && !t.no_longer_reported_at
 
 const unusable = (t: { amount: Money; booking_status: string; countable: boolean }, gone: boolean, replaced: boolean) =>
   !t.amount.amount.startsWith('-')
@@ -31,22 +37,20 @@ const unusable = (t: { amount: Money; booking_status: string; countable: boolean
       ? 'Replaced by its booked entry: choose that one.'
       : gone
         ? 'The bank no longer reports it.'
-        : t.booking_status === 'pending'
-          ? 'Still pending at the bank. You can choose it once it is booked.'
-          : !t.countable
-            ? 'The bank has not booked it.'
-            : undefined
+        : t.booking_status !== 'pending' && !t.countable
+          ? 'The bank has not booked it.'
+          : undefined
 
 const words = (title: string, t: { counterparty: string | null; description: string | null }) => [t.counterparty, t.description].filter((x) => x && x !== title).join(' · ')
 
 export function paymentOf(t: BankTransaction): Payment {
   const title = payee(t)
-  return { id: t.id, accountId: t.account_id, title, text: words(title, t), date: t.date, amount: unsigned(t.amount), unusable: unusable(t, !t.freshness.reported, !!t.superseded_by) }
+  return { id: t.id, accountId: t.account_id, title, text: words(title, t), date: t.date, amount: unsigned(t.amount), unusable: unusable(t, !t.freshness.reported, !!t.superseded_by), pending: t.booking_status === 'pending' }
 }
 
 export function paymentOfMatch(t: MatchTransaction, redacted: boolean): Payment {
   const title = payee({ ...t, bank_text_redacted: redacted })
-  return { id: t.id, accountId: t.account_id, title, text: words(title, t), date: t.booking_date ?? t.value_date ?? t.date, amount: unsigned(t.amount), unusable: unusable(t, !!t.no_longer_reported_at, !!t.superseded_by) }
+  return { id: t.id, accountId: t.account_id, title, text: words(title, t), date: t.booking_date ?? t.value_date ?? t.date, amount: unsigned(t.amount), unusable: unusable(t, !!t.no_longer_reported_at, !!t.superseded_by), pending: t.booking_status === 'pending' }
 }
 
 /** Whether a match's own payment can still be chosen by hand: only then is that way promised. */

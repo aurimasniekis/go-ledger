@@ -8,7 +8,7 @@ Ledger cannot tell whether two identical payments are separate payments, a dupli
 
 ## The review queue
 
-**To review** puts integrity first: a confirmed match whose bank transaction the bank no longer reports comes at the top, in the error tone, with three ways out: **Open transaction**, **Unmatch…** (it asks first, and has no Undo) and **Keep, it was paid** (records a manual payment for the same amount and date, with Undo; it records once, and is not offered when the occurrence already has a manual record, which you change in the Monthly view instead). Suggestions follow, one card per occurrence; when several bank transactions could pay it they are a choice, and you confirm the one that is the payment.
+**To review** puts integrity first: a confirmed match whose payment the bank changed or no longer reports comes at the top, in the error tone. What you can do depends on what happened; for a payment confirmed while it was pending, see [below](#payments-still-pending-at-the-bank). For one the bank no longer reports there are these ways out: **Choose the payment…** (another one paid it), **Open transaction**, **Unmatch…** (it asks first, and has no Undo) and **Keep, it was paid** (records a manual payment for the same amount and date, with Undo; it records once, and is not offered when the occurrence already has a manual record, which you change in the Monthly view instead). Suggestions follow, one card per occurrence; when several bank transactions could pay it they are a choice, and you confirm the one that is the payment.
 
 A card you decide stays where it is and says what was decided, with **Undo**, so a double click or a key pressed twice cannot decide the next suggestion. The list does not close up: scroll to the next card, or press **J**. Decided cards go when you leave or reload the page. New suggestions are added at the end.
 
@@ -22,7 +22,7 @@ On a computer the keyboard works the queue: **J** and **K** move between the car
 
 What you rejected or unmatched is not suggested again, but you can still match it. So can a payment Ledger never suggested.
 
-- **From the occurrence**: **Choose the payment…** in the Monthly view, in an occurrence's **⋯** menu or **Details**, and in Review when it is opened for one occurrence. It lists the bank's outgoing transactions in that currency: the same amount first, then nearly the same, then the rest, each from the nearest date. Search finds one by its shop or bank text. A transaction you rejected before says so and when. One that is pending, no longer reported or already assigned is shown with the reason and cannot be chosen.
+- **From the occurrence**: **Choose the payment…** in the Monthly view, in an occurrence's **⋯** menu or **Details**, and in Review when it is opened for one occurrence. It lists the bank's outgoing transactions in that currency: the same amount first, then nearly the same, then the rest, each from the nearest date. Search finds one by its shop or bank text. A transaction you rejected before says so and when. One that is no longer reported or already assigned is shown with the reason and cannot be chosen. One that is still pending at the bank says so and can be chosen.
 - **From a closed match**: **Match it after all…** in the **Closed** list and on the transaction's page, once Undo is over. When the pair was matched again, the occurrence is paid, or the bank's payment can no longer be used, the **Closed** list says that instead.
 - **From a transaction**: **Paid a commitment…** on its page. Choose the commitment, then the due date, within half a year of the payment.
 
@@ -42,12 +42,12 @@ Only when **all** of these hold: the same currency, the exact amount (or your to
 
 ## Payments still pending at the bank
 
-Ledger never confirms a pending payment on its own; you can. For now through the [Management API](/reference/api) or the [MCP server](/reference/mcp), not on the screens. The occurrence is then paid and not overdue, and Ledger keeps saying that the payment is pending. What happens next is up to the bank:
+Ledger never confirms a pending payment on its own; you can: in Review, with **Choose the payment…**, or on the transaction's page. The occurrence is then paid and not overdue, and **pending at the bank** stands beside **Paid** wherever the payment shows. What happens next is up to the bank:
 
 - **It books the payment.** The match becomes an ordinary one by itself, also when the bank sends the booked payment as a new entry.
-- **It books another amount.** The occurrence is paid as far as that amount reaches, and the match needs review: confirm it again to accept it, or correct or unmatch it.
-- **It drops the payment.** The occurrence is due again, and the match needs review. When the booked payment arrived without anything that says it is the same one, Ledger matches it by the ordinary checks above, or suggests it and names it on the dropped match.
-- **It brings a dropped payment back after you recorded it by hand** or confirmed another. Your record stays and the returned payment does not count, so the occurrence is not paid twice. The match needs review: confirm it in place of your record, confirm it as a second payment, or unmatch it.
+- **It books another amount.** The occurrence is paid as far as that amount reaches, and the match needs review. The card says how much counts: **Keep** with that amount accepts it, or correct the amount, or choose **Not for this…**.
+- **It drops the payment.** The occurrence is due again, and the match needs review. When the booked payment arrived without anything that says it is the same one, Ledger matches it by the ordinary checks above, or suggests it and names it on the dropped match. You can also choose another payment, or press **Keep, it was paid**: that records the payment by hand, and your record is then what counts.
+- **It brings a dropped payment back after you recorded it by hand** or confirmed another. Your record stays and the returned payment does not count, so the occurrence is not paid twice. The match needs review: **This is the payment I recorded** puts it in place of your record, **Both were paid** counts both, and **Not for this…** takes the match away.
 
 If you say that a pending payment does not pay a commitment, Ledger does not suggest it again when the bank books it.
 
