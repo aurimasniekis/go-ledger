@@ -21,6 +21,7 @@ async function stub(page: Page, over: object = {}) {
     r.fulfill(json(200, { user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
   await page.route('**/api/v1/me', (r) => r.fulfill(json(200, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'commitments:write'], username: 'alice', display_name: null, reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-21' } })))
+  await page.route('**/api/v1/commitments/c-rent/occurrences*', (r) => r.fulfill(json(200, { items: [], next_cursor: null, last_paid: null })))
   await page.route('**/api/v1/commitments/c-rent', (r) => {
     const req = r.request()
     if (req.method() === 'GET') return r.fulfill(json(200, s.held))
@@ -60,6 +61,7 @@ async function stubFailed(page: Page) {
   await page.route('**/api/v1/me', (r) => r.fulfill(json(200, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'connections:read'], username: 'alice', display_name: null, reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-21' } })))
   // The top bar's freshness pill makes it as wide as a real one, which is what squeezed the heading.
   await page.route('**/api/v1/bank-connections*', (r) => r.fulfill(json(200, { items: [], next_cursor: null })))
+  await page.route('**/api/v1/commitments/c-rent/occurrences*', (r) => r.fulfill(json(200, { items: [], next_cursor: null, last_paid: null })))
   await page.route('**/api/v1/commitments/c-rent', (r) => r.fulfill(json(500, { code: 'internal', message: 'The server could not answer.', request_id: 'req-e2e' })))
 }
 

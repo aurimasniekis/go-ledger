@@ -123,7 +123,7 @@ export function DueDates({ commitment: c, canWrite, dirty }: { commitment: Commi
     <Section title={<span id="due-dates" className="scroll-mt-4">Due dates</span>}>
       {!q.data ? (
         q.isError ? (
-          <FailedState bare title="Due dates not loaded" error={q.error} onRetry={() => void q.refetch()} />
+          <FailedState bare polite title="Due dates not loaded" error={q.error} onRetry={() => void q.refetch()} />
         ) : (
           <div role="status" className="space-y-3">
             <span className="sr-only">Loading the due dates…</span>

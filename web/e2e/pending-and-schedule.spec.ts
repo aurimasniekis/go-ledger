@@ -43,13 +43,14 @@ async function fetchBank(page: Page) {
 }
 
 /** Nothing scrolls sideways, axe finds nothing, and the picture when one is asked for, at both sizes in both themes. */
-async function look(page: Page, name: string, at: Locator, block: ScrollLogicalPosition = 'start') {
+async function look(page: Page, name: string, at: Locator, block: ScrollLogicalPosition = 'start', /** What another size closes is opened again. */ ready = async () => {}) {
   const was = page.viewportSize()!
   for (const size of shots ? [desktop, phone] : [was])
     for (const theme of ['light', 'dark']) {
       await page.setViewportSize(size)
       await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
       await expect(at).toBeVisible()
+      await ready()
       await at.evaluate((e, b) => e.scrollIntoView({ block: b, behavior: 'instant' }), block)
       expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(size.width)
       await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))))
@@ -132,10 +133,15 @@ test('a payment pending at the bank is confirmed, and what the bank then does is
     await page.goto('/outlook')
     await expect(page.getByTestId('pending-payments')).toContainText('50.30')
     await expect(page.getByTestId('sum-pending')).toContainText('3 payments the balance does not have yet')
-    await page.getByTestId('sum-pending').getByRole('button').press('Enter')
-    await expect(page.getByRole('list', { name: 'Payments pending at the bank' }).getByRole('listitem')).toHaveCount(3)
+    const opens = page.getByTestId('sum-pending').getByRole('button')
+    const payments = page.getByRole('list', { name: 'Payments pending at the bank' }).getByRole('listitem')
+    await opens.press('Enter')
+    await expect(payments).toHaveCount(3)
     await expect(page.getByTestId('pending-differs')).toHaveCount(0)
-    await look(page, '5-outlook', page.getByTestId('sum-pending'), 'center')
+    await look(page, '5-outlook', page.getByTestId('sum-pending'), 'center', async () => {
+      if ((await opens.getAttribute('aria-expanded')) === 'false') await opens.press('Enter')
+      await expect(payments).toHaveCount(3)
+    })
   })
 
   await test.step('the bank books another amount and drops a payment: both come back to Review', async () => {

@@ -190,7 +190,7 @@ export function PreviewList({ commitment: c, preview: p, picked, onPick, disable
   const items = new Map(history.data?.pages.flatMap((x) => x.items).map((i) => [i.id, i]))
   if (p.error)
     return isVersionConflict(p.error) ? (
-      <div role="alert" className="space-y-2 rounded-xl bg-status-stale-bg p-3 text-small">
+      <div role="status" className="space-y-2 rounded-xl bg-status-stale-bg p-3 text-small">
         <p>This commitment changed elsewhere, so what your change does cannot be shown yet. What you typed is kept.</p>
         {onReload && (
           <Button type="button" size="sm" variant="outline" className="bg-surface" onClick={onReload}>
@@ -199,7 +199,7 @@ export function PreviewList({ commitment: c, preview: p, picked, onPick, disable
         )}
       </div>
     ) : (
-      <FailedState bare title="What this does to the due dates is not known" error={p.error} onRetry={p.retry}>
+      <FailedState bare polite title="What this does to the due dates is not known" error={p.error} onRetry={p.retry}>
         Nothing was saved. You can still save the change.
       </FailedState>
     )

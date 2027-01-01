@@ -561,7 +561,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
                     : again.error.message + ' Nothing was saved.'}
             </p>
           )}
-          {gone && canKeep && settled && (
+          {why === 'pending_dropped' && canKeep && settled && (
             <p className="text-small text-muted-foreground" data-testid="keep-note">
               Keep records a payment of <Money amount={m.amount.amount} currency={m.amount.currency} size="inline" fit /> on <DateText value={when} /> by hand. Your record then counts as the payment, in place of the bank’s.
             </p>
