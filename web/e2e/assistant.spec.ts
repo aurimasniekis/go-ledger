@@ -416,3 +416,33 @@ test.describe('desktop', () => {
     await expect(page.getByRole('button', { name: /Sort now|Undo|Change the rule/ })).toHaveCount(0)
   })
 })
+
+// A further page loads by itself while scrolling: what is under the pointer stays there (ADR-0083, point 9).
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`what it did: a page that arrives moves no row, ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await stub(page)
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    let asked = false
+    await page.route('**/api/v1/sorting-results*', async (r) => {
+      const from = Number(new URL(r.request().url()).searchParams.get('cursor') ?? 0)
+      if (from > 0) {
+        asked = true
+        await held
+      }
+      const items = Array.from({ length: 10 }, (_, i) => ({ ...RESULTS[i % RESULTS.length]!, id: 'm' + (from + i) }))
+      await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ month: '2026-12', counts: { transactions: 20, rules: 8, assistant: 10, person: 2, asked: 0 }, items, next_cursor: from ? null : '10' }) })
+    })
+    await page.goto('/assistant')
+    const rows = page.locator('li[data-result]')
+    await expect(rows).toHaveCount(10)
+    await rows.nth(9).evaluate((e) => e.scrollIntoView({ block: 'center' }))
+    await expect.poll(() => asked).toBe(true)
+    const before = (await rows.nth(9).boundingBox())!
+    release()
+    await expect(rows).toHaveCount(20)
+    const after = (await rows.nth(9).boundingBox())!
+    expect(Math.abs(after.y - before.y)).toBeLessThan(2)
+  })
+}

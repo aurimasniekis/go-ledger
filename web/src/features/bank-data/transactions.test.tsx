@@ -128,6 +128,50 @@ describe('desktop list', () => {
     expect(row).toHaveTextContent('Fee of Landlord Ltd')
   })
 
+  // The rows are memoised: a change of one must still reach it, and the rows that show it.
+  it('draws a row again for every change: category, labels, match, the payment a fee belongs to, selection and Ghost mode', async () => {
+    const user = userEvent.setup()
+    let items = [tx('t1'), tx('t2', { counterparty: null, description: 'CARD FEE', presentation: shown({ fee_of: { id: 't1', origin: 'model', source: '', inherited: false } }) })]
+    calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/bank-accounts': ok({ items: [account(ACC1)], next_cursor: null }),
+      'GET /api/v1/transactions': () => txRoute(items),
+      'GET /api/v1/transactions/t1': () => ok(items[0]),
+    })
+    const client = makeQueryClient()
+    renderApp('/transactions', client)
+    const rows = async () => bodyRows(await table())
+    expect((await rows())[1]).toHaveTextContent('Fee of Landlord Ltd')
+    items = [
+      tx('t1', {
+        match_state: 'confirmed',
+        presentation: shown({
+          title: { origin: 'model', source: '', inherited: false, value: 'Flat rent' },
+          category: { origin: 'rule', source: 'Rent', inherited: false, id: 'c1', name: 'Home', parent_name: 'Living', color: 'blue', icon: null },
+          labels: [{ ...mine, id: 'flat', name: 'flat', color: 'teal', icon: null }],
+        }),
+      }),
+      items[1]!,
+    ]
+    await act(() => client.invalidateQueries())
+    await waitFor(async () => expect((await rows())[0]).toHaveTextContent('Flat rent'))
+    const [first, fee] = await rows()
+    expect(first).toHaveTextContent('Home')
+    expect(first).toHaveTextContent('flat')
+    expect(first).toHaveTextContent('Paid a commitment')
+    expect(fee).toHaveTextContent('Fee of Flat rent')
+    expect(first).toHaveAttribute('aria-selected', 'false')
+    await user.click(first!)
+    await waitFor(() => expect(first).toHaveAttribute('aria-selected', 'true'))
+    expect(first).toHaveAttribute('tabindex', '0')
+    expect(fee).toHaveAttribute('tabindex', '-1')
+    expect(first).toHaveTextContent(/1\s250\.50/)
+    act(() => setGhost(true))
+    expect(first).not.toHaveTextContent(/1\s250\.50/)
+    act(() => setGhost(false))
+    expect(first).toHaveTextContent(/1\s250\.50/)
+  })
+
   it('gives the amount column one width in Ghost mode, whatever the longest amount is', async () => {
     start('/transactions', { 'GET /api/v1/transactions': txRoute([tx('t1', { amount: { amount: '-12345678.90', currency: 'EUR' } })]) })
     const width = () => screen.getByRole('table', { name: /Bank transactions/ }).querySelector<HTMLElement>('col:last-child')!.style.width

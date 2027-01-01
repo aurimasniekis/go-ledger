@@ -113,7 +113,7 @@ test('a rejected, an unmatched and a never suggested payment are matched by hand
     await look(page, '2-choose', dialog.getByRole('searchbox', { name: 'Find a payment' }))
     await fits(page, dialog)
     const before = await list.getByRole('listitem').count()
-    await dialog.getByRole('button', { name: 'Load more' }).click()
+    await list.getByRole('listitem').last().scrollIntoViewIfNeeded()
     await expect.poll(() => list.getByRole('listitem').count()).toBeGreaterThan(before)
     await dialog.getByRole('searchbox', { name: 'Find a payment' }).fill('cinelo')
     await expect(list.getByRole('listitem')).toHaveCount(1)

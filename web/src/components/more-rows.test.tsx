@@ -218,3 +218,22 @@ describe('MoreRows', () => {
     expect(screen.queryByText(/are shown/)).toBeNull()
   })
 })
+
+describe('a cursor-paged list', () => {
+  it('lists a row that moved to the next page once', async () => {
+    const { cursors } = start((r) => (r.query.get('cursor') === null ? ok({ items: [{ id: 'a' }, { id: 'b' }], next_cursor: '2' }) : ok({ items: [{ id: 'b' }, { id: 'c' }], next_cursor: null })))
+    await waitFor(() => expect(rows()).toEqual(['a', 'b']))
+    act(() => scrollToEnd())
+    await waitFor(() => expect(rows()).toEqual(['a', 'b', 'c']))
+    expect(cursors()).toEqual([null, '2'])
+  })
+
+  it('ends at an empty page, whatever cursor it carries', async () => {
+    const { cursors } = start((r) => (r.query.get('cursor') === null ? ok({ items: [{ id: 'a' }], next_cursor: '2' }) : ok({ items: [], next_cursor: '3' })))
+    await waitFor(() => expect(rows()).toEqual(['a']))
+    act(() => scrollToEnd())
+    await waitFor(() => expect(cursors()).toEqual([null, '2']))
+    await settle()
+    expect(cursors()).toEqual([null, '2'])
+  })
+})
