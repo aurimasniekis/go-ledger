@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { changedSince, lostAnswer, mayBeSaved, maybeSavedText } from '@/lib/saves'
 import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -228,13 +229,7 @@ export function UsersPage() {
                   </>
                 )}
               />
-              {list.hasNextPage && (
-                <div className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5">
-                  <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                    {list.isFetchingNextPage ? 'Loading…' : 'Load more users'}
-                  </Button>
-                </div>
-              )}
+              <MoreRows query={list} noun="users" loaded={users.length} className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5" />
             </Card>
           )}
         </QueryState>

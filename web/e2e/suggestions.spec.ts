@@ -374,3 +374,47 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     }
   })
 }
+
+// A further page loads by itself while scrolling: what is under the pointer stays there (ADR-0083, point 9).
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  for (const tab of ['suggestions', 'alerts'] as const) {
+    test(`${tab}: a page that arrives moves no card, and a press takes the one under the pointer, ${size.width}`, async ({ page }) => {
+      await page.setViewportSize(size)
+      const { posts } = await stub(page)
+      // The second page of alerts holds a kind that stands before the first page's, and another of the same kind.
+      const row = (i: number) =>
+        tab === 'suggestions'
+          ? sug('n' + i, { object_id: 'c' + i })
+          : { id: 'n' + i, kind: i >= 10 && i % 2 ? 'consent_expired' : 'consent_expiring', object_type: 'bank_connection', object_id: 'b' + i, facts: { days_left: '5' }, message: 'Notice ' + i + '.', model_text: null, state: 'open', created_at: now, closed_at: null, version: 1 }
+      let release = () => {}
+      const held = new Promise<void>((r) => (release = r))
+      let asked = false
+      await page.route(`**/api/v1/${tab}?*`, async (r) => {
+        const from = Number(new URL(r.request().url()).searchParams.get('cursor') ?? 0)
+        if (from > 0) {
+          asked = true
+          await held
+        }
+        await r.fulfill(json({ items: Array.from({ length: 10 }, (_, i) => row(from + i)), next_cursor: from ? null : '10' }))
+      })
+      await page.route(`**/api/v1/${tab}/*/*`, (r) => {
+        const [id, action] = new URL(r.request().url()).pathname.split('/').slice(4)
+        posts.push(id + ':' + action)
+        return r.fulfill(json({ ...row(Number(id!.slice(1))), state: action === 'accept' ? 'accepted' : 'dismissed', version: 2 }))
+      })
+      await page.goto(tab === 'alerts' ? '/suggestions?tab=alerts' : '/suggestions')
+      const cards = page.getByRole('article')
+      await expect(cards).toHaveCount(10)
+      const button = cards.nth(9).getByRole('button', { name: tab === 'alerts' ? /^Dismiss/ : /^Accept/ })
+      await button.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+      await expect.poll(() => asked).toBe(true)
+      const b = (await button.boundingBox())!
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      release()
+      await expect(cards).toHaveCount(20)
+      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+      await expect.poll(() => posts).toEqual(['n9:' + (tab === 'alerts' ? 'dismiss' : 'accept')])
+    })
+  }
+}

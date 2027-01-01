@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { Button } from '@/components/ui/button'
+import { MoreRows } from '@/components/more-rows'
 import { Select } from '@/components/ui/input'
 import { QueryState } from '@/components/query-state'
 import { usePagedList } from '@/lib/paged'
@@ -67,11 +67,7 @@ export function ClosedList({ offline, occurrence, onLoaded }: { offline: boolean
           ) : (
             <>
               <MatchTable items={items} label="Closed matches" offline={offline} onSaved={noop} />
-              {q.hasNextPage && (
-                <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-                  {q.isFetchingNextPage ? 'Loading…' : 'Load more'}
-                </Button>
-              )}
+              <MoreRows key={outcome + origin + (occurrence ?? '')} query={q} noun="matches" loaded={items.length} />
             </>
           )
         }

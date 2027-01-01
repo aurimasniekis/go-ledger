@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { scrollToEnd } from '@/test/scroll'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { onlineManager } from '@tanstack/react-query'
@@ -1867,7 +1868,7 @@ describe('the Closed list: rejected and reversed matches, read only', () => {
     expect(labels.some((n) => n.includes(String.fromCharCode(0x2212)) || n.includes('-1234.50'))).toBe(false)
   })
 
-  it('filters by outcome and origin on the server, and pages with Load more', async () => {
+  it('filters by outcome and origin on the server, and pages by scrolling', async () => {
     store = closed()
     const seen: string[] = []
     extra['GET /api/v1/payment-matches'] = (r) => {
@@ -1880,7 +1881,8 @@ describe('the Closed list: rejected and reversed matches, read only', () => {
     start()
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /^Closed( \d+)?$/ }))
-    await user.click(await screen.findByRole('button', { name: 'Load more' }))
+    await screen.findByRole('table', { name: 'Closed matches' })
+    scrollToEnd()
     await waitFor(() => expect(seen.some((q) => q.includes('cursor=c2'))).toBe(true))
     await user.selectOptions(screen.getByLabelText('Outcome'), 'reversed')
     await waitFor(() => expect(seen.some((q) => q === 'state=reversed&order=-updated_at')).toBe(true))
@@ -2472,17 +2474,18 @@ describe('staff review round 1: the lost list, refused Undo focus and the correc
     expect(first).toHaveAttribute('data-needs-review')
   })
 
-  it('reads every page of lost matches with Load more', async () => {
+  it('reads every page of lost matches by scrolling', async () => {
     extra['GET /api/v1/payment-matches'] = (r) => {
       if (r.query.get('needs_review') === 'true')
         return r.query.get('cursor') ? ok({ items: [lostMatch('lost2')], next_cursor: null }) : ok({ items: [lostMatch()], next_cursor: 'p2' })
       return ok({ items: [], next_cursor: null })
     }
     start()
-    const more = await screen.findByRole('button', { name: 'Load more lost matches' })
-    await userEvent.click(more)
+    await waitFor(() => expect(document.querySelectorAll('[data-needs-review]')).toHaveLength(1))
+    scrollToEnd()
     await waitFor(() => expect(document.querySelectorAll('[data-needs-review]')).toHaveLength(2))
-    expect(screen.queryByRole('button', { name: 'Load more lost matches' })).not.toBeInTheDocument()
+    expect(await screen.findByText('All lost matches are shown.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Load more|Try again/ })).not.toBeInTheDocument()
   })
 
   it('moves focus to Dismiss in the same notification when a refused Undo removes its button', async () => {

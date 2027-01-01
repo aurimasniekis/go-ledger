@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { useQueryClient } from '@tanstack/react-query'
 import { Bell, BellOff, Bot, Inbox, Landmark, Sparkles, type LucideIcon } from 'lucide-react'
 import { Section } from '@/components/card'
@@ -48,6 +49,8 @@ interface Queue {
   settled: boolean
   places: Place<Item>[]
   saved: Record<string, Item>
+  /** Alerts only: they stand under headings by kind. */
+  grouped: boolean
 }
 
 const samePlaces = (a: readonly Place<Item>[], b: readonly Place<Item>[]) => a.length === b.length && a.every((p, i) => p.id === b[i]!.id && p.item === b[i]!.item && p.gone === b[i]!.gone)
@@ -79,20 +82,25 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
     unavailable: me.isFetched && (!orgRead || cats.query.isError || labs.query.isError),
   }
   // Cards keep their places until the view is left (stable-queue.ts); what each came to is said on it.
-  const [queue, setQueue] = useState<Queue>({ view, settled: false, places: [], saved: {} })
-  if (queue.view !== view) setQueue({ view, settled: false, places: [], saved: {} })
+  const [queue, setQueue] = useState<Queue>({ view, settled: false, places: [], saved: {}, grouped: false })
+  // Several kinds of alert stand under their kind.
+  const order = Object.keys(KIND)
+  const kindOf = (p: Place<Item>) => (p.item as Alert).kind
+  if (queue.view !== view) setQueue({ view, settled: false, places: [], saved: {}, grouped: false })
   else if (q.data) {
     // Until the first list has settled (it may be an earlier visit's cache) the order is still the server's.
     const settled = queue.settled || !q.isFetching
-    const places = keepPlaces(settled && queue.settled ? queue.places : [], q.data, queue.saved)
-    if (settled !== queue.settled || !samePlaces(places, queue.places)) setQueue({ ...queue, settled, places })
+    const before = settled && queue.settled ? queue.places : []
+    let places = keepPlaces(before, q.data, queue.saved)
+    // Only what is new is put in order by kind, below what is there: a further page never inserts among shown cards.
+    if (isAlerts) places = [...places.slice(0, before.length), ...places.slice(before.length).sort((a, b) => order.indexOf(kindOf(a)) - order.indexOf(kindOf(b)))]
+    // Headings that came or went with a further page would move the cards, so a paged list has them from the start.
+    const grouped = queue.grouped || (isAlerts && (q.hasNextPage || new Set(places.map(kindOf)).size > 1))
+    if (settled !== queue.settled || grouped !== queue.grouped || !samePlaces(places, queue.places)) setQueue({ ...queue, settled, places, grouped })
   }
   const shown = queue.view === view ? queue.places : []
-  // Several kinds of alert stand under their kind; a card keeps its place within it.
-  const order = Object.keys(KIND)
-  const kindOf = (p: Place<Item>) => (p.item as Alert).kind
-  const grouped = isAlerts && new Set(shown.map(kindOf)).size > 1
-  const places = grouped ? [...shown].sort((a, b) => order.indexOf(kindOf(a)) - order.indexOf(kindOf(b))) : shown
+  const grouped = isAlerts && queue.grouped
+  const places = shown
   const onAnswered = useCallback((s: Item) => setQueue((c) => ({ ...c, settled: true, saved: { ...c.saved, [s.id]: s } })), [])
   const list = useRef<HTMLUListElement>(null)
   useKeepPlace(list, view)
@@ -254,11 +262,7 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
                 {(view === 'review' || view === 'alerts') && !q.hasNextPage && places.every((p) => p.gone || p.item.state !== (isAlerts ? 'open' : 'pending')) && (
                   <p className="text-small text-muted-foreground">{isAlerts ? 'No alert is open any more.' : 'Nothing left to review.'} The cards above stay until you leave this view.</p>
                 )}
-                {q.hasNextPage && (
-                  <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-                    {q.isFetchingNextPage ? 'Loading…' : 'Load more'}
-                  </Button>
-                )}
+                <MoreRows key={view} query={q} noun={isAlerts ? 'alerts' : 'suggestions'} loaded={places.length} />
               </>
             )
           }

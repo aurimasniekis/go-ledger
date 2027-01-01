@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
@@ -46,13 +47,7 @@ export function MyTokensPage() {
         {(tokens) => (
           <Card>
             <TokenTable tokens={tokens} caption="Your API tokens" onRevoke={setRevoking} />
-            {list.hasNextPage && (
-              <div className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5">
-                <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                  {list.isFetchingNextPage ? 'Loading…' : 'Load more tokens'}
-                </Button>
-              </div>
-            )}
+            <MoreRows query={list} noun="tokens" loaded={tokens.length} className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5" />
           </Card>
         )}
       </QueryState>

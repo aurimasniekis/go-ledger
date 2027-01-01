@@ -1,4 +1,5 @@
 import { act, screen, within } from '@testing-library/react'
+import { scrollToEnd } from '@/test/scroll'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { findRail, fail, installApi, ok, renderApp, signedIn as session, type Handler, type Reply } from '@/test/fake-api'
@@ -109,14 +110,15 @@ describe('rates page', () => {
     expect(tile('Last refresh')).toHaveTextContent('No refresh has finished since Ledger started')
   })
 
-  it('loads more rates with the cursor and keeps the page read-only', async () => {
+  it('loads more rates by itself with the cursor and keeps the page read-only', async () => {
     const calls = installApi({
       ...signedIn(),
       'GET /api/v1/rates/status': ok(status()),
       'GET /api/v1/rates': (r) => ok(r.query.get('cursor') ? { items: [rate({ base: 'SEK', value: '0.09100' })], next_cursor: null } : { items: [rate()], next_cursor: 'abc' }),
     })
     renderApp('/rates')
-    await userEvent.click(await screen.findByRole('button', { name: 'Load more rates' }))
+    await screen.findByRole('table')
+    scrollToEnd()
     expect(await screen.findByText('SEK/EUR')).toBeInTheDocument()
     expect(calls.filter((c) => c.path === '/api/v1/rates').at(-1)!.query.get('cursor')).toBe('abc')
     expect(calls.every((c) => c.method === 'GET')).toBe(true)

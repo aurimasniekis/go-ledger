@@ -57,7 +57,8 @@ async function visit(page: Page, path: string, o: Over = {}) {
   await page.route('**/api/v1/me', (r) => r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', username: 'alice', display_name: 'Alice Example', password_changed_at: '2026-11-21T10:00:00Z', grants: o.grants ?? ADMIN, ...o.me })))
   await page.route('**/api/v1/grants', (r) => r.fulfill(body({ resources: RESOURCES, roles: ROLES })))
   await page.route('**/api/v1/users*', (r) => r.fulfill(list(o.users ?? USERS)))
-  await page.route('**/api/v1/tokens*', (r) => r.fulfill(body({ items: o.tokens ?? TOKENS, next_cursor: 'more' })))
+  // As the server: a further page does not repeat the first.
+  await page.route('**/api/v1/tokens*', (r) => r.fulfill(body(new URL(r.request().url()).searchParams.has('cursor') ? { items: [], next_cursor: null } : { items: o.tokens ?? TOKENS, next_cursor: 'more' })))
   await page.route('**/api/v1/auth/tokens*', (r) => r.fulfill(list(o.tokens ?? TOKENS.filter((t) => t.owner_id === 'u1'))))
   await page.route('**/api/v1/auth/sessions', (r) => r.fulfill(list(o.sessions ?? SESSIONS)))
   await page.route('**/api/v1/auth/two-factor', (r) => r.fulfill(body({ ...TWO_FACTOR, ...o.twoFactor })))

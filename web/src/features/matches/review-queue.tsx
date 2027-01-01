@@ -161,6 +161,8 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
   const inert = busy || rejecting || asked.some((a) => a.out)
   const selected = matches.find((m) => m.id === chosen) ?? first
   const n = matches.length
+  // A competitor that arrives with a later page must not push this card's buttons down: its chip then takes no room.
+  const [competed] = useState(n + elsewhere > 1)
   const toSay = formSays ? [] : asked.filter((a) => a.out || !a.read)
   // The matches of one "Reject both" are said together, above; anything else about the chosen one, under its actions.
   const together = toSay.filter((a) => a.group && toSay.some((b) => b !== a && b.group === a.group))
@@ -189,7 +191,7 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
               )}
             </p>
             {n + elsewhere > 1 && (
-              <span data-chip className="-my-0.5 inline-flex h-6 shrink-0 items-center gap-1 rounded-chip bg-status-stale-bg px-2 text-label font-semibold text-status-stale">
+              <span data-chip className={cn('inline-flex h-6 shrink-0 items-center gap-1 rounded-chip bg-status-stale-bg px-2 text-label font-semibold text-status-stale', competed ? '-my-0.5' : 'absolute -top-3 right-4')}>
                 <TriangleAlert aria-hidden className="size-3.5" />
                 {n + elsewhere} compete
               </span>

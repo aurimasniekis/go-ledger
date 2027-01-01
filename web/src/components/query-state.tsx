@@ -7,6 +7,12 @@ import { useSessionEnd } from '@/lib/session-end'
 import { formatInstantUtc } from '@/lib/format'
 import { isNetworkError } from '@/lib/connection'
 
+/** What a paged list adds to a query. */
+type NextPage = { isFetchingNextPage?: boolean; isFetchNextPageError?: boolean }
+
+/** A further page that failed leaves what is shown as current as it was: the end of the list says so (MoreRows). */
+const stale = (query: { isError: boolean } & NextPage) => query.isError && !query.isFetchNextPageError
+
 /**
  * Makes every state of a query visible: loading, failed with nothing to show (or disconnected), failed
  * but showing earlier data (stale), refreshing, and loaded with the time of the last successful fetch.
@@ -22,7 +28,7 @@ export function QueryState<T>({
   onRetry,
   held,
 }: {
-  query: Pick<UseQueryResult<T>, 'data' | 'error' | 'isError' | 'isPending' | 'isFetching' | 'dataUpdatedAt' | 'refetch'>
+  query: Pick<UseQueryResult<T>, 'data' | 'error' | 'isError' | 'isPending' | 'isFetching' | 'dataUpdatedAt' | 'refetch'> & NextPage
   label: string
   children: (data: T) => ReactNode
   /** 'none': the caller shows the "Updated …" stamp itself (UpdatedStamp, in a header row or a description line). A failed refresh still shows its StaleNotice here. */
@@ -58,7 +64,7 @@ export function QueryState<T>({
   }
   return (
     <div className="space-y-3">
-      {query.isError ? (
+      {stale(query) ? (
         <StaleNotice label={label} updatedAt={query.dataUpdatedAt} offline={isNetworkError(query.error)} onRetry={() => void query.refetch()} />
       ) : (
         stamp === 'line' && (
@@ -103,10 +109,11 @@ export function useUnread(query: Pick<UseQueryResult<unknown>, 'data' | 'isFetch
   return query.data === undefined && (query.isFetched || slow)
 }
 
-type Stamped = Pick<UseQueryResult<unknown>, 'data' | 'isError' | 'isFetching' | 'dataUpdatedAt'>
+type Stamped = Pick<UseQueryResult<unknown>, 'data' | 'isError' | 'isFetching' | 'dataUpdatedAt'> & NextPage
 
 function UpdatedText({ query, label, lower = false }: { query: Stamped; label: string; lower?: boolean }) {
-  if (query.isFetching) return <span>Refreshing {label}…</span>
+  // A further page is not a refresh: the end of the list says that itself, and this line is read out when it changes.
+  if (query.isFetching && !query.isFetchingNextPage) return <span>Refreshing {label}…</span>
   return (
     <span>
       {lower ? 'updated' : 'Updated'} <time dateTime={new Date(query.dataUpdatedAt).toISOString()}>{formatInstantUtc(query.dataUpdatedAt)}</time>
@@ -120,7 +127,7 @@ function UpdatedText({ query, label, lower = false }: { query: Stamped; label: s
  * loading or after a failed refresh: QueryState shows those states itself.
  */
 export function UpdatedStamp({ query, label, inline = false, className }: { query: Stamped; label: string; inline?: boolean; className?: string }) {
-  if (query.data === undefined || query.isError) return null
+  if (query.data === undefined || stale(query)) return null
   return (
     <span role="status" className={inline ? className : ['text-xs text-muted-foreground', className].filter(Boolean).join(' ')}>
       {inline && <span aria-hidden> · </span>}

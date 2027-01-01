@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { MoreRows } from '@/components/more-rows'
 import { Link } from '@tanstack/react-router'
 import { useMutationState, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, CircleCheck, CircleHelp, History, Landmark, Link2Off, LoaderCircle, OctagonX, Plus, Unplug, type LucideIcon } from 'lucide-react'
@@ -178,14 +179,7 @@ export function ConnectionsPage() {
               .map((b) => (
                 <ConnectionCard key={b.c.id} b={b} canWrite={canWrite} onAsk={askToDisconnect} />
               ))}
-            {list.hasNextPage && (
-              <div className="space-y-2">
-                {list.isFetchNextPageError && <FailedState title="More banks not loaded" error={list.error} />}
-                <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                  {list.isFetchingNextPage ? 'Loading…' : 'Load more banks'}
-                </Button>
-              </div>
-            )}
+            <MoreRows query={list} noun="banks" loaded={banks.length} />
             <NotConnected
               banks={banks.filter((b) => b.need === 'off')}
               canWrite={canWrite}

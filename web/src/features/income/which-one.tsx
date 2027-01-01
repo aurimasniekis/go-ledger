@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { MoreRows, sheetBox } from '@/components/more-rows'
 import { Info } from 'lucide-react'
 import { FormError } from '@/components/form-error'
 import { Amount, DateText } from '@/components/formatted'
@@ -75,7 +76,6 @@ function Form({ d, search, onClose }: { d: IncomeDay; search: boolean; onClose: 
   const asked: Candidate[] = d.questions.map((q) => ({ id: q.transaction_id, text: q.text ?? 'Bank payment', date: q.date, amount: q.amount, pending: q.pending, known: q.known_payer }))
   const linked = new Set(d.arrivals.filter((a) => a.state === 'confirmed').map((a) => a.transaction_id))
   const others: Candidate[] = wide ? (txs.data ?? []).filter((t) => t.amount.currency === d.amount.currency && !linked.has(t.id) && !asked.some((a) => a.id === t.id)).map((t) => ({ id: t.id, text: t.counterparty ?? t.description ?? 'Bank payment', date: t.date, amount: t.amount })) : []
-  const all = [...asked, ...others]
   const [chosen, setChosen] = useState<string[]>([])
   const [none, setNone] = useState(false)
   const m = useDayAnswer(onClose)
@@ -89,6 +89,25 @@ function Form({ d, search, onClose }: { d: IncomeDay; search: boolean; onClose: 
     if (none) return m.mutate({ day: d, refuse: asked.map((a) => a.id) })
     if (chosen.length > 0) m.mutate({ day: d, link: chosen })
   }
+  const row = (c: Candidate, i: number) => {
+    const on = chosen.includes(c.id)
+    return (
+      <label key={c.id} data-candidate={c.id} className={cn(ROW, on ? 'border-primary bg-secondary' : 'border-border hover:bg-muted/40', c.pending && 'cursor-not-allowed opacity-70')}>
+        <input type="checkbox" name={id} checked={on} disabled={c.pending || m.isPending} data-autofocus={i === 0 ? '' : undefined} onChange={() => toggle(c.id)} className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-none" />
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span className="text-sm font-semibold">{c.text}</span>
+            <Money amount={c.amount.amount} currency={c.amount.currency} />
+          </span>
+          <span className={cn('block text-xs', on ? 'text-secondary-foreground' : 'text-muted-foreground')}>
+            <DateText value={c.date} />
+            {c.pending && ' · not booked yet: it can be linked once the bank has booked it'}
+          </span>
+          <span className="mt-1 block text-xs font-medium">{why(c, d)}</span>
+        </span>
+      </label>
+    )
+  }
   return (
     <form
       noValidate
@@ -101,25 +120,8 @@ function Form({ d, search, onClose }: { d: IncomeDay; search: boolean; onClose: 
       <fieldset>
         <legend className="mb-2 text-small text-muted-foreground">Choose the bank payment, or both when it came in two parts.</legend>
         <div className="grid grid-cols-1 gap-2">
-          {all.map((c, i) => {
-            const on = chosen.includes(c.id)
-            return (
-              <label key={c.id} data-candidate={c.id} className={cn(ROW, on ? 'border-primary bg-secondary' : 'border-border hover:bg-muted/40', c.pending && 'cursor-not-allowed opacity-70')}>
-                <input type="checkbox" name={id} checked={on} disabled={c.pending || m.isPending} data-autofocus={i === 0 ? '' : undefined} onChange={() => toggle(c.id)} className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-none" />
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                  <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <span className="text-sm font-semibold">{c.text}</span>
-                    <Money amount={c.amount.amount} currency={c.amount.currency} />
-                  </span>
-                  <span className={cn('block text-xs', on ? 'text-secondary-foreground' : 'text-muted-foreground')}>
-                    <DateText value={c.date} />
-                    {c.pending && ' · not booked yet: it can be linked once the bank has booked it'}
-                  </span>
-                  <span className="mt-1 block text-xs font-medium">{why(c, d)}</span>
-                </span>
-              </label>
-            )
-          })}
+          {asked.map(row)}
+          {/* Before the payments that are looked for: rows that arrive must not move it. */}
           {asked.length > 0 && (
             <label className={cn(ROW, none ? 'border-primary bg-secondary' : 'border-border hover:bg-muted/40')}>
               <input
@@ -135,6 +137,7 @@ function Form({ d, search, onClose }: { d: IncomeDay; search: boolean; onClose: 
               <span className="text-sm font-semibold">{asked.length > 1 ? 'None of these, it has not come yet' : 'Not this one, it has not come yet'}</span>
             </label>
           )}
+          {others.map((c, i) => row(c, asked.length + i))}
         </div>
       </fieldset>
       {wide && canList && txs.isPending && <LoadingState label="incoming payments" className="mt-3" />}
@@ -149,11 +152,7 @@ function Form({ d, search, onClose }: { d: IncomeDay; search: boolean; onClose: 
           No other booked payment came in {d.account ? 'on ' + d.account.name + ' ' : ''}around <DateText value={d.expected_date} />.
         </p>
       )}
-      {wide && txs.hasNextPage && (
-        <Button type="button" variant="outline" size="sm" className="mt-3" disabled={txs.isFetchingNextPage} onClick={() => void txs.fetchNextPage()}>
-          Show more payments
-        </Button>
-      )}
+      {wide && txs.data && <MoreRows query={txs} noun="payments" loaded={txs.data.length} root={sheetBox} className="mt-3" />}
       {!wide && canList && (
         <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => setWide(true)}>
           Look for another payment
