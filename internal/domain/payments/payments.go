@@ -107,6 +107,12 @@ type Evidence struct {
 	// D8, ADR-0082), when its bank evidence was purged; the match keeps an
 	// evidence snapshot and counts as before. Zero otherwise.
 	PurgedAt time.Time
+	// Pending is, for a bank match, true while its transaction is still pending
+	// at the bank (ADR-0128): a person confirmed it, the bank has not booked it.
+	// PurgedPending says instead that the bank data was purged while it was
+	// pending: nothing will book it any more.
+	Pending       bool
+	PurgedPending bool
 	// Bank is, for a bank match, what the bank reported about the matched
 	// transaction (ADR-0096): bank facts, kept apart from the match's
 	// allocated Amount, which is a decision. Nil for a manual payment, and
@@ -130,6 +136,22 @@ type BankFacts struct {
 	// DescriptionKnown is then false.
 	Description      string
 	DescriptionKnown bool
+}
+
+// PendingPayment is a confirmed payment that is still pending at the bank
+// (ADR-0128): the account it will leave, and what tells whether a balance of
+// that account has it already.
+type PendingPayment struct {
+	MatchID       string
+	OccurrenceID  string
+	AccountID     string
+	TransactionID string
+	// Amount is the confirmed allocation: what the payment took off what was
+	// still due.
+	Amount money.Money
+	// Date is the transaction's date, ImportedAt when Ledger first stored it.
+	Date       calendar.Date
+	ImportedAt time.Time
 }
 
 // OverrideStatus is what a manual status override says.
@@ -237,6 +259,13 @@ type State struct {
 	// EvidencePurgedAt the latest such purge; zero otherwise.
 	PurgedEvidenceCount int
 	EvidencePurgedAt    time.Time
+	// Pending is the part of Paid, in the occurrence's currency, whose bank
+	// transactions are still pending at the bank (ADR-0128), and
+	// PendingEvidenceCount how many bank matches those are, in any currency.
+	// PurgedPendingCount is how many had their bank data purged while pending.
+	Pending              money.Money
+	PendingEvidenceCount int
+	PurgedPendingCount   int
 	// GraceUntil is the end of a documented grace period of an overdue
 	// occurrence; WithinGrace is true while today is not after it. The
 	// occurrence is overdue either way.
@@ -259,6 +288,7 @@ type State struct {
 func Derive(ctx context.Context, o occurrences.Occurrence, f Facts, today calendar.Date, grace GraceFunc) State {
 	cur := o.Amount.Currency()
 	paid, _ := money.Zero(cur, o.Amount.Amount().Scale())
+	pending := paid
 	var other []money.Currency
 	for _, e := range f.Evidence {
 		if e.Amount.Currency() != cur {
@@ -268,6 +298,9 @@ func Derive(ctx context.Context, o occurrences.Occurrence, f Facts, today calend
 			continue
 		}
 		paid, _ = paid.Add(e.Amount) // same currency: cannot fail
+		if e.Pending {
+			pending, _ = pending.Add(e.Amount)
+		}
 	}
 	slices.SortFunc(other, func(a, b money.Currency) int { return strings.Compare(a.Code(), b.Code()) })
 	timing := TimingOf(o.DueDate, today)
@@ -275,13 +308,19 @@ func Derive(ctx context.Context, o occurrences.Occurrence, f Facts, today calend
 		timing = StatusNotRecorded
 	}
 	zero, _ := money.Zero(cur, o.Amount.Amount().Scale())
-	st := State{Paid: paid, Overpaid: zero, Shortfall: zero, Unconverted: other, EvidenceCount: len(f.Evidence), Override: f.Override}
+	st := State{Paid: paid, Pending: pending, Overpaid: zero, Shortfall: zero, Unconverted: other, EvidenceCount: len(f.Evidence), Override: f.Override}
 	for _, e := range f.Evidence {
 		switch e.Kind {
 		case EvidenceManual:
 			st.ManualEvidenceCount++
 		case EvidenceBankTransaction:
 			st.BankEvidenceCount++
+			if e.Pending {
+				st.PendingEvidenceCount++
+			}
+			if e.PurgedPending {
+				st.PurgedPendingCount++
+			}
 			if !e.PurgedAt.IsZero() {
 				st.PurgedEvidenceCount++
 				if e.PurgedAt.After(st.EvidencePurgedAt) {
@@ -542,6 +581,9 @@ type Store interface {
 	// Facts returns the facts of each listed occurrence (missing ones map to
 	// empty facts).
 	Facts(ctx context.Context, occurrenceIDs []string) (map[string]Facts, error)
+	// PendingPayments returns every confirmed payment whose bank transaction is
+	// still pending (ADR-0128), whatever its occurrence, by match ID.
+	PendingPayments(ctx context.Context) ([]PendingPayment, error)
 	// Manual lists an occurrence's manual payments, oldest first, or
 	// returns resource.ErrNotFound for an unknown occurrence.
 	Manual(ctx context.Context, occurrenceID string) ([]ManualPayment, error)

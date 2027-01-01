@@ -29,8 +29,8 @@ import (
 
 // EvidenceSources are the queries that list payment evidence, one per
 // evidence table. Each yields the columns occurrence_id, kind, id, amount,
-// currency, evidence_date and evidence_purged_at, in that order and with
-// those names. Task X1
+// currency, evidence_date, evidence_purged_at and evidence_pending, in that
+// order and with those names. Task X1
 // adds its confirmed bank-transaction allocations here (one row per
 // transaction and occurrence, with the allocated amount, so one transaction
 // can pay several occurrences and an occurrence can be paid in parts,
@@ -47,24 +47,27 @@ var EvidenceSources = []string{
 	// the two counts at any time, and the person's record is never lost from
 	// the occurrence's evidence because of the bank.
 	"SELECT occurrence_id AS occurrence_id, '" + string(payments.EvidenceManual) + "' AS kind, id AS id, amount AS amount, currency AS currency, paid_on AS evidence_date," +
-		" NULL AS evidence_purged_at FROM manual_payments WHERE deleted_at IS NULL" +
+		" NULL AS evidence_purged_at, 0 AS evidence_pending FROM manual_payments WHERE deleted_at IS NULL" +
 		" AND NOT EXISTS (SELECT 1 FROM manual_payment_replacements r JOIN payment_matches m ON m.id = r.match_id" +
 		" WHERE r.manual_payment_id = manual_payments.id AND r.restored_at IS NULL AND NOT (m.state = 'confirmed' AND NOT " + matchCounts + "))",
-	// Confirmed payment matches (X1, ADR-0035) on a countable transaction:
-	// booked, still reported and not superseded (ADR-0020 point 7). A match
+	// Confirmed payment matches (X1, ADR-0035) on a transaction that is still
+	// reported and not superseded: booked (ADR-0020 point 7), or pending when a
+	// person confirmed it (ADR-0128). A match
 	// whose transaction was purged (ADR-0082) counts as its evidence snapshot
 	// says, dated by the snapshot's booking date.
 	"SELECT m.occurrence_id AS occurrence_id, '" + string(payments.EvidenceBankTransaction) + "' AS kind, m.id AS id, m.amount AS amount, m.currency AS currency," +
 		" CASE WHEN m.transaction_id IS NULL THEN m.evidence_booking_date ELSE coalesce(t.booking_date, t.value_date, t.transaction_date) END AS evidence_date," +
-		" m.evidence_purged_at AS evidence_purged_at FROM payment_matches m LEFT JOIN bank_transactions t ON t.id = m.transaction_id" +
+		" m.evidence_purged_at AS evidence_purged_at, CASE WHEN m.transaction_id IS NULL THEN coalesce(m.evidence_pending, 0) ELSE t.booking_status = 'pending' END AS evidence_pending" +
+		" FROM payment_matches m LEFT JOIN bank_transactions t ON t.id = m.transaction_id" +
 		" WHERE m.state = 'confirmed' AND " + matchCounts,
 }
 
 // matchCounts is the SQL condition, on payment_matches aliased m, under which
-// the match's bank evidence counts: its transaction is countable or, when the
-// transaction was purged (ADR-0082), the snapshot recorded that it was.
+// the match's bank evidence counts: its transaction is countable or pending or,
+// when the transaction was purged (ADR-0082), the snapshot recorded that it
+// counted.
 var matchCounts = "(CASE WHEN m.transaction_id IS NULL THEN m.evidence_counted = 1" +
-	" ELSE EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = m.transaction_id AND " + countableTransaction + ") END)"
+	" ELSE EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = m.transaction_id AND (" + countableTransaction + " OR " + bankfacts.PendingSQL("t") + ")) END)"
 
 // countableTransaction is the SQL condition, on bank_transactions aliased t,
 // under which a confirmed match's transaction counts as payment evidence:
@@ -178,7 +181,7 @@ func factsTx(ctx context.Context, tx *sql.Tx, zone calendar.Zone, ids []string) 
 }
 
 func evidenceTx(ctx context.Context, tx *sql.Tx, chunk []string, args []any, out map[string]payments.Facts) error {
-	rows, err := tx.QueryContext(ctx, "SELECT occurrence_id, kind, id, amount, currency, evidence_date, evidence_purged_at FROM ("+
+	rows, err := tx.QueryContext(ctx, "SELECT occurrence_id, kind, id, amount, currency, evidence_date, evidence_purged_at, evidence_pending FROM ("+
 		strings.Join(EvidenceSources, " UNION ALL ")+") WHERE occurrence_id IN ("+placeholders(len(chunk))+") ORDER BY evidence_date, id", args...)
 	if err != nil {
 		return err
@@ -191,7 +194,8 @@ func evidenceTx(ctx context.Context, tx *sql.Tx, chunk []string, args []any, out
 		var currency sqlvalue.Currency
 		var date sqlvalue.Date
 		var purged sql.Null[store.Timestamp]
-		if err := rows.Scan(&e.OccurrenceID, &kind, &e.ID, &amount, &currency, &date, &purged); err != nil {
+		var pending bool
+		if err := rows.Scan(&e.OccurrenceID, &kind, &e.ID, &amount, &currency, &date, &purged, &pending); err != nil {
 			return err
 		}
 		m, err := sqlvalue.Money(amount, currency)
@@ -199,6 +203,7 @@ func evidenceTx(ctx context.Context, tx *sql.Tx, chunk []string, args []any, out
 			return err
 		}
 		e.Kind, e.Amount, e.Date, e.PurgedAt = payments.EvidenceKind(kind), m, date.Date, purged.V.Time
+		e.Pending, e.PurgedPending = pending && !purged.Valid, pending && purged.Valid
 		f := out[e.OccurrenceID]
 		f.Evidence = append(f.Evidence, e)
 		out[e.OccurrenceID] = f
@@ -349,6 +354,37 @@ func (s *Store) Facts(ctx context.Context, ids []string) (map[string]payments.Fa
 		var err error
 		out, err = factsTx(ctx, tx, s.zone.In(ctx), ids)
 		return err
+	})
+	return out, err
+}
+
+// PendingPayments returns the confirmed payments that are still pending at the
+// bank, by match ID.
+func (s *Store) PendingPayments(ctx context.Context) ([]payments.PendingPayment, error) {
+	var out []payments.PendingPayment
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT m.id, m.occurrence_id, t.account_id, t.id, m.amount, m.currency, coalesce(t.booking_date, t.value_date, t.transaction_date), t.imported_at"+
+			" FROM payment_matches m JOIN bank_transactions t ON t.id = m.transaction_id WHERE m.state = 'confirmed' AND m.bank_state = 'pending' AND "+bankfacts.PendingSQL("t")+" ORDER BY m.id")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var p payments.PendingPayment
+			var amount sqlvalue.Amount
+			var currency sqlvalue.Currency
+			var date sqlvalue.Date
+			var imported store.Timestamp
+			if err := rows.Scan(&p.MatchID, &p.OccurrenceID, &p.AccountID, &p.TransactionID, &amount, &currency, &date, &imported); err != nil {
+				return err
+			}
+			if p.Amount, err = sqlvalue.Money(amount, currency); err != nil {
+				return err
+			}
+			p.Date, p.ImportedAt = date.Date, imported.Time
+			out = append(out, p)
+		}
+		return rows.Err()
 	})
 	return out, err
 }

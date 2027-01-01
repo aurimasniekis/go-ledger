@@ -317,8 +317,11 @@ func (s *Store) ImportTransactionWindow(ctx context.Context, id banking.AccountI
 				return err
 			}
 		}
-		superseded, err := linkSupersededByWindow(ctx, tx, id, w, list)
+		linked, err := linkSupersededByWindow(ctx, tx, id, w, list)
 		if err != nil {
+			return err
+		}
+		if err := s.settlePendingTx(ctx, tx, id, linked, seenAt); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO bank_account_sync (account_id, last_attempt_at, transactions_through) VALUES (?, ?, ?) ON CONFLICT (account_id) DO UPDATE SET transactions_through = CASE WHEN bank_account_sync.transactions_through IS NULL OR bank_account_sync.transactions_through < excluded.transactions_through THEN excluded.transactions_through ELSE bank_account_sync.transactions_through END",
@@ -326,7 +329,7 @@ func (s *Store) ImportTransactionWindow(ctx context.Context, id banking.AccountI
 		if err != nil {
 			return fmt.Errorf("bankfacts: advance transactions cursor %s: %w", id, err)
 		}
-		out = banking.WindowResult{Upserts: ups, NoLongerReported: len(marked), Superseded: superseded}
+		out = banking.WindowResult{Upserts: ups, NoLongerReported: len(marked), Superseded: len(linked)}
 		return nil
 	})
 	if err != nil {
@@ -345,9 +348,9 @@ type markedRow struct {
 // reported and not yet linked to the booked transaction of the window that
 // carries its entry reference. That covers a pending row marked by this very
 // window, one marked by an earlier refresh (a hold that vanished before its
-// booking appeared) and one dated in another chunk. It returns how many were
+// booking appeared) and one dated in another chunk. It returns those it
 // linked.
-func linkSupersededByWindow(ctx context.Context, tx *sql.Tx, id banking.AccountID, w banking.TransactionWindow, seen string) (int, error) {
+func linkSupersededByWindow(ctx context.Context, tx *sql.Tx, id banking.AccountID, w banking.TransactionWindow, seen string) ([]banking.TransactionID, error) {
 	var refs []string
 	for _, k := range w.Transactions {
 		if k.Status == banking.StatusBooked && k.EntryReference != "" && !slices.Contains(refs, k.EntryReference) {
@@ -355,15 +358,15 @@ func linkSupersededByWindow(ctx context.Context, tx *sql.Tx, id banking.AccountI
 		}
 	}
 	if len(refs) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	list, err := idList(refs)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT id, entry_reference FROM bank_transactions WHERE account_id = ? AND booking_status = 'pending' AND no_longer_reported_at IS NOT NULL AND superseded_by IS NULL AND entry_reference IN (SELECT value FROM json_each(?))", id, list)
 	if err != nil {
-		return 0, fmt.Errorf("bankfacts: find unlinked pending transactions: %w", err)
+		return nil, fmt.Errorf("bankfacts: find unlinked pending transactions: %w", err)
 	}
 	type cand struct {
 		id  banking.TransactionID
@@ -374,31 +377,31 @@ func linkSupersededByWindow(ctx context.Context, tx *sql.Tx, id banking.AccountI
 		var c cand
 		if err := rows.Scan(&c.id, &c.ref); err != nil {
 			_ = rows.Close()
-			return 0, fmt.Errorf("bankfacts: find unlinked pending transactions: %w", err)
+			return nil, fmt.Errorf("bankfacts: find unlinked pending transactions: %w", err)
 		}
 		cands = append(cands, c)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return 0, fmt.Errorf("bankfacts: find unlinked pending transactions: %w", err)
+		return nil, fmt.Errorf("bankfacts: find unlinked pending transactions: %w", err)
 	}
 	perRef := map[string]int{}
 	for _, c := range cands {
 		perRef[c.ref]++
 	}
-	n := 0
+	var out []banking.TransactionID
 	for _, c := range cands {
 		if perRef[c.ref] != 1 {
 			continue // several holds share the reference: linking would be a guess
 		}
 		ok, err := linkSuperseded(ctx, tx, id, c.id, c.ref, seen)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		if ok {
-			n++
+			out = append(out, c.id)
 		}
 	}
-	return n, nil
+	return out, nil
 }
 
 // markUnreported marks the account's reported transactions dated inside the

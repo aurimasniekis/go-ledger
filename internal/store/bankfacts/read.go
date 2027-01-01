@@ -52,6 +52,13 @@ func CountableSQL(alias string) string {
 	return alias + ".booking_status = 'booked' AND " + alias + ".no_longer_reported_at IS NULL AND " + alias + ".superseded_by IS NULL"
 }
 
+// PendingSQL is the pending rule (ADR-0128, [matches.Transaction.Pending]) as an SQL condition on the
+// bank_transactions table named alias: pending at the bank, still reported and not superseded. A match
+// a person confirmed on such a transaction is payment evidence; it is never money moved (CountableSQL).
+func PendingSQL(alias string) string {
+	return alias + ".booking_status = 'pending' AND " + alias + ".no_longer_reported_at IS NULL AND " + alias + ".superseded_by IS NULL"
+}
+
 // countableWhere is CountableSQL over bank_transactions.
 var countableWhere = CountableSQL("bank_transactions")
 

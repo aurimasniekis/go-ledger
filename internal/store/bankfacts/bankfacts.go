@@ -738,8 +738,10 @@ func (s *Store) UpsertTransactions(ctx context.Context, id banking.AccountID, tx
 		if err != nil {
 			return err
 		}
-		out, err = s.upsertTransactionsTx(ctx, tx, id, provider, txs, seenAt)
-		return err
+		if out, err = s.upsertTransactionsTx(ctx, tx, id, provider, txs, seenAt); err != nil {
+			return err
+		}
+		return s.settlePendingTx(ctx, tx, id, nil, seenAt)
 	})
 	if err != nil {
 		return nil, err

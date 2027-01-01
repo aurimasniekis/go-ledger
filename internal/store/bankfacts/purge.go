@@ -41,8 +41,12 @@ var (
 	// the snapshot records it so the match counts exactly as before.
 	countableT = CountableSQL("t")
 
+	// A confirmed match also counts while its transaction is pending: a person
+	// confirmed it (ADR-0128).
+	evidenceT = "(" + countableT + " OR (m.state = 'confirmed' AND " + PendingSQL("t") + "))"
+
 	// Kept confirmed matches that are payment evidence now.
-	paidEvidenceMatch = keptMatch + " AND m.state = 'confirmed' AND EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = m.transaction_id AND " + countableT + ")"
+	paidEvidenceMatch = keptMatch + " AND m.state = 'confirmed' AND EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = m.transaction_id AND " + evidenceT + ")"
 
 	// Categories and labels on a purged transaction or account.
 	onPurgedObject = "(transaction_id IN (" + purgeTransactions + ") OR account_id IN (" + purgeAccounts + "))"
@@ -312,7 +316,8 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 		if err := run([]purgeStep{
 			{"evidence snapshots", "UPDATE payment_matches AS m SET transaction_id = NULL, evidence_purged_at = ?2, evidence_amount = t.source_amount," +
 				" evidence_currency = t.source_currency, evidence_booking_date = coalesce(t.booking_date, t.value_date, t.transaction_date)," +
-				" evidence_provider = t.provider, evidence_counted = CASE WHEN " + countableT + " THEN 1 ELSE 0 END, version = m.version + 1, updated_at = ?2" +
+				" evidence_provider = t.provider, evidence_counted = CASE WHEN " + evidenceT + " THEN 1 ELSE 0 END," +
+				" evidence_pending = CASE WHEN m.state = 'confirmed' AND " + PendingSQL("t") + " THEN 1 ELSE 0 END, bank_state = NULL, version = m.version + 1, updated_at = ?2" +
 				" FROM bank_transactions t WHERE t.id = m.transaction_id AND t.account_id IN (" + purgeAccounts + ")", []any{id, at}, p.Snapshots.Total(), false},
 			{"days of income links", "UPDATE expected_income_days SET version = version + 1, updated_at = ?2 WHERE id IN (SELECT a.day_id FROM expected_income_arrivals a WHERE a.transaction_id IN (" + purgeTransactions + "))", []any{id, at}, -1, false},
 			{"income links", "DELETE FROM expected_income_arrivals AS a WHERE a.transaction_id IN (" + purgeTransactions + ") AND NOT (" + arrivedIncome + ")", []any{id}, p.Removed.IncomeLinks, false},

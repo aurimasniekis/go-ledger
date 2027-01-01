@@ -45,15 +45,18 @@ func toOutlookRate(r *fx.Rate) *outlookRateJSON {
 }
 
 type outlookLineJSON struct {
-	Currency                money.Currency            `json:"currency"`
-	StillDue                money.Money               `json:"still_due"`
-	Overdue                 money.Money               `json:"overdue"`
-	Upcoming                money.Money               `json:"upcoming"`
-	PlannedOutflows         outlookPlannedJSON        `json:"planned_outflows"`
-	OverdueCount            int                       `json:"overdue_count"`
-	UnconvertedEvidence     int                       `json:"unconverted_evidence_count"`
-	Balance                 *money.Money              `json:"balance"`
-	BalanceLessStillDue     *money.Money              `json:"balance_less_still_due"`
+	Currency            money.Currency     `json:"currency"`
+	StillDue            money.Money        `json:"still_due"`
+	Overdue             money.Money        `json:"overdue"`
+	Upcoming            money.Money        `json:"upcoming"`
+	PlannedOutflows     outlookPlannedJSON `json:"planned_outflows"`
+	OverdueCount        int                `json:"overdue_count"`
+	UnconvertedEvidence int                `json:"unconverted_evidence_count"`
+	Balance             *money.Money       `json:"balance"`
+	BalanceLessStillDue *money.Money       `json:"balance_less_still_due"`
+	// PendingPayments are the confirmed payments pending at the bank that
+	// Balance does not have yet (ADR-0128).
+	PendingPayments         *outlookPaymentsAfterJSON `json:"pending_payments"`
 	AccountCount            int                       `json:"account_count"`
 	StaleAccountCount       int                       `json:"stale_account_count"`
 	OldestBalanceObtainedAt *time.Time                `json:"oldest_balance_obtained_at"`
@@ -164,6 +167,7 @@ type outlookConvertedJSON struct {
 	PlannedTotal         money.Money           `json:"planned_total"`
 	Balance              *money.Money          `json:"balance"`
 	BalanceLessStillDue  *money.Money          `json:"balance_less_still_due"`
+	PendingPayments      *money.Money          `json:"pending_payments"`
 	BalanceAccounts      int                   `json:"balance_account_count"`
 	StaleBalanceAccounts int                   `json:"stale_balance_account_count"`
 	Included             []outlookIncludedJSON `json:"included"`
@@ -267,6 +271,9 @@ func toOutlookJSON(o outlook.Outlook, balancesAllowed, balancesAvailable bool, n
 			d := l.BalanceAsOf
 			out.Currencies[i].BalanceAsOf = &d
 		}
+		if p := l.PendingPayments; p != nil {
+			out.Currencies[i].PendingPayments = &outlookPaymentsAfterJSON{Count: p.Count, Amount: p.Amount}
+		}
 		if p := l.PaymentsAfterBalance; p != nil {
 			out.Currencies[i].PaymentsAfterBalance = &outlookPaymentsAfterJSON{Count: p.Count, Amount: p.Amount}
 		}
@@ -307,7 +314,7 @@ func toOutlookJSON(o outlook.Outlook, balancesAllowed, balancesAvailable bool, n
 	}
 	if c := o.Converted; c != nil {
 		cj := &outlookConvertedJSON{Currency: c.Currency, Complete: c.Complete(), StillDue: c.StillDue, Overdue: c.Overdue, PlannedTotal: c.PlannedTotal, Balance: c.Balance,
-			BalanceLessStillDue: c.BalanceLessStillDue, BalanceAccounts: c.BalanceAccounts, StaleBalanceAccounts: c.StaleBalanceAccounts, Included: make([]outlookIncludedJSON, len(c.Included)), Excluded: make([]outlookExcludedJSON, len(c.Excluded))}
+			BalanceLessStillDue: c.BalanceLessStillDue, PendingPayments: c.PendingPayments, BalanceAccounts: c.BalanceAccounts, StaleBalanceAccounts: c.StaleBalanceAccounts, Included: make([]outlookIncludedJSON, len(c.Included)), Excluded: make([]outlookExcludedJSON, len(c.Excluded))}
 		for i, u := range c.Included {
 			ij := outlookIncludedJSON{Currency: u.Currency, Rate: toOutlookRate(u.Rate), FromCache: u.FromCache, RefreshFailed: u.RefreshFailed}
 			if u.Rate != nil {

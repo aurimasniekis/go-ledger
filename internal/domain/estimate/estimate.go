@@ -156,13 +156,16 @@ type Start struct {
 	BookedOut money.Money
 	// Recorded are the payments recorded by hand after From.
 	Recorded money.Money
+	// Pending are the confirmed payments still pending at the bank that the
+	// balances do not have yet (ADR-0128). Once booked they are in BookedOut.
+	Pending money.Money
 	// Stale is set when a counted account's data is not fresh.
 	Stale bool
 }
 
 // Amount is the figure the estimate starts from.
 func (s Start) Amount() money.Money {
-	return sub(sub(add(s.Balance, s.BookedIn), s.BookedOut), s.Recorded)
+	return sub(sub(sub(add(s.Balance, s.BookedIn), s.BookedOut), s.Recorded), s.Pending)
 }
 
 // Point is the end of a day.

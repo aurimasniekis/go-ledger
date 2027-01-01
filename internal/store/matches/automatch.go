@@ -20,7 +20,8 @@ var _ automatch.Store = (*Store)(nil)
 // does), then reads in one read transaction the transactions the engine may
 // match (outgoing, booked or pending, still reported, not superseded), the
 // open occurrences (not cancelled, of a commitment that is not deleted, with
-// no payment evidence and no confirmed match) and every match with whether a
+// no payment evidence and no confirmed match other than one whose payment the
+// bank dropped, ADR-0128) and every match with whether a
 // person ever touched it.
 func (s *Store) Snapshot(ctx context.Context, through calendar.YearMonth) (automatch.Snapshot, error) {
 	occ := occstore.New(s.db, occstore.Options{Now: s.now, NewID: s.newID})
@@ -78,7 +79,7 @@ func (s *Store) snapshotOccurrences(ctx context.Context, tx *sql.Tx) ([]automatc
 		" FROM commitment_occurrences o JOIN commitments c ON c.id = o.commitment_id"+
 		" LEFT JOIN deferral_plans dp ON dp.occurrence_id = o.id AND dp.undone_at IS NULL"+
 		" WHERE o.cancelled_at IS NULL AND c.deleted_at IS NULL"+
-		" AND NOT EXISTS (SELECT 1 FROM payment_matches m WHERE m.occurrence_id = o.id AND m.state = 'confirmed')"+
+		" AND NOT EXISTS (SELECT 1 FROM payment_matches m WHERE m.occurrence_id = o.id AND m.state = 'confirmed' AND m.bank_state IS NOT 'dropped')"+
 		" ORDER BY o.due_date, o.id")
 	if err != nil {
 		return nil, err

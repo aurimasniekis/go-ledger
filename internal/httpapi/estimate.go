@@ -134,6 +134,7 @@ type estimateStandingJSON struct {
 	BookedIn         money.Money        `json:"booked_in"`
 	BookedOut        money.Money        `json:"booked_out"`
 	RecordedPayments money.Money        `json:"recorded_payments"`
+	PendingPayments  money.Money        `json:"pending_payments"`
 	Start            money.Money        `json:"start"`
 	End              *estimatePointJSON `json:"end"`
 	Lowest           *estimatePointJSON `json:"lowest"`
@@ -303,7 +304,7 @@ func toEstimateJSON(e estimate.Estimate) estimateJSON {
 			Stretches: make([]estimateStretchJSON, len(l.Stretches)), Incomes: make([]estimateIncomeJSON, len(l.Incomes)),
 			PlannedLater: estimateLaterJSON{Total: l.LaterTotal, Items: toEstimatePayments(l.Later, e.AsOf)}, Accounts: estimateAccounts(e.Accounts, l.Currency)}
 		if s := l.Start; s != nil {
-			c.Standing = &estimateStandingJSON{Balance: s.Balance, BalanceFrom: s.From, BalanceTo: s.To, BookedIn: s.BookedIn, BookedOut: s.BookedOut, RecordedPayments: s.Recorded,
+			c.Standing = &estimateStandingJSON{Balance: s.Balance, BalanceFrom: s.From, BalanceTo: s.To, BookedIn: s.BookedIn, BookedOut: s.BookedOut, RecordedPayments: s.Recorded, PendingPayments: s.Pending,
 				Start: s.Amount(), End: toPoint(l.End), Lowest: toPoint(l.Lowest), PaymentsFirst: toPoint(l.PaymentsFirst), Stale: s.Stale}
 		}
 		for i, d := range l.Days {
@@ -492,6 +493,8 @@ type outlookItemPaymentJSON struct {
 	State string                `json:"state"`
 	Kind  payments.EvidenceKind `json:"kind"`
 	ID    string                `json:"id"`
+	// Pending is true while the bank has not booked the payment.
+	Pending bool `json:"pending"`
 	outlookPaymentJSON
 	Text *string `json:"text"`
 }
@@ -559,14 +562,14 @@ func (v itemsView) item(it outlook.Item, today calendar.Date) outlookItemJSON {
 		out.PlannedDate, out.PlanMissed = &d, it.Deferral.Missed(it.State, today)
 	}
 	for _, e := range it.Evidence {
-		p := outlookItemPaymentJSON{State: "linked", Kind: e.Kind, ID: e.ID, outlookPaymentJSON: v.payment(e)}
+		p := outlookItemPaymentJSON{State: "linked", Kind: e.Kind, ID: e.ID, Pending: e.Pending, outlookPaymentJSON: v.payment(e)}
 		if e.Bank != nil {
 			p.Text = v.see.text(e.Bank.Description)
 		}
 		out.Payments = append(out.Payments, p)
 	}
 	for _, m := range v.suggested[o.ID] {
-		out.Payments = append(out.Payments, outlookItemPaymentJSON{State: "suggested", Kind: payments.EvidenceBankTransaction, ID: m.ID, Text: v.see.text(m.Transaction.Description),
+		out.Payments = append(out.Payments, outlookItemPaymentJSON{State: "suggested", Kind: payments.EvidenceBankTransaction, ID: m.ID, Pending: m.Transaction.Pending(), Text: v.see.text(m.Transaction.Description),
 			outlookPaymentJSON: outlookPaymentJSON{Date: m.Transaction.Date, Amount: m.Amount, Account: v.see.account(v.accounts, m.Transaction.AccountID)}})
 	}
 	slices.SortStableFunc(out.Payments, func(a, b outlookItemPaymentJSON) int { return a.Date.Compare(b.Date) })

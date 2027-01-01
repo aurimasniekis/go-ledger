@@ -1,7 +1,7 @@
 # ADR-0128: A person can confirm a payment that is still pending at the bank
 
-Status: Accepted in substance (operator, 2027-01-01, C-PENDING-1 to 3); the points marked *reading* are this ADR's.
-Amends decision D8 for people, [ADR-0035](0035-payment-matches-and-corrections.md) points 2, 3, 6 and 7,
+Status: Accepted (operator, 2027-01-01, C-PENDING-1 to 3; control, same day, C-PENDING-4 to 6). Amends decision D8 for
+people, D33 for point 5, [ADR-0035](0035-payment-matches-and-corrections.md) points 2, 3, 6 and 7,
 [ADR-0020](0020-bank-import-engine.md) point 13, [ADR-0044](0044-outlook.md) and
 [ADR-0127](0127-estimate-and-outlook-from-salary-to-salary.md).
 
@@ -41,7 +41,7 @@ commitment stayed due or overdue although the person had paid it. The operator d
    | reports it again | counts again; `returned`, or `booked` | paid |
 
    Each is a history entry and an audit entry by the system, and raises the match's and the occurrence's version.
-   - **A changed amount keeps the match counting** *(reading)*. The booked money has left the account; if the occurrence were
+   - **A changed amount keeps the match counting** (C-PENDING-4). The booked money has left the account; if the occurrence were
      due again meanwhile, the same payment would be taken off twice. The allocation stays as the person set it and is
      lowered only when the booked row cannot hold it; the rest is then outstanding. Several allocations are filled in the
      order of their due dates.
@@ -52,10 +52,15 @@ commitment stayed due or overdue although the person had paid it. The operator d
      `dropped` and the booked row is a new payment. See point 5.
 5. **What the person does then.**
    - *Amount changed*: confirm again (accepts it as booked), correct the allocation, or unmatch.
-   - *Dropped*: unmatch, or confirm the payment that took its place. The engine may suggest one for such an occurrence, but
-     never confirms it. When a person confirms another payment and it would overpay only because of the dropped one, the
-     dropped match is unmatched in the same write, as that person. A dropped match that replaces a manual record is left
-     alone: ADR-0049 X5e applies.
+   - *Dropped*: unmatch, or confirm the payment that took its place. When a person confirms another payment and it would
+     overpay only because of the dropped one, the dropped match is unmatched in the same write, as that person.
+   - *Dropped, and the booked payment is certain* (C-PENDING-6): a dropped match does not close its occurrence to the
+     matching engine. A **booked** transaction that passes every ordinary safeguard (exact amount or tolerance, date, one
+     candidate on each side) is confirmed as usual, and the dropped match is unmatched by the system in the same write. This is
+     the one confirmation by a person that automation may close. When it is not certain the booked one is suggested, and the
+     match in needs review names it (`suggested_instead`).
+   - A dropped match that replaces a manual record is left alone: the record counts again, and ADR-0049 X5e applies.
+   - Undoing such a confirmation does not bring the dropped match back: the occurrence is due again, as it was.
 6. **Undo and corrections.** Unconfirm works as for a booked one while the bank has not acted; what the bank did is a later
    change, so it closes the window and unmatch remains. Correct works while it is pending. A replaced manual record counts
    again while the match is dropped (ADR-0049 point A) and stays replaced when the match moves. Two candidates behave as two
@@ -85,7 +90,7 @@ commitment stayed due or overdue although the person had paid it. The operator d
    | Contracts | in paid so far; `paid_pending` says how much |
    | Spending, budgets, cash flow, expected income, merchants, Money in and out | unchanged: they add up booked transactions only |
    | Matching engine, sorting, proposals | the occurrence and the transaction are taken, as with any confirmed match |
-   | Purge of a disconnected bank | keeps counting as before and stays marked pending for good, as nobody will book it; "unpaid" can be set by hand |
+   | Purge of a disconnected bank | stays paid, as other purged evidence (C-PENDING-5), marked `purged_while_pending`: the bank data was deleted while it was pending. It is no longer pending and is taken off nothing, as its account's balance is gone too |
    | CLI, MCP | the API's fields; the tools say what pending means |
    | Pulse | no event is published for payments, so none changes |
 
@@ -103,8 +108,8 @@ commitment stayed due or overdue although the person had paid it. The operator d
 ## Consequences
 
 - Existing matches are all on booked rows, have no `bank_state` and behave as before.
-- A bank that gives no entry reference makes the person confirm twice: once pending, once booked. Until the second answer
-  the payment is both in the balance and still due, so the outlook is too low, never too high.
+- A bank that gives no entry reference makes the person confirm twice only when the booked payment is not certain. Until
+  then the payment is both in the balance and still due, so the outlook is too low, never too high.
 - While a bank is disconnected or an account is no longer reported, nobody books or drops its payments: they stay paid and
   pending, and visibly so.
 - Where an available balance already contains the payment it is taken off twice. The figure is too low by it and is named.

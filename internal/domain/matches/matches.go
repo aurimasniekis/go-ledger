@@ -14,11 +14,12 @@
 //   - the decision about it ([State] and the decider: suggested awaits one;
 //     confirmed, rejected and reversed are decisions);
 //   - whether it currently counts as payment evidence ([Match.CountsAsEvidence]:
-//     confirmed, on a transaction that is booked, still reported and not
-//     superseded).
+//     confirmed, on a transaction that is booked or still pending, and that
+//     the bank still reports and has not superseded).
 //
 // Only confirmed matches are payment evidence for the payment state of
-// ADR-0031. A pending transaction only ever produces suggestions (decision D8),
+// ADR-0031. A pending transaction is confirmed by a person only, never by
+// automation (decision D8, C-PENDING-1, ADR-0128),
 // and a model suggestion is never confirmed except by a user (decision D9).
 // This package has no matching engine: task X2 creates suggestions and
 // rule-confirmed matches through [Store.Create].
@@ -73,7 +74,8 @@ type State string
 const (
 	// StateSuggested awaits a decision. It is never payment evidence.
 	StateSuggested State = "suggested"
-	// StateConfirmed is payment evidence while its transaction is countable.
+	// StateConfirmed is payment evidence while its transaction is countable, or
+	// pending and still reported (ADR-0128).
 	StateConfirmed State = "confirmed"
 	// StateRejected records that the transaction does not pay the occurrence:
 	// a rejected suggestion or an undone (unmatched) confirmation. Final.
@@ -114,6 +116,15 @@ const (
 	// inside the undo window (decision D-REJECT-UNDO, ADR-0045 amendment):
 	// the match is a suggestion again.
 	ActionUnrejected Action = "unrejected"
+	// What the bank did with a payment confirmed while it was pending
+	// (ADR-0128), always by the system: ActionBooked, it booked it as it was;
+	// ActionBookingChanged, with another amount; ActionDropped, it no longer
+	// reports it, cancelled it, or what it booked cannot carry this match;
+	// ActionReturned, it reports it again.
+	ActionBooked         Action = "booked"
+	ActionBookingChanged Action = "booking_changed"
+	ActionDropped        Action = "dropped"
+	ActionReturned       Action = "returned"
 )
 
 // MaxReason is the longest reason, in characters.
@@ -145,6 +156,13 @@ type Transaction struct {
 // Countable, ADR-0020 point 7).
 func (t Transaction) Countable() bool {
 	return t.Status == banking.StatusBooked && t.NoLongerReportedAt.IsZero() && t.SupersededBy == ""
+}
+
+// Pending reports whether the transaction is still pending at the bank:
+// reported, not superseded and not booked yet. Only a person confirms one
+// (ADR-0128).
+func (t Transaction) Pending() bool {
+	return t.Status == banking.StatusPending && t.NoLongerReportedAt.IsZero() && t.SupersededBy == ""
 }
 
 // Magnitude is the transaction amount without its sign: the most that can be
@@ -195,11 +213,44 @@ type PurgedEvidence struct {
 	BookingDate calendar.Date
 	Provider    string
 	// Counted is true when the transaction was booked, still reported and not
-	// superseded at the purge: a confirmed match keeps counting as evidence
-	// exactly when it did before.
-	Counted  bool
+	// superseded at the purge, or a person had confirmed it while it was
+	// pending: a confirmed match keeps counting as evidence exactly when it did
+	// before.
+	Counted bool
+	// Pending is true when the transaction was still pending at the purge:
+	// nobody will book it any more (C-PENDING-5).
+	Pending  bool
 	PurgedAt time.Time
 }
+
+// BankState is what the bank last did with a payment a person confirmed while
+// it was pending (ADR-0128). It is empty for every other match and once the bank
+// booked the payment as it was. It never decides whether a match is evidence:
+// the transaction does.
+type BankState string
+
+// Bank states.
+const (
+	BankPending       BankState = "pending"
+	BankDropped       BankState = "dropped"
+	BankAmountChanged BankState = "amount_changed"
+)
+
+// ReviewReason says why an open match needs review.
+type ReviewReason string
+
+// Review reasons.
+const (
+	// ReviewDropped: confirmed while pending, and the bank dropped it. It does
+	// not count, and its occurrence is due again.
+	ReviewDropped ReviewReason = "pending_dropped"
+	// ReviewAmountChanged: confirmed while pending, and booked with another
+	// amount. It counts with its allocation.
+	ReviewAmountChanged ReviewReason = "amount_changed"
+	// ReviewTransaction: the bank no longer reports the transaction,
+	// superseded it, or gives it a status that is neither booked nor pending.
+	ReviewTransaction ReviewReason = "transaction_not_usable"
+)
 
 // Match is a payment match with the bank fact it refers to and its history.
 type Match struct {
@@ -221,6 +272,13 @@ type Match struct {
 	Version   int64
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// BankState is set only for a match confirmed while its transaction was
+	// pending (ADR-0128).
+	BankState BankState
+	// SuggestedInstead lists, for a match that needs review because the bank
+	// dropped its payment, the open suggestions for the same occurrence: the
+	// booked payment is often one of them.
+	SuggestedInstead []string
 	// Transaction is the bank fact; zero when it was purged, and Purged
 	// holds the evidence snapshot instead (TransactionID is then empty).
 	Transaction Transaction
@@ -234,7 +292,7 @@ type Match struct {
 }
 
 // CountsAsEvidence reports whether the match is currently payment evidence:
-// confirmed, on a countable transaction. A confirmed match on a transaction
+// confirmed, on a transaction that is countable or still pending. A confirmed match on a transaction
 // the provider no longer reports stays confirmed and visible, but does not
 // count until the transaction is reported again.
 // A match whose transaction was purged counts as its snapshot says.
@@ -242,20 +300,37 @@ func (m Match) CountsAsEvidence() bool {
 	if m.Purged != nil {
 		return m.State == StateConfirmed && m.Purged.Counted
 	}
-	return m.State == StateConfirmed && m.Transaction.Countable()
+	return m.State == StateConfirmed && (m.Transaction.Countable() || m.Transaction.Pending())
+}
+
+// Pending reports whether the match counts as evidence while its payment is
+// still pending at the bank (ADR-0128).
+func (m Match) Pending() bool {
+	return m.State == StateConfirmed && m.Purged == nil && m.Transaction.Pending()
 }
 
 // NeedsReview reports whether an open match (suggested or confirmed) is on a
 // transaction that can no longer back it: the provider stopped reporting it,
 // it was superseded, or it is not booked and not a pending one that is still
-// reported (a pending transaction only ever yields suggestions, which is
-// normal).
-func (m Match) NeedsReview() bool {
+// reported (which is normal for a suggestion and for a payment a person
+// confirmed while it was pending); or the bank booked such a payment with
+// another amount (ADR-0128).
+func (m Match) NeedsReview() bool { return m.ReviewReason() != "" }
+
+// ReviewReason says why the match needs review, empty when it does not.
+func (m Match) ReviewReason() ReviewReason {
 	t := m.Transaction
-	if !m.State.Open() || m.Purged != nil {
-		return false
+	switch {
+	case !m.State.Open() || m.Purged != nil:
+		return ""
+	case m.BankState == BankDropped:
+		return ReviewDropped
+	case !t.Countable() && !t.Pending():
+		return ReviewTransaction
+	case m.BankState == BankAmountChanged:
+		return ReviewAmountChanged
 	}
-	return !t.NoLongerReportedAt.IsZero() || t.SupersededBy != "" || (!t.Countable() && t.Status != banking.StatusPending)
+	return ""
 }
 
 // New is a match to create.
@@ -331,10 +406,10 @@ func ValidateReason(r *string) []commitments.FieldError {
 // Errors of the match rules. The store returns them; the API maps each to a
 // stable error code.
 var (
-	// ErrNotCountable refuses to confirm a match on a transaction that is
-	// not booked, no longer reported or superseded: pending transactions only
-	// produce suggestions (decision D8).
-	ErrNotCountable = errors.New("only a booked bank transaction that is still reported and not superseded can confirm a payment; a pending one can only be suggested")
+	// ErrNotCountable refuses to confirm a match on a transaction that is no
+	// longer reported, superseded, or neither booked nor pending, and refuses
+	// automation a pending one (decision D8, ADR-0128).
+	ErrNotCountable = errors.New("only a bank transaction that is still reported and not superseded can confirm a payment; one that is still pending only when a person confirms it")
 	// ErrNotDebit refuses a match on an incoming transaction: only an
 	// outgoing payment pays a commitment.
 	ErrNotDebit = errors.New("only an outgoing bank transaction can pay an occurrence")
@@ -479,6 +554,9 @@ func CheckAuto(t Transaction, otherOpen int, amount money.Money, o occurrences.O
 // within [AutoConfirmDays] of either the due date or the planned date
 // (decision D-DF 7). Every other safeguard is unchanged.
 func CheckAutoPlanned(t Transaction, otherOpen int, amount money.Money, o occurrences.Occurrence, tolerance money.Money, planned *calendar.Date) error {
+	if !t.Countable() {
+		return ErrNotCountable // a pending one too: only a person confirms it
+	}
 	if otherOpen > 0 {
 		return ErrAutoNotOneToOne
 	}
@@ -515,10 +593,11 @@ const AutoConfirmDays = 3
 // CheckConfirm checks that a confirmed allocation of amount from t to o is
 // allowed, given the amounts already confirmed from t (to other occurrences,
 // or to o by this very match before a correction: the caller leaves that one
-// out) and o's payment facts (the caller leaves this match out of them). It
+// out) and o's payment facts (the caller leaves this match out of them). A
+// pending transaction passes: automation is refused it by [CheckAutoPlanned]. It
 // returns ErrNotCountable, ErrOverAllocated or ErrOverpaid.
 func CheckConfirm(t Transaction, otherAllocated []money.Money, amount money.Money, o occurrences.Occurrence, facts payments.Facts, allowOverpayment bool) error {
-	if !t.Countable() {
+	if !t.Countable() && !t.Pending() {
 		return ErrNotCountable
 	}
 	total := amount
@@ -560,6 +639,11 @@ var auditActions = map[Action]audit.Action{
 	ActionReversed:    audit.PaymentMatchReversed,
 	ActionUnconfirmed: audit.PaymentMatchUnconfirmed,
 	ActionUnrejected:  audit.PaymentMatchUnrejected,
+
+	ActionBooked:         audit.PaymentMatchBooked,
+	ActionBookingChanged: audit.PaymentMatchBookingChanged,
+	ActionDropped:        audit.PaymentMatchDropped,
+	ActionReturned:       audit.PaymentMatchReturned,
 }
 
 // AuditEvent is the audit entry for a change of m (after the change). It
@@ -648,7 +732,9 @@ type Store interface {
 	// Create stores a new match: a user's confirmed match, or a suggestion
 	// or rule confirmation from the matching engine (task X2).
 	Create(ctx context.Context, actor audit.Actor, n New) (Change, error)
-	// Confirm confirms a suggestion.
+	// Confirm confirms a suggestion. A person may also confirm again a match
+	// whose payment the bank booked with another amount: that accepts it as
+	// it is and ends its review (ADR-0128).
 	Confirm(ctx context.Context, actor audit.Actor, id string, expected int64, allowOverpayment bool, reason *string) (Change, error)
 	// Reject rejects a suggestion; Unmatch undoes a confirmation. Both leave
 	// the match rejected.

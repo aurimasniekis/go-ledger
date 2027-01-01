@@ -279,7 +279,7 @@ func (s Service) starts(ctx context.Context, o outlook.Outlook, today, until cal
 			st := out[cur]
 			if st == nil {
 				z := zeroOf(cur)
-				st = &Start{Balance: z, From: b.AsOf, To: b.AsOf, BookedIn: z, BookedOut: z, Recorded: z}
+				st = &Start{Balance: z, From: b.AsOf, To: b.AsOf, BookedIn: z, BookedOut: z, Recorded: z, Pending: z}
 				out[cur] = st
 			}
 			st.Balance = add(st.Balance, b.Amount)
@@ -294,6 +294,11 @@ func (s Service) starts(ctx context.Context, o outlook.Outlook, today, until cal
 	}
 	if len(out) == 0 {
 		return out, nil, nil
+	}
+	for _, l := range o.Currencies {
+		if st := out[l.Currency]; st != nil && l.PendingPayments != nil {
+			st.Pending = add(st.Pending, l.PendingPayments.Amount)
+		}
 	}
 	ahead := map[money.Currency][]Booking{}
 	facts, err := s.Facts.Facts(ctx, oldest, until)
