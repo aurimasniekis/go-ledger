@@ -38,7 +38,7 @@ func importFakeBank(t *testing.T, f *apiFixture) *bankFixture { return importFak
 func importFakeBankInto(t *testing.T, db *store.DB) *bankFixture {
 	t.Helper()
 	ctx := context.Background()
-	b := &bankFixture{facts: bankfacts.New(db, nil), now: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)}
+	b := &bankFixture{facts: bankfacts.New(db, nil).WithAudit(store.NewAuditLog(db)), now: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)}
 	clock := func() time.Time { return b.now }
 	b.p = bankingtest.New(bankingtest.Options{Mode: banking.ModeApp, Now: clock, PageSize: 3}, bankingtest.Standard())
 	b.engine = bankimport.New(b.facts, bankimport.Options{Now: clock, Sleep: func(context.Context, time.Duration) error { return nil }})
@@ -133,8 +133,8 @@ func decodeMatch(t *testing.T, body []byte) matchJSON {
 
 // TestPaymentMatchAPI walks the matching journey through the API: a user's
 // match pays an occurrence, duplicates and over-allocations are refused, a
-// model suggestion stays distinguishable and cannot be confirmed on a
-// pending transaction, a correction and a reversal change the occurrence's
+// model suggestion on a pending transaction stays distinguishable (confirming
+// one: pending_match_api_test.go), a correction and a reversal change the occurrence's
 // state, and everything survives a re-import.
 func TestPaymentMatchAPI(t *testing.T) {
 	f := newAPIFixture(t)
@@ -180,9 +180,6 @@ func TestPaymentMatchAPI(t *testing.T) {
 		if rec.Code != 400 || errFields(t, rec.Body.Bytes()) != c.field {
 			t.Errorf("%s: %d %s", c.body, rec.Code, rec.Body.String())
 		}
-	}
-	if rec := f.do("POST", "/api/v1/payment-matches", body(oct, string(holdTx.ID), "70.00"), admin); rec.Code != 409 || !strings.Contains(rec.Body.String(), `"code":"transaction_not_countable"`) {
-		t.Errorf("pending transaction: %d %s", rec.Code, rec.Body.String())
 	}
 
 	// A partial match, then a correction to the full amount.
@@ -243,9 +240,6 @@ func TestPaymentMatchAPI(t *testing.T) {
 	if s := decodeMatch(t, rec.Body.Bytes()); rec.Code != 200 || s.State != "suggested" || s.Origin != "model_suggestion" || s.CountsAsEvidence || s.DecidedBy != nil ||
 		s.Transaction.BookingStatus != "pending" || s.Transaction.Countable {
 		t.Fatalf("suggestion: %d %s", rec.Code, rec.Body.String())
-	}
-	if rec := f.do("POST", "/api/v1/payment-matches/"+sug.Match.ID+"/confirm", `{"version":1}`, admin); rec.Code != 409 || !strings.Contains(rec.Body.String(), "transaction_not_countable") {
-		t.Errorf("confirm on a pending transaction: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := f.do("POST", "/api/v1/payment-matches/"+sug.Match.ID+"/reverse", "", with(admin, "If-Match", `"1"`)); rec.Code != 409 || !strings.Contains(rec.Body.String(), "invalid_match_state") {
 		t.Errorf("reverse a suggestion: %d %s", rec.Code, rec.Body.String())

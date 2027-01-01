@@ -264,6 +264,7 @@ type EstimateStanding struct {
 	BookedIn         Money          `json:"booked_in"`
 	BookedOut        Money          `json:"booked_out"`
 	RecordedPayments Money          `json:"recorded_payments"`
+	PendingPayments  Money          `json:"pending_payments"`
 	Start            Money          `json:"start"`
 	End              *EstimatePoint `json:"end"`
 	Lowest           *EstimatePoint `json:"lowest"`
@@ -396,6 +397,8 @@ type OutlookItemPayment struct {
 	State string `json:"state"`
 	Kind  string `json:"kind"`
 	ID    string `json:"id"`
+	// Pending is true while the bank has not booked the payment.
+	Pending bool `json:"pending"`
 	OutlookPayment
 	Text *string `json:"text"`
 }

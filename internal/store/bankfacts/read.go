@@ -52,6 +52,25 @@ func CountableSQL(alias string) string {
 	return alias + ".booking_status = 'booked' AND " + alias + ".no_longer_reported_at IS NULL AND " + alias + ".superseded_by IS NULL"
 }
 
+// PendingSQL is the pending rule (ADR-0128, [matches.Transaction.Pending]) as an SQL condition on the
+// bank_transactions table named alias: pending at the bank, still reported and not superseded. A match
+// a person confirmed on such a transaction is payment evidence; it is never money moved (CountableSQL).
+func PendingSQL(alias string) string {
+	return alias + ".booking_status = 'pending' AND " + alias + ".no_longer_reported_at IS NULL AND " + alias + ".superseded_by IS NULL"
+}
+
+// MatchCountsSQL is the condition, on a confirmed match m of payment_matches, under which its bank evidence
+// counts: the transaction is countable or pending or, once it was purged (ADR-0082), the snapshot says that it
+// counted. A payment that came back after its occurrence was paid otherwise waits for a person (ADR-0128).
+var MatchCountsSQL = "(m.bank_state IS NOT 'already_paid' AND CASE WHEN m.transaction_id IS NULL THEN m.evidence_counted = 1" +
+	" ELSE EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = m.transaction_id AND (" + CountableSQL("t") + " OR " + PendingSQL("t") + ")) END)"
+
+// ManualCountsSQL is the condition, on manual_payments, under which a payment recorded by hand counts: not
+// deleted, and not replaced by a confirmed match that counts (ADR-0049 X5c).
+var ManualCountsSQL = "deleted_at IS NULL" +
+	" AND NOT EXISTS (SELECT 1 FROM manual_payment_replacements r JOIN payment_matches m ON m.id = r.match_id" +
+	" WHERE r.manual_payment_id = manual_payments.id AND r.restored_at IS NULL AND NOT (m.state = 'confirmed' AND NOT " + MatchCountsSQL + "))"
+
 // countableWhere is CountableSQL over bank_transactions.
 var countableWhere = CountableSQL("bank_transactions")
 

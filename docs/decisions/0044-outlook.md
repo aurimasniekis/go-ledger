@@ -2,6 +2,7 @@
 
 Status: Proposed (2026-11-21). Points 3, 4, 6 and 8 are implementation choices no operator decision covers; they are
 listed for the operator under Consequences. Which accounts count toward a balance is changed by [ADR-0093](0093-outlook-balance-by-purpose.md): only those whose purpose counts, and by [ADR-0112](0112-disconnected-banks-are-in-no-total.md): a disconnected bank is in no total.
+`balance_less_still_due` also has the confirmed payments still pending at the bank taken off ([ADR-0128](0128-confirm-a-pending-payment.md)).
 
 ## Context
 

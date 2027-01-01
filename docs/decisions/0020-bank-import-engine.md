@@ -1,6 +1,6 @@
 # ADR-0020: Bank import engine
 
-Status: Proposed (2026-11-20)
+Status: Proposed (2026-11-20). Point 13 is amended by [ADR-0128](0128-confirm-a-pending-payment.md): a match a person confirmed while the payment was pending moves to its booked row.
 
 ## Context
 

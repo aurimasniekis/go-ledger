@@ -241,7 +241,7 @@ func RegisterAPI(s *Server, d Deps) {
 	// is set. Without a zone function it is the only source of today.
 	olSvc := outlook.Service{
 		Months:      months,
-		Commitments: d.Commitments, Banks: d.Banks, Purposes: d.Purposes, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter, BankStaleAfterFunc: d.BankStaleAfterFunc,
+		Commitments: d.Commitments, Banks: d.Banks, Pending: d.Payments, Purposes: d.Purposes, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter, BankStaleAfterFunc: d.BankStaleAfterFunc,
 	}
 	inc := incomes{d: d, today: todayFn, ol: olSvc, months: months}
 	registerIncome(s, inc)
