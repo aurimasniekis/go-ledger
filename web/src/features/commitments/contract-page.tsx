@@ -4,6 +4,7 @@ import { CalendarOff, Check, Pencil } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Card, IconBox, Section } from '@/components/card'
 import { Money } from '@/components/money'
+import { PendingAtBank } from '@/components/pending-at-bank'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { Amount, DateText } from '@/components/formatted'
@@ -15,6 +16,7 @@ import { useGhost } from '@/lib/ghost'
 import { cn } from '@/lib/utils'
 import { CONTRACT_KINDS } from '@/features/spending/contract-note'
 import { AlertSettingLink } from '@/features/spending/alert-link'
+import { isZeroAmount } from '@/features/month/month'
 import { useContract } from '@/features/spending/api'
 import type { Contract, ContractFigures, ContractPayment, ContractPaymentStatus, Money as MoneyValue } from '@/features/spending/types'
 import { useCommitment } from './api'
@@ -175,6 +177,7 @@ function Standing({ figures: f, contract, start, end }: { figures: ContractFigur
             {f.paid_count} of {f.count} payments
             {contract.deposit && `, and ${formatAmount(contract.deposit.amount)} at the start`}
           </p>
+          {f.paid_pending && !isZeroAmount(f.paid_pending.amount) && <PendingAtBank text={formatAmount(f.paid_pending.amount) + ' ' + f.paid_pending.currency + ' of it pending at the bank'} />}
         </div>
         <div>
           <p className="text-xs text-muted-foreground">Time left</p>

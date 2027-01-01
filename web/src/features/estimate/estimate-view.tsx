@@ -12,6 +12,7 @@ import { SEP } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { bookedSeriesOptions } from '@/features/bank-data/balance-chart'
 import { purposeLabel } from '@/features/bank-data/purposes'
+import { isZeroAmount } from '@/features/month/month'
 import type { AccountPurpose, ExchangeRate, Outlook, OutlookCurrency } from '@/features/outlook/types'
 import { About, BankChip, EstimateChip, OldBankChip } from './chips'
 import { EstimateChart } from './estimate-chart'
@@ -101,6 +102,7 @@ function Hero({ c, asOf, until, bank }: { c: EstimateCurrency; asOf: string; unt
 /** The comparison, which has no income in it (ADR-0044), with its own sentence. */
 export function Comparison({ l, title, bare, notes }: { l: OutlookCurrency; title: string; bare?: boolean; notes?: ReactNode }) {
   if (!l.balance || !l.balance_less_still_due) return null
+  const pending = l.pending_payments
   const body = (
     <div data-testid={'comparison-' + l.currency}>
       <dl className="@container space-y-1.5 text-small">
@@ -117,6 +119,17 @@ export function Comparison({ l, title, bare, notes }: { l: OutlookCurrency; titl
             <Money amount={l.still_due.amount} currency={l.still_due.currency} size="inline" code={false} fit />
           </dd>
         </div>
+        {pending && !isZeroAmount(pending.amount.amount) && (
+          <div className="flex flex-wrap justify-between gap-x-3" data-testid="pending-payments">
+            <dt className="min-w-0 text-muted-foreground">
+              Paid, pending at the bank
+            </dt>
+            <dd className="ml-auto">
+              <span aria-hidden>−</span>
+              <Money amount={pending.amount.amount} currency={pending.amount.currency} size="inline" code={false} fit />
+            </dd>
+          </div>
+        )}
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-border pt-2">
           <dt className="min-w-0 font-medium" data-row="difference">
             Balance minus commitments still due

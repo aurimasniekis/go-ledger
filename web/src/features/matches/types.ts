@@ -49,6 +49,8 @@ export interface PurgedEvidence {
   provider: string
   /** True when the transaction counted as money moved when it was purged. */
   counted: boolean
+  /** True when the bank had not booked it yet when it was purged (ADR-0128): whether it did is not known. */
+  purged_while_pending?: boolean
   purged_at: string
 }
 
@@ -65,6 +67,9 @@ export interface MatchEvent {
   restored_manual_payment_ids?: string[]
 }
 
+/** Why a confirmed match needs a person (ADR-0128); null or absent when it does not, or from a server before it. */
+export type ReviewReason = 'pending_dropped' | 'amount_changed' | 'already_paid' | 'transaction_not_usable'
+
 export interface PaymentMatch {
   id: string
   occurrence_id: string
@@ -75,6 +80,11 @@ export interface PaymentMatch {
   state: MatchState
   counts_as_evidence: boolean
   needs_review: boolean
+  /** Confirmed while the bank has not booked the payment: it counts, and the bank can still change or drop it. */
+  pending?: boolean
+  review_reason?: ReviewReason | null
+  /** For a dropped pending payment: the open suggestions for the same due date, one of which may be it. */
+  suggested_instead?: string[]
   bank_text_redacted: boolean
   created_by: Decider
   decided_by: Decider | null

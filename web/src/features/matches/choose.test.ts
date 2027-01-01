@@ -36,17 +36,21 @@ describe('why a payment cannot be chosen', () => {
     expect(whyNot(t, [{ occurrence_id: 'o1', state: 'suggested' }], 'o1')).toMatch(/confirm the suggestion instead/)
   })
   it.each([
-    ['pending', { booking_status: 'pending', countable: false } as const, /Still pending at the bank/],
     ['replaced', { superseded_by: 't9', countable: false }, /Replaced by its booked entry/],
     ['no longer reported', { countable: false, freshness: { ...tx('t').freshness, reported: false } }, /no longer reports it/],
     ['money in', { amount: eur('12.99') }, /Money that came in/],
   ])('%s', (_, over, why) => {
     expect(whyNot(paymentOf(tx('t1', over)), [], 'o1')).toMatch(why)
   })
+  it('a payment pending at the bank can be chosen, and money in that is pending cannot', () => {
+    expect(whyNot(paymentOf(tx('t1', { booking_status: 'pending', countable: false })), [], 'o1')).toBeUndefined()
+    expect(whyNot(paymentOf(tx('t1', { booking_status: 'pending', countable: false, amount: eur('12.99') })), [], 'o1')).toMatch(/Money that came in/)
+    expect(whyNot(paymentOf(tx('t1', { booking_status: 'pending', countable: false, freshness: { ...tx('t').freshness, reported: false } })), [], 'o1')).toMatch(/no longer reports it/)
+  })
   it('says the same of the transaction a match carries', () => {
     const of = (over: object) => whyNot(paymentOfMatch({ ...match('a').transaction!, ...over }, false), [], 'occ-a')
     expect(of({})).toBeUndefined()
-    expect(of({ booking_status: 'pending', countable: false })).toMatch(/Still pending/)
+    expect(of({ booking_status: 'pending', countable: false })).toBeUndefined()
     expect(of({ no_longer_reported_at: '2026-11-25T00:00:00Z', countable: false })).toMatch(/no longer reports it/)
   })
 })

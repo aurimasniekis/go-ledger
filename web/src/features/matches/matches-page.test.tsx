@@ -97,12 +97,22 @@ describe('the review queue', () => {
     expect(screen.queryByTestId('bank-text')).not.toBeInTheDocument()
   })
 
-  it('does not offer to confirm a pending transaction and says when it can be', async () => {
-    store = [match('a', { transaction: { ...match('a').transaction!, booking_status: 'pending', countable: false } })]
+  it('confirms a pending transaction, and says before what that means', async () => {
+    store = [match('a', { pending: true, transaction: { ...match('a').transaction!, booking_status: 'pending', countable: false } })]
+    extra['POST /api/v1/payment-matches/a/confirm'] = () => ok((store = [{ ...store[0]!, state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' }])[0])
+    start()
+    const card = await screen.findByRole('article', { name: 'Rent' })
+    expect(within(card).getByTestId('confirm-note')).toHaveTextContent('it counts as paid, marked as pending at the bank. If the bank then books another amount or drops it, Ledger asks you again.')
+    await userEvent.click(within(card).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/confirm']))
+  })
+
+  it('does not offer to confirm a pending transaction that was replaced or is not reported any more', async () => {
+    store = [match('a', { transaction: { ...match('a').transaction!, booking_status: 'pending', countable: false, no_longer_reported_at: '2026-11-25T00:00:00Z' } })]
     start()
     const card = await screen.findByRole('article', { name: 'Rent' })
     expect(within(card).getByRole('button', { name: 'Confirm' })).toBeDisabled()
-    expect(card).toHaveTextContent('Only a booked transaction can be confirmed')
+    expect(card).toHaveTextContent('The bank no longer reports this transaction, so it cannot be confirmed.')
     expect(within(card).getByRole('button', { name: 'Reject' })).toBeEnabled()
   })
 
@@ -1772,7 +1782,7 @@ describe('"This is the payment I recorded" (D45)', () => {
   })
 
   it.each([
-    ['pending', { booking_status: 'pending', countable: false }],
+    ['no longer reported', { booking_status: 'pending', countable: false, no_longer_reported_at: '2026-11-25T00:00:00Z' }],
     ['not countable', { countable: false }],
   ] as [string, Partial<PaymentMatch['transaction']>][])('is not offered for a transaction that is %s', async (_n, tx) => {
     store = [match('a', { transaction: { ...match('a').transaction!, ...tx } })]
@@ -2106,6 +2116,53 @@ describe('the review queue keys and the lost match (S6, spec v2 6.5)', () => {
     expect(dialog).not.toHaveTextContent('match it yourself')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(posts()).toEqual([])
+  })
+
+  describe('what the bank did to a payment confirmed while it was pending (ADR-0128)', () => {
+    const grants = () => (extra['GET /api/v1/me'] = ok({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'commitments:write', 'connections:read'] }))
+    const asks = (over: Partial<PaymentMatch>, tx: Partial<NonNullable<PaymentMatch['transaction']>> = {}) => {
+      store = [match('a', { state: 'confirmed', version: 2, needs_review: true, counts_as_evidence: false, ...over, transaction: { ...match('a').transaction!, ...tx } })]
+      grants()
+      start()
+      return screen.findByRole('article', { name: /^Rent · / })
+    }
+
+    it('booked with another amount: the button says what is kept, and confirming sends no amount', async () => {
+      extra['POST /api/v1/payment-matches/a/confirm'] = () => ok((store = [{ ...store[0]!, needs_review: false, review_reason: null, version: 3 }])[0])
+      const card = await asks({ review_reason: 'amount_changed', counts_as_evidence: true }, { amount: { amount: '-812.00', currency: 'EUR' } })
+      expect(card).toHaveTextContent(/The bank booked 812\.00.* on .*, not the amount it was pending with/)
+      await userEvent.click(within(card).getByRole('button', { name: new RegExp('^Keep ' + store[0]!.amount.amount.replace('.', '\\.')) }))
+      await waitFor(() => expect(posts()).toHaveLength(1))
+      expect(posts()[0]!.body).toEqual({ version: 2 })
+    })
+
+    it('more than what is due: asked again, the second press allows it', async () => {
+      extra['POST /api/v1/payment-matches/a/confirm'] = (r) => ((r.body as { allow_overpayment?: boolean }).allow_overpayment ? ok((store = [{ ...store[0]!, needs_review: false, version: 3 }])[0]) : fail(409, 'occurrence_overpaid', 'too much'))
+      const card = await asks({ review_reason: 'amount_changed', counts_as_evidence: true })
+      const keep = within(card).getByRole('button', { name: /^Keep / })
+      await userEvent.click(keep)
+      expect(await within(card).findByRole('alert')).toHaveTextContent('It is more than what is due')
+      await userEvent.click(keep)
+      await waitFor(() => expect(posts().at(-1)!.body).toEqual({ version: 2, allow_overpayment: true }))
+    })
+
+    it('dropped: says so, offers another payment, and what Keep then records', async () => {
+      const card = await asks({ review_reason: 'pending_dropped' }, { booking_status: 'pending', countable: false, no_longer_reported_at: '2026-11-25T00:00:00Z' })
+      expect(card).toHaveTextContent('Rent · the bank dropped the pending payment')
+      expect(card).toHaveTextContent('This match no longer counts as payment')
+      expect(await within(card).findByRole('button', { name: 'Keep, it was paid' })).toBeInTheDocument()
+      expect(within(card).getByTestId('keep-note')).toHaveTextContent('Your record then counts as the payment, in place of the bank’s.')
+      expect(within(card).getByRole('button', { name: 'Choose the payment…' })).toBeInTheDocument()
+    })
+
+    it('reported again after another payment: both were paid, or not for this', async () => {
+      extra['POST /api/v1/payment-matches/a/confirm'] = () => ok((store = [{ ...store[0]!, needs_review: false, version: 3 }])[0])
+      const card = await asks({ review_reason: 'already_paid', pending: true }, { booking_status: 'pending', countable: false })
+      expect(card).toHaveTextContent('nothing is paid twice until you say so')
+      expect(within(card).getByRole('button', { name: 'Not for this…' })).toBeInTheDocument()
+      await userEvent.click(within(card).getByRole('button', { name: 'Both were paid' }))
+      await waitFor(() => expect(posts().at(-1)!.body).toEqual({ version: 2, allow_overpayment: true }))
+    })
   })
 
   it('J focuses the next card and marks it current, C presses its visible Confirm, and keys do nothing in a text field', async () => {
@@ -2463,7 +2520,7 @@ describe('staff review round 1: the lost list, refused Undo focus and the correc
     }
     start()
     const state = await screen.findByTestId('lost-state')
-    await waitFor(() => expect(state).toHaveTextContent('Could not check for confirmed matches whose bank transaction is gone'))
+    await waitFor(() => expect(state).toHaveTextContent('Could not check for confirmed matches whose bank payment changed or is gone'))
     expect(state).toHaveAttribute('role', 'alert')
     broken = false
     await userEvent.click(within(screen.getByTestId('lost-state')).getByRole('button', { name: 'Try again' }))
@@ -2479,10 +2536,10 @@ describe('staff review round 1: the lost list, refused Undo focus and the correc
       return ok({ items: [], next_cursor: null })
     }
     start()
-    const more = await screen.findByRole('button', { name: 'Load more lost matches' })
+    const more = await screen.findByRole('button', { name: 'Load more that need review' })
     await userEvent.click(more)
     await waitFor(() => expect(document.querySelectorAll('[data-needs-review]')).toHaveLength(2))
-    expect(screen.queryByRole('button', { name: 'Load more lost matches' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load more that need review' })).not.toBeInTheDocument()
   })
 
   it('moves focus to Dismiss in the same notification when a refused Undo removes its button', async () => {

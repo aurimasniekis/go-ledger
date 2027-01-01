@@ -22,7 +22,10 @@ export interface OutlookCurrency {
   overdue_count: number
   unconverted_evidence_count: number
   balance: Money | null
+  /** balance − still_due − pending_payments (ADR-0128). */
   balance_less_still_due: Money | null
+  /** Payments confirmed while the bank had not booked them, that the balance does not have yet: not in still_due any more. Null without a balance; absent from older servers. */
+  pending_payments?: { count: number; amount: Money } | null
   account_count: number
   stale_account_count: number
   oldest_balance_obtained_at: string | null
@@ -107,6 +110,7 @@ export interface OutlookConverted {
   planned_total?: Money
   balance: Money | null
   balance_less_still_due: Money | null
+  pending_payments?: Money | null
   balance_account_count: number
   stale_balance_account_count: number
   included: { currency: string; rate: ExchangeRate | null; age_seconds: number | null; from_cache: boolean; refresh_failed: boolean }[]

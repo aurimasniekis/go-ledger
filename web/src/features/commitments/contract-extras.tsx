@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { CircleCheck } from 'lucide-react'
 import { DateText } from '@/components/formatted'
 import { CategoryChip, LabelChip } from '@/components/marks'
+import { PendingAtBank } from '@/components/pending-at-bank'
 import { Button } from '@/components/ui/button'
 import { apiFetch } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
@@ -63,6 +64,12 @@ export function PaidOn({ occurrence, due }: { occurrence: string; due: string })
     <>
       <DateText value={paid.date} />
       {account && ` · ${account}`}
+      {found.data?.items[0]?.pending && (
+        <>
+          {' · '}
+          <PendingAtBank />
+        </>
+      )}
     </>
   )
 }

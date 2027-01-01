@@ -7,13 +7,14 @@
 // bank outage and a withdrawn consent without a live bank.
 
 import { spawn, spawnSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startModelDouble } from './model-double.mjs'
-import { BANK_PORT as DEFAULT_BANK_PORT, JOURNEY_PASSWORD, JOURNEY_USER, LEDGER_PORT as DEFAULT_LEDGER_PORT, deferralDates, incomeDates, journeyDates } from './journey-data.mjs'
+import { BANK_PORT as DEFAULT_BANK_PORT, JOURNEY_PASSWORD, JOURNEY_USER, LEDGER_PORT as DEFAULT_LEDGER_PORT, deferralDates, incomeDates, journeyDates, monthsBack } from './journey-data.mjs'
 
 
 // A second instance (the deferral journey, DF3) runs on its own ports with its own bank data, so the two journeys never share state.
@@ -132,6 +133,17 @@ const chooseTransactions = () => [
   ...Array.from({ length: 44 }, (_, i) => booked('choose-shop-' + i, d.day((i % 28) + 1), (i % 3 ? 2 + (i % 6) : 71 + i) + '.' + (35 + i), ['Greenbasket', 'Noodle Yard', 'City Tram', 'Cornerfield'][i % 4], 'CARD PURCHASE ' + (100 + i))),
 ]
 
+// The pending scenario (e2e/pending-and-schedule.spec.ts): three payments the bank has not booked
+// yet, which the specs then have booked with another amount, dropped and reported again; and one of a monthly
+// commitment three months ago.
+const pendingTransactions = () => [
+  booked('pend-garden', d.day(15), control.another_amount ? '23.10' : '22.40', 'Fern and Spade', 'GARDEN CLUB', { status: control.another_amount ? 'BOOK' : 'PDNG' }),
+  ...(control.dropped ? [] : [booked('pend-phone', d.day(20), '18.00', 'Talkline', 'PHONE PLAN', { status: 'PDNG' })]),
+  booked('pend-books', d.day(4), '9.90', 'Paper Lantern Books', 'CARD PURCHASE', { status: 'PDNG' }),
+  booked('pend-cloud', monthsBack().back(3) + '-01', '12.00', 'Cloud Attic', 'STORAGE'),
+  booked('pend-shop', d.day(9), '61.35', 'Corner Grocer', 'CARD PURCHASE'),
+]
+
 // The income scenario (e2e/income.spec.ts): a monthly payer Ledger can offer as income, a salary that came today, and one
 // that came in two parts, and one paid in two parts every month.
 const incomeTransactions = () => {
@@ -152,7 +164,7 @@ let homeData
 const homeAccounts = () => (homeData ??= homeBank(journeyDates(new Date())))
 const homeAccount = (uid) => homeAccounts().find((a) => uid.endsWith('-' + a.key))
 const accountUids = (uid) => (scenario === 'home' ? homeAccounts().map((a) => uid + '-' + a.key) : [uid])
-const control = { outage: false, revoked: false }
+const control = { outage: false, revoked: false, another_amount: false, dropped: false }
 const state = { sessions: new Map(), n: 0, redirectByState: new Map(), refreshes: 0 }
 
 const json = (res, status, body) => {
@@ -173,6 +185,15 @@ const bank = createServer((req, res) => {
   }
   if (req.method === 'POST' && path.startsWith('/__control/')) {
     const name = path.slice('/__control/'.length)
+    // A commitment recorded now with due dates in the past is "not recorded" there, never overdue: a spec that needs an
+    // overdue one sets the day it was recorded on.
+    if (name === 'backdate') {
+      const db = new DatabaseSync(join(dir, 'ledger.db'))
+      db.exec('PRAGMA busy_timeout = 5000')
+      const { changes } = db.prepare('UPDATE commitments SET created_at = ? WHERE id = ?').run(url.searchParams.get('at') + 'T08:00:00.000000000Z', url.searchParams.get('id'))
+      db.close()
+      return json(res, changes === 1 ? 200 : 404, {})
+    }
     if (!(name in control)) return fail(res, 404, 'UNKNOWN_CONTROL')
     control[name] = url.searchParams.get('on') !== 'false'
     return json(res, 200, control)
@@ -244,7 +265,7 @@ const bank = createServer((req, res) => {
         return json(res, 200, { balances: [{ name: 'Closing booked', balance_amount: amount, balance_type: 'CLBD', reference_date: process.env.JOURNEY_BALANCE_DATE || (scenario === 'income' ? incomeDates().today : d.day(1)) }] })
       }
       // One page, then done: the first request has no continuation key.
-      const list = scenario === 'home' ? (homeAccount(am[1])?.transactions ?? []) : scenario === 'spending' ? spendingTransactions(new Date()) : scenario === 'income' ? incomeTransactions() : scenario === 'choose' ? chooseTransactions() : transactions
+      const list = scenario === 'home' ? (homeAccount(am[1])?.transactions ?? []) : scenario === 'spending' ? spendingTransactions(new Date()) : scenario === 'income' ? incomeTransactions() : scenario === 'choose' ? chooseTransactions() : scenario === 'pending' ? pendingTransactions() : transactions
       return json(res, 200, { transactions: url.searchParams.get('continuation_key') ? [] : list, continuation_key: null })
     }
     return fail(res, 404, 'WRONG_REQUEST_PARAMETERS')

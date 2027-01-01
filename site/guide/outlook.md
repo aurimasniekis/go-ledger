@@ -17,7 +17,7 @@ Each currency has a card that goes from the balance down: **Now**, **Overdue**, 
 What it shows, and how to read it:
 
 - **Each balance with its date.** A balance is as of a date; payments recorded since are listed so you can see what it does not yet include.
-- **Payments still pending at the bank.** One that you confirmed is no longer due, and the bank's balance usually does not have it yet, so the outlook and the estimate take it off as a figure of its own until a balance arrives that has it, also after the bank booked it. An available balance may have it already; the outlook is then too low by it, never too high.
+- **Payments still pending at the bank.** One that you confirmed is no longer due, and the bank's balance usually does not have it yet, so the outlook and the estimate take it off on a line of its own, **Paid, pending at the bank**, until a balance arrives that has it, also after the bank booked it. The line opens to the payments. An available balance may have it already; the outlook is then too low by it, never too high.
 - **Overdue months** are listed, not hidden.
 - **One currency at a time.** Different currencies are never added together without an explicit conversion, which names its rate and date.
 - **A slice by bucket.** Choosing a bucket narrows the outlook to its commitments and labels the figure as a slice.

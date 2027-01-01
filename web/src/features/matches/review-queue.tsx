@@ -30,11 +30,12 @@ import { monthLabel } from '@/features/month/month'
 import { actorPhrase, wasUnmatched } from './explain'
 import { GROUP_MAX, matchAction, matchPath, matchQuery, matchesKey, refreshMatches, rejectGroup, useCommitmentLite, useCommitmentName, useDecidedMatch, useOccurrence } from './api'
 import { MatchCard, OFFLINE_NOTE_ID, shortRef, type MatchCardProps } from './match-card'
-import { replacedIds } from './replace-manual'
+import { ReplaceManual, replacedIds, useReplaceableRecords } from './replace-manual'
+import { ChooseButton } from './choose-sheet'
 import { AskedNotes, perhapsOwn, said, useStands, type Asked, type Send } from './asked'
 import { canChooseAgain } from './choose'
 import type { Decision } from './stable-queue'
-import type { MatchTransaction, PaymentMatch } from './types'
+import type { MatchTransaction, PaymentMatch, ReviewReason } from './types'
 import { REJECT_UNDO_RULE, undoOffer } from './undo'
 import { UndoButton } from './undo-button'
 
@@ -379,10 +380,20 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
   )
 }
 
+/** What the card of a match that needs review is called, by what the bank did (ADR-0128). */
+const LOST_TITLE: Record<ReviewReason, string> = {
+  pending_dropped: 'the bank dropped the pending payment',
+  amount_changed: 'the bank booked another amount',
+  already_paid: 'a dropped payment came back, and this is paid already',
+  transaction_not_usable: 'confirmed match lost its bank transaction',
+}
+
 /**
- * A confirmed match whose bank transaction the bank no longer reports (needs_review, spec v2 6.5 F2). It comes first in
- * the queue, in the error tone, with its three ways out: look at the transaction, Unmatch (no Undo, confirmed first), or
- * keep the occurrence paid with a manual record (the Monthly view's record-payment path, with Undo).
+ * A confirmed match that needs a person (needs_review, spec v2 6.5 F2, ADR-0128). It comes first in the queue, in the
+ * error tone, with what the bank did in words and the ways out that answer it: for one the bank no longer reports, look at
+ * the transaction, Unmatch (no Undo, confirmed first), or keep the occurrence paid with a manual record (the Monthly
+ * view's record-payment path, with Undo); for another amount, accept or correct it; for one that is paid already, say
+ * whether it is that payment or a second one.
  */
 export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, onUnanswered }: { match: PaymentMatch; offline: boolean; current: boolean; onFocus: () => void; onDecided?: (saved: PaymentMatch) => void; /** An Unmatch from this card got no answer: the card that may replace it says so. */ onUnanswered?: () => void }) {
   const uid = useId()
@@ -433,22 +444,63 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
     setPressedOn(occ.data.version)
     keep.mutate(occ.data.version)
   }
+  const why = m.review_reason ?? 'transaction_not_usable'
+  const gone = why === 'pending_dropped' || why === 'transaction_not_usable'
+  const records = useReplaceableRecords(m, why === 'already_paid' && write && manual)
+  /** Confirming it again: the booked amount is right, or both were paid. */
+  const again = useSave<PaymentMatch, boolean>({
+    what: 'The confirmation of a payment match',
+    mutationFn: (allowOverpayment) => matchAction(m.id, { action: 'confirm', version: m.version, allowOverpayment }),
+    onSuccess: async (saved) => {
+      onDecided?.(saved)
+      await refreshMatches(qc)
+      toast({ title: 'Payment confirmed', description: where + ': ' + amountText(saved.amount) + ' of it counts as payment.' })
+    },
+    onError: invalidate,
+  })
+  /** Confirming takes the amount that counts now, never the booked one: the button says which. */
+  const keepLabel = 'Keep ' + amountText(m.amount)
+  const overpaid = again.error instanceof ApiError && again.error.code === 'occurrence_overpaid'
+  const busy = again.isPending
+  const confirmAgain = (label: string, both: boolean) => (
+    <Button size="sm" variant={why === 'already_paid' ? 'outline' : 'default'} className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50" disabled={offline} aria-disabled={busy || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} onClick={() => { if (!busy) again.mutate(both) }}>
+      {busy ? 'Saving…' : <TextWithAmounts text={label} />}
+    </Button>
+  )
+  const payment = (
+    <>
+      {what ? <span className="font-medium text-foreground">{what}</span> : 'this payment'} (<Money amount={t.amount.amount} currency={t.amount.currency} size="inline" fit />, <DateText value={when} />)
+    </>
+  )
   return (
-    <ReviewCard labelledBy={uid + '-h'} current={current} onFocus={onFocus} tone="error" attrs={{ 'data-match-id': m.id, 'data-state': m.state, 'data-needs-review': '' }}>
+    <ReviewCard labelledBy={uid + '-h'} current={current} onFocus={onFocus} tone="error" attrs={{ 'data-match-id': m.id, 'data-state': m.state, 'data-needs-review': '', 'data-review-reason': why }}>
       <div className="flex min-w-0 items-start gap-3">
         <IconBox icon={Unlink} size="md" className="bg-status-error-bg text-status-error max-sm:hidden" />
         <div className="min-w-0 flex-1 space-y-3">
           <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-            <h2 id={uid + '-h'} className="min-w-0 text-heading font-semibold break-words">{label} · confirmed match lost its bank transaction</h2>
+            <h2 id={uid + '-h'} className="min-w-0 text-heading font-semibold break-words">{label} · {LOST_TITLE[why]}</h2>
             <span data-chip className="inline-flex h-6 shrink-0 items-center gap-1 rounded-chip bg-status-error-bg px-2 text-label font-semibold text-status-error">
               <OctagonX aria-hidden className="size-3.5" />
               Needs review
             </span>
           </header>
           <p className="text-small text-muted-foreground">
-            The bank no longer reports {what ? <span className="font-medium text-foreground">{what}</span> : 'this transaction'} (<Money amount={t.amount.amount} currency={t.amount.currency} size="inline" fit />, <DateText value={when} />)
-            {t.superseded_by ? ', it was replaced by another transaction' : ''}.{' '}
-            {m.counts_as_evidence
+            {why === 'amount_changed' ? (
+              <>
+                You confirmed {what ? <span className="font-medium text-foreground">{what}</span> : 'this payment'} while it was pending. The bank booked <Money amount={t.amount.amount.replace(/^-/, '')} currency={t.amount.currency} size="inline" fit /> on <DateText value={when} />, not the amount it was pending with. <Money amount={m.amount.amount} currency={m.amount.currency} size="inline" fit /> of it counts for {name.data ?? 'this commitment'} now.
+              </>
+            ) : why === 'already_paid' ? (
+              <>
+                The bank dropped {payment} and now reports it again. Meanwhile {manual ? 'you recorded the payment by hand' : 'another payment was confirmed'}, so this one does not count: nothing is paid twice until you say so.
+              </>
+            ) : (
+              <>
+                {why === 'pending_dropped' ? 'The bank never booked ' : 'The bank no longer reports '}{payment}
+                {why === 'pending_dropped' ? ' and no longer reports it' : t.superseded_by ? ', it was replaced by another transaction' : ''}.{' '}
+                {!!m.suggested_instead?.length && 'The booked payment may have come as a new entry: Ledger suggests ' + (m.suggested_instead.length === 1 ? 'one' : m.suggested_instead.length) + ' for the same due date. '}
+              </>
+            )}
+            {!gone ? null : m.counts_as_evidence
               ? label + ' shows as paid because of this match.'
               : manual && paid
                 ? 'This match no longer counts as payment; your manual record of the payment does.'
@@ -457,15 +509,38 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
                   : 'This match no longer counts as payment, so ' + (name.data ?? 'the commitment') + ' is not paid by it and may show as unpaid or overdue.'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
+            {why === 'amount_changed' && write && confirmAgain(keepLabel, overpaid)}
+            {why === 'amount_changed' && write && (
+              <Button asChild size="sm" variant="outline">
+                <Link to="/matches" search={{ occurrence: m.occurrence_id, view: 'confirmed' }}>Correct the amount</Link>
+              </Button>
+            )}
+            {why === 'already_paid' && write && records.length > 0 && (
+              <ReplaceManual match={m} records={records} offline={offline} offlineNoteId={OFFLINE_NOTE_ID} primary onSaved={(saved, replaced) => {
+                onDecided?.(saved)
+                toast({ title: 'Payment confirmed', description: where + ' is paid by the bank payment. Your ' + (replaced.length === 1 ? 'record of it is' : 'records of it are') + ' kept in history.' })
+              }} />
+            )}
+            {why === 'already_paid' && write && confirmAgain('Both were paid', true)}
+            {why === 'pending_dropped' && !!m.suggested_instead?.length && (
+              <Button asChild size="sm">
+                <Link to="/matches" search={{ occurrence: m.occurrence_id }}>See what is suggested</Link>
+              </Button>
+            )}
+            {gone && write && holds(grants, 'connections:read') && (
+              <ChooseButton when={!paid && !!occ.data && !occ.data.cancelled_at} start={{ occurrenceId: m.occurrence_id }} offline={offline} describedBy={OFFLINE_NOTE_ID}>
+                Choose the payment…
+              </ChooseButton>
+            )}
             {holds(grants, 'connections:read') && (
               <Button asChild size="sm" variant="outline">
                 <Link to="/transactions/$id" params={{ id: t.id }}>Open transaction</Link>
               </Button>
             )}
             <Button size="sm" variant="outline" className="text-status-error" disabled={offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} onClick={() => setUnmatching(true)}>
-              Unmatch…
+              {gone ? 'Unmatch…' : 'Not for this…'}
             </Button>
-            {canKeep && (keep.isPending || settled) && (
+            {gone && canKeep && (keep.isPending || settled) && (
               <Button size="sm" variant="ghost" className="text-link aria-disabled:cursor-not-allowed aria-disabled:opacity-50" disabled={offline} aria-disabled={keep.isPending || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
                 onClick={press}>
                 {keep.isPending ? 'Saving…' : 'Keep, it was paid'}
@@ -474,7 +549,24 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
             {keep.isPending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
             {canKeep && keep.isSuccess && !settled && <span role="status" {...SAVE_PENDING} className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
           </div>
-          {write && manual && !paid && !m.counts_as_evidence && occ.data && !occ.data.cancelled_at && (
+          {again.isError && (
+            <p role="alert" className="text-small">
+              <StatusBadge status="save_failed" label={mayBeSaved(again.error) ? 'Not confirmed' : 'Not saved'} />{' '}
+              {mayBeSaved(again.error)
+                ? maybeSavedText(again.error.message, 'It may be confirmed: check the match before you try again.')
+                : overpaid
+                  ? <>It is more than what is due. If that is right, press “<TextWithAmounts text={keepLabel} />” again and it counts in full; else correct the amount.</>
+                  : isVersionConflict(again.error)
+                    ? 'Not saved: this match changed elsewhere. Look at what it says now, then press again.'
+                    : again.error.message + ' Nothing was saved.'}
+            </p>
+          )}
+          {gone && canKeep && settled && (
+            <p className="text-small text-muted-foreground" data-testid="keep-note">
+              Keep records a payment of <Money amount={m.amount.amount} currency={m.amount.currency} size="inline" fit /> on <DateText value={when} /> by hand. Your record then counts as the payment, in place of the bank’s.
+            </p>
+          )}
+          {gone && write && manual && !paid && !m.counts_as_evidence && occ.data && !occ.data.cancelled_at && (
             <p className="text-small text-muted-foreground" data-testid="keep-partial">
               This occurrence already has a manual record of a payment, so Keep is not offered: it would add the full amount on top. Change that record in the{' '}
               <Link to="/month" search={{ month: occ.data.month }} className="font-medium text-link underline-offset-4 hover:underline">Monthly view</Link>.
@@ -494,7 +586,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
         onOpenChange={setUnmatching}
         title={'Unmatch ' + (name.data ?? 'this match') + '?'}
         description={
-          'The match was wrong or the payment is gone. The occurrence is no longer paid by this transaction, and automatic matching will not suggest the pair again. There is no Undo.' +
+          (gone ? 'The match was wrong or the payment is gone. ' : 'This payment was for something else. ') + 'The occurrence is no longer paid by this transaction, and automatic matching will not suggest the pair again. There is no Undo.' +
           (canChooseAgain(t) ? ' You can still match it yourself in the Closed list.' : '') +
           (replacedIds(m).length > 0 ? ' The manual records it replaced count again.' : '')
         }
@@ -673,7 +765,7 @@ export function HowMatchesWork() {
     [Sparkles, 'A suggestion is never a payment until you confirm it. Only confirmed matches count as payment.'],
     [Landmark, 'A confirmed match makes the bank transaction the evidence of payment. The bank facts stay as the bank reported them.'],
     [Undo2, 'You can undo your latest confirmation or rejection until you decide another match or something else changes its occurrence. Unmatch and Reverse have no Undo.'],
-    [Link2, 'What was rejected or unmatched is not suggested again, but while the bank reports it as booked you can still choose the payment yourself: “Match it after all…” in the Closed list, or “Choose the payment…” from an occurrence.'],
+    [Link2, 'What was rejected or unmatched is not suggested again, but while the bank reports it you can still choose the payment yourself: “Match it after all…” in the Closed list, or “Choose the payment…” from an occurrence.'],
   ]
   return (
     <Section title="How matches become payments" className="text-sm">

@@ -24,7 +24,7 @@ import { useMediaQuery, DESKTOP } from '@/lib/media'
 import { cn } from '@/lib/utils'
 import { useAllDefinitions } from '@/features/organisation/api'
 import { STALE_AFTER_MS } from '@/features/month/month-board'
-import { ageLabel, monthLabel, shiftMonth, utcStamp } from '@/features/month/month'
+import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from '@/features/month/month'
 import type { Money as MoneyT } from '@/features/month/types'
 import { balanceCaption, balanceLines, countsInBalance, leftOutNote, isOwedPurpose, NOT_IN_BALANCE, NOT_IN_OWED, plural, accountsFetch, type BalanceLine } from '@/features/home/home-model'
 import { bankTypeText, purposeLabel } from '@/features/bank-data/purposes'
@@ -641,6 +641,7 @@ function Converted({ c, accounts, hasLine, balancesShown, staleAfter, canSeeRate
   const rows: [string, MoneyT, string?][] = []
   if (balancesShown) rows.push(['Bank balances', c.balance ?? { amount: '', currency: c.currency }])
   rows.push(['Commitments still due', c.still_due], ['Overdue (past original due date)', c.overdue])
+  if (c.pending_payments && !isZeroAmount(c.pending_payments.amount)) rows.push(['Paid, pending at the bank', c.pending_payments])
   if (c.planned_total) rows.push(['Planned to be paid through the selected month, converted', c.planned_total, 'outlook-converted-planned'])
   if (c.balance_less_still_due) rows.push(['Balance minus commitments still due', c.balance_less_still_due])
   return (

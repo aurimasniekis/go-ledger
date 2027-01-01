@@ -16,6 +16,7 @@ import type { OutlookCurrency } from '@/features/outlook/types'
 import { About, BankChip, EstimateChip, OldBankChip } from './chips'
 import { countedIncomes, hasFee, lowestNow, notCountedText, paymentsOf, plural, shortDay, shown } from './model'
 import { DayBlock, SumRow, Together } from './open-row'
+import { PendingList } from './pending-list'
 import type { EstimateCurrency, EstimateIncome, EstimatePayment, Money as MoneyT, OutlookItem, OutlookItems } from './types'
 
 export interface ListProps {
@@ -363,6 +364,7 @@ export function MadeOf({
     ['Booked since, in', s.booked_in, '+'],
     ['Booked since, out', s.booked_out, '−'],
     ['Payments you recorded since', s.recorded_payments, '−'],
+    ...(s.pending_payments ? [['Paid, pending at the bank', s.pending_payments, '−'] as const] : []),
   ] as const
   const since = added?.filter(([, m]) => !isZeroAmount(m.amount)) ?? []
   const start = s ? s.start : l.balance
@@ -392,6 +394,11 @@ export function MadeOf({
             </div>
           ))}
         </dl>
+      )}
+      {!s && start && l.pending_payments && !isZeroAmount(l.pending_payments.amount.amount) && (
+        <SumRow testId="sum-pending" sign="−" title="Paid, pending at the bank" words={plural(l.pending_payments.count, 'payment') + ' the balance does not have yet'} figure={<Sum m={l.pending_payments.amount} />}>
+          <PendingList pending={l.pending_payments} />
+        </SumRow>
       )}
       <SumRow
         testId="sum-overdue"

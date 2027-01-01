@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Check, Equal, History, Scale, Search } from 'lucide-react'
+import { Ban, Check, Equal, History, Hourglass, Scale, Search } from 'lucide-react'
 import { StatusPill } from '@/components/chips'
 import { ChoiceList } from '@/components/choice-list'
 import { FormError } from '@/components/form-error'
 import { Amount, DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
+import { PendingAtBank } from '@/components/pending-at-bank'
 import { SheetContent } from '@/components/sheet'
 import { GuardedSheet } from '@/components/sheet-guard'
 import { Skeleton } from '@/components/skeleton'
@@ -66,7 +67,7 @@ function refusalText(e: unknown): string {
   if (!(e instanceof ApiError)) return e instanceof Error ? e.message : 'The request failed.'
   const said: Partial<Record<string, string>> = {
     transaction_over_allocated: 'this payment was assigned to something else meanwhile. Choose another one.',
-    transaction_not_countable: 'the bank has not booked this payment, or no longer reports it.',
+    transaction_not_countable: 'the bank no longer reports this payment, or cancelled it.',
     transaction_not_debit: 'this is money that came in, so it cannot pay anything.',
     occurrence_overpaid: 'this pays more than is still due. If that is right, say so below and save again.',
     duplicate_match: 'Ledger has an open match or suggestion for this pair already. See it in Review.',
@@ -339,6 +340,11 @@ export function ChooseSheet({ start, trigger, onClose }: { start: ChooseStart; t
                 ) : (
                   <Meaning o={o} payment={payment} side={side} records={records.data} />
                 )}
+                {!blocked && !landed && payment.pending && (
+                  <Note icon={Hourglass} testid="pending-note">
+                    The bank has not booked this payment yet. It counts as soon as you match it, and stays marked as pending. If the bank books another amount or drops it, Ledger asks you again.
+                  </Note>
+                )}
                 {!blocked && !landed && byHand && (
                   <TakeBackRecords
                     records={(records.data ?? []).filter((r) => !r.replaced_by_match_id)}
@@ -446,6 +452,7 @@ function Facts({ o, name, payment }: { o: OccurrenceLite; name: string; payment:
           <DateText value={payment.date} />
           {account && ' · ' + account}
           {payment.text && <span className="block">{payment.text}</span>}
+          {payment.pending && <PendingAtBank className="flex" />}
         </>,
         payment.amount,
       )}
@@ -741,6 +748,7 @@ function Payments({ o, find, onFind, last, onChoose }: { o: OccurrenceLite; find
                       <DateText value={p.date} />
                       {accounts.get(p.accountId) && ' · ' + accounts.get(p.accountId)}
                       {p.text && <span className="line-clamp-1">{p.text}</span>}
+                      {p.pending && !p.unusable && <PendingAtBank className="flex" />}
                     </>
                   }
                   note={decidedBefore((before.data ?? []).filter((m) => m.transaction_id === p.id), me, zone) ?? (elsewhere?.commitment_name && 'Suggested for ' + elsewhere.commitment_name + '.')}

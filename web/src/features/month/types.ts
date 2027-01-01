@@ -30,6 +30,11 @@ export interface PaymentState {
   purged_evidence_count?: number
   /** When the bank evidence was last purged (UTC); null when none. */
   evidence_purged_at?: string | null
+  /** The part of paid_amount the bank has not booked yet (ADR-0128): it counts, and the bank can still change or drop it. */
+  pending_amount?: Money
+  pending_evidence_count?: number
+  /** Purged evidence whose payment was pending when it was purged: whether the bank booked it is not known. */
+  purged_while_pending_count?: number
   grace_until: string | null
   within_grace: boolean
   /** What the user recorded about grace for an overdue occurrence; null when not overdue. */
@@ -69,6 +74,10 @@ export interface PaymentEvidence {
   date: string
   /** False for evidence in another currency: it is never converted or counted. */
   counted: boolean
+  /** The bank has not booked this payment yet. */
+  pending?: boolean
+  /** It was purged before the bank booked it. */
+  purged_while_pending?: boolean
   /** The bank's own facts behind a bank match; null for a manual payment. */
   bank: {
     source: 'bank'
@@ -93,6 +102,8 @@ export interface MonthTotals {
   currency: string
   due: Money
   paid: Money
+  /** The part of paid the bank has not booked yet. Absent from older servers. */
+  paid_pending?: Money
   outstanding: Money
   overdue: Money
   overpaid: Money

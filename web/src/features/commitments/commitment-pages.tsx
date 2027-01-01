@@ -25,6 +25,7 @@ import { holdsSent } from '@/lib/same-value'
 import { StoredNote } from '@/components/stored-note'
 import { isIsoDate } from '@/lib/format'
 import { CommitmentForm } from './commitment-form'
+import { DueDates } from './due-dates-card'
 import { MEMBERS, same, useHeldCommitment, type Draft, isMoney } from './conflict'
 import { commitmentKey, createCommitment, deleteCommitment, getCommitment, patchCommitment, useCommitment, useInvalidateCommitments } from './api'
 import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, type FormValues } from './form-model'
@@ -367,7 +368,6 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
     >
       <CommitmentForm
         before={
-          q.isError || saved || unread || (me.data && !canWrite) ? (
             <>
               {unread && <Unread query={me} label="your permissions" held={HELD_FORM} />}
               {q.isError && <StatusBadge status="stale" label="Could not refresh; showing the last loaded version" />}
@@ -386,8 +386,8 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
                   {NO_WRITE}
                 </p>
               )}
+              <DueDates commitment={c} canWrite={canWrite} dirty={dirty} />
             </>
-          ) : undefined
         }
         key={c.id}
         mode="edit"
@@ -404,15 +404,20 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
         after={stopCard}
         aside={<ContractCard id={c.id} canWrite={canWrite} />}
-        onSave={async (v, on, lefts) => {
+        onSave={async (v, on, lefts, remove) => {
           const body: Record<string, unknown> = Object.assign({}, ...(lefts ?? []).map((l) => patchBody(on!, v, l)), patchBody(on!, v))
           if (Object.keys(body).length === 0) throw new NotSent('Nothing has changed, so there is nothing to save.')
+          if (remove?.length) body.remove_occurrences = remove
           let updated: Commitment
           try {
             updated = await patchCommitment(id, on!.version, body)
           } catch (e) {
             // A conflict means the loaded version is old: the form takes the latest over once it is here.
             if (isVersionConflict(e)) void q.refetch()
+            if (e instanceof ApiError && e.code === 'occurrence_not_left_over') {
+              void invalidate()
+              throw new NotSent('Not saved: a due date you chose to remove is not left over any more, so nothing of this change was saved. See what the change does now and choose again.')
+            }
             throw e
           }
           announce('Changes saved.')

@@ -70,7 +70,7 @@ function Entry({ id, title, note, children }: { id: string; title: string; note?
 
 // Invented attention items for the gallery (the same shape Home builds from GET /attention).
 const DEMO_CHIPS: AttentionChip[] = [
-  { key: 'r', kind: 'needs-review', tone: 'error', to: '/matches', text: '1 payment match lost its bank transaction' },
+  { key: 'r', kind: 'needs-review', tone: 'error', to: '/matches', text: 'The bank changed or dropped 1 matched payment' },
   { key: 'o', kind: 'overdue', tone: 'overdue', to: '/month', text: '2 overdue', amount: { amount: '65.00', currency: 'EUR' } },
   { key: 's', kind: 'suggested', tone: 'upcoming', to: '/matches', text: '2 payment matches to review' },
   { key: 'b', kind: 'stale-bank', tone: 'stale', to: '/connections', text: 'North Bank: fetched', since: new Date(NOW - 3 * 24 * HOUR).toISOString() },

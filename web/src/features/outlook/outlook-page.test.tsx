@@ -117,6 +117,51 @@ describe('Outlook page', () => {
     expect(calls.find((c) => c.path === PATH)!.query.toString()).toBe('')
   })
 
+  describe('payments confirmed while pending at the bank', () => {
+    const withPending = (count: number, amount: string) => {
+      const o = outlook()
+      o.currencies[0] = { ...o.currencies[0]!, pending_payments: { count, amount: eur(amount) }, balance_less_still_due: eur('900.10') }
+      return ok(o)
+    }
+    const waiting = { id: 'm1', transaction_id: 't1', occurrence_id: 'occ-1', state: 'confirmed', pending: true, needs_review: false, amount: eur('40.40'), bank_text_redacted: false, history: [], transaction: { id: 't1', date: '2026-11-14', description: 'GARDEN', counterparty: 'Fern', amount: eur('-40.40'), booking_status: 'pending' } }
+    const open = async (reply: Reply, items: unknown[]) => {
+      responder = () => reply
+      calls = installApi({
+        ...signedIn(), ['GET ' + PATH]: (r) => responder(r),
+        'GET /api/v1/payment-matches': (r) => ok({ items: r.query.get('state') === 'confirmed' ? items : [], next_cursor: null }),
+        'GET /api/v1/occurrences/occ-1': ok({ id: 'occ-1', commitment_id: 'c1', month: '2026-11', due_date: '2026-11-14' }),
+        'GET /api/v1/commitments/c1': ok({ id: 'c1', name: 'Garden club' }),
+      })
+      renderApp('/outlook')
+      const sum = within(await screen.findByTestId('outlook-EUR')).getByTestId('sum-pending')
+      await userEvent.click(within(sum).getByRole('button'))
+      return sum
+    }
+
+    it('are a line of the sum, and open to the payments with the server’s total', async () => {
+      const sum = await open(withPending(1, '40.40'), [waiting, { ...waiting, id: 'm2', pending: false }, { ...waiting, id: 'm3', amount: gbp('3.00') }])
+      expect(within(screen.getByTestId('outlook-EUR')).getByTestId('pending-payments')).toHaveTextContent(/Paid, pending at the bank−40\.40/)
+      const payments = await within(sum).findByRole('list', { name: 'Payments pending at the bank' })
+      expect(within(payments).getAllByRole('listitem')).toHaveLength(1)
+      await waitFor(() => expect(payments).toHaveTextContent('Garden club'))
+      expect(within(sum).getByTestId('together')).toHaveTextContent(/1 payment taken off.*40\.40/)
+      expect(within(sum).queryByTestId('pending-differs')).not.toBeInTheDocument()
+    })
+
+    it('when the total counts more than is pending now, it says why', async () => {
+      const sum = await open(withPending(2, '55.00'), [waiting])
+      expect(await within(sum).findByTestId('pending-differs')).toHaveTextContent('payments the bank booked after this balance was read')
+    })
+
+    it('without any there is no line', async () => {
+      responder = () => withPending(0, '0.00')
+      renderApp('/outlook')
+      await screen.findByTestId('outlook-EUR')
+      expect(screen.queryByTestId('sum-pending')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('pending-payments')).not.toBeInTheDocument()
+    })
+  })
+
   it('opens each total by keyboard to its items, in date order, ending in the same total', async () => {
     responder = () => ok(outlook())
     calls = installApi({ ...signedIn(), ['GET ' + PATH]: (r) => responder(r), 'GET /api/v1/outlook/items': ok(behind()) })

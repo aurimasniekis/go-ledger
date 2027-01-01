@@ -385,11 +385,11 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                 // Integrity first: a lost-match list that is still loading or failed is said, never silently left out.
                 const lostState = lost.isError ? (
                   <p role="alert" className="text-small" data-testid="lost-state">
-                    <StatusBadge status="save_failed" label="Not loaded" /> Could not check for confirmed matches whose bank transaction is gone, so some may need review and are not shown here.{' '}
+                    <StatusBadge status="save_failed" label="Not loaded" /> Could not check for confirmed matches whose bank payment changed or is gone, so some may need review and are not shown here.{' '}
                     <Button size="sm" variant="ghost" onClick={() => void lost.refetch()}>Try again</Button>
                   </p>
                 ) : lost.isPending ? (
-                  <p role="status" className="text-small text-muted-foreground" data-testid="lost-state">Checking for confirmed matches whose bank transaction is gone…</p>
+                  <p role="status" className="text-small text-muted-foreground" data-testid="lost-state">Checking for confirmed matches whose bank payment changed or is gone…</p>
                 ) : null
                 if (slots.length === 0)
                   return (
@@ -422,7 +422,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                     )}
                     <div className="flex flex-wrap gap-2 empty:hidden">
                       {q.hasNextPage && <LoadMore q={q} />}
-                      {lost.hasNextPage && <LoadMore q={lost} label="Load more lost matches" />}
+                      {lost.hasNextPage && <LoadMore q={lost} label="Load more that need review" />}
                     </div>
                   </>
                 )
@@ -468,7 +468,7 @@ function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold
     )
   }
   const first = slot.matches[0]!
-  if (slot.lost) return <LostMatchCard match={first} offline={offline} current={current} onFocus={onFocus} onDecided={(saved) => decide(saved.id, { kind: 'rejected', version: saved.version, saved })} onUnanswered={() => onUnanswered(first.id)} />
+  if (slot.lost) return <LostMatchCard match={first} offline={offline} current={current} onFocus={onFocus} onDecided={(saved) => decide(saved.id, { kind: saved.state === 'confirmed' ? 'confirmed' : 'rejected', version: saved.version, saved })} onUnanswered={() => onUnanswered(first.id)} />
   return <OccurrenceCard matches={slot.matches} elsewhere={others} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} current={current} onFocus={onFocus} send={send} asked={mine} onDismissAsked={onDismissAsked} />
 }
 

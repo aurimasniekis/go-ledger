@@ -14,7 +14,8 @@ import { ChangedElsewhere, type Change } from '@/lib/sheet-form'
 import { MONTH_NAMES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
-import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
+import { type FormValues, formFieldOf, patchBody, scheduleSentence, toValues, validate } from './form-model'
+import { PreviewList, previewCounts, usePreviewOf } from './edit-preview'
 import { sentFrom } from '@/lib/session-end'
 import { useLeaveGuard } from '@/components/leave-guard'
 import { maybeOwnText, mayBeSaved, maybeSavedText, storedText, Unanswered } from '@/lib/saves'
@@ -60,7 +61,7 @@ export interface CommitmentFormProps {
   commitment?: Commitment
   mode: 'create' | 'edit'
   /** Saves; rejects with the server's error. The form keeps every entry when it does. An edit answers with the saved commitment. */
-  onSave: (v: FormValues, on?: Commitment, lefts?: FormValues[]) => Promise<Commitment | void>
+  onSave: (v: FormValues, on?: Commitment, lefts?: FormValues[], remove?: string[]) => Promise<Commitment | void>
   /** Disables every control (a role without commitments:write). */
   readOnly?: boolean
   /** In edit mode: whether the entries differ from what was loaded, from the caller's point of view (drives the note about occurrences). */
@@ -128,7 +129,11 @@ export function CommitmentForm(p: CommitmentFormProps) {
   const [attempt, setAttempt] = useState(0)
   const [confirmedFor, setConfirmedFor] = useState<string>()
   const [confirmMissing, setConfirmMissing] = useState(false)
+  /** The left-over due dates the person wants gone with this save; `removing` is those the preview still offers. */
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const removing = useRef<ReadonlySet<string>>(new Set())
   const formEl = useRef<HTMLFormElement>(null)
+  const showEffect = useRef<HTMLDivElement>(null)
   const form = useForm({
     defaultValues: base,
     validators: {
@@ -148,7 +153,8 @@ export function CommitmentForm(p: CommitmentFormProps) {
         const sent = removed
         // As each save without an answer would have left it: a value put back since is sent, not taken for unchanged.
         const lefts = held ? unanswered.lefts<Partial<Draft>>(held.version, toDraft(toValues(held))) as Draft[] : []
-        const save = () => p.onSave(value, held, lefts.map(fromDraft))
+        const remove = [...removing.current]
+        const save = () => p.onSave(value, held, lefts.map(fromDraft), remove)
         const saved = held ? await unanswered.send({ version: held.version, values: sentOf(held, value, lefts) }, save) : await save()
         if (saved) {
           // What was removed before the save is settled by it.
@@ -157,6 +163,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
           const now = form.state.values
           show(saved, Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== value[k as keyof FormValues])))
           setConfirmedFor(undefined)
+          setPicked(new Set())
         }
       } catch (e) {
         if (isVersionConflict(e)) {
@@ -204,6 +211,13 @@ export function CommitmentForm(p: CommitmentFormProps) {
     setRemoved(undefined)
   }
   const dirty = useStore(form.store, (s) => !s.isDefaultValue)
+  // What the change would do to each due date, from the server, while the fields can be read.
+  const readable = !!held && !p.readOnly && Object.keys(validate(values)).length === 0
+  const preview = usePreviewOf(held, readable ? patchBody(held, values) : undefined)
+  const going = new Set(preview.answer?.occurrences.flatMap((x) => (x.left_over && x.occurrence_id && picked.has(x.occurrence_id) ? [x.occurrence_id] : [])))
+  useEffect(() => {
+    removing.current = going
+  })
   const submitting = useStore(form.store, (s) => s.isSubmitting)
   const current = toDraft(values)
   const using = (c: Change<Draft>) => holds(c, current)
@@ -522,12 +536,36 @@ export function CommitmentForm(p: CommitmentFormProps) {
               const note = p.occurrenceNote!(v, held)
               const warning = p.consequenceWarning?.(v, held) ?? null
               return (
-                <div className={card}>
+                <div ref={showEffect} className={cn(card, 'scroll-mt-4')}>
                   <fieldset className="min-w-0 space-y-3" disabled={ro}>
-                    <legend className={legend}>How this edit reaches occurrences</legend>
-                    <p className="text-small text-muted-foreground" data-testid="occurrence-note">
-                      {note}
-                    </p>
+                    <legend className={legend}>What this change does to the due dates</legend>
+                    {preview.asked ? (
+                      <PreviewList
+                        commitment={held}
+                        preview={preview}
+                        picked={going}
+                        disabled={submitting}
+                        onReload={p.onReload}
+                        onPick={(id, on) =>
+                          setPicked((was) => {
+                            const next = new Set(was)
+                            if (on) next.add(id)
+                            else next.delete(id)
+                            return next
+                          })
+                        }
+                      />
+                    ) : null}
+                    {preview.asked ? (
+                      <details className="text-small text-muted-foreground">
+                        <summary className="min-h-11 cursor-pointer py-3 font-medium lg:min-h-0 lg:py-1">The rules behind it</summary>
+                        <p data-testid="occurrence-note" className="pt-1">{note}</p>
+                      </details>
+                    ) : (
+                      <p className="text-small text-muted-foreground" data-testid="occurrence-note">
+                        {note}
+                      </p>
+                    )}
                     {warning && (
                       <div className="space-y-2 rounded-xl border border-status-error bg-status-error-bg p-3 text-small" data-testid="removal-warning">
                         <p className="font-medium text-status-error">{warning}</p>
@@ -572,7 +610,25 @@ export function CommitmentForm(p: CommitmentFormProps) {
               </p>
             )}
           </form.Subscribe>
-          <p className="text-label text-muted-foreground">The server makes the due dates from this schedule when you save. They appear on the monthly view, where payments are recorded.</p>
+          {preview.asked ? (
+            <div data-testid="preview-counts" className="space-y-1 rounded-xl bg-muted p-3 text-small" aria-busy={preview.old || undefined}>
+              <p className="font-semibold">Due dates</p>
+              {preview.answer ? (
+                <ul className={cn('text-muted-foreground', preview.old && 'opacity-60')}>
+                  {previewCounts(preview.answer, going).map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-muted-foreground">{preview.error ? 'Not known: see “What this change does”.' : 'Working it out…'}</p>
+              )}
+              <button type="button" className="min-h-11 rounded-sm font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-0" onClick={() => showEffect.current?.scrollIntoView?.({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>
+                See each date
+              </button>
+            </div>
+          ) : (
+            <p className="text-label text-muted-foreground">The server makes the due dates from this schedule when you save. They appear on the monthly view, where payments are recorded.</p>
+          )}
           {!ro && (
             <form.Subscribe selector={(s) => s.isSubmitting}>
               {(saving) => (

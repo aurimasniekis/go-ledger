@@ -3,6 +3,7 @@ import { Bot, ChevronDown, KeyRound, ListFilter, OctagonX, Sparkles, User } from
 import { Button } from '@/components/ui/button'
 import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
+import { PendingAtBank } from '@/components/pending-at-bank'
 import { RelativeTime } from '@/components/relative-time'
 import { holds, useMe, useSession } from '@/lib/auth'
 import { formatAmount } from '@/lib/format'
@@ -11,7 +12,7 @@ import { useMatchAgain } from './api'
 import { paymentOfMatch } from './choose'
 import { ChooseSheet, type ChooseStart } from './choose-sheet'
 import { actorPhrase } from './explain'
-import { MatchCard, OFFLINE_NOTE_ID, type MatchCardProps } from './match-card'
+import { MatchCard, OFFLINE_NOTE_ID, reviewText, type MatchCardProps } from './match-card'
 import { MatchName } from './review-queue'
 import type { MatchAction, PaymentMatch } from './types'
 import { canUndo } from './undo'
@@ -145,7 +146,7 @@ function MatchItem(p: RowProps) {
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
         <div className="min-w-0 flex-1 basis-32">
           <p className="font-semibold break-words"><MatchName m={m} /></p>
-          {m.needs_review && <LostMark />}
+          {m.needs_review ? <LostMark m={m} /> : m.pending && <PendingAtBank />}
           <p className="text-small break-words text-muted-foreground">{date && <DateText value={date} />} · {bank}</p>
           <p className="text-small break-words text-muted-foreground">
             <origin.Icon aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
@@ -170,7 +171,7 @@ function MatchRow(p: RowProps) {
         <td className={cn(TD, 'hidden tabular-nums @min-[40rem]:table-cell')}>{date && <DateText value={date} />}</td>
         <td className={cn(TD, 'min-w-0')}>
           <span className="block font-semibold break-words"><MatchName m={m} /></span>
-          {m.needs_review && <LostMark />}
+          {m.needs_review ? <LostMark m={m} /> : m.pending && <PendingAtBank />}
           <span className="block text-small break-words text-muted-foreground @min-[48rem]:hidden">
             {date && <DateText value={date} />} · {bank}
           </span>
@@ -198,12 +199,12 @@ function MatchRow(p: RowProps) {
 }
 const noop = () => {}
 
-/** A confirmed match whose bank transaction the bank no longer reports: said in words, in the error tone (it leads To review too). */
-function LostMark() {
+/** A confirmed match that needs a person, and why: said in words, in the error tone (it leads To review too). */
+function LostMark({ m }: { m: PaymentMatch }) {
   return (
     <span className="mt-0.5 inline-flex items-center gap-1 text-label font-semibold text-status-error">
       <OctagonX aria-hidden className="size-3.5" />
-      Bank no longer reports it
+      {reviewText(m).label}
     </span>
   )
 }
