@@ -68,8 +68,12 @@ func TestCheckTargetAndConfirm(t *testing.T) {
 	}
 	pending := booked("-12.00")
 	pending.Status = banking.StatusPending
-	if err := matches.CheckConfirm(pending, nil, eur("12.00"), occ("12.00"), payments.Facts{}, false); !errors.Is(err, matches.ErrNotCountable) {
+	// A person may confirm a pending one; automation is refused it (ADR-0128).
+	if err := matches.CheckConfirm(pending, nil, eur("12.00"), occ("12.00"), payments.Facts{}, false); err != nil {
 		t.Errorf("pending: %v", err)
+	}
+	if err := matches.CheckAuto(pending, 0, eur("12.00"), occ("12.00"), money.Money{}); !errors.Is(err, matches.ErrNotCountable) {
+		t.Errorf("pending, by automation: %v", err)
 	}
 	gone := booked("-12.00")
 	gone.NoLongerReportedAt = time.Now()

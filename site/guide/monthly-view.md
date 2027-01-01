@@ -25,7 +25,7 @@ The rent was matched to an imported bank payment and confirmed automatically (ma
 - **Every status has an icon and a text label**, never colour alone.
 - **Totals stay in one currency.** Where a total spans currencies, Ledger converts only with an explicit policy and shows the rate, its date and its age on the converted figure. A currency without an acceptable rate is excluded and listed, never silently mixed in.
 - **Freshness is visible.** If the bank data behind a month is stale, failed or disconnected, the view says so with the time of the last success.
-- **Overdue means past the original due date, among recorded commitments.** Only a confirmed match or a recorded manual payment counts as paid. A payment Ledger has not seen yet, such as a stale import or a pending transaction, is not counted as paid; the freshness notice says how old the bank data is.
+- **Overdue means past the original due date, among recorded commitments.** Only a confirmed match or a recorded manual payment counts as paid. A payment Ledger has not seen yet, such as after a stale import, is not counted as paid, and neither is a pending transaction nobody confirmed; the freshness notice says how old the bank data is.
 - **Not recorded.** An occurrence that fell due before its commitment was created is shown as "not recorded" and is left out of the totals and the outlook.
 
 ## Expected income

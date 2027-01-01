@@ -738,8 +738,14 @@ func (s *Store) UpsertTransactions(ctx context.Context, id banking.AccountID, tx
 		if err != nil {
 			return err
 		}
-		out, err = s.upsertTransactionsTx(ctx, tx, id, provider, txs, seenAt)
-		return err
+		was, err := pendingFactsTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if out, err = s.upsertTransactionsTx(ctx, tx, id, provider, txs, seenAt); err != nil {
+			return err
+		}
+		return s.settlePendingTx(ctx, tx, id, nil, was, seenAt)
 	})
 	if err != nil {
 		return nil, err
@@ -784,6 +790,9 @@ func (s *Store) upsertTransactionsTx(ctx context.Context, tx *sql.Tx, id banking
 			continue
 		case err != nil:
 			return nil, fmt.Errorf("bankfacts: read transaction %d: %w", i, err)
+		}
+		if err := reportedAgainTx(ctx, tx, id, old, seenAt); err != nil {
+			return nil, fmt.Errorf("bankfacts: transaction %s reported again: %w", old.ID, err)
 		}
 		if old.Status == banking.StatusBooked && t.Status != banking.StatusBooked {
 			if _, err := tx.ExecContext(ctx, "UPDATE bank_transactions SET last_seen_at = ?, no_longer_reported_at = NULL, superseded_by = NULL WHERE id = ?", ts(seenAt), old.ID); err != nil {

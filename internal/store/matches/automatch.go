@@ -20,7 +20,8 @@ var _ automatch.Store = (*Store)(nil)
 // does), then reads in one read transaction the transactions the engine may
 // match (outgoing, booked or pending, still reported, not superseded), the
 // open occurrences (not cancelled, of a commitment that is not deleted, with
-// no payment evidence and no confirmed match) and every match with whether a
+// no payment evidence and no confirmed match other than one whose payment the
+// bank dropped, ADR-0128) and every match with whether a
 // person ever touched it.
 func (s *Store) Snapshot(ctx context.Context, through calendar.YearMonth) (automatch.Snapshot, error) {
 	occ := occstore.New(s.db, occstore.Options{Now: s.now, NewID: s.newID})
@@ -78,7 +79,7 @@ func (s *Store) snapshotOccurrences(ctx context.Context, tx *sql.Tx) ([]automatc
 		" FROM commitment_occurrences o JOIN commitments c ON c.id = o.commitment_id"+
 		" LEFT JOIN deferral_plans dp ON dp.occurrence_id = o.id AND dp.undone_at IS NULL"+
 		" WHERE o.cancelled_at IS NULL AND c.deleted_at IS NULL"+
-		" AND NOT EXISTS (SELECT 1 FROM payment_matches m WHERE m.occurrence_id = o.id AND m.state = 'confirmed')"+
+		" AND NOT EXISTS (SELECT 1 FROM payment_matches m WHERE m.occurrence_id = o.id AND m.state = 'confirmed' AND m.bank_state IS NOT 'dropped')"+
 		" ORDER BY o.due_date, o.id")
 	if err != nil {
 		return nil, err
@@ -153,15 +154,21 @@ func (s *Store) TransactionMatches(ctx context.Context, id banking.TransactionID
 	return out, err
 }
 
+// decidedTransaction is the transaction a match is about, for the payment_matches
+// row m and its transaction t: its own, or the booked row that superseded it
+// when a person said that the pending payment does not pay the occurrence. It is
+// the same payment, so their answer holds for the booking too (ADR-0128).
+const decidedTransaction = "CASE WHEN m.state = 'rejected' AND m.decided_by_kind IN ('user', 'token') THEN coalesce(t.superseded_by, m.transaction_id) ELSE m.transaction_id END"
+
 // snapshotMatches reads every match, or only those of the transaction txID
 // when it is not empty. Matches whose transaction was purged (ADR-0082) are
 // left out: they never change and refer to no transaction the engine sees.
 func snapshotMatches(ctx context.Context, tx *sql.Tx, txID string) ([]automatch.Existing, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT m.id, m.transaction_id, m.occurrence_id, m.state, m.origin, m.version, m.created_by_kind,"+
+	rows, err := tx.QueryContext(ctx, "SELECT m.id, "+decidedTransaction+", m.occurrence_id, m.state, m.origin, m.version, m.created_by_kind,"+
 		" (m.created_by_kind IN ('user', 'token') OR coalesce(m.decided_by_kind, '') IN ('user', 'token')"+
 		" OR EXISTS (SELECT 1 FROM payment_match_events e WHERE e.match_id = m.id AND e.actor_kind IN ('user', 'token')))"+
 		", r.match_id IS NOT NULL, coalesce(r.rule_id, '')"+
-		" FROM payment_matches m LEFT JOIN payment_match_rules r ON r.match_id = m.id WHERE m.transaction_id IS NOT NULL AND (? = '' OR m.transaction_id = ?) ORDER BY m.id", txID, txID)
+		" FROM payment_matches m LEFT JOIN payment_match_rules r ON r.match_id = m.id JOIN bank_transactions t ON t.id = m.transaction_id WHERE ? = '' OR "+decidedTransaction+" = ? ORDER BY m.id", txID, txID)
 	if err != nil {
 		return nil, err
 	}

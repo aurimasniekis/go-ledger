@@ -129,6 +129,9 @@ type Payment struct {
 // commitment's currency.
 type Figures struct {
 	Paid money.Money
+	// PaidPending is the part of Paid that is still pending at the bank
+	// (ADR-0128).
+	PaidPending money.Money
 	// Left is what is still open of past occurrences and the planned ones to
 	// the end; the final payment is apart.
 	Left money.Money
@@ -167,7 +170,7 @@ func Compute(f Fields, c commitments.Fields, dues []Due, today calendar.Date) (F
 	}
 	dues = slices.Clone(dues)
 	slices.SortStableFunc(dues, func(a, b Due) int { return a.Date.Compare(b.Date) })
-	out := Figures{Paid: zero, Left: zero, Payments: make([]Payment, 0, len(dues))}
+	out := Figures{Paid: zero, PaidPending: zero, Left: zero, Payments: make([]Payment, 0, len(dues))}
 	before := zero
 	if f.PaidBefore.IsValid() && f.PaidBefore.Currency() == cur {
 		before = f.PaidBefore
@@ -187,6 +190,11 @@ func Compute(f Fields, c commitments.Fields, dues []Due, today calendar.Date) (F
 			if s.Paid.Currency() == cur {
 				if out.Paid, err = out.Paid.Add(s.Paid); err != nil {
 					return Figures{}, err
+				}
+				if s.Pending.Currency() == cur {
+					if out.PaidPending, err = out.PaidPending.Add(s.Pending); err != nil {
+						return Figures{}, err
+					}
 				}
 			}
 			if len(s.Unconverted) > 0 {

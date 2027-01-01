@@ -29,6 +29,7 @@ type contractPaymentJSON struct {
 
 type contractFiguresJSON struct {
 	Paid                money.Money           `json:"paid"`
+	PaidPending         money.Money           `json:"paid_pending"`
 	Left                money.Money           `json:"left"`
 	Calculated          *money.Money          `json:"calculated_total"`
 	Difference          *money.Money          `json:"difference"`
@@ -83,7 +84,7 @@ func toContractJSON(c contracts.Contract, f *contracts.Figures) contractJSON {
 	if f == nil {
 		return out
 	}
-	fj := &contractFiguresJSON{Paid: f.Paid, Left: f.Left, Calculated: moneyPtr(f.Calculated), Difference: moneyPtr(f.Difference),
+	fj := &contractFiguresJSON{Paid: f.Paid, PaidPending: f.PaidPending, Left: f.Left, Calculated: moneyPtr(f.Calculated), Difference: moneyPtr(f.Difference),
 		ProgressPermille: f.ProgressPermille, PaidCount: f.PaidCount, Count: f.Count, MonthsLeft: f.MonthsLeft, DaysLeft: f.DaysLeft,
 		Unrecorded: f.Unrecorded, MarkedWithoutAmount: f.MarkedWithoutAmount, OtherCurrency: f.OtherCurrency, Payments: []contractPaymentJSON{}}
 	for _, p := range f.Payments {
