@@ -655,9 +655,11 @@ paths:
         removes the unpaid occurrences due before the effective date that
         are left outside the new [start_date, end_date]; later ones follow
         the rule above. Occurrences with
-        payment evidence (a payment or a confirmed match) or a status override
-        of any state are never removed; the audit counts the latter as
-        kept_override. An occurrence that is only referenced by deleted
+        payment evidence (a payment or a confirmed match) are never removed.
+        One with an active status override is neither removed nor rewritten,
+        and the audit counts it as kept_override. One whose override was only
+        undone follows the edit, but where it would be removed it is cancelled
+        instead, so the override history stays. An occurrence that is only referenced by deleted
         manual payments cannot be deleted, so any removal (the D23 one or the
         plan's) cancels it instead (decision D31): it leaves the totals, the
         monthly view and the outlook, stays readable, and is audited as
@@ -677,6 +679,22 @@ paths:
         the latest terms, so it would overwrite the older terms of the months
         in between. Retry with effective_from on or after the pending date. An
         edit effective on or after the pending date supersedes it.
+
+        remove_occurrences removes due dates left over by a change of
+        schedule (ADR-0027), in this edit or on its own later. An occurrence
+        is left over when it is unpaid, has no active status override, is not due
+        after today and lies in a month the terms (the new ones, when this
+        patch changes them) schedule nothing in. Naming any other refuses the
+        whole edit: 409 occurrence_not_left_over, or 400 validation_failed for
+        an id that is not an open occurrence of the commitment (one the edit
+        itself removes included). A removed occurrence is not generated again
+        by a later read; one that deleted payments, deferral plans or an undone
+        override refer to
+        is cancelled instead of deleted, and open match suggestions and
+        rejections go with it. Removing alone also increases the version.
+        Audited as occurrences.left_over_removed with the months and counts.
+        Nothing is removed unless named. previewCommitmentUpdate answers what
+        the same body would do.
       tags: [commitments]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -698,6 +716,12 @@ paths:
                     month.
                   allOf:
                     - $ref: "#/components/schemas/Date"
+                remove_occurrences:
+                  description: Not a member of the commitment. Identifiers of left-over occurrences to remove; see the description.
+                  type: array
+                  maxItems: 500
+                  items:
+                    $ref: "#/components/schemas/ID"
                 name:
                   type: string
                   minLength: 1
@@ -763,7 +787,9 @@ paths:
             pending_terms_change (an earlier edit takes effect after this
             edit's effective_from) or deferral_plan_currency (the edit would
             change the currency of an occurrence with an active deferral
-            plan; undo the plan first).
+            plan; undo the plan first) or occurrence_not_left_over (an
+            occurrence named in remove_occurrences is paid, overridden,
+            scheduled by the terms or not yet due).
           content:
             application/json:
               schema:
@@ -794,6 +820,83 @@ paths:
       responses:
         "204":
           description: Deleted.
+        default:
+          $ref: "#/components/responses/Error"
+  /commitments/{id}/preview:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: previewCommitmentUpdate
+      x-ledger-access: commitments:write
+      summary: Preview a change of a commitment, date by date
+      description: |
+        Takes the body of updateCommitment, with the same version rule,
+        validation and refusals, and answers what that edit would do to each
+        occurrence. It runs the edit itself and rolls it back, so nothing is
+        stored, neither occurrences nor audit entries. Cancelled occurrences
+        are not listed. The answer holds for the version and the day it was
+        made on; a payment recorded afterwards can change what the edit does.
+      tags: [commitments]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        $ref: "#/paths/~1commitments~1{id}/patch/requestBody"
+      responses:
+        "200":
+          description: What the edit would do.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentEditPreview"
+        default:
+          $ref: "#/components/responses/Error"
+  /commitments/{id}/occurrences:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: listCommitmentOccurrences
+      x-ledger-access: commitments:read
+      summary: List a commitment's due dates of all months, newest first
+      description: |
+        The stored occurrences of one commitment, whatever schedule they came
+        from, by due date, newest first, each with its payment state, its
+        payment evidence and, when paid, its paid date, as the monthly view's
+        items have. Cancelled ones are left out. Reading creates nothing:
+        only months something has already read or edited are listed, so later
+        ones follow the commitment's terms and are not here yet. last_paid is
+        the occurrence with the latest paid date, on whichever page it is.
+        The bank's description needs banking:read, as in the monthly view.
+      tags: [commitments]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor, last_paid]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CommitmentHistoryItem"
+                  next_cursor:
+                    type: [string, "null"]
+                  last_paid:
+                    oneOf:
+                      - $ref: "#/components/schemas/CommitmentHistoryItem"
+                      - type: "null"
         default:
           $ref: "#/components/responses/Error"
   /users/{id}/password:
@@ -11874,6 +11977,88 @@ components:
         adjustments:
           $ref: "#/components/schemas/Money"
           description: Fees and charges still planned this month (not removed, not marked paid).
+    CommitmentHistoryItem:
+      allOf:
+        - $ref: "#/components/schemas/Occurrence"
+        - $ref: "#/components/schemas/MonthSummaryItemDetails"
+        - type: object
+          required: [commitment_name, deferral, left_over]
+          properties:
+            commitment_name:
+              type: string
+            deferral:
+              description: The occurrence's active deferral plan (ADR-0050); null when none.
+              oneOf:
+                - $ref: "#/components/schemas/DeferralPlan"
+                - type: "null"
+            left_over:
+              type: boolean
+              description: True when a change of schedule left this unpaid due date over, so that updateCommitment's remove_occurrences accepts it.
+    DueAmount:
+      type: object
+      additionalProperties: false
+      required: [due_date, amount]
+      properties:
+        due_date:
+          $ref: "#/components/schemas/Date"
+        amount:
+          $ref: "#/components/schemas/PositiveMoney"
+    OccurrenceChange:
+      type: object
+      description: What an edit does to one occurrence.
+      additionalProperties: false
+      required: [occurrence_id, month, outcome, before, after, left_over]
+      properties:
+        occurrence_id:
+          description: Null for a created occurrence, and for one that is not stored before the edit (it cannot be named in remove_occurrences yet).
+          oneOf:
+            - $ref: "#/components/schemas/ID"
+            - type: "null"
+        month:
+          $ref: "#/components/schemas/YearMonth"
+        outcome:
+          type: string
+          enum: [kept_paid, kept_unpaid, kept_override, rewritten, removed, created]
+          description: "kept_paid has payment evidence and never changes; kept_override has an active status override and never changes; kept_unpaid stays as it is; rewritten keeps its id with a new date or amount; removed is deleted, or cancelled when history refers to it; created is new."
+        before:
+          description: Null for a created occurrence.
+          oneOf:
+            - $ref: "#/components/schemas/DueAmount"
+            - type: "null"
+        after:
+          description: Null for a removed occurrence.
+          oneOf:
+            - $ref: "#/components/schemas/DueAmount"
+            - type: "null"
+        left_over:
+          type: boolean
+          description: True for a kept unpaid occurrence that the new terms do not schedule and remove_occurrences accepts.
+    CommitmentEditPreview:
+      type: object
+      additionalProperties: false
+      required: [commitment_id, version, effective_from, generated_through, next_after_generated, occurrences]
+      properties:
+        commitment_id:
+          $ref: "#/components/schemas/ID"
+        version:
+          $ref: "#/components/schemas/Version"
+        effective_from:
+          $ref: "#/components/schemas/Date"
+        generated_through:
+          description: The last month whose occurrences exist after the edit; later months follow the new terms. Null when none are stored.
+          oneOf:
+            - $ref: "#/components/schemas/YearMonth"
+            - type: "null"
+        next_after_generated:
+          description: The first due date after generated_through that the new terms schedule, from today on; null when none.
+          oneOf:
+            - $ref: "#/components/schemas/DueAmount"
+            - type: "null"
+        occurrences:
+          type: array
+          description: By due date (the new one where there is one), then id.
+          items:
+            $ref: "#/components/schemas/OccurrenceChange"
     MonthSummaryItemDetails:
       type: object
       description: What a monthly view item adds to an occurrence (ADR-0096).
@@ -16283,6 +16468,7 @@ components:
             - reauthentication_required
             - root_token_required
             - pending_terms_change
+            - occurrence_not_left_over
             - two_factor_enrollment_required
             - invalid_second_factor
             - payment_evidence_required

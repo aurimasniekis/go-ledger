@@ -316,7 +316,10 @@ func commitmentsUpdate(m *mgmt, _ context.Context, args []string) int {
 	var version int64
 	var name, kind, amount, currency, frequency, startDate, endDate, prio, notes, effective, tolerance string
 	var interval, month, day int
-	var clrEnd, clrPrio, clrNotes, clrTolerance, clrLeeway bool
+	var clrEnd, clrPrio, clrNotes, clrTolerance, clrLeeway, preview bool
+	var remove multi
+	fs.Var(&remove, "remove-occurrence", "")
+	fs.BoolVar(&preview, "preview", false, "")
 	var lw leewayFlags
 	lw.register(fs)
 	fs.BoolVar(&clrLeeway, "clear-leeway", false, "")
@@ -415,6 +418,9 @@ func commitmentsUpdate(m *mgmt, _ context.Context, args []string) int {
 	} else if lw.any(seen) {
 		patch["leeway"] = lw.patch(seen)
 	}
+	if len(remove) > 0 {
+		patch["remove_occurrences"] = []string(remove)
+	}
 	if len(patch) == 0 && !seen["match-tolerance"] {
 		say(m.stderr, "commitments update: nothing to change")
 		return 2
@@ -454,6 +460,13 @@ func commitmentsUpdate(m *mgmt, _ context.Context, args []string) int {
 		if err != nil {
 			return err
 		}
+		if preview {
+			p, err := c.PreviewCommitmentUpdate(ctx, id, v, patch)
+			if err != nil {
+				return err
+			}
+			return m.emit(p, func(w io.Writer) { previewText(w, p) })
+		}
 		cm, err := c.UpdateCommitment(ctx, id, v, patch)
 		if err != nil {
 			return err
@@ -485,6 +498,32 @@ func commitmentsDelete(m *mgmt, _ context.Context, args []string) int {
 			return err
 		}
 		return m.emit(map[string]any{"deleted": id}, func(w io.Writer) { _, _ = fmt.Fprintln(w, "deleted", printable(id)) })
+	})
+}
+
+func commitmentsOccurrences(m *mgmt, _ context.Context, args []string) int {
+	fs := m.flags("commitments occurrences")
+	l := addListFlags(fs)
+	var id string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		id, args = args[0], args[1:]
+	}
+	if id == "" {
+		say(m.stderr, "commitments occurrences: the commitment id comes first")
+		return 2
+	}
+	return runList(m, fs, args, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.CommitmentHistoryItem], error) {
+		h, err := cl.ListCommitmentOccurrences(ctx, id, o)
+		if err != nil {
+			return ledgerclient.Page[ledgerclient.CommitmentHistoryItem]{}, err
+		}
+		return h.Page, nil
+	}, []string{"ID", "DUE", "AMOUNT", "STATUS", "PAID ON", "LEFT OVER"}, func(o ledgerclient.CommitmentHistoryItem) []any {
+		paid := ""
+		if o.Paid != nil {
+			paid = o.Paid.Date
+		}
+		return []any{o.ID, o.DueDate, money(o.Amount), o.Payment.Status, paid, o.LeftOver}
 	})
 }
 

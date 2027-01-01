@@ -28,6 +28,8 @@ var (
 	opGetCommit    = operation{ID: "getCommitment", Method: http.MethodGet, Path: "/commitments/{id}"}
 	opUpdateCommit = operation{ID: "updateCommitment", Method: http.MethodPatch, Path: "/commitments/{id}"}
 	opDeleteCommit = operation{ID: "deleteCommitment", Method: http.MethodDelete, Path: "/commitments/{id}"}
+	opPreviewCmt   = operation{ID: "previewCommitmentUpdate", Method: http.MethodPost, Path: "/commitments/{id}/preview"}
+	opCommitHist   = operation{ID: "listCommitmentOccurrences", Method: http.MethodGet, Path: "/commitments/{id}/occurrences", Query: []string{"limit", "cursor"}}
 	opListOccur    = operation{ID: "listOccurrences", Method: http.MethodGet, Path: "/occurrences", Query: []string{"limit", "cursor", "category_id", "label_id", "month", "due_date[gte]", "due_date[lte]", "commitment_id", "include_cancelled"}}
 	opGetOccur     = operation{ID: "getOccurrence", Method: http.MethodGet, Path: "/occurrences/{id}"}
 	opGetAttention = operation{ID: "getAttention", Method: http.MethodGet, Path: "/attention"}
@@ -291,7 +293,7 @@ var (
 var operations = []operation{
 	opGetMe, opGetGrants, opListAudit,
 	opListUsers, opCreateUser, opGetUser, opUpdateUser,
-	opListCommit, opCreateCommit, opGetCommit, opUpdateCommit, opDeleteCommit,
+	opListCommit, opCreateCommit, opGetCommit, opUpdateCommit, opDeleteCommit, opPreviewCmt, opCommitHist,
 	opListOccur, opGetOccur, opGetOutlook, opGetAttention,
 	opListManualPayments, opRecordManualPayment, opGetManualPayment, opDeleteManualPayment,
 	opSetOverride, opUndoOverride,

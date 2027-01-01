@@ -305,8 +305,9 @@ type Store interface {
 	// *resource.VersionConflictError. Unchanged fields write nothing. When
 	// the amount, schedule, start or end date change, the change reaches the
 	// commitment's occurrences from effective forward (decision D6 edits
-	// option a, ADR-0027): paid occurrences never change.
-	Update(ctx context.Context, actor audit.Actor, id string, expected int64, f Fields, effective, today calendar.Date) (Commitment, error)
+	// option a, ADR-0027): paid occurrences never change. remove names
+	// left-over occurrences to remove after the change.
+	Update(ctx context.Context, actor audit.Actor, id string, expected int64, f Fields, effective, today calendar.Date, remove ...string) (Commitment, error)
 	// Delete removes the commitment and its unpaid occurrences when it still
 	// has version expected. It returns resource.ErrNotFound, a
 	// *resource.VersionConflictError or ErrInUse (paid occurrences refer to

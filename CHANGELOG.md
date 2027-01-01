@@ -6,7 +6,15 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **A commitment's due dates of all months**, newest first, with what paid each one and the one paid last (`GET /api/v1/commitments/{id}/occurrences`, `ledger commitments occurrences`, MCP `list_commitment_occurrences`).
+- **A preview of a change to a commitment**, date by date: stays paid, stays due, changes, goes or is new. Nothing is stored (`POST /api/v1/commitments/{id}/preview`, `ledger commitments update --preview`, MCP `preview_commitment_update`).
+- **Removing due dates left over by a change of schedule**, in the change or later, only the ones you name (`remove_occurrences`, `--remove-occurrence`; [ADR-0027](docs/decisions/0027-commitment-occurrences.md), amendment). The server side only; the web screens do not offer it yet.
+
 ### Fixed
+
+- A change of a commitment no longer rewrites or removes a due date whose status you set by hand. Where you had undone that status and the change removes the date, its history is kept.
 
 - With reduced motion turned on, a change of theme now reaches all text at once. For a few frames some text kept the old theme's colour on the new background.
 - A stretch of one day reads "31 Jan", not "31 Jan to 31 Jan".

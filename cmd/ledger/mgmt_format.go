@@ -112,6 +112,27 @@ func commitmentText(w io.Writer, c *ledgerclient.Commitment) {
 		"match tolerance", tolText(c.MatchTolerance), "leeway", leewayText(c.Leeway), "version", fmt.Sprint(c.Version), "updated", c.UpdatedAt)
 }
 
+// previewText shows what a commitment edit would do, one due date a line.
+func previewText(w io.Writer, p *ledgerclient.CommitmentEditPreview) {
+	due := func(d *ledgerclient.DueAmount) string {
+		if d == nil {
+			return "-"
+		}
+		return d.DueDate + " " + money(d.Amount)
+	}
+	kv(w, "effective from", p.EffectiveFrom, "generated through", deref(p.GeneratedThrough))
+	if p.NextAfterGenerated != nil {
+		kv(w, "next after that", due(p.NextAfterGenerated))
+	}
+	for _, c := range p.Occurrences {
+		left := ""
+		if c.LeftOver {
+			left = "  left over"
+		}
+		say(w, fmt.Sprintf("%-11s  %s -> %s  %s%s", c.Outcome, due(c.Before), due(c.After), deref(c.OccurrenceID), left))
+	}
+}
+
 // tolText shows a commitment's match tolerance; empty when none is set.
 func tolText(m *ledgerclient.Money) string {
 	if m == nil {
