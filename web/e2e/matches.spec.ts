@@ -9,7 +9,7 @@ import { expectChipOutlines } from './reflow'
 // transactions competing for Server hosting, one suggestion for Electricity, and three recent decisions. It checks the
 // S6 done-when: the needs_review match first with its three actions, the "hint, never proof" line always visible,
 // J/K/C/X with visible buttons and the Saving… state, Toast with Undo (the unconfirm path), the competitor in the
-// server's state after a confirmation, Undo kept apart from the final Unmatch (which asks first), reflow at 320 px and
+// server's state after a confirmation, Undo kept apart from Unmatch (which asks first), reflow at 320 px and
 // 200 % text, and axe. MATCHES_SHOTS_DIR, when set, receives the captures for the side-by-side.
 const now = '2026-11-18T07:42:00Z'
 type M = { amount: string; currency: string }
@@ -359,7 +359,7 @@ test.describe('desktop', () => {
     expect(posts).toEqual(['confirm:a'])
   })
 
-  test('the lost match: Unmatch asks first and is final; Keep records the payment with an Undo', async ({ page }) => {
+  test('the lost match: Unmatch asks first and has no Undo; Keep records the payment with an Undo', async ({ page }) => {
     const { posts } = await stub(page)
     await page.goto('/matches')
     const lost = queue(page).getByRole('article').first()
@@ -376,7 +376,7 @@ test.describe('desktop', () => {
     expect(posts).toEqual(['record:occ-rent if-match="1"', 'delete-record'])
     await lost.getByRole('button', { name: 'Unmatch…' }).click()
     const dialog = page.getByRole('alertdialog', { name: 'Unmatch Rent?' })
-    await expect(dialog).toContainText('This is final.')
+    await expect(dialog).toContainText('There is no Undo')
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     expect(posts).toEqual(['record:occ-rent if-match="1"', 'delete-record'])
     await lost.getByRole('button', { name: 'Unmatch…' }).click()
@@ -387,7 +387,7 @@ test.describe('desktop', () => {
     await expect(queue(page).getByRole('article', { name: /^Unmatched: Rent/ })).toBeFocused()
   })
 
-  test('Confirmed: Undo (unconfirm) and the final Unmatch stay apart; a refused Undo says why and goes away', async ({ page }) => {
+  test('Confirmed: Undo (unconfirm) and Unmatch stay apart; a refused Undo says why and goes away', async ({ page }) => {
     const { posts } = await stub(page)
     await page.route(/\/api\/v1\/payment-matches\/gym\/unconfirm$/, (r) =>
       r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'match_undo_window_closed', message: 'closed', request_id: 'r1' }) }))
@@ -402,8 +402,8 @@ test.describe('desktop', () => {
     await gym.getByRole('button', { name: 'Details' }).click()
     const details = table.locator('article[data-match-id="gym"]')
     await expect(details.getByTestId('decision')).toHaveText('Confirmed by you.')
-    await details.getByRole('button', { name: 'Unmatch (final)' }).click()
-    await expect(details.getByRole('form', { name: 'Unmatch (final)' })).toContainText('This is final for now')
+    await details.getByRole('button', { name: 'Unmatch…' }).click()
+    await expect(details.getByRole('form', { name: 'Unmatch…' })).toContainText('There is no Undo')
     expect(posts.filter((p) => p.startsWith('unmatch'))).toEqual([])
     await details.getByRole('button', { name: 'Unmatch now' }).click()
     await expect(toast(page, 'Unmatched: Gym membership, November 2026')).toBeVisible()
@@ -425,7 +425,7 @@ test.describe('desktop', () => {
       await page.goto('/matches?view=confirmed')
       await page.locator('[data-match-row="gym"]').getByRole('button', { name: 'Details' }).press('Enter')
       const details = page.locator('article[data-match-id="gym"]')
-      await details.getByRole('button', { name: 'Unmatch (final)' }).press('Enter')
+      await details.getByRole('button', { name: 'Unmatch…' }).press('Enter')
       await details.getByRole('button', { name: 'Unmatch now' }).press('Enter')
       await expectFocusRing(page, details.getByRole('alert'), 'match-alert-table', [size])
     }

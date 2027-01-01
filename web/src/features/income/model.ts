@@ -1,3 +1,4 @@
+import { compareAmounts, scaled } from '@/lib/amounts'
 import { MONTH_NAMES, isIsoDate } from '@/lib/format'
 import { dateOfDay, dayNumber, monthEnd } from '@/features/estimate/model'
 import type { ExpectedIncome, IncomeDay, IncomeDraft, IncomeEntry, IncomeSchedule, IncomeSplit, Money, Share, ShareInput, SplitDraft, SplitPart, SplitPartInput, Weekend } from './types'
@@ -270,17 +271,7 @@ export function fieldOf(field: string): keyof Problems | undefined {
 }
 
 // ---------- days ----------
-/** Which of two amounts is larger, exactly and in whole digits: -1, 0 or 1; undefined for two currencies. Nothing calculated here is shown. */
-export function compareAmounts(a: Money, b: Money): -1 | 0 | 1 | undefined {
-  if (a.currency !== b.currency) return undefined
-  const [x, y] = scaled(a.amount, b.amount)
-  return x === y ? 0 : x < y ? -1 : 1
-}
-function scaled(a: string, b: string): [bigint, bigint] {
-  const places = Math.max(...[a, b].map((s) => (s.split('.')[1] ?? '').length))
-  const digits = (s: string) => BigInt(s.split('.')[0] + (s.split('.')[1] ?? '').padEnd(places, '0'))
-  return [digits(a), digits(b)]
-}
+export { compareAmounts }
 
 /** Whether an arrived day is further from what was expected than the person wants to pass over: 10 % for "about", any difference for "exact". */
 export function differs(d: IncomeDay): 'less' | 'more' | null {

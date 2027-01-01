@@ -4,6 +4,7 @@ Status: Accepted (task X4c, 2026-11-21). Decisions D33, D37, D41 3a and D42 1a/3
 in point 2 are this ADR's reading of them, accepted as written with no time limit by the operator's decision D44.
 Amended by the operator's decision D-REJECT-UNDO (2026-12-01): the same undo applies to a rejection (first amendment at
 the end), and several matches can be rejected and taken back as one decision (second amendment).
+A closed pair can be matched again by hand in the web app (third amendment, C-HAND-1 and C-HAND-2, 2027-01-01).
 
 ## Context
 
@@ -213,3 +214,28 @@ review measured, for a group of 20 on a shared machine with one person's entries
 whole group, refusals that change nothing, concurrent undos, and random histories in which the reported undo and the
 actions must agree for every match and person after every step); `cmd/ledger/matches_group_test.go` (the API's refusals,
 the undo told per person and per token grant, the MCP tools).
+
+## Third amendment: matching a closed pair again by hand (C-HAND-1, C-HAND-2, 2027-01-01)
+
+A person rejected a suggestion by mistake. Once the undo window had closed, the web app had no way to match that pair
+again, although `POST /api/v1/payment-matches` (origin `user`, confirmed at once) always allowed it. Where this ADR and
+the texts of the app called a rejection or an unmatch final, that is true of **that match**, not of the pair:
+
+1. **The closed match stays closed.** Its state, its history and the undo window are unchanged. Automatic matching
+   still never suggests the pair again (ADR-0035 points 5 and 11).
+2. **A new match by hand** is the way back: from the occurrence, from the closed match, or from the transaction. It is
+   confirmed at once, by the person, beside the closed one, so the history shows both decisions. It was never a
+   suggestion, so it has no undo (point 2 of the decision); unmatch takes it back.
+3. **The server is unchanged** and decides every refusal. The web app says beforehand what would be refused (assigned,
+   pending, no longer reported, cancelled, another currency), and computes the difference between the two amounts
+   exactly, as decimals, only to tell it. The whole amount of the transaction is sent. A payment larger than what is
+   still due is sent with `allow_overpayment` only after the person's own yes to those two amounts.
+4. **A lost answer** never leads to a second match: the app reads the matches of the pair before it sends anything again,
+   and the database allows one open match per pair in any case.
+
+**Limitations:** a transaction that already has a confirmed match counts as assigned in the web app, also when only a part of
+it was allocated; splitting one payment over several occurrences stays with the Management API and MCP. Due dates are
+offered within 180 days of the payment.
+
+**Checks:** `web/src/features/matches/choose.test.ts`, `choose-sheet.test.tsx` (each refusal, offline, lost answers) and
+`web/e2e/choose-payment.spec.ts` (the whole path against the real server).

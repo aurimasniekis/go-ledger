@@ -6,6 +6,14 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Choose the payment yourself**, also one you rejected or unmatched before: **Choose the payment…** on an occurrence that is not paid, **Match it after all…** on a closed match, and **Paid a commitment…** on a transaction. It says how far the amounts differ before it saves, a payment larger than what is due needs its own tick, and the earlier decision stays in the history ([guide](site/guide/payment-matches.md#choosing-the-payment-yourself), [ADR-0045](docs/decisions/0045-unconfirm-and-match-provenance.md), third amendment).
+
+### Changed
+
+- Rejecting and unmatching are no longer called final in the web app: the pair is not suggested again, but you can still match it yourself.
+
 ### Fixed
 
 - With reduced motion turned on, a change of theme now reaches all text at once. For a few frames some text kept the old theme's colour on the new background.

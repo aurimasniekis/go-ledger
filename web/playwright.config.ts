@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
-import { HOME_READER, INCOME_LEDGER_PORT, SPENDING_LEDGER_PORT } from './e2e/journey-data.mjs'
+import { CHOOSE_LEDGER_PORT, HOME_READER, INCOME_LEDGER_PORT, SPENDING_LEDGER_PORT } from './e2e/journey-data.mjs'
 
 // E2E scaffold (F7). It drives a real `ledger serve` with the embedded UI, so build
 // the frontend and the binary first (`make build-full`). Tests are offline.
@@ -121,6 +121,14 @@ export default defineConfig({
       command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
       env: { JOURNEY_LEDGER_PORT: String(INCOME_LEDGER_PORT), JOURNEY_BANK_PORT: String(INCOME_LEDGER_PORT + 1), JOURNEY_SCENARIO: 'income' },
       url: `http://127.0.0.1:${INCOME_LEDGER_PORT}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    // Choosing a payment by hand (e2e/choose-payment.spec.ts): its own instance, since it decides matches.
+    {
+      command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
+      env: { JOURNEY_LEDGER_PORT: String(CHOOSE_LEDGER_PORT), JOURNEY_BANK_PORT: String(CHOOSE_LEDGER_PORT + 1), JOURNEY_SCENARIO: 'choose' },
+      url: `http://127.0.0.1:${CHOOSE_LEDGER_PORT}/`,
       reuseExistingServer: false,
       timeout: 30_000,
     },

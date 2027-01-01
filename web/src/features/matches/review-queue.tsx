@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BadgeCheck, Globe, HandCoins, Landmark, OctagonX, Repeat, Server, Sparkles, TriangleAlert, Undo2, Unlink, Wrench, type LucideIcon } from 'lucide-react'
+import { BadgeCheck, Globe, HandCoins, Landmark, Link2, OctagonX, Repeat, Server, Sparkles, TriangleAlert, Undo2, Unlink, Wrench, type LucideIcon } from 'lucide-react'
 import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { IconBox, Section } from '@/components/card'
@@ -298,7 +298,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
     onSuccess: (saved, { matches, name, month, where }) => {
       setOpen(false)
       if (matches.length === 1) return onSaved(saved[0]!, 'reject', matches[0]!, { name, month })
-      toast({ title: 'Rejected ' + saved.length + ' suggestions for ' + where, description: 'They will not be suggested again.', undoNote: REJECT_UNDO_RULE, ...undoOffer(saved[0]!, qc, toast, undefined, where) })
+      toast({ title: 'Rejected ' + saved.length + ' suggestions for ' + where, description: 'They will not be suggested again. You can still choose one yourself.', undoNote: REJECT_UNDO_RULE, ...undoOffer(saved[0]!, qc, toast, undefined, where) })
     },
     onError: (e, { where }) => {
       // One of them changed elsewhere, so the server rejected none. The list loads again and may leave this form without
@@ -380,7 +380,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
 
 /**
  * A confirmed match whose bank transaction the bank no longer reports (needs_review, spec v2 6.5 F2). It comes first in
- * the queue, in the error tone, with its three ways out: look at the transaction, Unmatch (final, confirmed first), or
+ * the queue, in the error tone, with its three ways out: look at the transaction, Unmatch (no Undo, confirmed first), or
  * keep the occurrence paid with a manual record (the Monthly view's record-payment path, with Undo).
  */
 export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, onUnanswered }: { match: PaymentMatch; offline: boolean; current: boolean; onFocus: () => void; onDecided?: (saved: PaymentMatch) => void; /** An Unmatch from this card got no answer: the card that may replace it says so. */ onUnanswered?: () => void }) {
@@ -493,7 +493,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
         onOpenChange={setUnmatching}
         title={'Unmatch ' + (name.data ?? 'this match') + '?'}
         description={
-          'The match was wrong or the payment is gone. The occurrence is no longer paid by this transaction, and the pair stays closed: automatic matching will not suggest it again. This is final.' +
+          'The match was wrong or the payment is gone. The occurrence is no longer paid by this transaction, and automatic matching will not suggest the pair again. There is no Undo; you can still match it yourself in the Closed list.' +
           (replacedIds(m).length > 0 ? ' The manual records it replaced count again.' : '')
         }
         confirmLabel="Unmatch now"
@@ -515,7 +515,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
           } finally {
             invalidate()
           }
-          toast({ title: 'Unmatched: ' + where, description: 'Final. If it was paid, record the payment in the Monthly view.' })
+          toast({ title: 'Unmatched: ' + where, description: 'There is no Undo. If it was paid by another payment, choose that one or record it in the Monthly view.' })
         }}
       />
     </ReviewCard>
@@ -670,7 +670,8 @@ export function HowMatchesWork() {
   const rules: [LucideIcon, ReactNode][] = [
     [Sparkles, 'A suggestion is never a payment until you confirm it. Only confirmed matches count as payment.'],
     [Landmark, 'A confirmed match makes the bank transaction the evidence of payment. The bank facts stay as the bank reported them.'],
-    [Undo2, 'You can undo your latest confirmation or rejection until you decide another match or something else changes its occurrence. Unmatch and Reverse are final.'],
+    [Undo2, 'You can undo your latest confirmation or rejection until you decide another match or something else changes its occurrence. Unmatch and Reverse have no Undo.'],
+    [Link2, 'What was rejected or unmatched is not suggested again, but you can always choose the payment yourself: “Match it after all…” in the Closed list, or “Choose the payment…” from an occurrence.'],
   ]
   return (
     <Section title="How matches become payments" className="text-sm">

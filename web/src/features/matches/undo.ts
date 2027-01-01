@@ -11,6 +11,9 @@ import type { PaymentMatch } from './types'
 /** The server's rule for taking back a reject (ADR-0045 amendments, D-REJECT-UNDO), in plain words. */
 export const REJECT_UNDO_RULE = 'You can undo this until you decide another match or something else changes this occurrence.'
 
+/** What stays possible once the Undo is over (C-HAND-1). */
+export const AFTER_ALL = 'You can still choose it yourself.'
+
 /** The same rule where the Undo's notification closes with no control left in sight (the transaction panel): it names the other place. */
 export const REJECT_UNDO_ELSEWHERE = 'You can undo this here, or in Review under Recently decided, until you decide another match or something else changes this occurrence.'
 
@@ -47,9 +50,9 @@ export function undoneToast(m: Undoable, name = 'the match', where?: string): To
 
 const WORDS = {
   unconfirm: {
-    match_undo_window_closed: 'Undo is no longer possible: another match was decided or corrected since, or this match or occurrence has changed. The match stays confirmed; Unmatch in the Confirmed list is final.',
+    match_undo_window_closed: 'Undo is no longer possible: another match was decided or corrected since, or this match or occurrence has changed. The match stays confirmed; if it is wrong, use Unmatch in the Confirmed list.',
     match_undo_not_decider: 'Only the person who confirmed this match can undo it. The match stays confirmed.',
-    invalid_match_state: 'This match was not a suggestion before, so it cannot go back to one. Use Unmatch in the Confirmed list (final).',
+    invalid_match_state: 'This match was not a suggestion before, so it cannot go back to one. Use Unmatch in the Confirmed list.',
     version_conflict: 'This match has changed since you saved it, so the undo was not applied and is no longer offered here. The match stays as it is now; reload the list to see its current state.',
     forbidden: 'Your account may no longer change payment matches, so this Undo was not applied.',
   },

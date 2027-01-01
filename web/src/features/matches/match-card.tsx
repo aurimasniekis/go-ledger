@@ -62,7 +62,7 @@ export function actionsFor(state: MatchState): MatchAction[] {
 const VERB: Record<MatchAction, { button: string; submit: string; busy: string; done: string }> = {
   confirm: { button: 'Confirm', submit: 'Confirm', busy: 'Saving…', done: 'Match confirmed' },
   reject: { button: 'Reject', submit: 'Reject now', busy: 'Saving…', done: 'Suggestion rejected' },
-  unmatch: { button: 'Unmatch (final)', submit: 'Unmatch now', busy: 'Unmatching…', done: 'Match removed' },
+  unmatch: { button: 'Unmatch…', submit: 'Unmatch now', busy: 'Unmatching…', done: 'Match removed' },
   correct: { button: 'Correct amount', submit: 'Save correction', busy: 'Saving…', done: 'Amount corrected' },
   reverse: { button: 'Reverse (payment bounced)', submit: 'Reverse now', busy: 'Reversing…', done: 'Match reversed' },
   unconfirm: { button: 'Undo confirmation', submit: 'Undo confirmation', busy: 'Undoing…', done: 'Confirmation undone' },
@@ -71,7 +71,7 @@ const VERB: Record<MatchAction, { button: string; submit: string; busy: string; 
 
 const EXPLAIN: Partial<Record<MatchAction, string>> = {
   reject: 'This is not the payment for that occurrence. Automatic matching will not suggest it again. ' + REJECT_UNDO_RULE,
-  unmatch: 'The match was wrong. The occurrence is no longer paid by this transaction. This is final for now: the pair stays closed, automatic matching will not suggest it again, and this screen cannot match it again. You can still record a payment by hand in the monthly view.',
+  unmatch: 'The match was wrong. The occurrence is no longer paid by this transaction. There is no Undo, and automatic matching will not suggest the pair again. You can still match it yourself, with “Match it after all…” in the Closed list.',
   reverse: 'The match was right but the payment was reversed (bounced, refunded or returned). The occurrence reopens; the history of both decisions is kept.',
   correct: 'Change how much of this transaction pays this occurrence. The transaction and the occurrence stay the same.',
 }

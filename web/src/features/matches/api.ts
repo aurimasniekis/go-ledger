@@ -3,7 +3,10 @@ import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { attentionKey } from '@/lib/attention'
 import { usePagedList } from '@/lib/paged'
-import { MATCH_DECISION, endsUndo } from '@/lib/undo-window'
+import type { Page } from '@/lib/types'
+import { MATCH_DECISION, endsUndo, occurrenceChange } from '@/lib/undo-window'
+import type { Money } from '@/features/month/types'
+import { canTakePayment } from './choose'
 import type { LatestMatchingRun, MatchAction, MatchRef, MatchingRunResult, OccurrenceLite, PaymentMatch } from './types'
 
 /** Every cached query of this screen starts with this key, so one invalidation reloads them all. */
@@ -41,6 +44,30 @@ export function matchAction(id: string, a: ActionInput): Promise<PaymentMatch> {
     headers: { 'If-Match': `"${a.version}"` },
     json,
   }).then(endsUndo(MATCH_DECISION))
+}
+
+/** The person's own match (C-HAND-1): this payment pays this occurrence. It is confirmed at once, and an earlier rejection of the pair stays in the history. */
+export function createMatch(a: { transactionId: string; occurrenceId: string; amount: Money; allowOverpayment?: boolean }): Promise<PaymentMatch> {
+  const json = { transaction_id: a.transactionId, occurrence_id: a.occurrenceId, amount: a.amount, ...(a.allowOverpayment ? { allow_overpayment: true } : {}) }
+  return apiFetch<PaymentMatch>(base, { method: 'POST', json }).then(endsUndo(MATCH_DECISION)).then(endsUndo(occurrenceChange(a.occurrenceId)))
+}
+
+/** Every match of one occurrence or of one transaction, whatever its state, in the order they were made. */
+export async function readMatches(of: { occurrence_id?: string; transaction_id?: string }, signal?: AbortSignal): Promise<PaymentMatch[]> {
+  const out: PaymentMatch[] = []
+  let cursor: string | null = null
+  do {
+    const q = new URLSearchParams({ ...of, limit: '100', ...(cursor ? { cursor } : {}) })
+    const page: Page<PaymentMatch> = await apiFetch<Page<PaymentMatch>>(`${base}?${q.toString()}`, { signal })
+    out.push(...page.items)
+    cursor = page.next_cursor
+  } while (cursor)
+  return out
+}
+
+/** The matches of an occurrence or a transaction, under matchesKey: every decision reads them again. */
+export function useMatchesOf(of: { occurrence_id?: string; transaction_id?: string }, enabled = true) {
+  return useQuery({ queryKey: [...matchesKey, 'of', of], enabled, queryFn: ({ signal }) => readMatches(of, signal) })
 }
 
 /** The most matches one group request may name (OpenAPI PaymentMatchGroupInput). */
@@ -138,6 +165,22 @@ export function useSuggestionsByOccurrence(enabled = true): ReadonlyMap<string, 
 
 export function useOccurrence(id: string, enabled = true) {
   return useQuery({ queryKey: ['occurrences', 'detail', id], enabled, queryFn: ({ signal }) => apiFetch<OccurrenceLite>(`/api/v1/occurrences/${encodeURIComponent(id)}`, { signal }) })
+}
+
+/**
+ * Whether a closed match can be made again by hand, or what stands instead: the pair has an open match already, or its
+ * occurrence needs no payment. While that is being read nothing is offered; when it cannot be read, the dialog says it.
+ */
+export function useMatchAgain(m: { occurrence_id: string; transaction_id: string }, enabled: boolean): { offer: boolean; instead?: string } {
+  const o = useOccurrence(m.occurrence_id, enabled)
+  const of = useMatchesOf({ occurrence_id: m.occurrence_id }, enabled)
+  if (!enabled || o.isPending || of.isPending) return { offer: false }
+  const pair = of.data?.filter((x) => x.transaction_id === m.transaction_id)
+  if (pair?.some((x) => x.state === 'confirmed')) return { offer: false, instead: 'Matched again' }
+  if (pair?.some((x) => x.state === 'suggested')) return { offer: false, instead: 'Waiting in To review' }
+  if (o.data?.cancelled_at) return { offer: false, instead: 'Cancelled' }
+  if (o.data && !canTakePayment(o.data)) return { offer: false, instead: 'Already paid' }
+  return { offer: true }
 }
 
 export function useCommitmentName(id: string | undefined) {
