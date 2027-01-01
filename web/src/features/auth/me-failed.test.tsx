@@ -19,6 +19,7 @@ beforeAll(() => {
   Element.prototype.scrollIntoView ??= () => {}
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   setCsrfToken(null)
 })
@@ -252,6 +253,9 @@ describe('The shared line when /me fails', () => {
   })
 
   it('is spoken once, not again on the next page', async () => {
+    // The Month page is headed by today's month.
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+    vi.setSystemTime(Date.parse('2026-11-30T12:00:00Z'))
     open('/merchants', '403')
     await waitFor(() => expect(spoken()).toContain(ME_UNREAD), { timeout: 3000 })
     const said: string[] = []

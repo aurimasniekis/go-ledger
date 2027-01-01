@@ -1,11 +1,17 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { fail, installApi, none, ok, renderApp, signedIn } from '@/test/fake-api'
 import { commitment } from './fixtures'
 
+// The dates typed here are before or after "today": it is set, and goes on from there.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+  vi.setSystemTime(Date.parse('2026-11-30T12:00:00Z'))
+})
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   setCsrfToken(null)
 })

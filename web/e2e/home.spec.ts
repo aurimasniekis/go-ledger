@@ -635,7 +635,8 @@ function amountsAreWhole(figures: 'demo' | 'seven-digit') {
       ['/', 'home'],
       // The demo commitments start next month or ended with the last: this month has rows only once the overdue rows exist.
       ['/month?month=' + d.nextMonth, 'month'],
-      ...(figures === 'seven-digit' ? [['/month', 'month'] as [string, string]] : []),
+      // Not on the 1st, when the test that adds those rows is skipped.
+      ...(figures === 'seven-digit' && new Date().getUTCDate() !== 1 ? [['/month', 'month'] as [string, string]] : []),
       ['/accounts', 'accounts'],
       ['/accounts/' + (await accountNamed(page, 'Emergency fund')), 'account'],
       ['/matches', 'matches'],

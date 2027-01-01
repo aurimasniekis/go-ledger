@@ -68,7 +68,8 @@ const spendingTransactions = (now) => {
     if (reached(1)) pay(1, '780.00', 'Maple Court Housing')
     if (reached(2)) pay(2, '28.00', 'City Tram')
     if (reached(5)) pay(5, '312.40', 'Northlease')
-    if (reached(8)) pay(8, '12.99', 'Cinelo')
+    // Always, today when the 8th is still ahead: the only payee without a category, so the spec's "No category" line needs it.
+    pay(8, '12.99', 'Cinelo')
     pay(3, uneven[back] + '.35', 'Greenbasket')
     pay(14, uneven[(back + 5) % 12] + '.90', 'Cornerfield')
     pay(18, uneven[(back + 3) % 12] + '.60', 'Greenbasket')
