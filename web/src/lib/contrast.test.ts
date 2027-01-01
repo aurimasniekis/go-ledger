@@ -164,7 +164,7 @@ describe('theme tokens meet WCAG 2.2 AA', () => {
   })
 
   it('honours reduced motion', () => {
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration: 0\.01ms !important/)
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition: none !important/)
   })
 
   it('keeps the B radius scale: 4 small, 6 badges, 8 icon tiles, 12 controls, wells and inner tiles, 16 cards', () => {
