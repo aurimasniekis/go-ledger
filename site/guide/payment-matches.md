@@ -23,10 +23,16 @@ On a computer the keyboard works the queue: **J** and **K** move between the car
 What you rejected or unmatched is not suggested again, but you can still match it. So can a payment Ledger never suggested.
 
 - **From the occurrence**: **Choose the payment…** in the Monthly view, in an occurrence's **⋯** menu or **Details**, and in Review when it is opened for one occurrence. It lists the bank's outgoing transactions in that currency: the same amount first, then nearly the same, then the rest, each from the nearest date. Search finds one by its shop or bank text. A transaction you rejected before says so and when. One that is pending, no longer reported or already assigned is shown with the reason and cannot be chosen.
-- **From a closed match**: **Match it after all…** in the **Closed** list and on the transaction's page, once Undo is over. When the pair was matched again, or the occurrence is paid, the row says that instead.
+- **From a closed match**: **Match it after all…** in the **Closed** list and on the transaction's page, once Undo is over. When the pair was matched again, the occurrence is paid, or the bank's payment can no longer be used, the **Closed** list says that instead.
 - **From a transaction**: **Paid a commitment…** on its page. Choose the commitment, then the due date, within half a year of the payment.
 
-Before you save, Ledger says whether the amounts are equal and, if not, by how much they differ. A payment larger than what is still due needs its own tick. Saving makes a new confirmed match; the earlier rejection stays in the history. To take it back, use **Unmatch…** in the **Confirmed** list.
+Before you save, Ledger says whether the amounts are equal and, if not, by how much they differ. A payment larger than what is still due needs its own tick. The tick is to the amounts on the screen: if they changed meanwhile, nothing is sent and Ledger shows the new ones.
+
+When part of it is already recorded by hand, Ledger names each record, because the bank payment may be the very one you recorded. If it is, take the record back first (**Take back the record of…** in the same dialog); the payment then counts once. Match both only when they are two payments, which needs its own tick. A record taken back this way does not come back if you unmatch later. (On a suggestion, **This is the payment I recorded** replaces the record instead, and unmatching brings it back.)
+
+A status you set to unpaid by hand stays as it is: the payment is added, and the dialog says so.
+
+Saving makes a new confirmed match; the earlier rejection stays in the history. To take it back, use **Unmatch…** in the **Confirmed** list.
 
 If the save is refused, the dialog says why and keeps what you chose. If no answer arrives, Ledger looks up whether the match was saved before it sends anything again, so a payment is never matched twice.
 

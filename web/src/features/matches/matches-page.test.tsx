@@ -2101,7 +2101,9 @@ describe('the review queue keys and the lost match (S6, spec v2 6.5)', () => {
     // Unmatch has no Undo: it asks first, and Cancel sends nothing.
     await userEvent.click(within(first).getByRole('button', { name: 'Unmatch…' }))
     const dialog = await screen.findByRole('alertdialog')
-    expect(dialog).toHaveTextContent('There is no Undo; you can still match it yourself in the Closed list.')
+    // The bank no longer reports it, so no way back is promised.
+    expect(dialog).toHaveTextContent('There is no Undo.')
+    expect(dialog).not.toHaveTextContent('match it yourself')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(posts()).toEqual([])
   })

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -181,6 +181,100 @@ describe('what it means, and the save', () => {
   })
 })
 
+describe('a payment already recorded by hand', () => {
+  const recorded = { id: 'p1', occurrence_id: 'occ-a', amount: eur('4.00'), paid_on: '2026-11-19', version: 1, replaced_by_match_id: null }
+  let records: (typeof recorded)[]
+  beforeEach(() => {
+    records = [recorded]
+    // 4.00 of 10.00 is recorded by hand: 6.00 is still due.
+    occ = { ...occ, payment: { status: 'partially_paid', timing: null, paid_amount: eur('4.00'), outstanding_amount: eur('6.00'), manual_evidence_count: 1 } }
+    extra['GET /api/v1/occurrences/occ-a/manual-payments'] = () => ok({ items: records })
+    extra['DELETE /api/v1/occurrences/occ-a/manual-payments/p1'] = () => {
+      records = []
+      occ = { ...occ, payment: { status: 'upcoming', timing: null, paid_amount: eur('0.00'), outstanding_amount: eur('10.00'), manual_evidence_count: 0 } }
+      return ok(undefined, 204)
+    }
+  })
+
+  it.each([
+    ['equal', '-6.00'],
+    ['smaller', '-4.00'],
+  ])('%s: it is named, nothing is green, and counting both needs its own tick', async (_, amount) => {
+    bank = [tx('t-less', { amount: eur(amount), date: '2026-11-19', counterparty: 'Parkway', description: 'CARD' })]
+    start()
+    const dialog = await open()
+    await pick(dialog, /Parkway/)
+    const meaning = await within(dialog).findByTestId('meaning')
+    await waitFor(() => expect(meaning).toHaveTextContent(/Already recorded by hand: 4\.00.*on 2026-11-19\. If that is this same payment, it would count twice\./))
+    expect(meaning.className).not.toContain('bg-status-paid-bg')
+    await user.click(await saveButton(dialog))
+    expect(within(dialog).getByRole('checkbox', { name: /Count both/ })).toHaveFocus()
+    expect(posts()).toEqual([])
+    await user.click(within(dialog).getByRole('checkbox', { name: /Count both/ }))
+    await user.click(await saveButton(dialog))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+  })
+
+  it('the record can be taken back by its own question, and then the payment counts once', async () => {
+    start()
+    const dialog = await open()
+    await pick(dialog, /Cinelo/)
+    await user.click(await within(dialog).findByRole('button', { name: /Take back the record of 4\.00/ }))
+    expect(calls.filter((c) => c.method === 'DELETE')).toEqual([])
+    await user.click(within(dialog).getByRole('button', { name: 'Take it back now' }))
+    await waitFor(() => expect(within(dialog).queryByTestId('take-back')).not.toBeInTheDocument())
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(within(dialog).getByTestId('meaning')).toHaveTextContent('The amounts are equal. It then reads as paid.')
+    expect(posts()).toEqual([])
+    await user.click(await saveButton(dialog))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+  })
+})
+
+describe('the yes, and the press', () => {
+  it('what is due changed since the yes: nothing is sent, and it is asked again with the new amounts', async () => {
+    start()
+    const dialog = await open()
+    await pick(dialog, /Northlease/)
+    await user.click(await within(dialog).findByRole('checkbox'))
+    // Recorded in another tab: nothing is due any more.
+    occ = { ...occ, payment: { status: 'paid', timing: null, paid_amount: eur('10.00'), outstanding_amount: eur('0.00') } }
+    await user.click(await saveButton(dialog))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not sent: what is due changed')
+    expect(posts()).toEqual([])
+    await waitFor(() => expect(within(dialog).getByTestId('meaning')).toHaveTextContent(/12\.50.*more than what is still due/))
+    expect(within(dialog).getByRole('checkbox')).not.toBeChecked()
+    await user.click(within(dialog).getByRole('checkbox'))
+    await user.click(await saveButton(dialog))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+  })
+
+  it('a double press sends one request and never says nothing was saved', async () => {
+    start()
+    const dialog = await open()
+    await pick(dialog, /Cinelo/)
+    await within(dialog).findByTestId('meaning')
+    const form = within(dialog).getByRole('form')
+    act(() => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(posts()).toHaveLength(1)
+    expect(screen.queryByText(/Nothing was saved/)).not.toBeInTheDocument()
+  })
+
+  it('unpaid set by hand: it does not claim that it then reads as paid', async () => {
+    occ = { ...occ, payment: { status: 'unpaid', timing: null, paid_amount: eur('0.00'), outstanding_amount: eur('10.00'), override: { status: 'unpaid', applied: true } } }
+    start()
+    const dialog = await open()
+    await pick(dialog, /Cinelo/)
+    const meaning = await within(dialog).findByTestId('meaning')
+    expect(meaning).toHaveTextContent('the status stays unpaid, as it was set by hand')
+    expect(meaning).not.toHaveTextContent('reads as paid')
+  })
+})
+
 describe('refused: in words, with everything still chosen', () => {
   it.each([
     ['already assigned', fail(409, 'transaction_over_allocated', 'x'), 'assigned to something else meanwhile'],
@@ -322,6 +416,13 @@ describe('the Closed list', () => {
     occ = { ...occ, ...over }
     start('/matches?view=closed')
     expect(await within(await closed()).findByText(words)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Match it after all…' })).not.toBeInTheDocument()
+  })
+
+  it('a payment the bank no longer reports: the row says why and offers no new match', async () => {
+    store = [match('a', { state: 'rejected', decided_by: me, decided_at: '2026-11-27T10:00:00Z', transaction: { ...match('a').transaction!, countable: false, no_longer_reported_at: '2026-11-28T00:00:00Z' } })]
+    start('/matches?view=closed')
+    expect(await within(await closed()).findByText('The bank no longer reports it.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Match it after all…' })).not.toBeInTheDocument()
   })
 

@@ -49,6 +49,9 @@ export function paymentOfMatch(t: MatchTransaction, redacted: boolean): Payment 
   return { id: t.id, accountId: t.account_id, title, text: words(title, t), date: t.booking_date ?? t.value_date ?? t.date, amount: unsigned(t.amount), unusable: unusable(t, !!t.no_longer_reported_at, !!t.superseded_by) }
 }
 
+/** Whether a match's own payment can still be chosen by hand: only then is that way promised. */
+export const canChooseAgain = (t: MatchTransaction | null | undefined) => !!t && !paymentOfMatch(t, false).unusable
+
 /** What is known of a match that stands for a transaction; the transactions list and the matches list both carry it. */
 export interface Standing {
   occurrence_id: string

@@ -23,7 +23,7 @@ import { useOrgFilters } from '@/features/organisation/org-filters'
 import { matchAction, matchesKey, refreshMatches, runMatching, useLatestRun, useOccurrence, useMatchCounts, type PaymentMatchCounts } from './api'
 import { ReplacedNotice } from './replace-manual'
 import { OFFLINE_NOTE_ID, subjectText, type Subject } from './match-card'
-import { canTakePayment } from './choose'
+import { canChooseAgain, canTakePayment } from './choose'
 import { ChooseButton } from './choose-sheet'
 import { ClosedList } from './closed-list'
 import { MatchTable } from './match-table'
@@ -88,11 +88,11 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
   if (action === 'reject')
     return {
       title: 'Rejected: ' + where,
-      description: 'It will not be suggested again. ' + AFTER_ALL,
+      description: 'It will not be suggested again.' + (canChooseAgain(t) ? ' ' + AFTER_ALL : ''),
       undoNote: REJECT_UNDO_RULE,
       ...undoOffer(saved, qc, show, name, where),
     }
-  if (action === 'unmatch') return { title: 'Unmatched: ' + where, description: 'The occurrence is no longer paid by it, and the pair will not be suggested again. You can still match it yourself in the Closed list.' }
+  if (action === 'unmatch') return { title: 'Unmatched: ' + where, description: 'The occurrence is no longer paid by it, and the pair will not be suggested again.' + (canChooseAgain(t) ? ' You can still match it yourself in the Closed list.' : '') }
   if (action === 'reverse') return { title: 'Reversed: ' + where, description: 'Final: the payment was returned, so the occurrence reopens.' }
   return { title: 'Saved: ' + where }
 }

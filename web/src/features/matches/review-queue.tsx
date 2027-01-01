@@ -32,6 +32,7 @@ import { GROUP_MAX, matchAction, matchPath, matchQuery, matchesKey, refreshMatch
 import { MatchCard, OFFLINE_NOTE_ID, shortRef, type MatchCardProps } from './match-card'
 import { replacedIds } from './replace-manual'
 import { AskedNotes, perhapsOwn, said, useStands, type Asked, type Send } from './asked'
+import { canChooseAgain } from './choose'
 import type { Decision } from './stable-queue'
 import type { MatchTransaction, PaymentMatch } from './types'
 import { REJECT_UNDO_RULE, undoOffer } from './undo'
@@ -493,7 +494,8 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided, 
         onOpenChange={setUnmatching}
         title={'Unmatch ' + (name.data ?? 'this match') + '?'}
         description={
-          'The match was wrong or the payment is gone. The occurrence is no longer paid by this transaction, and automatic matching will not suggest the pair again. There is no Undo; you can still match it yourself in the Closed list.' +
+          'The match was wrong or the payment is gone. The occurrence is no longer paid by this transaction, and automatic matching will not suggest the pair again. There is no Undo.' +
+          (canChooseAgain(t) ? ' You can still match it yourself in the Closed list.' : '') +
           (replacedIds(m).length > 0 ? ' The manual records it replaced count again.' : '')
         }
         confirmLabel="Unmatch now"
@@ -671,7 +673,7 @@ export function HowMatchesWork() {
     [Sparkles, 'A suggestion is never a payment until you confirm it. Only confirmed matches count as payment.'],
     [Landmark, 'A confirmed match makes the bank transaction the evidence of payment. The bank facts stay as the bank reported them.'],
     [Undo2, 'You can undo your latest confirmation or rejection until you decide another match or something else changes its occurrence. Unmatch and Reverse have no Undo.'],
-    [Link2, 'What was rejected or unmatched is not suggested again, but you can always choose the payment yourself: “Match it after all…” in the Closed list, or “Choose the payment…” from an occurrence.'],
+    [Link2, 'What was rejected or unmatched is not suggested again, but while the bank reports it as booked you can still choose the payment yourself: “Match it after all…” in the Closed list, or “Choose the payment…” from an occurrence.'],
   ]
   return (
     <Section title="How matches become payments" className="text-sm">

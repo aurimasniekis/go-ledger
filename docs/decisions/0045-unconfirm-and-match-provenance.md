@@ -229,11 +229,19 @@ the texts of the app called a rejection or an unmatch final, that is true of **t
 3. **The server is unchanged** and decides every refusal. The web app says beforehand what would be refused (assigned,
    pending, no longer reported, cancelled, another currency), and computes the difference between the two amounts
    exactly, as decimals, only to tell it. The whole amount of the transaction is sent. A payment larger than what is
-   still due is sent with `allow_overpayment` only after the person's own yes to those two amounts.
+   still due is sent with `allow_overpayment` only after the person's own yes to those two amounts. Right before
+   sending, the app reads the occurrence again; when what it showed has changed, nothing is sent and it asks again.
 4. **A lost answer** never leads to a second match: the app reads the matches of the pair before it sends anything again,
    and the database allows one open match per pair in any case.
 
-**Limitations:** a transaction that already has a confirmed match counts as assigned in the web app, also when only a part of
+5. **A payment already recorded by hand** may be the same one. The app names each record that counts, never shows the
+   match as simply equal, and sends only after a separate yes to counting both. It offers to take a record back (the
+   existing delete, with its own question); the match is still a separate press.
+
+**Limitations:** the occurrence is read again just before the save, not in the same write: a change in between is
+accepted as the server sees fit (with `allow_overpayment` it is accepted whatever the excess). Replacing a record,
+as "This is the payment I recorded" does for a suggestion, is not possible for a match made by hand: that needs
+`manual_payment_ids` on the create route. So a record taken back does not return on unmatch. A transaction that already has a confirmed match counts as assigned in the web app, also when only a part of
 it was allocated; splitting one payment over several occurrences stays with the Management API and MCP. Due dates are
 offered within 180 days of the payment.
 

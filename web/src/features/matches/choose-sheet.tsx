@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, Equal, History, Scale, Search } from 'lucide-react'
@@ -23,14 +23,17 @@ import { useGhost } from '@/lib/ghost'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { usePagedList } from '@/lib/paged'
 import { useReportingZone } from '@/lib/reporting-zone'
-import { NotSent, lostAnswer, mayBeSaved, notConfirmedText, useSave } from '@/lib/saves'
+import { isVersionConflict } from '@/lib/optimistic-save'
+import { NotSent, isGone, lostAnswer, mayBeSaved, notConfirmedText, useSave } from '@/lib/saves'
 import type { Page } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { bankDataKey } from '@/features/bank-data/api'
 import { TxMark } from '@/features/bank-data/tx-mark'
 import type { BankTransaction } from '@/features/bank-data/types'
 import type { ListedCommitment } from '@/features/commitments/types'
+import { deletePayment, useManualPayments } from '@/features/month/api'
 import { monthLabel } from '@/features/month/month'
+import type { ManualPayment } from '@/features/month/types'
 import { useLoadAll } from '@/features/organisation/api'
 import { createMatch, readMatches, refreshMatches, useCommitmentLite, useMatchesOf, useOccurrence } from './api'
 import { canTakePayment, daysApart, decidedBefore, nearest, paymentOf, shiftDay, stillDue, whyNot, type Payment } from './choose'
@@ -52,6 +55,10 @@ interface Press {
 type Pair = { occurrenceId: string; payment: Payment; name: string }
 
 const KEPT = ' Nothing was saved; what you chose is still here.'
+
+/** What the check step says of an occurrence. A yes, and a save, are only to what was on the screen. */
+const basis = (o: OccurrenceLite) =>
+  JSON.stringify([o.amount, stillDue(o), o.payment?.paid_amount, o.payment?.manual_evidence_count ?? 0, o.payment?.override?.applied ? o.payment.override.status : null, o.cancelled_at])
 
 /** The server's refusals in the words of this dialog. */
 function refusalText(e: unknown): string {
@@ -132,6 +139,16 @@ export function ChooseSheet({ start, trigger, onClose }: { start: ChooseStart; t
           throw new NotSent('Not sent: your earlier try was saved after all, so ' + before.payment.title + ' of ' + before.payment.date + ' pays ' + before.name + ' now.')
         }
       }
+      let fresh: OccurrenceLite
+      try {
+        fresh = await apiFetch<OccurrenceLite>('/api/v1/occurrences/' + encodeURIComponent(occurrence.id))
+      } catch {
+        throw new NotSent('Not sent: Ledger could not read again what is still due. What you chose is still here; try again.')
+      }
+      if (basis(fresh) !== basis(occurrence)) {
+        qc.setQueryData(['occurrences', 'detail', occurrence.id], fresh)
+        throw new NotSent('Not sent: what is due changed while this was open. Look at what it says now, then press again.')
+      }
       try {
         return await createMatch({ transactionId: payment.id, occurrenceId: occurrence.id, amount: payment.amount, allowOverpayment: over })
       } catch (e) {
@@ -171,11 +188,16 @@ export function ChooseSheet({ start, trigger, onClose }: { start: ChooseStart; t
   const due = o && stillDue(o)
   const side = payment && due ? compareAmounts(payment.amount, due) : undefined
   const over = side === 1 || (error instanceof ApiError && error.code === 'occurrence_overpaid')
-  // The yes is to these two amounts: with others it is asked again.
-  const asked = payment && due ? JSON.stringify([payment.id, payment.amount, due]) : ''
+  // A record made by hand may be this very payment: counting both needs a yes of its own.
+  const byHand = !!o?.payment?.manual_evidence_count
+  const records = useManualPayments(o?.id ?? '', step === 'check' && byHand)
+  // The yeses are to what is on the screen: with other amounts they are asked again.
+  const asked = payment && o ? JSON.stringify([payment.id, payment.amount, basis(o)]) : ''
   const [yes, setYes] = useState('')
-  const [missed, setMissed] = useState(false)
-  const box = useRef<HTMLInputElement>(null)
+  const [both, setBoth] = useState('')
+  const [missed, setMissed] = useState<'over' | 'both'>()
+  const overBox = useRef<HTMLInputElement>(null)
+  const bothBox = useRef<HTMLInputElement>(null)
   const blocked =
     step !== 'check' || !payment || !o || !pair.data
       ? undefined
@@ -189,10 +211,12 @@ export function ChooseSheet({ start, trigger, onClose }: { start: ChooseStart; t
   const ready = !!payment && !!o && !!pair.data && !blocked
 
   const submit = () => {
-    if (pending || !online || !ready) return
-    if (over && yes !== asked) {
-      setMissed(true)
-      box.current?.focus()
+    // A second press can come before the button says it is saving.
+    if (pending || save.tracked.busy() || !online || !ready) return
+    const miss = byHand && both !== asked ? 'both' : over && yes !== asked ? 'over' : undefined
+    if (miss) {
+      setMissed(miss)
+      ;(miss === 'both' ? bothBox : overBox).current?.focus()
       return
     }
     save.mutate({ occurrence: o, payment, name, over })
@@ -203,8 +227,9 @@ export function ChooseSheet({ start, trigger, onClose }: { start: ChooseStart; t
   const shown = useRef(step)
   const go = (change: () => void) => {
     save.reset()
-    setMissed(false)
+    setMissed(undefined)
     setYes('')
+    setBoth('')
     change()
   }
   const canGoBack = step === 'check' ? !(start.payment && start.occurrenceId) : step === 'date'
@@ -312,36 +337,54 @@ export function ChooseSheet({ start, trigger, onClose }: { start: ChooseStart; t
                     )}
                   </Note>
                 ) : (
-                  <Meaning o={o} payment={payment} side={side} />
+                  <Meaning o={o} payment={payment} side={side} records={records.data} />
+                )}
+                {!blocked && !landed && byHand && (
+                  <TakeBackRecords
+                    records={(records.data ?? []).filter((r) => !r.replaced_by_match_id)}
+                    offline={!online}
+                    saving={pending}
+                    onTaken={async () => {
+                      save.reset()
+                      await refresh()
+                      body.current?.focus()
+                    }}
+                    onRefused={refresh}
+                  />
+                )}
+                {!blocked && !landed && byHand && (
+                  <Yes
+                    id="choose-both"
+                    box={bothBox}
+                    checked={both === asked}
+                    disabled={pending}
+                    missed={missed === 'both' ? 'Tick this only if they are two payments. If it is the same one, do not match it: the record already counts.' : undefined}
+                    onChange={(on) => {
+                      setBoth(on ? asked : '')
+                      setMissed(undefined)
+                    }}
+                  >
+                    Count both: this is another payment than the one recorded by hand.
+                  </Yes>
                 )}
                 {!blocked && !landed && over && (
-                  <div className="space-y-1">
-                    <label className="flex min-h-11 items-start gap-2.5 rounded-xl border border-border-control p-3 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring">
-                      <input
-                        ref={box}
-                        type="checkbox"
-                        className="mt-0.5 size-4 shrink-0 accent-primary"
-                        checked={yes === asked}
-                        disabled={pending}
-                        aria-invalid={missed || undefined}
-                        aria-describedby={missed ? 'choose-over-missed' : undefined}
-                        onChange={(e) => {
-                          setYes(e.target.checked ? asked : '')
-                          setMissed(false)
-                        }}
-                      />
-                      Yes, this payment really is more than what is due.
-                    </label>
-                    {missed && (
-                      <p id="choose-over-missed" role="alert" className="text-small font-medium text-status-error">
-                        Tick this first, or go back and choose another payment.
-                      </p>
-                    )}
-                  </div>
+                  <Yes
+                    id="choose-over"
+                    box={overBox}
+                    checked={yes === asked}
+                    disabled={pending}
+                    missed={missed === 'over' ? 'Tick this first, or go back and choose another payment.' : undefined}
+                    onChange={(on) => {
+                      setYes(on ? asked : '')
+                      setMissed(undefined)
+                    }}
+                  >
+                    Yes, this payment really is more than what is due.
+                  </Yes>
                 )}
                 {!landed && decidedBefore(mine, me, zone) && (
                   <Note icon={History} testid="before">
-                    {decidedBefore(mine, me, zone)} That stays in the history, beside this new match.
+                    {decidedBefore(mine, me, zone)} That stays in the history{blocked ? '.' : ', beside this new match.'}
                   </Note>
                 )}
                 {!online && <p className="text-small text-muted-foreground">You are offline. What you chose stays here: save it once the connection is back.</p>}
@@ -410,23 +453,142 @@ function Facts({ o, name, payment }: { o: OccurrenceLite; name: string; payment:
   )
 }
 
-/** What saving does, in words: equal, or how far apart and what follows from it. */
-function Meaning({ o, payment, side }: { o: OccurrenceLite; payment: Payment; side: -1 | 0 | 1 | undefined }) {
+/** What saving does, in words: equal, or how far apart, what follows from it, and what already counts that may be the same. */
+function Meaning({ o, payment, side, records }: { o: OccurrenceLite; payment: Payment; side: -1 | 0 | 1 | undefined; records?: ManualPayment[] }) {
   const due = stillDue(o)
   const between = amountBetween(payment.amount, due)
-  if (side === 0 || !between) return <Note icon={Equal} tone="good" testid="meaning">The amounts are equal. It then reads as paid.</Note>
-  const far = <Amount amount={between.amount} currency={between.currency} className="font-semibold" />
+  const equal = side === 0 || !between
+  const byHand = !!o.payment?.manual_evidence_count
+  // A status set to unpaid by hand stays whatever is paid.
+  const held = !!o.payment?.override?.applied && o.payment.override.status === 'unpaid'
+  const stays = 'It is added as a payment, but the status stays unpaid, as it was set by hand.'
+  const far = between && <Amount amount={between.amount} currency={between.currency} className="font-semibold" />
+  const counted = (records ?? []).filter((r) => !r.replaced_by_match_id)
   return (
-    <Note icon={Scale} tone="warn" testid="meaning">
-      {side === -1 ? (
-        <>The payment is {far} less than what is due. It then reads as partly paid, unless the commitment’s tolerance covers the difference.</>
+    <Note icon={equal && !byHand && !held ? Equal : Scale} tone={equal && !byHand && !held ? 'good' : 'warn'} testid="meaning">
+      {equal ? (
+        <>The amounts are equal. {held ? stays : 'It then reads as paid.'}</>
+      ) : side === -1 ? (
+        <>The payment is {far} less than what is due. {held ? stays : 'It then reads as partly paid, unless the commitment’s tolerance covers the difference.'}</>
       ) : (
         <>
-          The payment is {far} more than what is still due. It then reads as paid.
-          {!!o.payment?.manual_evidence_count && ' If it is a payment you recorded by hand, take that record back first, or it counts twice.'}
+          The payment is {far} more than what is still due. {held ? stays : 'It then reads as paid.'}
         </>
       )}
+      {byHand && (
+        <span className="mt-2 block font-medium">
+          Already recorded by hand
+          {counted.map((r, i) => (
+            <Fragment key={r.id}>
+              {i ? ', ' : ': '}
+              <Amount amount={r.amount.amount} currency={r.amount.currency} /> on <DateText value={r.paid_on} />
+            </Fragment>
+          ))}
+          . If that is this same payment, it would count twice.
+        </span>
+      )}
     </Note>
+  )
+}
+
+/**
+ * The way to count one payment once: the record made by hand is taken back, by its own question and its own request.
+ * Nothing is matched by it; the dialog then shows the amounts without the record.
+ */
+function TakeBackRecords({ records, offline, saving, onTaken, onRefused }: { records: ManualPayment[]; offline: boolean; saving: boolean; onTaken: () => Promise<unknown>; onRefused: () => unknown }) {
+  const [asking, setAsking] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  // A second press can come before the button says it is busy.
+  const running = useRef(false)
+  const take = async (r: ManualPayment) => {
+    if (running.current || offline) return
+    running.current = true
+    setBusy(true)
+    setError(undefined)
+    try {
+      await deletePayment(r).catch((e: unknown) => {
+        // Gone already, perhaps by an earlier try: that is what was asked for.
+        if (!isGone(e)) throw e
+      })
+      setAsking(undefined)
+      await onTaken()
+    } catch (e) {
+      setError(
+        mayBeSaved(e)
+          ? 'Not confirmed: the record may be taken back. Look at what is recorded now before you press again.'
+          : isVersionConflict(e)
+            ? 'Not taken back: the record changed meanwhile. Look at it and press again.'
+            : 'Not taken back: ' + (e instanceof Error ? e.message : 'the request failed.'),
+      )
+      await onRefused()
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }
+  if (records.length === 0 && !error) return null
+  return (
+    <div data-testid="take-back" className="space-y-2 rounded-xl border border-border p-3 text-small">
+      <p>If the bank payment is the one you recorded, take the record back first. Then this payment counts instead of it.</p>
+      {records.map((r) => {
+        const what = (
+          <>
+            <Amount amount={r.amount.amount} currency={r.amount.currency} /> on <DateText value={r.paid_on} />
+          </>
+        )
+        return asking === r.id ? (
+          <div key={r.id} role="group" aria-label="Take back this record?" className="space-y-2">
+            <p className="font-medium">
+              Take back the record of {what}? It is kept in history and no longer counts. It does not come back if you unmatch later.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" disabled={offline} aria-disabled={busy || undefined} onClick={() => void take(r)}>
+                {busy ? 'Taking back…' : 'Take it back now'}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" autoFocus disabled={busy} onClick={() => setAsking(undefined)}>
+                Keep the record
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button key={r.id} type="button" size="sm" variant="outline" className="h-auto min-h-8 py-1 text-left whitespace-normal" disabled={offline || saving || busy} onClick={() => setAsking(r.id)}>
+            <span>Take back the record of {what}…</span>
+          </Button>
+        )
+      })}
+      {error && (
+        <p role="alert" className="font-medium text-status-error">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** A yes that is asked before saving, and said again when the press came without it. */
+function Yes({ id, box, checked, disabled, missed, onChange, children }: { id: string; box: Ref<HTMLInputElement>; checked: boolean; disabled: boolean; missed?: string; onChange: (on: boolean) => void; children: ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <label className="flex min-h-11 items-start gap-2.5 rounded-xl border border-border-control p-3 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring">
+        <input
+          ref={box}
+          type="checkbox"
+          className="mt-0.5 size-4 shrink-0 accent-primary"
+          checked={checked}
+          disabled={disabled}
+          aria-invalid={missed ? true : undefined}
+          aria-describedby={missed ? id + '-missed' : undefined}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        {children}
+      </label>
+      {missed && (
+        <p id={id + '-missed'} role="alert" className="text-small font-medium text-status-error">
+          {missed}
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -561,7 +723,7 @@ function Payments({ o, find, onFind, last, onChoose }: { o: OccurrenceLite; find
       ) : (
         <>
           <p role="status" className="text-small text-muted-foreground">
-            {rest ? 'The ' + shown.length + ' nearest payments in ' + o.amount.currency + '.' : (shown.length === 1 ? '1 payment' : shown.length + ' payments') + ' in ' + o.amount.currency + ', nearest first.'}
+            {rest ? shown.length + ' payments in ' + o.amount.currency + ' shown: the same and nearly the same amount first, then by date.' : (shown.length === 1 ? '1 payment' : shown.length + ' payments') + ' in ' + o.amount.currency + ', nearest first.'}
           </p>
           <ul aria-label="Bank payments" className={LIST}>
             {shown.map((p) => {

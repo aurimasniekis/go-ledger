@@ -314,7 +314,7 @@ function MatchBlock({ t, link, canWrite, again }: { t: BankTransaction; link: Tr
       const name = subject.name ?? 'the commitment'
       toast({
         title: action === 'confirm' ? 'Payment confirmed for ' + name : 'Rejected: ' + name,
-        description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It will not be suggested again. ' + AFTER_ALL,
+        description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It will not be suggested again.' + (paymentOf(t).unusable ? '' : ' ' + AFTER_ALL),
         undoNote: action === 'reject' ? REJECT_UNDO_ELSEWHERE : undefined,
         undoEnds: undoEnds(saved),
         undo: canUndo(saved)

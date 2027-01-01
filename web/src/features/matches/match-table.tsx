@@ -103,7 +103,7 @@ function useRow({ m, me, offline, onSaved, onHold, kept, onChoose }: RowProps) {
   const origin = originOf(m, me)
   const canWrite = holds(useMe().data?.grants, 'commitments:write')
   // The way back once Undo has closed (C-HAND-2): a new match, made by hand.
-  const again = useMatchAgain({ occurrence_id: m.occurrence_id, transaction_id: t?.id ?? '' }, !!t && canWrite && m.state === 'rejected' && !canUndo(m))
+  const again = useMatchAgain({ occurrence_id: m.occurrence_id, transaction_id: t?.id ?? '' }, !!t && canWrite && m.state === 'rejected' && !canUndo(m), t ? paymentOfMatch(t, m.bank_text_redacted).unusable : undefined)
   const actions = (
     <div className="flex flex-wrap justify-end gap-1">
       <UndoButton m={m} offline={offline} describedBy={OFFLINE_NOTE_ID} />

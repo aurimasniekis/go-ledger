@@ -11,7 +11,7 @@ import type { PaymentMatch } from './types'
 /** The server's rule for taking back a reject (ADR-0045 amendments, D-REJECT-UNDO), in plain words. */
 export const REJECT_UNDO_RULE = 'You can undo this until you decide another match or something else changes this occurrence.'
 
-/** What stays possible once the Undo is over (C-HAND-1). */
+/** What stays possible once the Undo is over (C-HAND-1), said only of a payment that can be chosen (canChooseAgain). */
 export const AFTER_ALL = 'You can still choose it yourself.'
 
 /** The same rule where the Undo's notification closes with no control left in sight (the transaction panel): it names the other place. */

@@ -171,7 +171,7 @@ export function useOccurrence(id: string, enabled = true) {
  * Whether a closed match can be made again by hand, or what stands instead: the pair has an open match already, or its
  * occurrence needs no payment. While that is being read nothing is offered; when it cannot be read, the dialog says it.
  */
-export function useMatchAgain(m: { occurrence_id: string; transaction_id: string }, enabled: boolean): { offer: boolean; instead?: string } {
+export function useMatchAgain(m: { occurrence_id: string; transaction_id: string }, enabled: boolean, unusable?: string): { offer: boolean; instead?: string } {
   const o = useOccurrence(m.occurrence_id, enabled)
   const of = useMatchesOf({ occurrence_id: m.occurrence_id }, enabled)
   if (!enabled || o.isPending || of.isPending) return { offer: false }
@@ -180,6 +180,7 @@ export function useMatchAgain(m: { occurrence_id: string; transaction_id: string
   if (pair?.some((x) => x.state === 'suggested')) return { offer: false, instead: 'Waiting in To review' }
   if (o.data?.cancelled_at) return { offer: false, instead: 'Cancelled' }
   if (o.data && !canTakePayment(o.data)) return { offer: false, instead: 'Already paid' }
+  if (unusable) return { offer: false, instead: unusable }
   return { offer: true }
 }
 

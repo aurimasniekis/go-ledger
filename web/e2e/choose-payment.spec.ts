@@ -227,4 +227,23 @@ test('a rejected, an unmatched and a never suggested payment are matched by hand
     await expect(dialog.getByRole('listitem').filter({ hasText: 'Cinelo' })).toContainText('Already assigned: it pays Video service')
     await expect(dialog.getByRole('listitem').filter({ hasText: 'Cinelo' }).getByRole('button')).toHaveCount(0)
   })
+
+  await test.step('part already recorded by hand: it is named, both need a yes, and the record can be taken back', async () => {
+    const domain = ((await read(page, '/api/v1/occurrences?month=' + d.prevMonth)) as unknown as { id: string; commitment_name: string }[]).find((x) => x.commitment_name === 'Domain renewal')!
+    await send(page, '/api/v1/occurrences/' + domain.id + '/manual-payments', { amount: { amount: '5.00', currency: 'EUR' }, paid_on: d.day(15) })
+    await page.goto('/matches?occurrence=' + domain.id)
+    await page.getByRole('button', { name: 'Choose the payment…' }).click()
+    await dialog.getByRole('list', { name: 'Bank payments' }).getByRole('button').first().click()
+    await expect(dialog.getByTestId('meaning')).toContainText('it would count twice')
+    const both = dialog.getByRole('checkbox', { name: /Count both/ })
+    await save.click()
+    await expect(both).toBeFocused()
+    await look(page, '11-recorded', both)
+    await fits(page, dialog)
+    await dialog.getByRole('button', { name: /Take back the record of/ }).click()
+    await look(page, '12-take-back', dialog.getByRole('button', { name: 'Take it back now' }))
+    await dialog.getByRole('button', { name: 'Take it back now' }).click()
+    await expect(dialog.getByTestId('take-back')).toHaveCount(0)
+    await expect(dialog.getByTestId('meaning')).not.toContainText('by hand')
+  })
 })

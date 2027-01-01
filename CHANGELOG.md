@@ -12,7 +12,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Changed
 
-- Rejecting and unmatching are no longer called final in the web app: the pair is not suggested again, but you can still match it yourself.
+- Rejecting and unmatching are no longer called final in the web app: the pair is not suggested again, but you can still match it yourself while the bank reports the payment.
 
 ### Fixed
 
