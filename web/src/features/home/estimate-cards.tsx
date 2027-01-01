@@ -12,7 +12,8 @@ import { About, EstimateChip, OldBankChip } from '@/features/estimate/chips'
 import { EstimateChart } from '@/features/estimate/estimate-chart'
 import { useArrived } from '@/features/estimate/api'
 import { useHistory } from '@/features/estimate/estimate-view'
-import { countedIncomes, daysBetween, dayOrToday, leftOutIncomes, lowestNow, notCountedText, rangeStart, shortDay, groupName } from '@/features/estimate/model'
+import { countedIncomes, daysBetween, dayOrToday, leftOutIncomes, lowestNow, notCountedText, shortDay, groupName } from '@/features/estimate/model'
+import { StretchDays } from '@/features/estimate/stretch-days'
 import type { Estimate, EstimateCurrency, EstimateIncome } from '@/features/estimate/types'
 import { isZeroAmount } from '@/features/month/month'
 import { cn } from '@/lib/utils'
@@ -184,7 +185,7 @@ export function SalariesCard({ query, reporting, className }: { query: UseQueryR
               <span className="min-w-[min(8rem,100%)] flex-1">
                 <span className="font-medium [overflow-wrap:anywhere]">{name.title}</span>{' '}
                 <span className={cn('text-xs text-muted-foreground tabular-nums', name.until ? 'block [overflow-wrap:anywhere]' : 'whitespace-nowrap')}>
-                  {name.until ?? rangeStart(s.from, s.to, e.as_of) + ' to ' + shortDay(s.to, e.as_of)}
+                  {name.until ?? <StretchDays from={s.from} to={s.to} asOf={e.as_of} />}
                 </span>
               </span>
               <span className="ml-auto text-right">
