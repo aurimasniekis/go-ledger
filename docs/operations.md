@@ -211,7 +211,7 @@ the server again. Three rules apply to every recipe:
 
 ### Containers
 
-The examples use the image `docker.io/aurimasniekis/ledger:0.1.9` and a named volume `ledger-data` mounted at `/data`,
+The examples use the image `docker.io/aurimasniekis/ledger:0.1.10` and a named volume `ledger-data` mounted at `/data`,
 with the key file from [install](https://aurimasniekis.github.io/go-ledger/guide/install). Use the names from your own `docker run`.
 
 **Limits for the container.** With the assistant on ([ADR-0122](decisions/0122-assistant.md)), Ledger starts Claude Code as a
@@ -236,7 +236,7 @@ printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.9 \
+  docker.io/aurimasniekis/ledger:0.1.10 \
   auth set-password --create administrator alice
 unset PASSWORD
 docker run -d --name ledger \
@@ -245,7 +245,7 @@ docker run -d --name ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.9
+  docker.io/aurimasniekis/ledger:0.1.10
 ```
 
 **Later host commands** (break-glass, a token, settings): stop the server, run the one-shot against its volumes, then start it.
@@ -256,7 +256,7 @@ docker stop -t 60 ledger
 docker run --rm -i --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.9 \
+  docker.io/aurimasniekis/ledger:0.1.10 \
   auth reset-2fa alice
 docker start ledger
 ```
@@ -268,7 +268,7 @@ docker stop -t 60 ledger
 docker run --rm --volumes-from ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
-  docker.io/aurimasniekis/ledger:0.1.9 \
+  docker.io/aurimasniekis/ledger:0.1.10 \
   token create --grant commitments:read --expires 2160h alice | your-secret-store put ledger-token
 docker start ledger
 ```
@@ -284,7 +284,7 @@ The same recipes with Docker Compose. The service is named `ledger`; this `compo
 ```yaml
 services:
   ledger:
-    image: docker.io/aurimasniekis/ledger:0.1.9
+    image: docker.io/aurimasniekis/ledger:0.1.10
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
