@@ -370,7 +370,7 @@ test.describe('row menu', () => {
     await reflowSetUp(page, 'light')
     await stub(page)
     await open(page)
-    const entries = ['Record payment', 'Choose the payment…', 'Plan a later date', 'Mark paid…', 'View matches', 'Organise', 'Details']
+    const entries = ['Record payment', 'Choose the payment…', 'Plan a later date', 'Mark paid…', 'The price changed…', 'View matches', 'Organise', 'Details']
     await expectRowMenuInReach(page, row(page, 'Car loan').getByRole('button', { name: /^Actions for/ }), entries, 'Month')
   })
 
