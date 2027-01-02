@@ -303,8 +303,8 @@ func (s *Store) ApplyTx(ctx context.Context, tx *sql.Tx, commitmentID string, ol
 			return occurrences.Plan{}, fmt.Errorf("occurrences: update: %w", err)
 		}
 		// A person's change the edit wrote over cannot be undone any more.
-		if _, err := tx.ExecContext(ctx, "UPDATE occurrence_amount_changes SET state = 'ended', ended_at = ? WHERE occurrence_id = ? AND state = 'active' AND amount <> ?",
-			store.Timestamp{Time: now}, u.ID, sqlvalue.Amount{Decimal: u.Amount.Amount()}); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE occurrence_amount_changes SET state = 'ended', ended_at = ? WHERE occurrence_id = ? AND state = 'active' AND (amount <> ? OR currency <> ?)",
+			store.Timestamp{Time: now}, u.ID, sqlvalue.Amount{Decimal: u.Amount.Amount()}, sqlvalue.Currency{Currency: u.Amount.Currency()}); err != nil {
 			return occurrences.Plan{}, fmt.Errorf("occurrences: end amount change: %w", err)
 		}
 	}

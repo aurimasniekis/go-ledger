@@ -800,6 +800,15 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"undo_occurrence_status_override": func() (string, string, string) {
 			return "DELETE", "/occurrences/" + fakeID + "/status-override", ""
 		},
+		"set_occurrence_expected_amount": func() (string, string, string) {
+			return "PUT", "/occurrences/" + fakeID + "/expected-amount", `{"version":1,"amount":{"amount":"1.00","currency":"EUR"}}`
+		},
+		"preview_occurrence_expected_amount": func() (string, string, string) {
+			return "POST", "/occurrences/" + fakeID + "/expected-amount/preview", `{"version":1,"amount":{"amount":"1.00","currency":"EUR"}}`
+		},
+		"undo_occurrence_expected_amount": func() (string, string, string) {
+			return "DELETE", "/occurrences/" + fakeID + "/expected-amount", ""
+		},
 		"update_commitment": func() (string, string, string) {
 			return "PATCH", "/commitments/" + fakeID, `{"version":1,"notes":"Parity"}`
 		},
@@ -1109,6 +1118,9 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"get_manual_payment":                  {"id": fakeID, "payment_id": fakeID},
 		"set_occurrence_status_override":      {"id": fakeID, "version": 1, "status": "unpaid", "reason": "Parity"},
 		"undo_occurrence_status_override":     {"id": fakeID, "version": 1},
+		"set_occurrence_expected_amount":      {"id": fakeID, "version": 1, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}},
+		"preview_occurrence_expected_amount":  {"id": fakeID, "version": 1, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}},
+		"undo_occurrence_expected_amount":     {"id": fakeID, "version": 1},
 		"update_commitment":                   {"id": fakeID, "version": 1, "notes": "Parity"},
 		"list_merchants":                      nil,
 		"get_merchant":                        {"id": fakeID},

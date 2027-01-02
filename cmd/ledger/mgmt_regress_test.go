@@ -302,7 +302,7 @@ func TestPatchMembersMatchWhatTheCLISends(t *testing.T) {
 	commitments := sent(commitmentReply("n", ""),
 		[]string{"commitments", "update", "c1", "--version", "1", "--effective-from", "2026-01-01", "--name", "n", "--kind", "server",
 			"--amount", "1.00", "--currency", "EUR", "--frequency", "monthly", "--interval", "1", "--day", "3", "--start-date", "2026-01-01",
-			"--end-date", "2030-01-01", "--priority", "essential", "--notes", "n", "--match-tolerance", "0.50", "--remove-occurrence", "o1"},
+			"--end-date", "2030-01-01", "--priority", "essential", "--notes", "n", "--match-tolerance", "0.50", "--remove-occurrence", "o1", "--apply-amount-to", "o2"},
 		[]string{"commitments", "update", "c1", "--version", "1", "--clear-end-date", "--clear-priority", "--clear-notes", "--clear-match-tolerance", "--clear-leeway"},
 	)
 	if want := schemaMembers("/commitments/{id}"); !slices.Equal(commitments, want) {

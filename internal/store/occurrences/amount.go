@@ -35,9 +35,9 @@ func SetAmountTx(ctx context.Context, tx *sql.Tx, id string, o occurrences.Occur
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("occurrences: set amount: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO occurrence_amount_changes (id, occurrence_id, amount, previous_amount, currency, this_date_only, previous_id, state, set_at)"+
-		" VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)", id, o.ID, sqlvalue.Amount{Decimal: amount.Amount()}, sqlvalue.Amount{Decimal: o.Amount.Amount()},
-		sqlvalue.Currency{Currency: o.Amount.Currency()}, thisDateOnly, previousID, store.Timestamp{Time: now}); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO occurrence_amount_changes (id, occurrence_id, amount, previous_amount, currency, previous_currency, this_date_only, previous_id, state, set_at)"+
+		" VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)", id, o.ID, sqlvalue.Amount{Decimal: amount.Amount()}, sqlvalue.Amount{Decimal: o.Amount.Amount()},
+		sqlvalue.Currency{Currency: o.Amount.Currency()}, sqlvalue.Currency{Currency: o.Amount.Currency()}, thisDateOnly, previousID, store.Timestamp{Time: now}); err != nil {
 		return false, fmt.Errorf("occurrences: set amount: %w", err)
 	}
 	return true, writeAmount(ctx, tx, o, amount, now)

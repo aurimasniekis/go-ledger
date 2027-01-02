@@ -880,6 +880,16 @@ Change a commitment definition (send only the members that change, a JSON Merge 
       },
       "type": "object"
     },
+    "apply_amount_to_occurrences": {
+      "description": "Optional: due dates that take the commitment's amount although the change keeps them (paid, partly paid or earlier ones; kept_amount in the preview). Their payments stay. Only the dates the person names.",
+      "items": {
+        "description": "The occurrence identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "maxItems": 500,
+      "type": "array"
+    },
     "effective_from": {
       "description": "Optional, YYYY-MM-DD: the first date from which changed terms reach occurrences. Not a member of the commitment. Defaults to today; at most 60 months after the current month.",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
@@ -1126,6 +1136,16 @@ What update_commitment with the same arguments would do, date by date: each occu
         }
       },
       "type": "object"
+    },
+    "apply_amount_to_occurrences": {
+      "description": "Optional: due dates that take the commitment's amount although the change keeps them (paid, partly paid or earlier ones; kept_amount in the preview). Their payments stay. Only the dates the person names.",
+      "items": {
+        "description": "The occurrence identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "maxItems": 500,
+      "type": "array"
     },
     "effective_from": {
       "description": "Optional, YYYY-MM-DD: as for update_commitment.",
@@ -2278,6 +2298,155 @@ Get one manual payment record with its version (needed to delete it).
   "required": [
     "id",
     "payment_id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `set_occurrence_expected_amount`
+
+Change the expected amount of this one due date, also when it has payments, is overdue or is paid. The commitment, the other dates and the payments stay; the status is derived again, so a partly paid date can become paid and a paid one partly paid. Preview it first with preview_occurrence_expected_amount. Only on the person's instruction, with the amount they gave. To change the commitment and following dates use update_commitment with apply_amount_to_occurrences. Same currency only. The version is the occurrence's, from get_occurrence. Undo with undo_occurrence_expected_amount.
+
+- Kind: write
+- Operation: `PUT /api/v1/occurrences/{id}/expected-amount`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "amount": {
+      "additionalProperties": false,
+      "description": "What this due date expects, in the occurrence's currency.",
+      "properties": {
+        "amount": {
+          "description": "A decimal string such as \"12.50\", never a number.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+          "type": "string"
+        },
+        "currency": {
+          "description": "ISO 4217 code, three upper-case letters.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the occurrence this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "amount"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `preview_occurrence_expected_amount`
+
+The occurrence as set_occurrence_expected_amount would leave it, with its payment state. Nothing is stored (the call itself is audited as a token write).
+
+- Kind: write
+- Operation: `POST /api/v1/occurrences/{id}/expected-amount/preview`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "amount": {
+      "additionalProperties": false,
+      "description": "What this due date expects, in the occurrence's currency.",
+      "properties": {
+        "amount": {
+          "description": "A decimal string such as \"12.50\", never a number.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+          "type": "string"
+        },
+        "currency": {
+          "description": "ISO 4217 code, three upper-case letters.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the occurrence this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "amount"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `undo_occurrence_expected_amount`
+
+Restore the amount the last change of this due date replaced. The version is the occurrence's, from get_occurrence.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/occurrences/{id}/expected-amount`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the occurrence this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
   ],
   "type": "object"
 }

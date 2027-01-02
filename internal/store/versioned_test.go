@@ -149,6 +149,7 @@ var unversionedTables = map[string]string{
 	"oidc_links":                       "single-sign-on links (ADR-0033): created by linking or provisioning, stamped with last use by the server, and deleted to unlink; never edited through the API",
 	"recovery_sign_ins":                "one-time recovery sign-in hashes (ADR-0033) issued from the host and deleted when used; never read or edited as an API object",
 	"device_cookies":                   "known-browser cookie hashes (ADR-0026 amendment, D23-1b), issued and rotated by sign-in and deleted when replaced, expired or the password changes; never read or edited as an API object",
+	"occurrence_amount_changes":        "history of a person's changes to one date's expected amount (ADR-0129); rows only change state, and concurrency is the occurrence's version, which every change increases",
 	"occurrence_status_overrides":      "append-only override history (ADR-0031); rows only change state, and concurrency is the occurrence's version, which every override change increases",
 	"payment_match_events":             "append-only payment match history (ADR-0035); a trigger refuses updates, and concurrency is the match's version",
 	"merchant_enrichments":             "lookup answers of merchant sources (ADR-0051), keyed by transaction and written only by the enrichment path; a later answer replaces an earlier one and never edits it through the API",

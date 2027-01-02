@@ -6,6 +6,13 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+Migration 56 runs at the first start and an older version cannot open the database afterwards, so back up first.
+
+### Added
+
+- **The expected amount of one due date can be changed**, also when it has payments, is overdue or is paid: **The price changed…** on the row of the monthly view and on the commitment's due dates, for this date only or for this and the following ones. The payments stay as they are, and it can be undone (`PUT`/`DELETE /api/v1/occurrences/{id}/expected-amount`, `ledger occurrences set-amount` and `undo-amount`, MCP `set_occurrence_expected_amount`; [ADR-0129](docs/decisions/0129-one-due-dates-amount.md)).
+- **A change of a commitment's amount offers the new amount to earlier and paid dates**, one by one, and ticks beforehand those paid with exactly that amount (`apply_amount_to_occurrences`, `--apply-amount-to`). A row that still expects the old amount says so.
+
 ## [0.1.10] - 2027-01-01
 
 Ledger 0.1.10 lets you choose the payment yourself, also one still pending at the bank, and shows what a change to a commitment does before you save it. Migration 55 runs at the first start and an older version cannot open the database afterwards, so back up first. Details are in [the release notes](docs/release-notes/v0.1.10.md).

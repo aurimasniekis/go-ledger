@@ -411,6 +411,22 @@ var fixtureChecks = map[string]func(t *testing.T, db *DB){
 			t.Fatal(err)
 		}
 	},
+	// Migration 0056 adds the history of amounts changed by hand: empty, and
+	// no occurrence changes.
+	"0055_confirm_pending_payment.sql": func(t *testing.T, db *DB) {
+		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			if n := queryInt(t, tx, "SELECT count(*) FROM occurrence_amount_changes"); n != 0 {
+				t.Errorf("%d amount changes, want none", n)
+			}
+			if n := queryInt(t, tx, "SELECT count(*) FROM commitment_occurrences"); n == 0 {
+				t.Error("the fixture has no occurrences")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 	// Migration 0054 lets a salary be split: an income there was is no part of
 	// one, and its day, link and choices stay.
 	"0053_expected_income.sql": func(t *testing.T, db *DB) {

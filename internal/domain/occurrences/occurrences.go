@@ -244,7 +244,7 @@ func PlanEdit(existing []Existing, through calendar.YearMonth, next Terms, effec
 			p.KeptOverride++
 		case has && scheduled:
 			amount := next.Amount
-			if e.OwnAmount() {
+			if e.OwnAmount() && e.Amount.Currency() == next.Amount.Currency() {
 				amount = e.Amount // set by a person for this date only: the date still follows the schedule
 			}
 			if e.DueDate != due || !e.Amount.Identical(amount) {

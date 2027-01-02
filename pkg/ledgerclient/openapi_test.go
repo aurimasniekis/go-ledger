@@ -271,6 +271,8 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"CommitmentEditPreview", reflect.TypeFor[CommitmentEditPreview](), ref("CommitmentEditPreview"), false},
 		{"OccurrenceChange", reflect.TypeFor[OccurrenceChange](), ref("OccurrenceChange"), false},
 		{"DueAmount", reflect.TypeFor[DueAmount](), ref("DueAmount"), false},
+		{"KeptAmount", reflect.TypeFor[KeptAmount](), ref("KeptAmount"), false},
+		{"AmountChange", reflect.TypeFor[AmountChange](), ref("AmountChange"), false},
 		{"CommitmentHistoryItem", reflect.TypeFor[CommitmentHistoryItem](), ref("CommitmentHistoryItem"), false},
 		{"Occurrence", reflect.TypeFor[Occurrence](), ref("Occurrence"), false},
 		{"MonthSummary", reflect.TypeFor[MonthSummary](), ref("MonthSummary"), false},
@@ -551,6 +553,12 @@ func TestTypesMatchSchemas(t *testing.T) {
 	delete(op, "version")
 	if !slices.Equal(keys(op), keys(jsonTags(reflect.TypeFor[StatusOverride]()))) {
 		t.Errorf("StatusOverride: members %v, openapi.yaml has %v (minus version)", keys(jsonTags(reflect.TypeFor[StatusOverride]())), keys(op))
+	}
+	// The expected-amount body also allows "version"; the client sends it as If-Match.
+	ea, _ := schemaProps(doc, body("/occurrences/{id}/expected-amount", "put"))
+	delete(ea, "version")
+	if !slices.Equal(keys(ea), keys(jsonTags(reflect.TypeFor[ExpectedAmount]()))) {
+		t.Errorf("ExpectedAmount: members %v, openapi.yaml has %v (minus version)", keys(jsonTags(reflect.TypeFor[ExpectedAmount]())), keys(ea))
 	}
 	// A Page decodes the documented list envelope.
 	lp, lr := schemaProps(doc, get(doc, "paths", "/users", "get", "responses", "200", "content", "application/json", "schema").(node))
