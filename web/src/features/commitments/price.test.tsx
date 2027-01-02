@@ -155,6 +155,29 @@ describe('"The price changed…" in the monthly view', () => {
   })
 })
 
+describe('the due dates card', () => {
+  it('says both amounts on the date and opens the same dialog; typing in the form below turns the button off', async () => {
+    installApi({
+      ...signedIn(),
+      ['GET ' + C]: ok(gym()),
+      ['GET ' + C + '/occurrences']: page({ ...date({ commitment_amount: eur('9.00') }), left_over: false, left_over_from: null }),
+      ['GET ' + O]: ok(date()),
+      ['POST ' + O + '/expected-amount/preview']: after,
+    })
+    renderApp('/commitments/c-rent')
+    const list = await screen.findByRole('list', { name: 'Due dates' })
+    expect(within(list).getByTestId('price-line')).toHaveTextContent(/Now 9\.00 EUR.*; this date still expects 10\.00 EUR/)
+    const button = within(list).getByRole('button', { name: 'The price changed, for the due date 2026-11-02' })
+    await userEvent.click(button)
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByLabelText('New amount (EUR)')).toHaveValue('9.00')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await userEvent.type(screen.getByLabelText('Name'), ' club')
+    await waitFor(() => expect(button).toBeDisabled())
+  })
+})
+
 describe('the ticks of the edit preview', () => {
   const at = (amount: string) => ({ due_date: '2026-11-02', amount: eur(amount) })
   const kept = (day: string, paid: string, over = {}) => ({
