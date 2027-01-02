@@ -166,6 +166,13 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, commitmentID string, p o
 		onConflict = " ON CONFLICT (commitment_id, month) DO UPDATE SET due_date = excluded.due_date, amount = excluded.amount, currency = excluded.currency," +
 			" updated_at = excluded.updated_at, version = version + 1, cancelled_at = NULL, cancelled_reason = NULL WHERE commitment_occurrences.cancelled_at IS NOT NULL"
 	}
+	if revive { // a revived date takes the planned amount
+		if _, err := tx.ExecContext(ctx, "UPDATE occurrence_amount_changes SET state = 'ended', ended_at = ? WHERE state = 'active' AND occurrence_id IN"+
+			" (SELECT id FROM commitment_occurrences WHERE commitment_id = ? AND month = ? AND cancelled_at IS NOT NULL)",
+			store.Timestamp{Time: now}, commitmentID, p.Month.String()); err != nil {
+			return false, err
+		}
+	}
 	res, err := tx.ExecContext(ctx, "INSERT INTO commitment_occurrences (id, commitment_id, month, due_date, amount, currency, created_at, updated_at)"+
 		" VALUES (?, ?, ?, ?, ?, ?, ?, ?)"+onConflict,
 		s.newID(), commitmentID, p.Month.String(), sqlvalue.Date{Date: p.DueDate}, sqlvalue.Amount{Decimal: p.Amount.Amount()},
@@ -294,6 +301,11 @@ func (s *Store) ApplyTx(ctx context.Context, tx *sql.Tx, commitmentID string, ol
 			sqlvalue.Date{Date: u.DueDate}, sqlvalue.Amount{Decimal: u.Amount.Amount()}, sqlvalue.Currency{Currency: u.Amount.Currency()},
 			store.Timestamp{Time: now}, u.ID); err != nil {
 			return occurrences.Plan{}, fmt.Errorf("occurrences: update: %w", err)
+		}
+		// A person's change the edit wrote over cannot be undone any more.
+		if _, err := tx.ExecContext(ctx, "UPDATE occurrence_amount_changes SET state = 'ended', ended_at = ? WHERE occurrence_id = ? AND state = 'active' AND amount <> ?",
+			store.Timestamp{Time: now}, u.ID, sqlvalue.Amount{Decimal: u.Amount.Amount()}); err != nil {
+			return occurrences.Plan{}, fmt.Errorf("occurrences: end amount change: %w", err)
 		}
 	}
 	created := plan.Create[:0:0]
@@ -459,7 +471,11 @@ func (s *Store) RemoveUnpaidTx(ctx context.Context, tx *sql.Tx, commitmentID str
 	return removed, cancelled, kept, err
 }
 
-const columns = "o.id, o.commitment_id, o.month, o.due_date, o.amount, o.currency, o.version, o.created_at, o.updated_at, o.cancelled_at, o.cancelled_reason"
+const columns = "o.id, o.commitment_id, o.month, o.due_date, o.amount, o.currency, o.version, o.created_at, o.updated_at, o.cancelled_at, o.cancelled_reason," +
+	" (SELECT ac.previous_amount FROM occurrence_amount_changes ac WHERE ac.occurrence_id = o.id AND ac.state = 'active')," +
+	" (SELECT ac.this_date_only FROM occurrence_amount_changes ac WHERE ac.occurrence_id = o.id AND ac.state = 'active')," +
+	" (SELECT ac.set_at FROM occurrence_amount_changes ac WHERE ac.occurrence_id = o.id AND ac.state = 'active')," +
+	" (SELECT h.pending_effective_from FROM commitment_occurrence_horizons h WHERE h.commitment_id = o.commitment_id)"
 
 func scan(row interface{ Scan(...any) error }, extra ...any) (occurrences.Occurrence, error) {
 	var o occurrences.Occurrence
@@ -468,8 +484,12 @@ func scan(row interface{ Scan(...any) error }, extra ...any) (occurrences.Occurr
 	var amount sqlvalue.Amount
 	var currency sqlvalue.Currency
 	var created, updated store.Timestamp
-	var cancelledAt, cancelledReason sql.NullString
-	dst := append([]any{&o.ID, &o.CommitmentID, &month, &due, &amount, &currency, &o.Version, &created, &updated, &cancelledAt, &cancelledReason}, extra...)
+	var cancelledAt, cancelledReason, ahead sql.NullString
+	var previous sql.Null[sqlvalue.Amount]
+	var dateOnly sql.NullBool
+	var setAt sql.Null[store.Timestamp]
+	dst := append([]any{&o.ID, &o.CommitmentID, &month, &due, &amount, &currency, &o.Version, &created, &updated, &cancelledAt, &cancelledReason,
+		&previous, &dateOnly, &setAt, &ahead}, extra...)
 	if err := row.Scan(dst...); err != nil {
 		return occurrences.Occurrence{}, err
 	}
@@ -482,6 +502,20 @@ func scan(row interface{ Scan(...any) error }, extra ...any) (occurrences.Occurr
 		return occurrences.Occurrence{}, err
 	}
 	o.Month, o.DueDate, o.Amount, o.CreatedAt, o.UpdatedAt = m, due.Date, money, created.Time, updated.Time
+	if previous.Valid {
+		was, err := sqlvalue.Money(previous.V, currency)
+		if err != nil {
+			return occurrences.Occurrence{}, err
+		}
+		o.AmountSet = &occurrences.AmountSet{Previous: was, ThisDateOnly: dateOnly.Bool, At: setAt.V.Time}
+	}
+	if ahead.Valid {
+		d, err := calendar.ParseDate(ahead.String)
+		if err != nil {
+			return occurrences.Occurrence{}, err
+		}
+		o.ChangeAhead = &d
+	}
 	if cancelledAt.Valid {
 		var ts store.Timestamp
 		if err := ts.Scan(cancelledAt.String); err != nil {

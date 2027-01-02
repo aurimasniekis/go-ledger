@@ -18,6 +18,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
+	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/occurrences"
 	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
@@ -553,6 +554,68 @@ func occurrenceAt(ctx context.Context, tx *sql.Tx, id string, expected int64) (o
 		return occurrences.Occurrence{}, &resource.VersionConflictError{Expected: expected, Current: o.Version}
 	}
 	return o, nil
+}
+
+// SetExpectedAmount changes the expected amount of one occurrence, for this
+// date only (ADR-0129), and records occurrence.amount_changed. The evidence
+// stays as it is; the payment state follows. A request for the amount the
+// occurrence expects already changes nothing, whatever the version.
+func (s *Store) SetExpectedAmount(ctx context.Context, actor audit.Actor, occurrenceID string, expected int64, amount money.Money) (payments.Change, error) {
+	var ch payments.Change
+	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		o, err := occstore.GetTx(ctx, tx, occurrenceID)
+		if err != nil {
+			return err
+		}
+		if o.CancelledAt != nil {
+			return occurrences.ErrCancelled
+		}
+		if err := commitments.Validation(occurrences.ValidateAmount(o, amount)); err != nil {
+			return err
+		}
+		if c, err := amount.Cmp(o.Amount); err != nil {
+			return err
+		} else if c != 0 {
+			if o.Version != expected {
+				return &resource.VersionConflictError{Expected: expected, Current: o.Version}
+			}
+			now := s.now().UTC()
+			if _, err := occstore.SetAmountTx(ctx, tx, s.newID(), o, amount, true, now); err != nil {
+				return err
+			}
+			if err := s.audit.WriteAudit(ctx, tx, occurrences.AmountChangedEvent(actor, o.ID, amount.Currency(), occurrences.ScopeDate, now)); err != nil {
+				return err
+			}
+		}
+		ch, err = change(ctx, tx, s.zone.In(ctx), o.ID)
+		return err
+	})
+	return ch, err
+}
+
+// UndoExpectedAmount undoes the last change of the occurrence's expected
+// amount and records occurrence.amount_change_undone.
+func (s *Store) UndoExpectedAmount(ctx context.Context, actor audit.Actor, occurrenceID string, expected int64) (payments.Change, error) {
+	var ch payments.Change
+	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		o, err := occurrenceAt(ctx, tx, occurrenceID, expected)
+		if err != nil {
+			return err
+		}
+		if o.CancelledAt != nil {
+			return occurrences.ErrCancelled
+		}
+		now := s.now().UTC()
+		if err := occstore.UndoAmountTx(ctx, tx, o, now); err != nil {
+			return err
+		}
+		if err := s.audit.WriteAudit(ctx, tx, occurrences.AmountChangeUndoneEvent(actor, o.ID, o.Amount.Currency(), now)); err != nil {
+			return err
+		}
+		ch, err = change(ctx, tx, s.zone.In(ctx), o.ID)
+		return err
+	})
+	return ch, err
 }
 
 // SetOverride sets the occurrence's manual status override, superseding the

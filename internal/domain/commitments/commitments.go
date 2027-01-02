@@ -300,17 +300,31 @@ type Store interface {
 	Create(ctx context.Context, actor audit.Actor, f Fields) (Commitment, error)
 	Get(ctx context.Context, id string) (Commitment, error)
 	List(ctx context.Context, f ListFilter) ([]Commitment, error)
-	// Update replaces the fields when the commitment still has version
+	// Replaces when the commitment still has version
 	// expected. It returns a *ValidationError, resource.ErrNotFound or a
 	// *resource.VersionConflictError. Unchanged fields write nothing. When
 	// the amount, schedule, start or end date change, the change reaches the
 	// commitment's occurrences from effective forward (decision D6 edits
-	// option a, ADR-0027): paid occurrences never change. remove names
-	// left-over occurrences to remove after the change.
-	Update(ctx context.Context, actor audit.Actor, id string, expected int64, f Fields, effective, today calendar.Date, remove ...string) (Commitment, error)
+	// option a, ADR-0027): paid occurrences never change, except those sel
+	// names to take the new amount.
+	Update(ctx context.Context, actor audit.Actor, id string, expected int64, f Fields, effective, today calendar.Date, sel ...Selection) (Commitment, error)
 	// Delete removes the commitment and its unpaid occurrences when it still
 	// has version expected. It returns resource.ErrNotFound, a
 	// *resource.VersionConflictError or ErrInUse (paid occurrences refer to
 	// it).
 	Delete(ctx context.Context, actor audit.Actor, id string, expected int64) error
 }
+
+// Selection names occurrences an edit of a commitment acts on besides its
+// terms.
+type Selection struct {
+	// Remove are left-over due dates to remove (ADR-0027).
+	Remove []string
+	// Reprice are due dates that take the commitment's amount after the edit,
+	// also paid, overdue or earlier ones (ADR-0129). No other kept date
+	// changes.
+	Reprice []string
+}
+
+// Empty reports whether nothing is named.
+func (s Selection) Empty() bool { return len(s.Remove) == 0 && len(s.Reprice) == 0 }

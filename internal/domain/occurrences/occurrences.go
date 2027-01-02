@@ -145,6 +145,13 @@ type Occurrence struct {
 	// (D31). A cancelled occurrence is not counted anywhere; it stays readable.
 	CancelledAt     *time.Time
 	CancelledReason string
+	// AmountSet is set while a person's change of the amount stands
+	// (ADR-0129).
+	AmountSet *AmountSet
+	// ChangeAhead is the effective date of the commitment's latest change of
+	// terms made for a later day, nil when none is recorded. It may have
+	// passed.
+	ChangeAhead *calendar.Date
 }
 
 // Cancel reasons: what made the occurrence unwanted (D31).
@@ -211,6 +218,8 @@ func (p Plan) Empty() bool { return len(p.Create) == 0 && len(p.Update) == 0 && 
 //   - a paid occurrence is never changed, whatever the new terms say;
 //   - an unpaid occurrence due before the effective date is history and stays;
 //   - one with an active status override stays as it is;
+//   - one whose amount a person set for this date only keeps that amount, though
+//     its date still follows the schedule (ADR-0129);
 //   - an unpaid occurrence due on or after it is rewritten in place to the new
 //     terms' date and amount (even when the new date is before the effective
 //     date, so moving a due day earlier does not drop that month), or removed
@@ -234,8 +243,12 @@ func PlanEdit(existing []Existing, through calendar.YearMonth, next Terms, effec
 		case has && e.Override:
 			p.KeptOverride++
 		case has && scheduled:
-			if e.DueDate != due || !e.Amount.Identical(next.Amount) {
-				p.Update = append(p.Update, Update{ID: e.ID, Planned: Planned{Month: m, DueDate: due, Amount: next.Amount}})
+			amount := next.Amount
+			if e.OwnAmount() {
+				amount = e.Amount // set by a person for this date only: the date still follows the schedule
+			}
+			if e.DueDate != due || !e.Amount.Identical(amount) {
+				p.Update = append(p.Update, Update{ID: e.ID, Planned: Planned{Month: m, DueDate: due, Amount: amount}})
 			}
 		case has:
 			p.Remove = append(p.Remove, e.ID)

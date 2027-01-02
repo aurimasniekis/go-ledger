@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/contracts"
+	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/occurrences"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
@@ -289,14 +291,16 @@ func (s *Store) List(ctx context.Context, f commitments.ListFilter) ([]commitmen
 // the current date in the reporting zone: an edit effective earlier than a
 // pending future-dated one fails with [occurrences.PendingTermsError].
 //
-// remove names left-over occurrences to remove after the change, judged by the
-// new terms (ADR-0027); naming one that is not left over refuses the whole
-// edit. Removing alone also moves the version on.
-func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expected int64, f commitments.Fields, effective, today calendar.Date, remove ...string) (commitments.Commitment, error) {
+// sel names occurrences the edit acts on besides the terms. Remove are left-over
+// ones to remove after the change, judged by the new terms (ADR-0027); naming
+// one that is not left over refuses the whole edit. Reprice are ones that take
+// the new amount although the change keeps them (ADR-0129). Acting on named
+// dates alone also moves the version on.
+func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expected int64, f commitments.Fields, effective, today calendar.Date, sel ...commitments.Selection) (commitments.Commitment, error) {
 	var out commitments.Commitment
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var err error
-		out, err = s.updateTx(ctx, tx, actor, id, expected, f, effective, today, remove)
+		out, err = s.updateTx(ctx, tx, actor, id, expected, f, effective, today, selection(sel))
 		return err
 	})
 	if err != nil {
@@ -305,13 +309,20 @@ func (s *Store) Update(ctx context.Context, actor audit.Actor, id string, expect
 	return out, nil
 }
 
+func selection(sel []commitments.Selection) commitments.Selection {
+	if len(sel) == 0 {
+		return commitments.Selection{}
+	}
+	return sel[0]
+}
+
 // errPreview rolls a preview's transaction back.
 var errPreview = errors.New("commitments: preview, nothing is stored")
 
 // PreviewEdit implements [occurrences.EditPreviewer]: it runs [Store.Update]'s
 // own transaction, compares the occurrences before and after it, and rolls it
 // back. Nothing is stored, not even the audit entries.
-func (s *Store) PreviewEdit(ctx context.Context, actor audit.Actor, id string, expected int64, f commitments.Fields, effective, today calendar.Date, remove []string) (occurrences.Preview, error) {
+func (s *Store) PreviewEdit(ctx context.Context, actor audit.Actor, id string, expected int64, f commitments.Fields, effective, today calendar.Date, sel commitments.Selection) (occurrences.Preview, error) {
 	p := occurrences.Preview{Effective: effective}
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		cur, err := get(ctx, tx, id)
@@ -339,7 +350,7 @@ func (s *Store) PreviewEdit(ctx context.Context, actor audit.Actor, id string, e
 		if err != nil {
 			return err
 		}
-		if _, err := s.updateTx(ctx, tx, actor, id, expected, f, effective, today, remove); err != nil {
+		if _, err := s.updateTx(ctx, tx, actor, id, expected, f, effective, today, sel); err != nil {
 			return err
 		}
 		after, err := s.occ.AllTx(ctx, tx, id)
@@ -379,7 +390,8 @@ func (s *Store) PreviewEdit(ctx context.Context, actor audit.Actor, id string, e
 	return p, nil
 }
 
-func (s *Store) updateTx(ctx context.Context, tx *sql.Tx, actor audit.Actor, id string, expected int64, f commitments.Fields, effective, today calendar.Date, remove []string) (commitments.Commitment, error) {
+func (s *Store) updateTx(ctx context.Context, tx *sql.Tx, actor audit.Actor, id string, expected int64, f commitments.Fields, effective, today calendar.Date, sel commitments.Selection) (commitments.Commitment, error) {
+	remove := sel.Remove
 	if err := commitments.Validation(f.Validate()); err != nil {
 		return commitments.Commitment{}, err
 	}
@@ -398,16 +410,22 @@ func (s *Store) updateTx(ctx context.Context, tx *sql.Tx, actor audit.Actor, id 
 		}
 		changed := commitments.ChangedFields(before.Fields, f)
 		if len(changed) == 0 {
-			if len(remove) == 0 {
+			now := s.now().UTC()
+			repriced, err := s.reprice(ctx, tx, actor, id, before.Amount, sel.Reprice, now)
+			if err != nil {
+				return err
+			}
+			if len(remove) == 0 && repriced == 0 {
 				out = before
 				return nil
 			}
-			now := s.now().UTC()
 			if _, err := store.UpdateVersioned(ctx, tx, table, "updated_at = ?", id, expected, store.Timestamp{Time: now}); err != nil {
 				return err
 			}
-			if err := s.removeLeftOver(ctx, tx, actor, id, occurrences.TermsOf(before.Fields), remove, today, now); err != nil {
-				return err
+			if len(remove) > 0 {
+				if err := s.removeLeftOver(ctx, tx, actor, id, occurrences.TermsOf(before.Fields), remove, today, now); err != nil {
+					return err
+				}
 			}
 			out, err = get(ctx, tx, id)
 			return err
@@ -444,6 +462,9 @@ func (s *Store) updateTx(ctx context.Context, tx *sql.Tx, actor audit.Actor, id 
 				return err
 			}
 		}
+		if _, err := s.reprice(ctx, tx, actor, id, f.Amount, sel.Reprice, now); err != nil {
+			return err
+		}
 		out, err = get(ctx, tx, id)
 		return err
 	}()
@@ -456,6 +477,39 @@ func (s *Store) removeLeftOver(ctx context.Context, tx *sql.Tx, actor audit.Acto
 		return err
 	}
 	return s.audit.WriteAudit(ctx, tx, occurrences.LeftOverRemovedEvent(actor, id, r, now))
+}
+
+// reprice gives each named occurrence of the commitment the amount, whatever
+// its payments, and returns how many changed. An unknown, cancelled or removed
+// one, or one in another currency, refuses the whole edit.
+func (s *Store) reprice(ctx context.Context, tx *sql.Tx, actor audit.Actor, commitmentID string, amount money.Money, ids []string, now time.Time) (int, error) {
+	refuse := func(id, why string) error {
+		return &commitments.ValidationError{Errors: []commitments.FieldError{{Field: "apply_amount_to_occurrences", Message: id + " " + why}}}
+	}
+	changed := 0
+	for _, id := range slices.Compact(slices.Sorted(slices.Values(ids))) {
+		o, err := occstore.GetTx(ctx, tx, id)
+		switch {
+		case errors.Is(err, resource.ErrNotFound) || (err == nil && (o.CommitmentID != commitmentID || o.CancelledAt != nil)):
+			return 0, refuse(id, "is not an open occurrence of this commitment")
+		case err != nil:
+			return 0, err
+		case o.Amount.Currency() != amount.Currency():
+			return 0, refuse(id, "is in "+o.Amount.Currency().Code()+"; amounts are never converted")
+		}
+		ok, err := occstore.SetAmountTx(ctx, tx, s.newID(), o, amount, false, now)
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			continue
+		}
+		changed++
+		if err := s.audit.WriteAudit(ctx, tx, occurrences.AmountChangedEvent(actor, id, amount.Currency(), occurrences.ScopeCommitment, now)); err != nil {
+			return 0, err
+		}
+	}
+	return changed, nil
 }
 
 // Delete removes the commitment when it still has version expected and

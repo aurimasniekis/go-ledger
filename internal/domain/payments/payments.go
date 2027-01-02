@@ -624,6 +624,12 @@ type Store interface {
 	RecordManual(ctx context.Context, actor audit.Actor, occurrenceID string, in NewManual, today calendar.Date) (ManualPayment, Change, error)
 	// DeleteManual deletes a manual payment that still has version expected.
 	DeleteManual(ctx context.Context, actor audit.Actor, occurrenceID, id string, expected int64) (Change, error)
+	// SetExpectedAmount changes the expected amount of one occurrence for that
+	// date only (ADR-0129). The amount it expects already changes nothing.
+	SetExpectedAmount(ctx context.Context, actor audit.Actor, occurrenceID string, expected int64, amount money.Money) (Change, error)
+	// UndoExpectedAmount undoes the last change of the expected amount, or
+	// returns occurrences.ErrNoAmountChange.
+	UndoExpectedAmount(ctx context.Context, actor audit.Actor, occurrenceID string, expected int64) (Change, error)
 	// SetOverride sets (or replaces) the occurrence's override when the
 	// occurrence still has version expected. A "paid" override without
 	// evidence is ErrNoEvidence.

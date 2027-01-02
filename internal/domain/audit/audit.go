@@ -159,6 +159,12 @@ const (
 	// by a change of schedule (ADR-0027); the target is the commitment.
 	// Details: months, removed, cancelled_referenced.
 	OccurrencesLeftOverRemoved Action = "occurrences.left_over_removed"
+	// OccurrenceAmountChanged records a change of the expected amount of one
+	// occurrence by a person (ADR-0129); the target is the occurrence. Details:
+	// currency, scope (date, commitment). OccurrenceAmountChangeUndone is its
+	// undo.
+	OccurrenceAmountChanged      Action = "occurrence.amount_changed"
+	OccurrenceAmountChangeUndone Action = "occurrence.amount_change_undone"
 )
 
 // Payment-state actions (task C3, ADR-0031). The target is the occurrence.

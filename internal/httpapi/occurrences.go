@@ -41,6 +41,15 @@ type occurrenceJSON struct {
 	CancelledAt     *time.Time       `json:"cancelled_at"`
 	CancelledReason *string          `json:"cancelled_reason"`
 	Payment         paymentStateJSON `json:"payment"`
+	// AmountChange is set while a person's change of the expected amount of
+	// this date stands (ADR-0129); null otherwise.
+	AmountChange *amountChangeJSON `json:"amount_change"`
+}
+
+type amountChangeJSON struct {
+	PreviousAmount money.Money `json:"previous_amount"`
+	ThisDateOnly   bool        `json:"this_date_only"`
+	SetAt          time.Time   `json:"set_at"`
 }
 
 func toOccurrenceJSON(o occurrences.Occurrence, st payments.State) occurrenceJSON {
@@ -48,6 +57,9 @@ func toOccurrenceJSON(o occurrences.Occurrence, st payments.State) occurrenceJSO
 		Version: o.Version, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, CancelledAt: o.CancelledAt, Payment: toPaymentStateJSON(st)}
 	if o.CancelledAt != nil {
 		out.CancelledReason = &o.CancelledReason
+	}
+	if a := o.AmountSet; a != nil {
+		out.AmountChange = &amountChangeJSON{PreviousAmount: a.Previous, ThisDateOnly: a.ThisDateOnly, SetAt: a.At}
 	}
 	return out
 }
@@ -188,6 +200,9 @@ type monthItemJSON struct {
 	// Deferral is the occurrence's active deferral plan (DF1), null when
 	// none. It never changes the payment state beside it.
 	Deferral *deferralPlanJSON `json:"deferral"`
+	// CommitmentAmount is the commitment's amount today when this date still
+	// expects another one (ADR-0129); null otherwise.
+	CommitmentAmount *money.Money `json:"commitment_amount"`
 }
 
 // monthSummaryItemJSON is an occurrence of the monthly view summary: the
@@ -273,7 +288,7 @@ func toPaymentEvidenceJSON(e payments.Evidence, cur money.Currency, bankText boo
 }
 
 func toSummaryItemJSON(r monthview.Row, asOf calendar.Date, bankText bool) monthSummaryItemJSON {
-	it := monthSummaryItemJSON{monthItemJSON: monthItemJSON{occurrenceJSON: toOccurrenceJSON(r.Occurrence, r.State), CommitmentName: r.CommitmentName},
+	it := monthSummaryItemJSON{monthItemJSON: monthItemJSON{occurrenceJSON: toOccurrenceJSON(r.Occurrence, r.State), CommitmentName: r.CommitmentName, CommitmentAmount: r.CommitmentAmount},
 		Evidence: make([]paymentEvidenceJSON, len(r.Evidence))}
 	if r.CommitmentKind != "" {
 		k := r.CommitmentKind
@@ -469,22 +484,24 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 				return
 			}
 		}
-		names := map[string]string{}
+		// The zero commitment stands for a deleted one: no name and no amount.
+		known := map[string]commitments.Commitment{}
 		out := make([]monthItemJSON, len(items))
 		for i, o := range items {
 			st := payments.Derive(r.Context(), o, facts[o.ID], t, grace)
 			it := monthItemJSON{occurrenceJSON: toOccurrenceJSON(o, st)}
-			if n, ok := names[o.CommitmentID]; ok {
-				it.CommitmentName = n
-			} else if cs != nil {
+			c, ok := known[o.CommitmentID]
+			if !ok && cs != nil {
 				// A cancelled occurrence can outlive its deleted commitment: no name then.
-				c, err := cs.Get(r.Context(), o.CommitmentID)
+				var err error
+				c, err = cs.Get(r.Context(), o.CommitmentID)
 				if err != nil && !errors.Is(err, resource.ErrNotFound) {
 					WriteError(w, r, err)
 					return
 				}
-				names[o.CommitmentID], it.CommitmentName = c.Name, c.Name
+				known[o.CommitmentID] = c
 			}
+			it.CommitmentName, it.CommitmentAmount = c.Name, monthview.NewerAmount(o, st, c.Amount, t)
 			if p, ok := active[o.ID]; ok {
 				d := toDeferralPlanJSON(p, o.DueDate, st, t)
 				it.Deferral = &d

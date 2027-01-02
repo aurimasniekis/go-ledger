@@ -150,9 +150,10 @@ func Compare(before, after []Existing, next Terms, today, pending calendar.Date)
 		switch {
 		case !ok:
 			c.Outcome = OutcomeRemoved
-		case b.Paid:
+		// A paid or overridden date changes only when the edit names it.
+		case b.Paid && a.Amount.Identical(b.Amount):
 			c.Outcome, c.After = OutcomeKeptPaid, planned(a)
-		case b.Override:
+		case b.Override && a.Amount.Identical(b.Amount):
 			c.Outcome, c.After = OutcomeKeptOverride, planned(a)
 		case a.DueDate != b.DueDate || !a.Amount.Identical(b.Amount):
 			c.Outcome, c.After = OutcomeRewritten, planned(a)
@@ -200,7 +201,7 @@ type Preview struct {
 // internal/store/commitments implements it by running the edit itself and
 // rolling it back, so the two cannot disagree.
 type EditPreviewer interface {
-	PreviewEdit(ctx context.Context, actor audit.Actor, commitmentID string, expected int64, f commitments.Fields, effective, today calendar.Date, remove []string) (Preview, error)
+	PreviewEdit(ctx context.Context, actor audit.Actor, commitmentID string, expected int64, f commitments.Fields, effective, today calendar.Date, sel commitments.Selection) (Preview, error)
 }
 
 // HistoryReader reads a commitment's stored occurrences of all months, without
