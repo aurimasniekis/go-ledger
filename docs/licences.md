@@ -134,7 +134,7 @@ Listed by go list -m all but compiled into no package of cmd/ledger: test, tool 
 | @floating-ui/dom | 1.8.0 | MIT | yes |
 | @floating-ui/react-dom | 2.1.9 | MIT | yes |
 | @floating-ui/utils | 0.2.12 | MIT | yes |
-| @fontsource-variable/inter | 5.3.0 | OFL-1.1 | yes |
+| @fontsource-variable/inter | 6.0.1 | OFL-1.1 | yes |
 | @iconify/react | 6.0.5 | MIT | yes |
 | @iconify/types | 2.0.0 | MIT | yes |
 | @radix-ui/number | 1.1.3 | MIT | yes |
@@ -199,14 +199,14 @@ Listed by go list -m all but compiled into no package of cmd/ledger: test, tool 
 | @radix-ui/rect | 1.1.3 | MIT | yes |
 | @tanstack/devtools-event-client | 0.5.1 | MIT | yes |
 | @tanstack/form-core | 1.33.6 | MIT | yes |
-| @tanstack/history | 1.162.5 | MIT | yes |
+| @tanstack/history | 1.162.6 | MIT | yes |
 | @tanstack/pacer-lite | 0.1.1 | MIT | yes |
 | @tanstack/query-core | 5.108.9 | MIT | yes |
 | @tanstack/react-form | 1.33.6 | MIT | yes |
 | @tanstack/react-query | 5.108.9 | MIT | yes |
-| @tanstack/react-router | 1.171.0 | MIT | yes |
+| @tanstack/react-router | 1.172.1 | MIT | yes |
 | @tanstack/react-store | 0.11.2 | MIT | yes |
-| @tanstack/router-core | 1.172.0 | MIT | yes |
+| @tanstack/router-core | 1.173.1 | MIT | yes |
 | @tanstack/store | 0.11.2 | MIT | yes |
 | aria-hidden | 1.2.6 | MIT | yes |
 | class-variance-authority | 0.7.1 | Apache-2.0 | yes |
@@ -222,9 +222,9 @@ Listed by go list -m all but compiled into no package of cmd/ledger: test, tool 
 | react-remove-scroll | 2.7.2 | MIT | yes |
 | react-remove-scroll-bar | 2.3.8 | MIT | no |
 | react-style-singleton | 2.2.3 | MIT | yes |
-| rolldown | 1.3.4 | MIT | yes |
+| rolldown | 1.6.0 | MIT | yes |
 | scheduler | 0.28.0 | MIT | yes |
-| seroval | 1.8.2 | MIT | yes |
+| seroval | 1.9.13 | MIT | yes |
 | seroval-plugins | 1.8.0 | MIT | yes |
 | tailwind-merge | 3.7.1 | MIT | yes |
 | tailwindcss | 4.3.5 | MIT | yes |
@@ -232,7 +232,7 @@ Listed by go list -m all but compiled into no package of cmd/ledger: test, tool 
 | use-callback-ref | 1.3.3 | MIT | yes |
 | use-sidecar | 1.1.3 | MIT | yes |
 | use-sync-external-store | 1.7.0 | MIT | yes |
-| vite | 8.4.0 | MIT | yes |
+| vite | 8.4.6 | MIT | yes |
 
 ## Web packages: development only (233)
 
@@ -275,7 +275,7 @@ Build, lint, test and type-check tooling and its transitive packages. Not bundle
 | @humanfs/types | 0.15.0 | Apache-2.0 | no |
 | @humanwhocodes/module-importer | 1.0.1 | Apache-2.0 | yes |
 | @humanwhocodes/retry | 0.4.3 | Apache-2.0 | yes |
-| @isaacs/nonrecursive-glob-match | 1.1.9 | BlueOak-1.0.0 | yes |
+| @isaacs/nonrecursive-glob-match | 1.1.15 | BlueOak-1.0.0 | yes |
 | @jridgewell/gen-mapping | 0.3.13 | MIT | yes |
 | @jridgewell/remapping | 2.3.5 | MIT | yes |
 | @jridgewell/resolve-uri | 3.1.3 | MIT | yes |
@@ -283,10 +283,9 @@ Build, lint, test and type-check tooling and its transitive packages. Not bundle
 | @jridgewell/trace-mapping | 0.3.31 | MIT | yes |
 | @keyv/bigmap | 1.3.1 | MIT | yes |
 | @keyv/serialize | 1.1.1 | MIT | yes |
-| @oxc-project/types | 0.160.0 | MIT | yes |
-| @playwright/test | 1.65.1 | Apache-2.0 | yes |
-| @rolldown/binding-linux-x64-gnu | 1.3.4 | MIT | no |
-| @rolldown/pluginutils | 1.1.1 | MIT | yes |
+| @oxc-project/types | 0.164.0 | MIT | yes |
+| @playwright/test | 1.66.1 | Apache-2.0 | yes |
+| @rolldown/binding-linux-x64-gnu | 1.6.0 | MIT | yes |
 | @rolldown/pluginutils | 1.1.2 | MIT | yes |
 | @tailwindcss/node | 4.3.5 | MIT | yes |
 | @tailwindcss/oxide | 4.3.5 | MIT | yes |
@@ -296,7 +295,7 @@ Build, lint, test and type-check tooling and its transitive packages. Not bundle
 | @testing-library/dom | 10.4.2 | MIT | yes |
 | @testing-library/jest-dom | 8.0.0 | MIT | yes |
 | @testing-library/react | 16.3.3 | MIT | yes |
-| @testing-library/user-event | 14.6.13 | MIT | yes |
+| @testing-library/user-event | 14.6.15 | MIT | yes |
 | @types/aria-query | 5.0.4 | MIT | yes |
 | @types/chai | 5.2.3 | MIT | yes |
 | @types/deep-eql | 4.0.2 | MIT | yes |
@@ -331,7 +330,7 @@ Build, lint, test and type-check tooling and its transitive packages. Not bundle
 | baseline-browser-mapping | 2.11.38 | Apache-2.0 | yes |
 | bcp-47 | 2.1.2 | MIT | yes |
 | bcp-47-match | 2.0.3 | MIT | yes |
-| brace-expansion | 5.0.13 | MIT | yes |
+| brace-expansion | 5.1.6 | MIT | yes |
 | browserslist | 4.29.6 | MIT | yes |
 | cacheable | 2.5.0 | MIT | yes |
 | caniuse-lite | 1.0.30001826 | CC-BY-4.0 | yes |
@@ -411,7 +410,7 @@ Build, lint, test and type-check tooling and its transitive packages. Not bundle
 | lz-string | 1.5.0 | MIT | yes |
 | magic-string | 1.4.5 | MIT | yes |
 | min-indent | 1.0.1 | MIT | yes |
-| minimatch | 11.0.19 | BlueOak-1.0.0 | yes |
+| minimatch | 11.0.25 | BlueOak-1.0.0 | yes |
 | ms | 2.1.3 | MIT | yes |
 | nanoid | 3.3.20 | MIT | yes |
 | natural-compare | 1.4.0 | MIT | no |
@@ -426,9 +425,9 @@ Build, lint, test and type-check tooling and its transitive packages. Not bundle
 | path-key | 3.1.1 | MIT | yes |
 | picocolors | 1.1.1 | ISC | yes |
 | picomatch | 4.0.7 | MIT | yes |
-| playwright | 1.65.1 | Apache-2.0 | yes |
-| playwright-core | 1.65.1 | Apache-2.0 | yes |
-| postcss | 8.5.33 | MIT | yes |
+| playwright | 1.66.1 | Apache-2.0 | yes |
+| playwright-core | 1.66.1 | Apache-2.0 | yes |
+| postcss | 8.5.35 | MIT | yes |
 | prelude-ls | 1.2.1 | MIT | yes |
 | pretty-format | 27.5.1 | MIT | yes |
 | punycode | 2.3.1 | MIT | yes |
@@ -441,6 +440,7 @@ Build, lint, test and type-check tooling and its transitive packages. Not bundle
 | shebang-command | 2.0.0 | MIT | yes |
 | shebang-regex | 3.0.0 | MIT | yes |
 | source-map-js | 1.2.4 | BSD-3-Clause | yes |
+| source-map-js | 1.3.0 | BSD-3-Clause | yes |
 | std-env | 4.3.0 | MIT | yes |
 | strip-indent | 3.0.0 | MIT | yes |
 | tapable | 2.3.4 | MIT | yes |
