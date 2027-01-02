@@ -72,6 +72,9 @@ async function fits(page: Page) {
 }
 
 const row = (page: Page, name: string) => page.getByTestId('occurrence-row').filter({ hasText: name })
+/** The dates the left-over list names, each once and ascending: DateText puts each date in a <time dateTime>, and its buttons repeat it. */
+const leftOverDates = (page: Page) =>
+  page.getByTestId('left-over').locator('time').evaluateAll((times) => [...new Set(times.map((t) => t.getAttribute('datetime') ?? ''))].sort())
 
 test('a payment pending at the bank is confirmed, and what the bank then does is answered', async ({ page }) => {
   test.setTimeout(shots ? 600_000 : 180_000)
@@ -239,9 +242,16 @@ test('a monthly commitment becomes yearly: both payments stay, and the unpaid da
     const pointer = row(page, 'Cloud storage').getByTestId('left-over-pointer')
     await expect(pointer).toContainText('No longer in the schedule of this commitment')
     await look(page, '12-month-left-over', row(page, 'Cloud storage'), 'center')
+    // The ledger's clock is UTC (LEDGER_REPORTING_TIMEZONE). This month's due date is due today on the first day of the month:
+    // the save removes it, as nothing is past yet. From the second day on it is past and unpaid, so it stays owed and is left
+    // over beside the previous month's date (internal/domain/occurrences/edit.go, LeftOver).
+    const current = due(0)
+    const past = current < new Date().toISOString().slice(0, 10)
+    const leftOver = past ? [due(1), current] : [due(1)]
+    const leftAfter = past ? [current] : []
     await pointer.focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByTestId('left-over')).toContainText(due(1))
+    await expect.poll(() => leftOverDates(page)).toEqual(leftOver)
     await look(page, '13-left-over', page.getByRole('heading', { level: 1 }))
     await page.getByTestId('left-over').getByRole('button', { name: new RegExp('^Remove\\s*' + due(1)) }).press('Enter')
     const ask = page.getByRole('alertdialog')
@@ -249,9 +259,11 @@ test('a monthly commitment becomes yearly: both payments stay, and the unpaid da
     await look(page, '14-remove', ask)
     await ask.getByRole('button', { name: 'Remove it' }).press('Enter')
     await expect(ask).toHaveCount(0)
-    await expect(page.getByTestId('left-over')).toHaveCount(0)
+    await expect.poll(() => leftOverDates(page)).toEqual(leftAfter)
     await expect(dates.getByRole('listitem').filter({ hasText: due(1) })).toHaveCount(0)
     await expect(dates.getByRole('listitem').filter({ hasText: due(3) })).toContainText('Paid')
     await expect(dates.getByRole('listitem').filter({ hasText: due(2) })).toContainText('Paid')
+    // Still owed from the second day of the month on; on the first the save had already removed it.
+    await expect(dates.getByRole('listitem').filter({ hasText: current })).toHaveCount(past ? 1 : 0)
   })
 })
