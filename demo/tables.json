@@ -66,6 +66,7 @@
     "merchant_logos",
     "merchant_reviews",
     "merchants",
+    "occurrence_amount_changes",
     "occurrence_paid_from",
     "occurrence_status_overrides",
     "outbox",
