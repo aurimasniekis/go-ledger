@@ -19,6 +19,7 @@ import { isVersionConflict } from '@/lib/optimistic-save'
 import { PAYMENT_KEYS } from '@/features/home/api'
 import { connectionsKey } from '@/features/banking/api'
 import { useLeftOvers } from '@/features/commitments/due-dates'
+import { PriceDialog, type PriceTarget } from '@/features/commitments/price-dialog'
 import { useSuggestionsByOccurrence } from '@/features/matches/api'
 import { ChooseSheet } from '@/features/matches/choose-sheet'
 import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
@@ -43,7 +44,7 @@ import type { ManualPayment, MonthItem, MonthSummary } from './types'
 /** Everything a payment or an override changes: every month (carried-in rows belong to two), the outlook and the attention counts. */
 const CHANGED_KEYS = [['occurrences'], ...PAYMENT_KEYS]
 
-type SheetState = { kind: Exclude<RowAction, 'undo-override' | 'choose'> | 'record-any'; item: MonthItem; trigger: HTMLElement | null }
+type SheetState = { kind: Exclude<RowAction, 'undo-override' | 'choose' | 'price'> | 'record-any'; item: MonthItem; trigger: HTMLElement | null }
 
 /**
  * The page description (spec v2 6.4): "Statuses as of 2026-11-18 · bank data current, fetched 18 h ago · 1 commitment
@@ -102,6 +103,8 @@ export function MonthPage({ month }: { month: string }) {
   const [sheet, setSheet] = useState<SheetState | null>(null)
   /** The occurrence whose payment is being chosen, in a Sheet of its own. */
   const [choosing, setChoosing] = useState<{ id: string; trigger: HTMLElement | null } | null>(null)
+  /** The due date whose price the person says changed. */
+  const [pricing, setPricing] = useState<PriceTarget | null>(null)
   /** What a failed undo of a plan left to say, since its Sheet was opened. `found`: the plan was read, and is undone. */
   const [failedUndo, setFailedUndo] = useState<{ item: string; plan: string; ours: boolean; found: boolean } | null>(null)
   /** Occurrences whose "Undo override" once got no answer: a later refusal does not say their status is as it was. */
@@ -230,6 +233,11 @@ export function MonthPage({ month }: { month: string }) {
     if (action === 'choose') {
       setSheet(null)
       setChoosing({ id: item.id, trigger })
+      return
+    }
+    if (action === 'price') {
+      setSheet(null)
+      setPricing({ id: item.id, commitmentId: item.commitment_id, name: item.commitment_name || item.commitment_id, trigger })
       return
     }
     setFailedUndo(null)
@@ -420,6 +428,7 @@ export function MonthPage({ month }: { month: string }) {
           </SheetContent>
         )}
       </GuardedSheet>
+      <PriceDialog target={pricing} onClose={() => setPricing(null)} focusAfter={() => headingRef.current} />
       {choosing && <ChooseSheet key={choosing.id} start={{ occurrenceId: choosing.id }} trigger={choosing.trigger} onClose={() => setChoosing(null)} />}
     </section>
   )

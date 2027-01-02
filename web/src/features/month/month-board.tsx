@@ -20,7 +20,8 @@ import { namedAmount } from '@/lib/format'
 import { isNetworkError } from '@/lib/connection'
 import { ProvenanceChips, PurgedEvidenceNote, isManual, provenanceOf } from './provenance'
 import { ageLabel, canPlanLater, isZeroAmount, monthLabel } from './month'
-import { carriedText, dateBlock, filterCounts, FILTERS, groupedRows, groupOf, monthNameOf, monthRows, paidOf, salaryGroups, tileCurrency, type Filter, type MonthRow, type SalaryGroup } from './month-model'
+import { offersPriceChange } from '@/features/commitments/price'
+import { carriedText, dateBlock, filterCounts, FILTERS, groupedRows, groupOf, monthNameOf, monthRows, paidOf, salaryGroups, tileCurrency, overriddenShort, type Filter, type MonthRow, type SalaryGroup } from './month-model'
 import type { Money as MoneyT, MonthItem, MonthSummary, MonthTotals } from './types'
 import type { DueDateItem } from '@/features/commitments/due-dates'
 import type { PaymentMatch } from '@/features/matches/types'
@@ -42,7 +43,7 @@ export const OFFLINE_NOTE_ID = 'record-offline-note'
 export const STALE_AFTER_MS = 5 * 60 * 1000
 
 /** What a row's button or ⋯ menu asks the page to open (a Sheet beside the row) or do. */
-export type RowAction = 'record' | 'plan' | 'mark-paid' | 'undo-override' | 'organise' | 'details' | 'choose'
+export type RowAction = 'record' | 'plan' | 'mark-paid' | 'undo-override' | 'organise' | 'details' | 'choose' | 'price'
 
 export interface MonthBoardProps {
   month: string
@@ -770,12 +771,6 @@ function subFacts(i: MonthItem, carried: boolean): Fact[] {
   return facts
 }
 
-/** A paid override over payments that do not cover the amount: the row still says what the payments show ("10.00 of 25.00"). */
-const overriddenShort = (i: MonthItem) => {
-  const p = i.payment
-  return !!p.override?.applied && p.override.status === 'paid' && p.derived_status === 'partially_paid'
-}
-
 /**
  * A row's sub-line. The key facts and the provenance chip are never clamped away (they wrap); the free text after
  * them is the only part that truncates, on one line.
@@ -849,7 +844,8 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
   const canPlan = canWrite && canPlanLater(i)
   const canMarkPaid = canWrite && !settled && pay.evidence_count > 0 && !pay.override?.applied
   const canUndoOverride = canWrite && !!pay.override
-  const saving = canRecord || canPlan || canMarkPaid || canUndoOverride
+  const canPrice = canWrite && offersPriceChange(i)
+  const saving = canRecord || canPlan || canMarkPaid || canUndoOverride || canPrice
   const facts = subFacts(i, row.carried)
   const trigger = () => document.getElementById(menuId)
   const due = name + ', due ' + i.due_date
@@ -964,6 +960,11 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
                   Mark paid…
                 </DropdownMenu.Item>
               )}
+              {canPrice && (
+                <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('price', i, trigger())}>
+                  The price changed…
+                </DropdownMenu.Item>
+              )}
               {canUndoOverride && (
                 <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('undo-override', i, trigger())}>
                   Undo override
@@ -987,6 +988,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
           </DropdownMenu.Portal>
         </MenuRoot>
       </div>
+      {i.commitment_amount && <PriceLine item={i} now={i.commitment_amount} canWrite={canWrite} offline={p.offline} onOpen={(el) => p.onAction('price', i, el)} />}
       {suggestions && suggestions.length > 0 && <SuggestionPointer item={i} suggestions={suggestions} />}
       {p.leftOver?.get(i.id) && <LeftOverPointer item={i} left={p.leftOver.get(i.id)!} canWrite={canWrite} />}
     </li>
@@ -1027,6 +1029,39 @@ export function SuggestionPointer({ item, suggestions }: { item: MonthItem; sugg
         </span>
         <ChevronRight aria-hidden className="size-4 shrink-0 @max-[12rem]:hidden" />
       </Link>
+    </div>
+  )
+}
+
+/**
+ * The commitment has another amount than this date still expects (ADR-0129, C-PRICE-4). Nothing changes by itself: the
+ * button asks.
+ */
+function PriceLine({ item, now, canWrite, offline, onOpen }: { item: MonthItem; now: MoneyT; canWrite: boolean; offline?: boolean; onOpen: (trigger: HTMLElement) => void }) {
+  const words = (
+    <span className="min-w-0 flex-1">
+      Now <Amount amount={now.amount} currency={now.currency} />; this date still expects <Amount amount={item.amount.amount} currency={item.amount.currency} />.
+    </span>
+  )
+  const box = 'flex min-h-11 w-full items-center gap-2 rounded-xl border border-dashed border-border-control px-3 py-1.5 text-left @max-[12rem]:px-2 text-label text-muted-foreground lg:min-h-8 lg:text-small'
+  return (
+    <div className="pb-2.5 lg:@min-[30rem]:pl-[6.5rem]">
+      {canWrite ? (
+        <button
+          type="button"
+          data-testid="price-line"
+          disabled={offline}
+          onClick={(e) => onOpen(e.currentTarget)}
+          className={cn(box, 'flex-wrap hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:hover:bg-transparent')}
+        >
+          {words}
+          <span className="font-medium text-link">Change…</span>
+        </button>
+      ) : (
+        <p data-testid="price-line" className={box}>
+          {words}
+        </p>
+      )}
     </div>
   )
 }

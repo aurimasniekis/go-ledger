@@ -19,6 +19,8 @@ import { useOnline } from '@/lib/connection'
 import type { PaymentEvidence } from '@/features/month/types'
 import { commitmentKey, getCommitment, patchCommitment } from './api'
 import { dueDatesKey, useDueDates, usePaymentsToReview, type DueDateItem } from './due-dates'
+import { offersPriceChange } from './price'
+import { PriceDialog, type PriceTarget } from './price-dialog'
 import type { Commitment } from './types'
 
 /** How many due dates stand open at first. */
@@ -83,6 +85,11 @@ function DueDateRow({ i, review, link, children }: { i: DueDateItem; review: boo
               <Amount amount={i.payment.paid_amount.amount} currency={i.payment.paid_amount.currency} /> of <Amount amount={i.amount.amount} currency={i.amount.currency} /> paid
             </p>
           )}
+          {i.commitment_amount && (
+            <p data-testid="price-line">
+              Now <Amount amount={i.commitment_amount.amount} currency={i.commitment_amount.currency} />; this date still expects <Amount amount={i.amount.amount} currency={i.amount.currency} />.
+            </p>
+          )}
           {override && <p className="[overflow-wrap:anywhere]">Marked {override.status} by you: {override.reason}</p>}
           {i.deferral && (
             <p>
@@ -120,6 +127,8 @@ export function DueDates({ commitment: c, canWrite, dirty }: { commitment: Commi
   const link = holds(grants, 'connections:read')
   const [all, setAll] = useState(false)
   const [asking, setAsking] = useState<DueDateItem[]>()
+  const [pricing, setPricing] = useState<PriceTarget | null>(null)
+  const online = useOnline()
   const items = q.data?.pages.flatMap((p) => p.items) ?? []
   const last = q.data?.pages[0]?.last_paid
   const left = items.filter((i) => i.left_over || i.left_over_from)
@@ -161,6 +170,22 @@ export function DueDates({ commitment: c, canWrite, dirty }: { commitment: Commi
               {shown.map((i) => (
                 <DueDateRow key={i.id} i={i} review={toReview.has(i.id)} link={link}>
                   {(i.left_over || i.left_over_from) && <p className="font-medium text-status-overdue">{i.left_over ? 'No longer in the schedule' : 'Not in the new schedule'}</p>}
+                  {canWrite && offersPriceChange(i) && (
+                    <div className="pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="max-lg:h-11"
+                        // Saving moves the commitment's version on under what is typed below.
+                        disabled={dirty || !online}
+                        aria-label={'The price changed, for the due date ' + i.due_date}
+                        onClick={(e) => setPricing({ id: i.id, commitmentId: c.id, name: c.name, trigger: e.currentTarget })}
+                      >
+                        The price changed…
+                      </Button>
+                    </div>
+                  )}
                 </DueDateRow>
               ))}
             </ul>
@@ -180,6 +205,7 @@ export function DueDates({ commitment: c, canWrite, dirty }: { commitment: Commi
           </div>
         </div>
       )}
+      <PriceDialog target={pricing} onClose={() => setPricing(null)} focusAfter={() => document.getElementById('due-dates')} />
       <RemoveLeftOver commitment={c} items={asking} onClose={() => setAsking(undefined)} />
     </Section>
   )

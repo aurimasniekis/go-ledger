@@ -404,10 +404,11 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
         after={stopCard}
         aside={<ContractCard id={c.id} canWrite={canWrite} />}
-        onSave={async (v, on, lefts, remove) => {
+        onSave={async (v, on, lefts, remove, reprice) => {
           const body: Record<string, unknown> = Object.assign({}, ...(lefts ?? []).map((l) => patchBody(on!, v, l)), patchBody(on!, v))
           if (Object.keys(body).length === 0) throw new NotSent('Nothing has changed, so there is nothing to save.')
           if (remove?.length) body.remove_occurrences = remove
+          if (reprice?.length) body.apply_amount_to_occurrences = reprice
           let updated: Commitment
           try {
             updated = await patchCommitment(id, on!.version, body)
