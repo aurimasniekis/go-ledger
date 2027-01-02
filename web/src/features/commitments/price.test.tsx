@@ -24,6 +24,8 @@ const date = (over = {}) => ({ ...row(), commitment_amount: undefined, ...over }
 const gym = (over = {}) => commitment({ name: 'Gym', amount: eur('9.00'), ...over })
 /** What an amount would do: paid when it is what was paid, or less. */
 const after: Handler = (req) => {
+  // The server refuses a preview that does not name the version it is about.
+  if (!req.headers['If-Match']) return fail(428, 'precondition_required', 'send the version')
   const amount = (req.body as { amount: { amount: string } }).amount.amount
   return ok(date({ amount: eur(amount), payment: amount === '9.00' ? paidWith('9.00') : part('9.00', '3.00') }))
 }

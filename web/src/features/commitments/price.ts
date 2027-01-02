@@ -38,8 +38,8 @@ export const restoreExpectedAmount = (id: string, version: number) =>
   apiFetch<DueDate>(path(id) + '/expected-amount', { method: 'DELETE', headers: { 'If-Match': `"${version}"` } }).then(endsUndo(occurrenceChange(id)))
 
 /** The date as it would be with this amount; nothing is saved. */
-export const previewExpectedAmount = (id: string, amount: Money, signal?: AbortSignal) =>
-  apiFetch<DueDate>(path(id) + '/expected-amount/preview', { method: 'POST', json: { amount }, signal })
+export const previewExpectedAmount = (id: string, version: number, amount: Money, signal?: AbortSignal) =>
+  apiFetch<DueDate>(path(id) + '/expected-amount/preview', { method: 'POST', headers: { 'If-Match': `"${version}"` }, json: { amount }, signal })
 
 /** The commitment's stored due dates after the given day, cancelled ones left out. Pages run newest first. */
 export async function laterDueDates(commitmentId: string, after: string, signal?: AbortSignal): Promise<DueDateItem[]> {

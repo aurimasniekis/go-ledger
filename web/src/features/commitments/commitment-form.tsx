@@ -672,7 +672,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
                       </div>
                     )}
                     {text('effectiveFrom', 'Apply changed terms from (optional)', {
-                      hint: 'YYYY-MM-DD. Empty means today in the reporting time zone: changed amounts or schedule then reach only occurrences from today on (a new start or end date still removes unpaid ones outside it, overdue included). An earlier date also rewrites earlier unpaid occurrences; paid ones never change.',
+                      hint: 'YYYY-MM-DD. Empty means today in the reporting time zone: changed amounts or schedule then reach only occurrences from today on (a new start or end date still removes unpaid ones outside it, overdue included). An earlier date also rewrites earlier unpaid occurrences. Paid ones keep their amount unless you tick them above.',
                       placeholder: 'YYYY-MM-DD',
                     })}
                   </fieldset>

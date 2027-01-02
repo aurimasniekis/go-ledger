@@ -174,7 +174,7 @@ describe('edit a commitment', () => {
     expect(screen.getByTestId('occurrence-note')).toHaveTextContent('Nothing has changed yet.')
     await user.clear(amount)
     await user.type(amount, '810.00')
-    expect(screen.getByTestId('occurrence-note')).toHaveTextContent(/Occurrences already marked paid never change/)
+    expect(screen.getByTestId('occurrence-note')).toHaveTextContent(/Occurrences already marked paid keep their amount/)
     await user.type(screen.getByLabelText(/Apply changed terms from/), '2026-12-01')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     expect((await screen.findAllByText('Changes saved.')).length).toBeGreaterThan(0)

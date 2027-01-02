@@ -22,6 +22,15 @@ When you change the amount or the schedule, the form shows **What this change do
 
 An older unpaid due date that the new schedule does not have is **left over**: Ledger keeps it as owed, because it cannot know whether you still owe it. For example, a monthly commitment paid for October and November and then changed to yearly keeps both payments, and December stays overdue. Tick **Remove when I save** beside it, or remove it later: the commitment's page names every left-over date with a **Remove** button, and its overdue row in the monthly view leads there. Only the dates you name go, and there is no Undo. When the change applies from a later day, a date can be removed from that day on.
 
+### When a price changes
+
+A due date that is paid, or that is older than the change, keeps the amount it had. So a price that changed after you paid can leave a date "partly paid" although everything is paid. You decide, date by date:
+
+- **While you edit the amount**, the list offers **Use … here too** on each of those dates. It is ticked beforehand only where the payments come to exactly the new amount.
+- **Afterwards**, the row in the monthly view and the commitment's **Due dates** say "Now …; this date still expects …". **The price changed…** (also in the row's ⋯ menu for a date paid with another amount than it expects) asks for the new amount, for **Only this date** or for **This date and the following ones**, which also changes the commitment.
+
+The dialog says what the date becomes before you save. Your payments and the bank's records stay as they are. **Undo** is in the notification, and later the same dialog restores the earlier amount. An amount you set for one date only stays through later edits of the commitment unless you tick that date.
+
 If a due date's payment needs review, because the bank changed or dropped it, the list and the preview say that instead of "paid".
 
 Editing is versioned: if the commitment changed elsewhere since you opened it, Ledger refuses to overwrite it and offers the current version, keeping what you typed. Ending a commitment can be undone; deleting is explicit.

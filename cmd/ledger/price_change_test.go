@@ -154,7 +154,14 @@ func TestPriceAlreadyEdited(t *testing.T) {
 	f.setExpected(t, nov, o.Version+1, "9.00", "EUR", 409)
 	f.setExpected(t, nov, o.Version, "9.00", "USD", 400)
 	f.setExpected(t, nov, o.Version, "0", "EUR", 400)
+	// September and October are unpaid (10.00 each); November still owes 1.00.
+	if got := f.outlookOverdue(t)["EUR"]; got != "3 21.00 EUR" {
+		t.Errorf("outlook overdue before %s", got)
+	}
 	f.setExpected(t, nov, o.Version, "9.00", "EUR", 200)
+	if got := f.outlookOverdue(t)["EUR"]; got != "2 20.00 EUR" {
+		t.Errorf("outlook overdue after %s", got)
+	}
 	after, s := f.priceMonth(t, "2026-11", nov)
 	if after.Amount.Amount != "9.00" || after.Payment.Status != "paid" || after.Payment.Outstanding.Amount != "0.00" || after.CommitmentAmount != nil ||
 		after.AmountChange == nil || after.AmountChange.Previous.Amount != "10.00" || !after.AmountChange.ThisDateOnly {

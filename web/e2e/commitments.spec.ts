@@ -1,8 +1,9 @@
-import type { Page } from '@playwright/test'
+import { AxeBuilder } from '@axe-core/playwright'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectFocusRing } from './focus-ring'
 import { expectAmountsInside, expectChipOutlines, expectNoAmountOverlap, expectRowMenuInReach, expectRowsInside, expectNoSideways, reflowSetUp } from './reflow'
-import { COMMITMENTS_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates, journeyDates } from './journey-data.mjs'
+import { COMMITMENTS_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates, journeyDates, monthsBack } from './journey-data.mjs'
 
 // The commitment forms (CM-UI): the real ledger binary with its embedded UI and a throwaway database (journey-server.mjs,
 // commitments scenario). A commitment is created in the UI, its occurrence is read on the monthly view, the commitment is
@@ -96,7 +97,7 @@ test('create a commitment in the UI, see its occurrence, edit, end with undo and
     await expect(row).toContainText(/19\.900\s+EUR/)
     await row.getByRole('link', { name: 'Web hosting', exact: true }).click()
     await page.getByLabel('Day of the month').fill('25')
-    await expect(page.getByTestId('occurrence-note')).toContainText('Occurrences already marked paid never change')
+    await expect(page.getByTestId('occurrence-note')).toContainText('Occurrences already marked paid keep their amount')
     // The save does what the list shows: it is there before the press.
     await expect(page.getByTestId('edit-preview')).toBeVisible()
     await page.getByRole('button', { name: 'Save changes' }).click()
@@ -414,5 +415,123 @@ test.describe('row menu', () => {
     await page.goto('/commitments?show=all')
     // The list is a feed on a small screen and a table on a wide one: the button is found by its name in whichever is shown.
     await expectRowMenuInReach(page, page.getByRole('button', { name: 'Actions for Menu check' }).filter({ visible: true }), ['Edit', 'Monthly view', 'Organise'], 'Commitments')
+  })
+})
+
+// "The price changed" (ADR-0129). The price of a monthly commitment went down after last month's payment was made, so that
+// month still expects the old amount. Every date used is in a month that is over or is named by the step, so the journey
+// reads the same on any day of the month. PRICE_SHOTS=<dir> also captures the screens at both sizes in both themes.
+test('a changed price is applied to the due date that was already paid, from the edit and from the Month', async ({ page }) => {
+  const shots = process.env.PRICE_SHOTS
+  test.setTimeout(shots ? 420_000 : 120_000)
+  const run = monthsBack(new Date())
+  const last = run.back(1)
+  const due = last + '-15'
+  const desktop = { width: 1440, height: 900 }
+  await page.setViewportSize(desktop)
+  const eur = (amount: string) => ({ amount, currency: 'EUR' })
+
+  /** Nothing scrolls sideways, axe finds nothing, and the picture when one is asked for, at both sizes in both themes. */
+  async function look(name: string, at: Locator) {
+    for (const size of shots ? [desktop, { width: 390, height: 844 }] : [desktop])
+      for (const theme of ['light', 'dark']) {
+        await page.setViewportSize(size)
+        await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
+        await at.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }))
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(size.width)
+        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))))
+        expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id + ': ' + v.nodes[0]?.target.join(' ')), name + ' ' + theme).toEqual([])
+        if (shots) await page.screenshot({ path: `${shots}/${name}-${size.width}-${theme}.png` })
+      }
+    await page.evaluate(() => document.documentElement.removeAttribute('data-theme'))
+    await page.setViewportSize(desktop)
+  }
+
+  await page.goto('/month?month=' + last)
+  await page.getByLabel('Username').fill(JOURNEY_USER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByLabel('Username')).toHaveCount(0)
+  const session = await (await page.request.get('/api/v1/auth/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token as string }
+  const ids: Record<string, string> = {}
+  /** A monthly commitment of 10.00 since two months back, with last month's date paid with the given amount. */
+  async function paid(name: string, amount: string) {
+    const res = await page.request.post('/api/v1/commitments', {
+      headers,
+      data: { name, kind: 'subscription', amount: eur('10.00'), schedule: { version: 1, frequency: 'monthly', interval: 1, day: 15 }, start_date: run.back(2) + '-01', end_date: null },
+    })
+    expect(res.ok(), await res.text()).toBeTruthy()
+    ids[name] = ((await res.json()) as { id: string }).id
+    const month = (await (await page.request.get('/api/v1/occurrences/summary?month=' + last)).json()) as { items: { id: string; commitment_id: string }[] }
+    const occurrence = month.items.find((i) => i.commitment_id === ids[name])!
+    const payment = await page.request.post('/api/v1/occurrences/' + occurrence.id + '/manual-payments', { headers, data: { amount: eur(amount), paid_on: due } })
+    expect(payment.ok(), await payment.text()).toBeTruthy()
+  }
+  await paid('Climbing gym', '9.00')
+  await paid('Music lessons', '9.00')
+  await paid('Cloud storage', '11.00')
+  const line = (name: string) => page.getByTestId('occurrence-row').filter({ hasText: name })
+  const dialog = page.getByRole('dialog')
+  const amount = () => page.getByLabel('Amount per due date')
+
+  await test.step('editing the amount ticks the date that was paid with exactly that, and no other', async () => {
+    await page.goto('/commitments/' + ids['Climbing gym'])
+    await expect(amount()).toHaveValue('10.00')
+    await amount().fill('9.00')
+    const change = page.locator('[data-testid="change"][data-due="' + due + '"]')
+    await expect(change.getByRole('checkbox')).toBeChecked()
+    await expect(page.locator('[data-testid="change"][data-due="' + run.back(2) + '-15"]').getByRole('checkbox')).not.toBeChecked()
+    await look('1-preview-tick', change)
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible()
+    await page.goto('/month?month=' + last)
+    await expect(line('Climbing gym')).toContainText('Paid')
+    await expect(line('Climbing gym').getByTestId('row-amount')).toContainText('9.00')
+    await expect(line('Climbing gym')).not.toContainText('Overdue')
+  })
+
+  await test.step('the price edited without the tick: two presses from the row make it paid, and Undo takes it back', async () => {
+    await page.goto('/commitments/' + ids['Music lessons'])
+    await expect(amount()).toHaveValue('10.00')
+    await amount().fill('9.00')
+    await page.locator('[data-testid="change"][data-due="' + due + '"]').getByRole('checkbox').uncheck()
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible()
+    await page.goto('/month?month=' + last)
+    const row = line('Music lessons')
+    await expect(row.getByTestId('price-line')).toContainText('this date still expects')
+    await expect(row.getByTestId('row-amount-of')).toContainText('10.00')
+    await look('2-month-row', row)
+    await row.getByTestId('price-line').click()
+    await expect(dialog.getByLabel('New amount (EUR)')).toHaveValue('9.00')
+    await expect(dialog.getByTestId('price-effect')).toContainText('this date is Paid')
+    await look('3-dialog', dialog)
+    await dialog.getByRole('button', { name: 'Save amount' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(row).toContainText('Paid')
+    await expect(row.getByTestId('price-line')).toHaveCount(0)
+    await page.getByRole('button', { name: /^Undo/ }).click()
+    await expect(row.getByTestId('price-line')).toBeVisible()
+    await expect(row.getByTestId('row-amount-of')).toContainText('10.00')
+  })
+
+  await test.step('the price went up: this date and the following ones', async () => {
+    const month = (await (await page.request.get('/api/v1/occurrences/summary?month=' + run.back(0))).json()) as { items: { commitment_id: string; amount: { amount: string } }[] }
+    expect(month.items.find((i) => i.commitment_id === ids['Cloud storage'])!.amount.amount).toBe('10.00')
+    await page.goto('/month?month=' + last)
+    await line('Cloud storage').getByRole('button', { name: /^Actions for Cloud storage/ }).click()
+    await page.getByRole('menuitem', { name: 'The price changed…' }).click()
+    await expect(dialog.getByLabel('New amount (EUR)')).toHaveValue('11.00')
+    await dialog.getByRole('radio', { name: /^This date and the following ones/ }).check()
+    await dialog.getByRole('button', { name: 'Save amount' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(line('Cloud storage').getByTestId('row-amount')).toContainText('11.00')
+    await page.goto('/month?month=' + run.back(0))
+    await expect(line('Cloud storage').getByTestId('row-amount')).toContainText('11.00')
+    await page.goto('/commitments/' + ids['Cloud storage'])
+    await expect(amount()).toHaveValue('11.00')
+    // The date before the one named keeps what it expected.
+    await expect(page.getByRole('list', { name: 'Due dates' }).locator('[data-due="' + run.back(2) + '-15"]')).toContainText('10.00')
   })
 })

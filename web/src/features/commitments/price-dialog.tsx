@@ -1,6 +1,6 @@
 // "The price changed…" (ADR-0129, C-PRICE-3 and 4): what one due date expects, changed by the person, for that date
 // alone or for it and the ones after it. Payments and bank data are never written.
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AmountInput } from '@/components/amount-input'
 import { Amount, DateText } from '@/components/formatted'
@@ -129,11 +129,16 @@ function PriceForm({ date, commitment: c, name, onClose }: { date: DueDate; comm
   const [settled, settle] = useSettled(value, PAUSE / 2)
   const previewOf = (v: string) => ({
     queryKey: ['expected-amount-preview', date.id, date.version, v],
-    queryFn: ({ signal }: { signal: AbortSignal }) => previewExpectedAmount(date.id, { amount: v, currency }, signal),
+    queryFn: ({ signal }: { signal: AbortSignal }) => previewExpectedAmount(date.id, date.version, { amount: v, currency }, signal),
     staleTime: 60_000,
   })
   const preview = useQuery({ ...previewOf(settled), enabled: valid(settled) && online })
   const shown = settled === value && preview.data ? preview.data : undefined
+  // The date moved on since it was read: it is read again, and the check runs on what it is now.
+  const movedOn = isVersionConflict(preview.error)
+  useEffect(() => {
+    if (movedOn) void qc.invalidateQueries({ queryKey: dueDateKey(date.id) })
+  }, [movedOn, date.id, qc])
   // The later dates that are paid now and would not be with this amount.
   const later = useQuery({
     queryKey: ['expected-amount-preview', 'following', date.id, date.version, settled],
@@ -141,7 +146,7 @@ function PriceForm({ date, commitment: c, name, onClose }: { date: DueDate; comm
     queryFn: async ({ signal }) => {
       const dates = await laterDueDates(c.id, date.due_date, signal)
       const paidNow = dates.filter((d) => d.payment.status === 'paid')
-      const after = await Promise.all(paidNow.map((d) => previewExpectedAmount(d.id, { amount: settled, currency }, signal)))
+      const after = await Promise.all(paidNow.map((d) => previewExpectedAmount(d.id, d.version, { amount: settled, currency }, signal)))
       return after.filter((d) => d.payment.status !== 'paid').map((d) => d.due_date)
     },
   })
