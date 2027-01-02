@@ -87,7 +87,8 @@ func registerCommitmentHistory(s *Server, st occurrences.Reader, pay payments.St
 		for i, e := range all {
 			st := payments.Derive(r.Context(), e.Occurrence, facts[e.ID], t, grace)
 			row := monthview.Row{Occurrence: e.Occurrence, State: st, CommitmentName: c.Name, CommitmentKind: c.Kind,
-				Evidence: facts[e.ID].Evidence, Paid: monthview.PaidOf(e.Occurrence, st, facts[e.ID].Evidence)}
+				Evidence: facts[e.ID].Evidence, Paid: monthview.PaidOf(e.Occurrence, st, facts[e.ID].Evidence),
+				CommitmentAmount: monthview.NewerAmount(e.Occurrence, st, c.Amount, t)}
 			if pl, ok := active[e.ID]; ok {
 				row.Deferral = &pl
 			}

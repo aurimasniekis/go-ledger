@@ -43,6 +43,10 @@ var (
 	opSetOverride         = operation{ID: "setOccurrenceStatusOverride", Method: http.MethodPut, Path: "/occurrences/{id}/status-override"}
 	opUndoOverride        = operation{ID: "undoOccurrenceStatusOverride", Method: http.MethodDelete, Path: "/occurrences/{id}/status-override"}
 
+	opSetExpected     = operation{ID: "setOccurrenceExpectedAmount", Method: http.MethodPut, Path: "/occurrences/{id}/expected-amount"}
+	opUndoExpected    = operation{ID: "undoOccurrenceExpectedAmount", Method: http.MethodDelete, Path: "/occurrences/{id}/expected-amount"}
+	opPreviewExpected = operation{ID: "previewOccurrenceExpectedAmount", Method: http.MethodPost, Path: "/occurrences/{id}/expected-amount/preview"}
+
 	opListMatches    = operation{ID: "listPaymentMatches", Method: http.MethodGet, Path: "/payment-matches", Query: []string{"limit", "cursor", "order", "category_id", "label_id", "transaction_id", "occurrence_id", "state", "origin", "needs_review"}}
 	opCreateMatch    = operation{ID: "createPaymentMatch", Method: http.MethodPost, Path: "/payment-matches"}
 	opGetMatch       = operation{ID: "getPaymentMatch", Method: http.MethodGet, Path: "/payment-matches/{id}"}
@@ -296,7 +300,7 @@ var operations = []operation{
 	opListCommit, opCreateCommit, opGetCommit, opUpdateCommit, opDeleteCommit, opPreviewCmt, opCommitHist,
 	opListOccur, opGetOccur, opGetOutlook, opGetAttention,
 	opListManualPayments, opRecordManualPayment, opGetManualPayment, opDeleteManualPayment,
-	opSetOverride, opUndoOverride,
+	opSetOverride, opUndoOverride, opSetExpected, opUndoExpected, opPreviewExpected,
 	opListMatches, opMatchCounts, opCreateMatch, opGetMatch, opConfirmMatch, opRejectMatch, opUnmatchMatch, opCorrectMatch, opReverseMatch, opUnconfirmMatch, opUnrejectMatch, opRejectGroup, opUnrejectGroup, opReplaceMatch,
 	opRunMatching,
 	opLatestMatching,

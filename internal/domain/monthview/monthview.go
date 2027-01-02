@@ -41,6 +41,9 @@ type Row struct {
 	// CommitmentKind is that commitment's kind (ADR-0096); empty when the
 	// Service has no Commitments.
 	CommitmentKind commitments.Kind
+	// CommitmentAmount is the commitment's amount today when this date should
+	// say that it still expects another one (ADR-0129); nil otherwise.
+	CommitmentAmount *money.Money
 	// Evidence is the payment evidence behind State (manual payments and
 	// confirmed bank matches, in any currency), newest facts as stored.
 	Evidence []payments.Evidence
@@ -372,7 +375,26 @@ func (s Service) carriedIn(ctx context.Context, month calendar.YearMonth, today 
 // its facts; c is its commitment (the zero value without Commitments).
 func newRow(ctx context.Context, o occurrences.Occurrence, f payments.Facts, today calendar.Date, grace payments.GraceFunc, c commitments.Commitment) Row {
 	st := payments.Derive(ctx, o, f, today, grace)
-	return Row{Occurrence: o, State: st, CommitmentName: c.Name, CommitmentKind: c.Kind, Evidence: f.Evidence, Paid: PaidOf(o, st, f.Evidence)}
+	return Row{Occurrence: o, State: st, CommitmentName: c.Name, CommitmentKind: c.Kind, Evidence: f.Evidence, Paid: PaidOf(o, st, f.Evidence),
+		CommitmentAmount: NewerAmount(o, st, c.Amount, today)}
+}
+
+// NewerAmount is the commitment's amount current when the occurrence o, in the
+// payment state st, still expects another one and that is worth saying; nil
+// otherwise, and for an unknown commitment (the zero amount).
+func NewerAmount(o occurrences.Occurrence, st payments.State, current money.Money, today calendar.Date) *money.Money {
+	if current.Currency().IsZero() {
+		return nil
+	}
+	settled := false
+	if st.Status == payments.StatusPaid {
+		c, err := st.Paid.Cmp(o.Amount)
+		settled = st.OverrideApplied || (err == nil && c == 0)
+	}
+	if m, ok := o.NewerAmount(current, today, settled); ok {
+		return &m
+	}
+	return nil
 }
 
 type accum struct {

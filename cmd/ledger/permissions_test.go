@@ -154,6 +154,9 @@ var permissionMatrix = map[string]string{
 	"GET /api/v1/occurrences/{id}/manual-payments/{payment_id}":    "commitments:read",
 	"DELETE /api/v1/occurrences/{id}/manual-payments/{payment_id}": "commitments:write",
 	"PUT /api/v1/occurrences/{id}/status-override":                 "commitments:write",
+	"PUT /api/v1/occurrences/{id}/expected-amount":                 "commitments:write",
+	"DELETE /api/v1/occurrences/{id}/expected-amount":              "commitments:write",
+	"POST /api/v1/occurrences/{id}/expected-amount/preview":        "commitments:write",
 	"DELETE /api/v1/occurrences/{id}/status-override":              "commitments:write",
 
 	"GET /api/v1/payment-matches":                                         "commitments:read",

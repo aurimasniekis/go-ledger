@@ -134,6 +134,61 @@ func occurrencesOverride(m *mgmt, _ context.Context, args []string) int {
 	})
 }
 
+func occurrencesSetAmount(m *mgmt, _ context.Context, args []string) int {
+	fs := m.flags("occurrences set-amount")
+	var version int64
+	var amount ledgerclient.Money
+	var preview bool
+	fs.Int64Var(&version, "version", 0, "")
+	fs.StringVar(&amount.Amount, "amount", "", "")
+	fs.StringVar(&amount.Currency, "currency", "", "")
+	fs.BoolVar(&preview, "preview", false, "")
+	id, rc := m.parse(fs, args, true)
+	if rc != 0 {
+		return max(rc, 0)
+	}
+	if amount.Amount == "" || amount.Currency == "" {
+		say(m.stderr, "occurrences set-amount: --amount and --currency are required")
+		return 2
+	}
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		v, err := m.occurrenceVersion(ctx, c, id, version)
+		if err != nil {
+			return err
+		}
+		set := c.SetExpectedAmount
+		if preview {
+			set = c.PreviewExpectedAmount
+		}
+		o, err := set(ctx, id, v, amount)
+		if err != nil {
+			return err
+		}
+		return m.emit(o, func(w io.Writer) { occurrenceText(w, o) })
+	})
+}
+
+func occurrencesUndoAmount(m *mgmt, _ context.Context, args []string) int {
+	fs := m.flags("occurrences undo-amount")
+	var version int64
+	fs.Int64Var(&version, "version", 0, "")
+	id, rc := m.parse(fs, args, true)
+	if rc != 0 {
+		return max(rc, 0)
+	}
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		v, err := m.occurrenceVersion(ctx, c, id, version)
+		if err != nil {
+			return err
+		}
+		o, err := c.UndoExpectedAmount(ctx, id, v)
+		if err != nil {
+			return err
+		}
+		return m.emit(o, func(w io.Writer) { occurrenceText(w, o) })
+	})
+}
+
 func occurrencesUndoOverride(m *mgmt, _ context.Context, args []string) int {
 	fs := m.flags("occurrences undo-override")
 	var version int64

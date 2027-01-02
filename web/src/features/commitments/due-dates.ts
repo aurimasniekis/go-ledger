@@ -4,7 +4,7 @@ import { useQueries, useQuery, keepPreviousData, useInfiniteQuery } from '@tanst
 import { apiFetch, ApiError } from '@/lib/api'
 import { matchesKey } from '@/features/matches/api'
 import type { PaymentMatch } from '@/features/matches/types'
-import type { MonthItem } from '@/features/month/types'
+import type { MonthItem, PaymentStatus } from '@/features/month/types'
 import type { Page } from '@/lib/types'
 import type { MoneyValue } from './types'
 
@@ -36,6 +36,17 @@ export interface DueDateChange {
   after: DueAmount | null
   left_over: boolean
   left_over_from: string | null
+  /** A stored date the change leaves expecting another amount than the commitment's (ADR-0129). */
+  kept_amount?: KeptAmount | null
+}
+
+export interface KeptAmount {
+  new_amount: MoneyValue
+  paid_amount: MoneyValue
+  status_before: PaymentStatus
+  status_after: PaymentStatus
+  paid_matches_new_amount: boolean
+  this_date_only: boolean
 }
 
 export interface EditPreviewAnswer {

@@ -219,5 +219,8 @@ schedule stayed overdue. Points 4 and 13 stand: paid occurrences never change an
    afterwards, and it also rewrites every other unpaid occurrence since that date. There is no request that cancels an
    occurrence. A status override says paid (and needs evidence) or unpaid, never "not owed".
 
+7. **A person's amounts** ([ADR-0129](0129-one-due-dates-amount.md), 2027-01-02): an edit may name dates that take the
+   commitment's amount although it keeps them, and an amount a person set for one date only is not rewritten.
+
 Limits: an occurrence the edit itself first materialises (a commitment never read, or a far effective date) has no
 id in the preview and can only be removed afterwards.

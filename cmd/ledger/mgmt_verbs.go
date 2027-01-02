@@ -334,8 +334,9 @@ func commitmentsUpdate(m *mgmt, _ context.Context, args []string) int {
 	var name, kind, amount, currency, frequency, startDate, endDate, prio, notes, effective, tolerance string
 	var interval, month, day int
 	var clrEnd, clrPrio, clrNotes, clrTolerance, clrLeeway, preview bool
-	var remove multi
+	var remove, reprice multi
 	fs.Var(&remove, "remove-occurrence", "")
+	fs.Var(&reprice, "apply-amount-to", "")
 	fs.BoolVar(&preview, "preview", false, "")
 	var lw leewayFlags
 	lw.register(fs)
@@ -437,6 +438,9 @@ func commitmentsUpdate(m *mgmt, _ context.Context, args []string) int {
 	}
 	if len(remove) > 0 {
 		patch["remove_occurrences"] = []string(remove)
+	}
+	if len(reprice) > 0 {
+		patch["apply_amount_to_occurrences"] = []string(reprice)
 	}
 	if len(patch) == 0 && !seen["match-tolerance"] {
 		say(m.stderr, "commitments update: nothing to change")

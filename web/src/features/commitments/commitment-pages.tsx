@@ -200,7 +200,7 @@ export function occurrenceNote(c: Commitment, v: FormValues): string {
     return 'These changes do not touch any occurrence: the name, kind, priority, notes, match tolerance and grace do not affect due dates or amounts.'
   }
   const dates = 'start_date' in p || 'end_date' in p
-  return `A changed amount or schedule applies from the date below forward (today by default). Occurrences already marked paid never change. Unpaid ones due before that date keep their old terms, overdue ones included. Unpaid ones on or after it are rewritten to the new terms, or removed when the new terms schedule nothing that month; months with none get the new occurrence.${dates ? ' A changed start or end date is different: whatever the date below, unpaid occurrences due before the new start date or after the new end date are removed (or cancelled when only deleted payments refer to them), overdue ones too. Occurrences with a payment or a status override you set stay.' : ''} Payment records and bank matches stay as they are.`
+  return `A changed amount or schedule applies from the date below forward (today by default). Occurrences already marked paid keep their amount, and so do unpaid ones due before that date, overdue ones included: tick the ones in the list that shall take a new amount. Unpaid ones on or after it are rewritten to the new terms, or removed when the new terms schedule nothing that month; months with none get the new occurrence.${dates ? ' A changed start or end date is different: whatever the date below, unpaid occurrences due before the new start date or after the new end date are removed (or cancelled when only deleted payments refer to them), overdue ones too. Occurrences with a payment or a status override you set stay.' : ''} Payment records and bank matches stay as they are.`
 }
 
 /** A notice card in the form column (B card styling: rounded, hairline border, the card shadow). */
@@ -404,10 +404,11 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         onCancel={(unasked) => void nav({ to: '/commitments', ignoreBlocker: unasked })}
         after={stopCard}
         aside={<ContractCard id={c.id} canWrite={canWrite} />}
-        onSave={async (v, on, lefts, remove) => {
+        onSave={async (v, on, lefts, remove, reprice) => {
           const body: Record<string, unknown> = Object.assign({}, ...(lefts ?? []).map((l) => patchBody(on!, v, l)), patchBody(on!, v))
           if (Object.keys(body).length === 0) throw new NotSent('Nothing has changed, so there is nothing to save.')
           if (remove?.length) body.remove_occurrences = remove
+          if (reprice?.length) body.apply_amount_to_occurrences = reprice
           let updated: Commitment
           try {
             updated = await patchCommitment(id, on!.version, body)

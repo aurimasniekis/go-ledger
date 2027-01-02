@@ -392,6 +392,37 @@ func (c *Client) DeleteManualPayment(ctx context.Context, occurrenceID, paymentI
 	return c.do(ctx, request{op: opDeleteManualPayment, pathID: occurrenceID, pathID2: paymentID, version: version}, nil)
 }
 
+// SetExpectedAmount changes what one due date expects, also when it has
+// payments; they stay as they are. version is the occurrence's (If-Match).
+// A later change of the commitment keeps the amount unless it names the date.
+func (c *Client) SetExpectedAmount(ctx context.Context, occurrenceID string, version int64, amount Money) (*Occurrence, error) {
+	var o Occurrence
+	if err := c.do(ctx, request{op: opSetExpected, pathID: occurrenceID, version: version, body: ExpectedAmount{Amount: amount}}, &o); err != nil {
+		return nil, err
+	}
+	return &o, nil
+}
+
+// PreviewExpectedAmount answers the occurrence as SetExpectedAmount would
+// leave it. Nothing is stored.
+func (c *Client) PreviewExpectedAmount(ctx context.Context, occurrenceID string, version int64, amount Money) (*Occurrence, error) {
+	var o Occurrence
+	if err := c.do(ctx, request{op: opPreviewExpected, pathID: occurrenceID, version: version, body: ExpectedAmount{Amount: amount}}, &o); err != nil {
+		return nil, err
+	}
+	return &o, nil
+}
+
+// UndoExpectedAmount undoes the last change of the occurrence's expected
+// amount (404 when there is none).
+func (c *Client) UndoExpectedAmount(ctx context.Context, occurrenceID string, version int64) (*Occurrence, error) {
+	var o Occurrence
+	if err := c.do(ctx, request{op: opUndoExpected, pathID: occurrenceID, version: version}, &o); err != nil {
+		return nil, err
+	}
+	return &o, nil
+}
+
 // SetStatusOverride overrides the occurrence's derived status with a reason.
 // version is the occurrence's current version (If-Match). A "paid" override
 // needs payment evidence (409 payment_evidence_required otherwise).

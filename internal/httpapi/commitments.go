@@ -482,7 +482,7 @@ func effectiveFrom(patch MergePatch, t calendar.Date) (calendar.Date, error) {
 	return d, nil
 }
 
-func registerCommitments(s *Server, st commitments.Store, org organisation.Store, todayFn today, nextDue nextDueFunc) {
+func registerCommitments(s *Server, st commitments.Store, org organisation.Store, todayFn today, nextDue nextDueFunc, occ occurrences.Reader, pay payments.Store) {
 	s.HandleAPI("GET "+CommitmentsPath, Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q, err := ParseList(r, commitmentsListSpec)
 		if err != nil {
@@ -580,12 +580,12 @@ func registerCommitments(s *Server, st commitments.Store, org organisation.Store
 		if !ok {
 			return
 		}
-		if e.empty && len(e.remove) == 0 {
+		if e.empty && e.sel.Empty() {
 			SetVersion(w, e.cur.Version)
 			WriteJSON(w, http.StatusOK, toCommitmentJSON(e.cur))
 			return
 		}
-		c, err := st.Update(r.Context(), actor(r), e.cur.ID, e.cur.Version, e.fields, e.effective, e.today, e.remove...)
+		c, err := st.Update(r.Context(), actor(r), e.cur.ID, e.cur.Version, e.fields, e.effective, e.today, e.sel)
 		if err != nil {
 			writeCommitmentEditError(w, r, st, e.cur.ID, err)
 			return
@@ -605,13 +605,20 @@ func registerCommitments(s *Server, st commitments.Store, org organisation.Store
 		if !ok {
 			return
 		}
-		p, err := pv.PreviewEdit(r.Context(), actor(r), e.cur.ID, e.cur.Version, e.fields, e.effective, e.today, e.remove)
+		p, err := pv.PreviewEdit(r.Context(), actor(r), e.cur.ID, e.cur.Version, e.fields, e.effective, e.today, e.sel)
 		if err != nil {
 			writeCommitmentEditError(w, r, st, e.cur.ID, err)
 			return
 		}
+		out := toEditPreviewJSON(e.cur.ID, p)
+		if occ != nil && pay != nil {
+			if err := keptAmounts(r.Context(), &out, p, e.fields.Amount, occ, pay, e.today); err != nil {
+				WriteError(w, r, Internal(err))
+				return
+			}
+		}
 		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, toEditPreviewJSON(e.cur.ID, p))
+		WriteJSON(w, http.StatusOK, out)
 	}))
 	// DELETE removes a definition and its unpaid occurrences and needs
 	// If-Match. A commitment with paid occurrences (payment evidence, ADR-0031)

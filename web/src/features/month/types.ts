@@ -56,6 +56,10 @@ export interface MonthItem {
   amount: Money
   version: number
   payment: PaymentState
+  /** The commitment's amount now, when this date still expects another one and that is worth saying (ADR-0129). */
+  commitment_amount?: Money | null
+  /** The person's change of this date's expected amount, while it can be taken back. */
+  amount_change?: { previous_amount: Money; this_date_only: boolean; set_at: string } | null
   /** The occurrence's active deferral plan (ADR-0050); null when it has none. It never changes the payment state beside it. */
   deferral?: DeferralPlan | null
   /** The commitment's kind (ADR-0096): service, server, domain, subscription, debt_repayment. Absent from older servers. */

@@ -720,6 +720,21 @@ paths:
                     month.
                   allOf:
                     - $ref: "#/components/schemas/Date"
+                apply_amount_to_occurrences:
+                  description: |
+                    Not a member of the commitment. Identifiers of occurrences
+                    that take the commitment's amount (the new one, when this
+                    patch changes it) although the change keeps them: paid,
+                    partly paid, overridden or earlier ones (ADR-0129). Their
+                    payments stay. An occurrence not named and kept by the
+                    change keeps its amount. An unknown or cancelled one, or
+                    one in another currency, refuses the whole edit. It may be
+                    sent alone. Audited per occurrence as
+                    occurrence.amount_changed.
+                  type: array
+                  maxItems: 500
+                  items:
+                    $ref: "#/components/schemas/ID"
                 remove_occurrences:
                   description: Not a member of the commitment. Identifiers of left-over occurrences to remove; see the description.
                   type: array
@@ -1778,8 +1793,13 @@ paths:
                       allOf:
                         - $ref: "#/components/schemas/Occurrence"
                         - type: object
-                          required: [commitment_name, deferral]
+                          required: [commitment_name, deferral, commitment_amount]
                           properties:
+                            commitment_amount:
+                              description: The commitment's amount today when this date still expects another one and that is worth saying (ADR-0129); null otherwise.
+                              oneOf:
+                                - $ref: "#/components/schemas/PositiveMoney"
+                                - type: "null"
                             commitment_name:
                               type: string
                               description: The name of the commitment the occurrence belongs to; "" for a cancelled occurrence whose commitment was deleted.
@@ -2399,6 +2419,113 @@ paths:
       responses:
         "204":
           description: The payment was deleted.
+        default:
+          $ref: "#/components/responses/Error"
+  /occurrences/{id}/expected-amount:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    put:
+      operationId: setOccurrenceExpectedAmount
+      x-ledger-access: commitments:write
+      summary: Change the expected amount of one due date
+      description: |
+        Changes what this one due date expects, also when it has payments, is
+        overdue or is paid (ADR-0129). The commitment, the other dates and the
+        payments stay as they are; the payment state is derived again from the
+        same evidence, so a partly paid date can become paid and a paid one
+        partly paid. A later change of the commitment keeps this amount unless
+        it names the date in apply_amount_to_occurrences. The currency must be
+        the occurrence's. Asking for the amount the date expects already
+        changes nothing, whatever the version. Otherwise the occurrence's
+        version is required in If-Match or the body, and it increases. Refused
+        for a cancelled occurrence (409 occurrence_cancelled). DELETE undoes
+        it. Audited as occurrence.amount_changed (currency and scope, no
+        amounts).
+      tags: [occurrences]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpectedAmount"
+      responses:
+        "200":
+          description: The occurrence with its new amount and payment state.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Occurrence"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: undoOccurrenceExpectedAmount
+      x-ledger-access: commitments:write
+      summary: Undo the last change of a due date's expected amount
+      description: |
+        Restores the amount the last change of this date replaced, whether it
+        was made for this date alone or by a change of the commitment that
+        named it. 404 when there is none, which includes after a later change
+        of the commitment wrote over it. Requires the occurrence's version in
+        If-Match; the version increases. Audited as
+        occurrence.amount_change_undone.
+      tags: [occurrences]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The occurrence with its restored amount and payment state.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Occurrence"
+        default:
+          $ref: "#/components/responses/Error"
+  /occurrences/{id}/expected-amount/preview:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: previewOccurrenceExpectedAmount
+      x-ledger-access: commitments:write
+      summary: What a new expected amount would do to one due date
+      description: |
+        Takes the body of setOccurrenceExpectedAmount and answers the
+        occurrence as it would then be, with its payment state. Nothing is
+        stored; version and ETag are the present ones.
+      tags: [occurrences]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpectedAmount"
+      responses:
+        "200":
+          description: The occurrence as it would be.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Occurrence"
         default:
           $ref: "#/components/responses/Error"
   /occurrences/{id}/status-override:
@@ -11840,7 +11967,7 @@ components:
         (version increases, id stays). The version also increases with every
         payment-state change (manual payment, override, payment match), so the ETag covers
         the payment state (ADR-0031).
-      required: [id, commitment_id, month, due_date, amount, version, created_at, updated_at, cancelled_at, cancelled_reason, payment]
+      required: [id, commitment_id, month, due_date, amount, version, created_at, updated_at, cancelled_at, cancelled_reason, payment, amount_change]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -11882,6 +12009,34 @@ components:
             commitment_deleted for a commitment delete.
         payment:
           $ref: "#/components/schemas/PaymentState"
+        amount_change:
+          description: Set while a person's change of this date's expected amount stands (ADR-0129); null otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/AmountChange"
+            - type: "null"
+    AmountChange:
+      type: object
+      additionalProperties: false
+      required: [previous_amount, this_date_only, set_at]
+      properties:
+        previous_amount:
+          $ref: "#/components/schemas/PositiveMoney"
+          description: The amount the change replaced; DELETE expected-amount restores it.
+        this_date_only:
+          type: boolean
+          description: True when the amount was set for this date alone, so a change of the commitment keeps it. False when the date took the commitment's amount.
+        set_at:
+          type: string
+          format: date-time
+    ExpectedAmount:
+      type: object
+      additionalProperties: false
+      required: [amount]
+      properties:
+        amount:
+          $ref: "#/components/schemas/PositiveMoney"
+        version:
+          $ref: "#/components/schemas/Version"
     MonthSummary:
       type: object
       description: The monthly view (ADR-0034).
@@ -11923,8 +12078,13 @@ components:
               - $ref: "#/components/schemas/Occurrence"
               - $ref: "#/components/schemas/MonthSummaryItemDetails"
               - type: object
-                required: [commitment_name, deferral]
+                required: [commitment_name, deferral, commitment_amount]
                 properties:
+                  commitment_amount:
+                    description: The commitment's amount today when this date still expects another one and that is worth saying (ADR-0129); null otherwise.
+                    oneOf:
+                      - $ref: "#/components/schemas/PositiveMoney"
+                      - type: "null"
                   commitment_name:
                     type: string
                     description: The name of the commitment the occurrence belongs to.
@@ -11941,8 +12101,13 @@ components:
               - $ref: "#/components/schemas/Occurrence"
               - $ref: "#/components/schemas/MonthSummaryItemDetails"
               - type: object
-                required: [commitment_name, deferral]
+                required: [commitment_name, deferral, commitment_amount]
                 properties:
+                  commitment_amount:
+                    description: The commitment's amount today when this date still expects another one and that is worth saying (ADR-0129); null otherwise.
+                    oneOf:
+                      - $ref: "#/components/schemas/PositiveMoney"
+                      - type: "null"
                   commitment_name:
                     type: string
                   deferral:
@@ -12006,8 +12171,13 @@ components:
         - $ref: "#/components/schemas/Occurrence"
         - $ref: "#/components/schemas/MonthSummaryItemDetails"
         - type: object
-          required: [commitment_name, deferral, left_over, left_over_from]
+          required: [commitment_name, deferral, commitment_amount, left_over, left_over_from]
           properties:
+            commitment_amount:
+              description: The commitment's amount today when this date still expects another one and that is worth saying (ADR-0129); null otherwise.
+              oneOf:
+                - $ref: "#/components/schemas/PositiveMoney"
+                - type: "null"
             commitment_name:
               type: string
             deferral:
@@ -12036,7 +12206,7 @@ components:
       type: object
       description: What an edit does to one occurrence.
       additionalProperties: false
-      required: [occurrence_id, month, outcome, before, after, left_over, left_over_from]
+      required: [occurrence_id, month, outcome, before, after, left_over, left_over_from, kept_amount]
       properties:
         occurrence_id:
           description: Null for a created occurrence, and for one that is not stored before the edit (it cannot be named in remove_occurrences yet).
@@ -12067,6 +12237,31 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Date"
             - type: "null"
+        kept_amount:
+          description: Set for a stored date that the edit leaves expecting another amount than the commitment's after it; null otherwise. Naming it in apply_amount_to_occurrences gives it the new amount.
+          oneOf:
+            - $ref: "#/components/schemas/KeptAmount"
+            - type: "null"
+    KeptAmount:
+      type: object
+      additionalProperties: false
+      required: [new_amount, paid_amount, status_before, status_after, paid_matches_new_amount, this_date_only]
+      properties:
+        new_amount:
+          $ref: "#/components/schemas/PositiveMoney"
+        paid_amount:
+          $ref: "#/components/schemas/Money"
+          description: What the counted payments come to.
+        status_before:
+          $ref: "#/components/schemas/PaymentStatus"
+        status_after:
+          $ref: "#/components/schemas/PaymentStatus"
+        paid_matches_new_amount:
+          type: boolean
+          description: The counted payments come to exactly the new amount, so a client may offer the date already chosen.
+        this_date_only:
+          type: boolean
+          description: A person set this date's amount for it alone.
     CommitmentEditPreview:
       type: object
       additionalProperties: false

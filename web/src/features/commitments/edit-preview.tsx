@@ -2,14 +2,15 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, CalendarPlus, CalendarX2, CircleCheck, Equal, PencilLine, Trash2, TriangleAlert, UserCheck, type LucideIcon } from 'lucide-react'
-import { DateText } from '@/components/formatted'
+import { Amount, DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { Skeleton } from '@/components/skeleton'
 import { FailedState } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { cn } from '@/lib/utils'
-import { editPreviewQuery, paidState, useDueDates, useEditPreview, usePaymentsToReview, type DueAmount, type DueDateChange, type DueDateItem, type EditPreviewAnswer } from './due-dates'
+import { editPreviewQuery, paidState, useDueDates, useEditPreview, usePaymentsToReview, type DueAmount, type DueDateChange, type DueDateItem, type EditPreviewAnswer, type KeptAmount } from './due-dates'
+import type { PaymentStatus } from '@/features/month/types'
 import { changesOccurrences } from './form-model'
 import type { Commitment } from './types'
 
@@ -19,7 +20,7 @@ export const PAUSE = 700
 const FIRST = 8
 
 /** What is settled once `value` has not changed for a moment; compared as text, as the form makes a new one each time. */
-function useSettled<T>(value: T, ms: number): [T, () => void] {
+export function useSettled<T>(value: T, ms: number): [T, () => void] {
   const text = JSON.stringify(value)
   const [settled, setSettled] = useState({ text, value })
   useEffect(() => {
@@ -48,7 +49,7 @@ export interface EditPreview {
 /** Whether two answers say the same about every due date: what the person saw is what a save would do. */
 export function sameEffect(a: EditPreviewAnswer, b: EditPreviewAnswer): boolean {
   const said = (p: EditPreviewAnswer) =>
-    JSON.stringify([p.next_after_generated, p.occurrences.map((x) => [x.occurrence_id, x.month, x.outcome, x.before, x.after, x.left_over, x.left_over_from])])
+    JSON.stringify([p.next_after_generated, p.occurrences.map((x) => [x.occurrence_id, x.month, x.outcome, x.before, x.after, x.left_over, x.left_over_from, x.kept_amount])])
   return said(a) === said(b)
 }
 
@@ -135,11 +136,49 @@ function wordsOf(x: DueDateChange, item: DueDateItem | undefined, toReview: Read
 
 const sameAmount = (a: DueAmount, b: DueAmount) => a.amount.amount === b.amount.amount && a.amount.currency === b.amount.currency
 
-function ChangeRow({ x, item, toReview, picked, onPick, disabled }: { x: DueDateChange; item?: DueDateItem; toReview: ReadonlySet<string>; picked: boolean; onPick: (on: boolean) => void; disabled: boolean }) {
+/** What the person ticked or unticked; a date they did not touch follows what its payments say. */
+export type Choices = ReadonlyMap<string, boolean>
+
+/**
+ * The due dates that take the new amount with this save (ADR-0129, C-PRICE-2). Only a change of the amount offers it. A
+ * date is ticked beforehand only when its payments come to exactly the new amount and nobody set its amount by itself.
+ */
+export function repricedOf(a: EditPreviewAnswer | undefined, choices: Choices, amountChanges: boolean): Set<string> {
+  const out = new Set<string>()
+  if (!a || !amountChanges) return out
+  for (const x of a.occurrences) {
+    const k = x.kept_amount
+    if (k && x.occurrence_id && (choices.get(x.occurrence_id) ?? (k.paid_matches_new_amount && !k.this_date_only))) out.add(x.occurrence_id)
+  }
+  return out
+}
+
+/** What a date's status becomes with the new amount, in words. */
+const becomes = (s: PaymentStatus) => (s === 'paid' ? 'paid' : s === 'partially_paid' ? 'partly paid' : 'not paid')
+
+function Reprice({ due, kept: k, on, onChange, disabled }: { due: string; kept: KeptAmount; on: boolean; onChange: (on: boolean) => void; disabled: boolean }) {
+  return (
+    <div data-testid="reprice">
+      <label className="mt-1 flex min-h-11 items-center gap-2 font-medium lg:min-h-8">
+        <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        <span>
+          Use <Amount amount={k.new_amount.amount} currency={k.new_amount.currency} /> here too<span className="sr-only">, for the due date {due}</span>
+        </span>
+      </label>
+      <p className={cn(k.status_before === 'paid' && k.status_after !== 'paid' ? 'font-medium text-status-overdue' : 'text-muted-foreground')}>
+        Paid <Amount amount={k.paid_amount.amount} currency={k.paid_amount.currency} />. With the new amount it {k.status_before === k.status_after ? 'stays ' : 'becomes '}
+        {becomes(k.status_after)}.{k.this_date_only && ' You set its amount for this date only.'}
+      </p>
+    </div>
+  )
+}
+
+function ChangeRow({ x, item, toReview, picked, onPick, reprice, disabled }: { x: DueDateChange; item?: DueDateItem; toReview: ReadonlySet<string>; picked: boolean; onPick: (on: boolean) => void; /** Undefined when this date is not offered the new amount. */ reprice?: { on: boolean; set: (on: boolean) => void }; disabled: boolean }) {
   const w = wordsOf(x, item, toReview)
   const goes = x.outcome === 'removed' || picked
   const first = x.before ?? x.after!
-  const next = x.before && x.after ? x.after : undefined
+  const taken = !picked && reprice?.on ? x.kept_amount?.new_amount : undefined
+  const next = x.before && x.after ? (taken ? { ...x.after, amount: taken } : x.after) : undefined
   const moved = next && next.due_date !== first.due_date
   const repriced = next && !sameAmount(first, next)
   return (
@@ -156,8 +195,9 @@ function ChangeRow({ x, item, toReview, picked, onPick, disabled }: { x: DueDate
               </>
             )}
           </p>
-          <p className={cn('font-medium', w.tone)}>{picked ? 'Goes with this change' : w.text}</p>
-          {w.note && <p className="text-muted-foreground">{w.note}</p>}
+          <p className={cn('font-medium', w.tone)}>{picked ? 'Goes with this change' : taken ? 'Takes the new amount' : w.text}</p>
+          {w.note && !taken && <p className="text-muted-foreground">{w.note}</p>}
+          {!picked && reprice && x.kept_amount && <Reprice due={first.due_date} kept={x.kept_amount} on={reprice.on} onChange={reprice.set} disabled={disabled} />}
           {x.left_over && x.occurrence_id && (
             <label className="mt-1 flex min-h-11 items-center gap-2 lg:min-h-8">
               <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={picked} disabled={disabled} onChange={(e) => onPick(e.target.checked)} />
@@ -185,13 +225,15 @@ function ChangeRow({ x, item, toReview, picked, onPick, disabled }: { x: DueDate
 }
 
 /** "1 stays paid, 1 stays owed, 11 change": the counts, for the card beside the form. */
-export function previewCounts(a: EditPreviewAnswer, picked: ReadonlySet<string>): string[] {
+export function previewCounts(a: EditPreviewAnswer, picked: ReadonlySet<string>, repriced: ReadonlySet<string> = new Set()): string[] {
   const n = (f: (x: DueDateChange) => boolean) => a.occurrences.filter(f).length
   const gone = (x: DueDateChange) => x.outcome === 'removed' || (!!x.occurrence_id && picked.has(x.occurrence_id))
+  const takes = (x: DueDateChange) => !!x.occurrence_id && repriced.has(x.occurrence_id)
   const out: [number, string, string][] = [
-    [n((x) => x.outcome === 'kept_paid'), 'with a payment stays', 'with a payment stay'],
+    [n(takes), 'takes the new amount', 'take the new amount'],
+    [n((x) => !takes(x) && x.outcome === 'kept_paid'), 'with a payment stays', 'with a payment stay'],
     [n((x) => !gone(x) && (x.left_over || !!x.left_over_from)), 'is left over', 'are left over'],
-    [n((x) => !gone(x) && (x.outcome === 'kept_unpaid' || x.outcome === 'kept_override') && !x.left_over && !x.left_over_from), 'stays as it is', 'stay as they are'],
+    [n((x) => !gone(x) && !takes(x) && (x.outcome === 'kept_unpaid' || x.outcome === 'kept_override') && !x.left_over && !x.left_over_from), 'stays as it is', 'stay as they are'],
     [n((x) => x.outcome === 'rewritten'), 'changes', 'change'],
     [n((x) => x.outcome === 'created'), 'is new', 'are new'],
     [n(gone), 'goes', 'go'],
@@ -203,7 +245,7 @@ export function previewCounts(a: EditPreviewAnswer, picked: ReadonlySet<string>)
  * What the change in the form does to each due date, before it is saved (C-SCHED-3): which stay paid, which change, go or are
  * new, and which unpaid ones the new schedule leaves over, each with a box to remove it in the same save.
  */
-export function PreviewList({ commitment: c, preview: p, picked, ticked, onPick, disabled, onReload }: { commitment: Commitment; preview: EditPreview; picked: ReadonlySet<string>; /** Dates are ticked for removal, also while the answer is not there. */ ticked: boolean; onPick: (id: string, on: boolean) => void; disabled: boolean; onReload?: () => void }) {
+export function PreviewList({ commitment: c, preview: p, picked, ticked, onPick, repriced, onReprice, disabled, onReload }: { commitment: Commitment; preview: EditPreview; picked: ReadonlySet<string>; /** The dates that take the new amount; undefined when the change leaves the amount. */ repriced?: ReadonlySet<string>; onReprice?: (id: string, on: boolean) => void; /** Dates are ticked for removal, also while the answer is not there. */ ticked: boolean; onPick: (id: string, on: boolean) => void; disabled: boolean; onReload?: () => void }) {
   const history = useDueDates(c.id)
   const toReview = usePaymentsToReview(!!p.answer?.occurrences.some((x) => x.outcome === 'kept_paid'))
   const [all, setAll] = useState(false)
@@ -235,7 +277,8 @@ export function PreviewList({ commitment: c, preview: p, picked, ticked, onPick,
       </div>
     )
   const a = p.answer
-  const shown = all ? a.occurrences : a.occurrences.slice(0, FIRST)
+  // A date that can take the new amount is never folded away: nothing ticked goes unseen.
+  const shown = all ? a.occurrences : a.occurrences.filter((x, n) => n < FIRST || (!!repriced && !!x.kept_amount))
   const after = a.next_after_generated
   return (
     <div data-testid="edit-preview" aria-busy={p.old || undefined}>
@@ -258,6 +301,7 @@ export function PreviewList({ commitment: c, preview: p, picked, ticked, onPick,
               toReview={toReview}
               picked={!!x.occurrence_id && picked.has(x.occurrence_id)}
               onPick={(on) => onPick(x.occurrence_id!, on)}
+              reprice={repriced && x.kept_amount && x.occurrence_id ? { on: repriced.has(x.occurrence_id), set: (on) => onReprice?.(x.occurrence_id!, on) } : undefined}
               disabled={disabled}
             />
           ))}

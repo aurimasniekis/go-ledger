@@ -130,5 +130,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0126: Expected income is an object of its own](0126-expected-income.md)
 - [ADR-0127: The estimate, and the outlook from salary to salary](0127-estimate-and-outlook-from-salary-to-salary.md)
 - [ADR-0128: A person can confirm a payment that is still pending at the bank](0128-confirm-a-pending-payment.md)
+- [ADR-0129: A person can change the expected amount of one due date](0129-one-due-dates-amount.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

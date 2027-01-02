@@ -254,6 +254,23 @@ type Occurrence struct {
 	// Payment is derived when read from payment evidence, dates and the
 	// manual override. Only evidence in the occurrence's currency is counted.
 	Payment PaymentState `json:"payment"`
+	// AmountChange is set while a person's change of this date's expected
+	// amount stands; nil otherwise.
+	AmountChange *AmountChange `json:"amount_change"`
+}
+
+// AmountChange is a person's change of one date's expected amount.
+// ThisDateOnly keeps it through later changes of the commitment.
+type AmountChange struct {
+	PreviousAmount Money  `json:"previous_amount"`
+	ThisDateOnly   bool   `json:"this_date_only"`
+	SetAt          string `json:"set_at"`
+}
+
+// ExpectedAmount is the body of SetExpectedAmount (the version travels as
+// If-Match).
+type ExpectedAmount struct {
+	Amount Money `json:"amount"`
 }
 
 // ListedOccurrence is an occurrence as the list returns it: the occurrence
@@ -263,6 +280,9 @@ type ListedOccurrence struct {
 	Occurrence
 	CommitmentName string        `json:"commitment_name"`
 	Deferral       *DeferralPlan `json:"deferral"`
+	// CommitmentAmount is the commitment's amount today when this date still
+	// expects another one; nil otherwise.
+	CommitmentAmount *Money `json:"commitment_amount"`
 }
 
 // CommitmentHistoryItem is one due date of a commitment's history. LeftOver
@@ -298,6 +318,20 @@ type OccurrenceChange struct {
 	After        *DueAmount `json:"after"`
 	LeftOver     bool       `json:"left_over"`
 	LeftOverFrom *string    `json:"left_over_from"`
+	// KeptAmount is set for a stored date that keeps another amount than the
+	// commitment's after the edit; nil otherwise.
+	KeptAmount *KeptAmount `json:"kept_amount"`
+}
+
+// KeptAmount says what naming a kept date in apply_amount_to_occurrences
+// would do to it.
+type KeptAmount struct {
+	NewAmount            Money  `json:"new_amount"`
+	PaidAmount           Money  `json:"paid_amount"`
+	StatusBefore         string `json:"status_before"`
+	StatusAfter          string `json:"status_after"`
+	PaidMatchesNewAmount bool   `json:"paid_matches_new_amount"`
+	ThisDateOnly         bool   `json:"this_date_only"`
 }
 
 // CommitmentEditPreview is what an edit of a commitment would do.

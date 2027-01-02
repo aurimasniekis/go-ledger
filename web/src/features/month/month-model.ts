@@ -159,3 +159,9 @@ export function carriedText(carried: MonthItem[] | undefined, currency: string):
 export function bankPaidCount(items: MonthItem[]): number {
   return new Set(items.filter((i) => i.payment.status === 'paid' && i.payment.bank_evidence_count > 0 && !i.payment.override?.applied).map((i) => i.commitment_id)).size
 }
+
+/** A paid override over payments that do not cover the amount: the row still says what the payments show ("10.00 of 25.00"). */
+export const overriddenShort = (i: MonthItem) => {
+  const p = i.payment
+  return !!p.override?.applied && p.override.status === 'paid' && p.derived_status === 'partially_paid'
+}

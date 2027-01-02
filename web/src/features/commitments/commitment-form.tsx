@@ -15,7 +15,7 @@ import { MONTH_NAMES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, changesOccurrences, formFieldOf, patchBody, scheduleSentence, toValues, validate } from './form-model'
-import { PreviewList, previewCounts, sameEffect, usePreviewOf } from './edit-preview'
+import { PreviewList, previewCounts, repricedOf, sameEffect, usePreviewOf } from './edit-preview'
 import type { EditPreviewAnswer } from './due-dates'
 import { sentFrom } from '@/lib/session-end'
 import { useLeaveGuard } from '@/components/leave-guard'
@@ -44,7 +44,7 @@ const HELD = {
   changed: 'Not saved yet. Look at what happens to each due date, then press Save changes again.',
   unknown: 'Not saved yet: what this does to the due dates is not known. Press Save changes again to save without knowing it.',
   ticks: 'Not saved: the due dates you ticked cannot be checked, so the change is not saved until they can.',
-  tick: 'Not saved yet: a due date you ticked is not offered for removal any more, so its tick is off. Look, then press Save changes again.',
+  tick: 'Not saved yet: a due date you ticked is not offered any more, so its tick is off. Look, then press Save changes again.',
 }
 
 /** What the server did with a failed save, as the form shows it: a message per field and a message for the form. */
@@ -70,7 +70,7 @@ export interface CommitmentFormProps {
   commitment?: Commitment
   mode: 'create' | 'edit'
   /** Saves; rejects with the server's error. The form keeps every entry when it does. An edit answers with the saved commitment. */
-  onSave: (v: FormValues, on?: Commitment, lefts?: FormValues[], remove?: string[]) => Promise<Commitment | void>
+  onSave: (v: FormValues, on?: Commitment, lefts?: FormValues[], remove?: string[], apply?: string[]) => Promise<Commitment | void>
   /** Disables every control (a role without commitments:write). */
   readOnly?: boolean
   /** In edit mode: whether the entries differ from what was loaded, from the caller's point of view (drives the note about occurrences). */
@@ -140,6 +140,8 @@ export function CommitmentForm(p: CommitmentFormProps) {
   const [confirmMissing, setConfirmMissing] = useState(false)
   /** The left-over due dates the person wants gone with this save. */
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  /** The due dates the person ticked or unticked to take the new amount. */
+  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(new Map())
   /** The last preview that was on screen. */
   const seen = useRef<EditPreviewAnswer>(undefined)
   /** Why the last press did not save, and the patch it was about. */
@@ -174,23 +176,25 @@ export function CommitmentForm(p: CommitmentFormProps) {
       // What is saved is what was shown: a change to amounts or dates waits for its preview (C-SCHED-3).
       let shownFrom: string | undefined
       let remove: string[] = []
+      let apply: string[] = []
       if (held) {
         const patch = patchBody(held, value)
         const hold = (why: keyof typeof HELD) => setNotYet({ why, patch: JSON.stringify(patch) })
         const ticks = [...picked]
+        const wanted = 'amount' in patch ? [...choices].flatMap(([id, on]) => (on ? [id] : [])) : []
         if (changesOccurrences(patch)) {
           const p = preview
           let answer = p.old ? undefined : p.answer
           if (!answer && p.error) {
             // Its failure is on screen. With another's version the server refuses the save anyway.
-            if (ticks.length && !isVersionConflict(p.error)) return hold('ticks')
+            if ((ticks.length || wanted.length) && !isVersionConflict(p.error)) return hold('ticks')
           } else if (!answer) {
             const was = seen.current
             setChecking(true)
             try {
               answer = await p.check()
             } catch (e) {
-              if (!isVersionConflict(e)) return hold(ticks.length ? 'ticks' : 'unknown')
+              if (!isVersionConflict(e)) return hold(ticks.length || wanted.length ? 'ticks' : 'unknown')
             } finally {
               setChecking(false)
             }
@@ -203,7 +207,13 @@ export function CommitmentForm(p: CommitmentFormProps) {
               setPicked(new Set(ticks.filter((id) => offered.has(id))))
               return hold('tick')
             }
+            const kept = new Set(answer.occurrences.flatMap((x) => (x.kept_amount && x.occurrence_id ? [x.occurrence_id] : [])))
+            if (wanted.some((id) => !kept.has(id))) {
+              setChoices(new Map([...choices].filter(([id]) => kept.has(id))))
+              return hold('tick')
+            }
           }
+          apply = [...repricedOf(answer, choices, 'amount' in patch)]
           remove = ticks
           shownFrom = answer?.effective_from
         } else if (ticks.length) {
@@ -217,7 +227,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
         const lefts = held ? unanswered.lefts<Partial<Draft>>(held.version, toDraft(toValues(held))) as Draft[] : []
         // The day the shown preview counted from, so that a form left open past midnight saves what it showed.
         const asShown = shownFrom ? { ...value, effectiveFrom: shownFrom } : value
-        const save = () => p.onSave(asShown, held, lefts.map(fromDraft), remove)
+        const save = () => p.onSave(asShown, held, lefts.map(fromDraft), remove, apply)
         const saved = held ? await unanswered.send({ version: held.version, values: sentOf(held, value, lefts) }, save) : await save()
         if (saved) {
           // What was removed before the save is settled by it.
@@ -227,6 +237,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
           show(saved, Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== value[k as keyof FormValues])))
           setConfirmedFor(undefined)
           setPicked(new Set())
+          setChoices(new Map())
           seen.current = undefined
         }
       } catch (e) {
@@ -282,6 +293,8 @@ export function CommitmentForm(p: CommitmentFormProps) {
   useEffect(() => {
     if (preview.answer) seen.current = preview.answer
   })
+  const newAmount = !!held && !!preview.answer && 'amount' in patchBody(held, values)
+  const repriced = repricedOf(preview.answer, choices, newAmount)
   // Said while it is about what is in the form now; one about a failed preview goes when the preview is back.
   const heldBack = notYet && held && notYet.patch === JSON.stringify(patchBody(held, values)) && ((notYet.why !== 'ticks' && notYet.why !== 'unknown') || preview.error) ? notYet.why : undefined
   // Enter in a field far from the button presses it too, so the reason is brought into view.
@@ -614,6 +627,8 @@ export function CommitmentForm(p: CommitmentFormProps) {
                         commitment={held}
                         preview={preview}
                         picked={going}
+                        repriced={newAmount ? repriced : undefined}
+                        onReprice={(id, on) => setChoices((was) => new Map(was).set(id, on))}
                         ticked={picked.size > 0}
                         disabled={submitting}
                         onReload={p.onReload}
@@ -657,7 +672,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
                       </div>
                     )}
                     {text('effectiveFrom', 'Apply changed terms from (optional)', {
-                      hint: 'YYYY-MM-DD. Empty means today in the reporting time zone: changed amounts or schedule then reach only occurrences from today on (a new start or end date still removes unpaid ones outside it, overdue included). An earlier date also rewrites earlier unpaid occurrences; paid ones never change.',
+                      hint: 'YYYY-MM-DD. Empty means today in the reporting time zone: changed amounts or schedule then reach only occurrences from today on (a new start or end date still removes unpaid ones outside it, overdue included). An earlier date also rewrites earlier unpaid occurrences. Paid ones keep their amount unless you tick them above.',
                       placeholder: 'YYYY-MM-DD',
                     })}
                   </fieldset>
@@ -686,7 +701,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
               <p className="font-semibold">Due dates</p>
               {preview.answer ? (
                 <ul className={cn('text-muted-foreground', preview.old && 'opacity-60')}>
-                  {previewCounts(preview.answer, going).map((t) => (
+                  {previewCounts(preview.answer, going, repriced).map((t) => (
                     <li key={t}>{t}</li>
                   ))}
                 </ul>

@@ -122,6 +122,8 @@ func paymentError(err error) error {
 		return &Error{Status: http.StatusConflict, Code: CodeEvidenceRequired, Field: "status", Message: payments.ErrNoEvidence.Error(), Cause: err}
 	case errors.Is(err, occurrences.ErrCancelled):
 		return &Error{Status: http.StatusConflict, Code: CodeOccurrenceCancelled, Message: occurrences.ErrCancelled.Error(), Cause: err}
+	case errors.Is(err, occurrences.ErrNoAmountChange):
+		return NotFound(occurrences.ErrNoAmountChange.Error())
 	case errors.Is(err, payments.ErrNoOverride):
 		return NotFound(payments.ErrNoOverride.Error())
 	}
@@ -341,6 +343,100 @@ func registerPayments(s *Server, occ occurrences.Reader, st payments.Store, toda
 			return
 		}
 		ch, err := st.SetOverride(r.Context(), actor(r), r.PathValue("id"), expected, *body.Status, *body.Reason)
+		if err != nil {
+			if !occurrenceConflict(w, r, err) {
+				WriteError(w, r, paymentError(err))
+			}
+			return
+		}
+		writeOccurrence(w, r, ch)
+	}))
+	// PUT changes the expected amount of this one date (ADR-0129), also when it
+	// has payments; POST …/preview answers the occurrence as it would then be,
+	// and DELETE undoes the last change. The version is the occurrence's.
+	amountPath := OccurrencesPath + "/{id}/expected-amount"
+	readAmount := func(w http.ResponseWriter, r *http.Request) (money.Money, int64, bool) {
+		var body struct {
+			Amount  json.RawMessage `json:"amount"`
+			Version *int64          `json:"version"`
+		}
+		if err := DecodeJSON(r, &body); err != nil {
+			WriteError(w, r, err)
+			return money.Money{}, 0, false
+		}
+		var errs []commitments.FieldError
+		var amount money.Money
+		if body.Amount == nil || isJSONNull(body.Amount) {
+			errs = append(errs, commitments.FieldError{Field: "amount", Message: "amount is required"})
+		} else {
+			amount = decodeAmount(body.Amount, func(_, field, msg string) {
+				errs = append(errs, commitments.FieldError{Field: field, Message: msg})
+			})
+		}
+		if len(errs) > 0 {
+			WriteError(w, r, fieldErrors(errs))
+			return money.Money{}, 0, false
+		}
+		expected, err := ExpectedVersion(r, body.Version)
+		if err != nil {
+			WriteError(w, r, err)
+			return money.Money{}, 0, false
+		}
+		return amount, expected, true
+	}
+	s.HandleAPI("PUT "+amountPath, Requires(grantCommitmentsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		amount, expected, ok := readAmount(w, r)
+		if !ok {
+			return
+		}
+		ch, err := st.SetExpectedAmount(r.Context(), actor(r), r.PathValue("id"), expected, amount)
+		if err != nil {
+			if !occurrenceConflict(w, r, err) {
+				WriteError(w, r, paymentError(err))
+			}
+			return
+		}
+		writeOccurrence(w, r, ch)
+	}))
+	s.HandleAPI("POST "+amountPath+"/preview", Requires(grantCommitmentsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		amount, expected, ok := readAmount(w, r)
+		if !ok {
+			return
+		}
+		id := r.PathValue("id")
+		o, err := occ.Get(r.Context(), id)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		if o.CancelledAt != nil {
+			WriteError(w, r, paymentError(occurrences.ErrCancelled))
+			return
+		}
+		if errs := occurrences.ValidateAmount(o, amount); len(errs) > 0 {
+			WriteError(w, r, fieldErrors(errs))
+			return
+		}
+		if o.Version != expected {
+			occurrenceConflict(w, r, &resource.VersionConflictError{Expected: expected, Current: o.Version})
+			return
+		}
+		facts, err := st.Facts(r.Context(), []string{id})
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		o.Amount = amount
+		w.Header().Set("Cache-Control", "no-store")
+		writeOccurrence(w, r, payments.Change{Occurrence: o, Facts: facts[id]})
+	}))
+	s.HandleAPI("DELETE "+amountPath, Requires(grantCommitmentsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		expected, err := ExpectedVersion(r, nil)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		ch, err := st.UndoExpectedAmount(r.Context(), actor(r), r.PathValue("id"), expected)
 		if err != nil {
 			if !occurrenceConflict(w, r, err) {
 				WriteError(w, r, paymentError(err))

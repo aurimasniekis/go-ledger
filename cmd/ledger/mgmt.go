@@ -95,7 +95,7 @@ var mgmtVerbs = map[string]map[string]verb{
 		"list":        {"list [--kind K]... [--priority P]... [--currency C]... [--limit N] [--cursor C] [--all]", commitmentsList},
 		"get":         {"get <id>", commitmentsGet},
 		"create":      {"create --name N --kind K --amount 12.50 --currency EUR --frequency monthly|annual [--interval N] [--month M] --day D --start-date YYYY-MM-DD [--end-date D] [--priority P] [--notes T] [--match-tolerance 0.50] [--leeway unknown|none|period|deadline] [--leeway-days N] [--leeway-until D] [--leeway-conditions T] [--leeway-consequences T] [--leeway-source T]", commitmentsCreate},
-		"update":      {"update <id> [--version N] [--effective-from D] [--name N] [--kind K] [--amount A] [--currency C] [--frequency F] [--interval N] [--month M] [--day D] [--start-date D] [--end-date D | --clear-end-date] [--priority P | --clear-priority] [--notes T | --clear-notes] [--match-tolerance A | --clear-match-tolerance] [--leeway KIND] [--leeway-days N] [--leeway-until D] [--leeway-conditions T] [--leeway-consequences T] [--leeway-source T] [--clear-leeway] [--remove-occurrence ID]... [--preview]", commitmentsUpdate},
+		"update":      {"update <id> [--version N] [--effective-from D] [--name N] [--kind K] [--amount A] [--currency C] [--frequency F] [--interval N] [--month M] [--day D] [--start-date D] [--end-date D | --clear-end-date] [--priority P | --clear-priority] [--notes T | --clear-notes] [--match-tolerance A | --clear-match-tolerance] [--leeway KIND] [--leeway-days N] [--leeway-until D] [--leeway-conditions T] [--leeway-consequences T] [--leeway-source T] [--clear-leeway] [--remove-occurrence ID]... [--apply-amount-to ID]... [--preview]", commitmentsUpdate},
 		"delete":      {"delete <id> [--version N]", commitmentsDelete},
 		"occurrences": {"occurrences <id> [--limit N] [--cursor C] [--all]   (due dates of all months, newest first)", commitmentsOccurrences},
 	},
@@ -108,6 +108,8 @@ var mgmtVerbs = map[string]map[string]verb{
 		"delete-payment": {"delete-payment <id> <payment-id> [--version N]   (--version is the payment's)", occurrencesDeletePayment},
 		"override":       {"override <id> --status paid|unpaid --reason T [--version N]", occurrencesOverride},
 		"undo-override":  {"undo-override <id> [--version N]", occurrencesUndoOverride},
+		"set-amount":     {"set-amount <id> --amount 12.50 --currency EUR [--preview] [--version N]   (the expected amount of this due date only)", occurrencesSetAmount},
+		"undo-amount":    {"undo-amount <id> [--version N]", occurrencesUndoAmount},
 	},
 	"jobs": {
 		"list": {"list [--limit N] [--cursor C] [--all]   (the background jobs; needs jobs:read)", jobsList},

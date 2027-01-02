@@ -132,6 +132,9 @@ func previewText(w io.Writer, p *ledgerclient.CommitmentEditPreview) {
 		case c.LeftOverFrom != nil:
 			left = "  left over from " + *c.LeftOverFrom
 		}
+		if k := c.KeptAmount; k != nil {
+			left += fmt.Sprintf("  with %s: %s -> %s (paid %s)", money(k.NewAmount), k.StatusBefore, k.StatusAfter, money(k.PaidAmount))
+		}
 		say(w, fmt.Sprintf("%-11s  %s -> %s  %s%s", c.Outcome, due(c.Before), due(c.After), deref(c.OccurrenceID), left))
 	}
 }
@@ -151,6 +154,9 @@ func occurrenceText(w io.Writer, o *ledgerclient.Occurrence) {
 		"not counted", strings.Join(p.UnconvertedCurrencies, ", "), "evidence", fmt.Sprint(p.EvidenceCount))
 	if p.Status != p.DerivedStatus {
 		kv(w, "derived", p.DerivedStatus)
+	}
+	if a := o.AmountChange; a != nil {
+		kv(w, "amount was", money(a.PreviousAmount), "this date only", fmt.Sprint(a.ThisDateOnly))
 	}
 	if ov := p.Override; ov != nil {
 		kv(w, "override", fmt.Sprintf("%s (applied: %t) since %s: %s", ov.Status, ov.Applied, ov.SetAt, ov.Reason))

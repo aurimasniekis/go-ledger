@@ -450,6 +450,9 @@ var Definitions = map[Action][]Field{
 	OccurrencesRegenerated:     {f("effective_from"), f("created"), f("updated"), f("removed"), f("kept_paid"), f("kept_history"), f("removed_out_of_range"), f("kept_override"), f("cancelled_referenced")},
 	OccurrencesLeftOverRemoved: {f("first_month"), f("last_month"), f("removed"), f("cancelled_referenced")},
 
+	OccurrenceAmountChanged:      {f("currency"), f("scope", "date", "commitment")},
+	OccurrenceAmountChangeUndone: {f("currency")},
+
 	ManualPaymentRecorded:          {f("payment_id"), f("currency")},
 	ManualPaymentDeleted:           {f("payment_id"), f("amount"), f("currency")},
 	ManualPaymentReplaced:          {f("payment_id"), f("match_id"), f("amount"), f("currency"), f("via", matchVias...)},

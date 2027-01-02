@@ -206,6 +206,11 @@ func removeOccurrencesArg() map[string]any {
 		"description": "Optional: left-over unpaid due dates to remove (left_over in the preview or the commitment's due dates). Only on the person's instruction: never remove one because it looks unwanted."}
 }
 
+func applyAmountArg() map[string]any {
+	return map[string]any{"type": "array", "maxItems": 500, "items": idArg("occurrence"),
+		"description": "Optional: due dates that take the commitment's amount although the change keeps them (paid, partly paid or earlier ones; kept_amount in the preview). Their payments stay. Only the dates the person names."}
+}
+
 func commitmentProps() map[string]any {
 	return map[string]any{
 		"name":       map[string]any{"type": "string", "minLength": 1, "description": "Display name."},
@@ -332,7 +337,8 @@ func coreTools() []Tool {
 				"version": versionArg("commitment"),
 				"effective_from": map[string]any{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
 					"description": "Optional, YYYY-MM-DD: the first date from which changed terms reach occurrences. Not a member of the commitment. Defaults to today; at most 60 months after the current month."},
-				"remove_occurrences": removeOccurrencesArg(),
+				"remove_occurrences":          removeOccurrencesArg(),
+				"apply_amount_to_occurrences": applyAmountArg(),
 			}), "id", "version"),
 		},
 		{
@@ -344,7 +350,8 @@ func coreTools() []Tool {
 				"version": versionArg("commitment"),
 				"effective_from": map[string]any{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
 					"description": "Optional, YYYY-MM-DD: as for update_commitment."},
-				"remove_occurrences": removeOccurrencesArg(),
+				"remove_occurrences":          removeOccurrencesArg(),
+				"apply_amount_to_occurrences": applyAmountArg(),
 			}), "id", "version"),
 		},
 		{
@@ -494,6 +501,24 @@ func matchTools() []Tool {
 			Grant: grantCommitmentsRead, Kind: KindRead,
 			Description: "Get one manual payment record with its version (needed to delete it).",
 			Schema:      object(map[string]any{"id": idArg("occurrence"), "payment_id": idArg("manual payment")}, "id", "payment_id"),
+		},
+		{
+			Name: "set_occurrence_expected_amount", Title: "Change what one due date expects", Method: "PUT", Path: "/occurrences/{id}/expected-amount",
+			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindWrite,
+			Description: "Change the expected amount of this one due date, also when it has payments, is overdue or is paid. The commitment, the other dates and the payments stay; the status is derived again, so a partly paid date can become paid and a paid one partly paid. Preview it first with preview_occurrence_expected_amount. Only on the person's instruction, with the amount they gave. To change the commitment and following dates use update_commitment with apply_amount_to_occurrences. Same currency only. The version is the occurrence's, from get_occurrence. Undo with undo_occurrence_expected_amount.",
+			Schema:      object(map[string]any{"id": idArg("occurrence"), "version": versionArg("occurrence"), "amount": withDescription(moneyArg(), "What this due date expects, in the occurrence's currency.")}, "id", "version", "amount"),
+		},
+		{
+			Name: "preview_occurrence_expected_amount", Title: "Preview a new amount for one due date", Method: "POST", Path: "/occurrences/{id}/expected-amount/preview",
+			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindWrite,
+			Description: "The occurrence as set_occurrence_expected_amount would leave it, with its payment state. Nothing is stored (the call itself is audited as a token write).",
+			Schema:      object(map[string]any{"id": idArg("occurrence"), "version": versionArg("occurrence"), "amount": withDescription(moneyArg(), "What this due date expects, in the occurrence's currency.")}, "id", "version", "amount"),
+		},
+		{
+			Name: "undo_occurrence_expected_amount", Title: "Undo the last change of a due date's amount", Method: "DELETE", Path: "/occurrences/{id}/expected-amount",
+			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindDestructive,
+			Description: "Restore the amount the last change of this due date replaced. The version is the occurrence's, from get_occurrence.",
+			Schema:      object(map[string]any{"id": idArg("occurrence"), "version": versionArg("occurrence")}, "id", "version"),
 		},
 		{
 			Name: "set_occurrence_status_override", Title: "Override an occurrence's payment status", Method: "PUT", Path: "/occurrences/{id}/status-override",
